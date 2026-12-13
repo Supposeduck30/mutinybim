@@ -1,0 +1,128 @@
+/**
+ * @jest-environment node
+ *
+ * A pipe or duct piece whose body is a tube of flat faces (Revit's IFC2X3 export writes pipes so: a surface model or
+ * a faceted brep, its ends polygons whose corners lie on the pipe's outside, its sides split into triangles or not)
+ * converts like the same piece extruded: its line runs between the middles of its two ends, and an end whose corners
+ * lie on one circle is that circle. A tube that bends, or whose ends differ, stays linked as a mesh. Synthetic STEP
+ * only.
+ *
+ * Fails before the fix: every such piece stayed linked as "its shape is a mesh".
+ */
+import type { RunSegment } from "@permitzip/bim-kernel";
+import { importIfc } from "../src";
+import { hostModel, IfcText } from "./i9-fixtures";
+
+type P3 = readonly [number, number, number];
+
+const opts = { model: hostModel(), referenceId: "ref", sourceKey: "v1", sourceId: "ver-1", label: "Mesh runs", disciplines: ["mechanical"] };
+
+function loop(f: IfcText, pts: readonly P3[]): number {
+  const l = f.add("IFCPOLYLOOP", `(${pts.map(([x, y, z]) => `#${f.pt(x, y, z)}`).join(",")})`);
+  return f.add("IFCFACE", `(#${f.add("IFCFACEOUTERBOUND", `#${l},.T.`)})`);
+}
+
+/** A surface model of one connected face set. */
+function surfaceModel(f: IfcText, faces: readonly (readonly P3[])[]): number {
+  const set = f.add("IFCCONNECTEDFACESET", `(${faces.map((pts) => `#${loop(f, pts)}`).join(",")})`);
+  return f.add("IFCFACEBASEDSURFACEMODEL", `(#${set})`);
+}
+
+/** A faceted brep of these faces. */
+function brep(f: IfcText, faces: readonly (readonly P3[])[]): number {
+  return f.add("IFCFACETEDBREP", `#${f.add("IFCCLOSEDSHELL", `(${faces.map((pts) => `#${loop(f, pts)}`).join(",")})`)}`);
+}
+
+/**
+ * The faces of a section (corners in the plane across `axis`, as points from the start's middle) pushed from `from`
+ * along `axis` for `length`: the two ends, and each side as two triangles when `triangles`.
+ */
+function tube(section: readonly P3[], from: P3, along: P3, triangles: boolean): P3[][] {
+  const at = (p: P3, k: number): P3 => [from[0] + p[0] + along[0] * k, from[1] + p[1] + along[1] * k, from[2] + p[2] + along[2] * k];
+  const sides = section.flatMap((p, i): P3[][] => {
+    const q = section[(i + 1) % section.length] as P3;
+    return triangles ? [[at(p, 0), at(q, 0), at(q, 1)], [at(p, 0), at(q, 1), at(p, 1)]] : [[at(p, 0), at(q, 0), at(q, 1), at(p, 1)]];
+  });
+  return [[...section].reverse().map((p) => at(p, 0)), section.map((p) => at(p, 1)), ...sides];
+}
+
+/** A circle of radius `r` across the x axis (in the y–z plane), as `n` corners. */
+const ringX = (r: number, n = 24): P3[] => Array.from({ length: n }, (_, i): P3 => [0, r * Math.cos((2 * Math.PI * i) / n), r * Math.sin((2 * Math.PI * i) / n)]);
+/** The same, across the z axis. */
+const ringZ = (r: number, n = 24): P3[] => ringX(r, n).map(([, y, z]): P3 => [y, z, 0]);
+
+function ductOf(f: IfcText, name: string, item: number, kind: string): number {
+  return f.product("Level 1", "IFCDUCTSEGMENT", name, [0, 0, 0], f.body([item], "Body", kind), ".RIGIDSEGMENT.");
+}
+
+/** Why each object stayed linked, one entry per object. */
+function linkedReasons(plan: ReturnType<typeof importIfc>): string[] {
+  return plan.report.classes.flatMap((c) => c.linked.flatMap((l) => Array<string>(l.count).fill(l.reason)));
+}
+
+function segments(plan: ReturnType<typeof importIfc>) {
+  return plan.records.filter((r): r is RunSegment => r.kind === "run_segment").map((s) => ({ start: s.start, end: s.end, size: s.size }));
+}
+
+describe("a pipe or duct piece drawn as a tube of flat faces", () => {
+  it("a round tube (a surface model, sides in triangles) and a square-cornered one (a brep) convert like the same pieces extruded", () => {
+    const want = IfcText.start();
+    want.storey("Level 1", 0);
+    const w1 = want.product("Level 1", "IFCDUCTSEGMENT", "Round", [1000, 2000, 2800], want.body([want.extrude(want.circle(150), 4000, want.axis3([0, 0, 0], [1, 0, 0], [0, 1, 0]))]), ".RIGIDSEGMENT.");
+    const w2 = want.product("Level 1", "IFCDUCTSEGMENT", "Riser", [5000, 2000, 0], want.body([want.extrude(want.circle(100), 3000)]), ".RIGIDSEGMENT.");
+    const w3 = want.product("Level 1", "IFCDUCTSEGMENT", "Rect", [0, 5000, 2600], want.body([want.extrude(want.rect(600, 300), 5000, want.axis3([0, 0, 0], [0, 1, 0], [1, 0, 0]))]), ".RIGIDSEGMENT.");
+    want.assign(want.system("Supply Air 1", "AIRCONDITIONING"), [w1, w2, w3]);
+
+    const f = IfcText.start();
+    f.storey("Level 1", 0);
+    const m1 = ductOf(f, "Round", surfaceModel(f, tube(ringX(150), [1000, 2000, 2800], [4000, 0, 0], true)), "SurfaceModel");
+    // Upright, its ends 0.01 mm off square (Revit writes risers a hair off plumb).
+    const m2 = ductOf(f, "Riser", surfaceModel(f, tube(ringZ(100), [5000, 2000, 0], [0.01, 0, 3000], true)), "SurfaceModel");
+    const m3 = ductOf(f, "Rect", brep(f, tube([[-300, 0, -150], [300, 0, -150], [300, 0, 150], [-300, 0, 150]], [0, 5000, 2600], [0, 5000, 0], false)), "Brep");
+    f.assign(f.system("Supply Air 1", "AIRCONDITIONING"), [m1, m2, m3]);
+
+    const plan = importIfc(f.text(), opts);
+    expect(linkedReasons(plan)).toEqual([]);
+    const near = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+    const got = segments(plan);
+    const exact = segments(importIfc(want.text(), opts));
+    expect(got).toHaveLength(exact.length);
+    got.forEach((s, i) => {
+      const e = exact[i]!;
+      expect(s.size).toEqual(e.size);
+      expect(near(s.start, e.start)).toBeLessThan(0.05);
+      expect(near(s.end, e.end)).toBeLessThan(0.05);
+    });
+    expect(got[0]).toMatchObject({ size: { shape: "round", diameter: 300 }, start: { x: 1000, y: 2000, z: 2800 }, end: { x: 5000, y: 2000, z: 2800 } });
+    expect(got[2]).toMatchObject({ size: { shape: "rect", width: 600, height: 300 } });
+  });
+
+  it("a tube that bends, one whose ends differ, and one with an end cut at an angle stay linked as a mesh", () => {
+    const f = IfcText.start();
+    f.storey("Level 1", 0);
+    // Bent: a third ring halfway, off the line.
+    const r = ringX(100);
+    const at = (p: P3, o: P3): P3 => [p[0] + o[0], p[1] + o[1], p[2] + o[2]];
+    const bent: P3[][] = [];
+    const rings = [[0, 0, 2800], [2000, 300, 2800], [4000, 0, 2800]] as const;
+    for (let k = 0; k < 2; k++) {
+      r.forEach((p, i) => {
+        const q = r[(i + 1) % r.length] as P3;
+        bent.push([at(p, rings[k]!), at(q, rings[k]!), at(q, rings[k + 1]!), at(p, rings[k + 1]!)]);
+      });
+    }
+    bent.push(r.map((p) => at(p, rings[0])), r.map((p) => at(p, rings[2])));
+    const d1 = ductOf(f, "Bent", surfaceModel(f, bent), "SurfaceModel");
+    // Tapered: 100 radius at one end, 80 at the other.
+    const small = ringX(80);
+    const tapered: P3[][] = [r.map((p) => at(p, [0, 3000, 2800])), small.map((p) => at(p, [3000, 3000, 2800])), ...r.map((p, i) => [at(p, [0, 3000, 2800]), at(r[(i + 1) % r.length]!, [0, 3000, 2800]), at(small[(i + 1) % small.length]!, [3000, 3000, 2800]), at(small[i]!, [3000, 3000, 2800])])];
+    const d2 = ductOf(f, "Tapered", surfaceModel(f, tapered), "SurfaceModel");
+    // Mitred: one end cut at 45° in plan.
+    const mitred = tube([[0, -150, -150], [0, 150, -150], [0, 150, 150], [0, -150, 150]], [0, 6000, 2800], [3000, 0, 0], false).map((face) => face.map(([x, y, z]): P3 => (x > 2000 ? [x + y - 6000, y, z] : [x, y, z])));
+    const d3 = ductOf(f, "Mitred", brep(f, mitred), "Brep");
+    f.assign(f.system("Supply Air 1", "AIRCONDITIONING"), [d1, d2, d3]);
+    const plan = importIfc(f.text(), opts);
+    expect(segments(plan)).toEqual([]);
+    expect(linkedReasons(plan)).toEqual(["its shape is a mesh", "its shape is a mesh", "its shape is a mesh"]);
+  });
+});

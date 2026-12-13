@@ -1087,6 +1087,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       boundsFrame: frame,
       meshPrisms: column || slab || entity === "IfcWall" || entity === "IfcWallStandardCase" || general.includes("IfcWall") || (entity === "IfcCovering" && predefinedType === "CEILING"),
       meshPrismsAlong: entity === "IfcBeam" || entity === "IfcBeamStandardCase" || general.includes("IfcBeam"),
+      // A pipe or duct piece drawn as a closed tube of flat faces (Revit's IFC2X3 export), as the straight piece it is.
+      meshRuns: entity === "IfcPipeSegment" || entity === "IfcDuctSegment",
       slottedPrisms: entity === "IfcWall" || entity === "IfcWallStandardCase" || general.includes("IfcWall"),
       notchedPrisms: slab,
       footprints: entity === "IfcSpace",

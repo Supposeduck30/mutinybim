@@ -29,6 +29,13 @@ export interface ReadShapeOptions {
    */
   readonly meshPrismsAlong?: boolean;
   /**
+   * Read a brep or a surface model whose corners all lie on its two square ends, the same section at each, as that
+   * section pushed from one end to the other (see `runPrism`), and a section whose corners all lie on one circle as
+   * that circle. For straight run pieces: Revit writes a pipe as a tube of flat faces (its sides split into triangles
+   * or not), its ends polygons whose corners are on the pipe's outside.
+   */
+  readonly meshRuns?: boolean;
+  /**
    * When the shape is only a bounding box, read its FootPrint (one closed polyline inside that box) as the outline
    * pushed up the box's height (see `footprintPrism`). For spaces: ArchiCAD writes zones as a box and a footprint.
    */
@@ -58,6 +65,8 @@ const FOOTPRINT_IN_BOX_MM = 1;
 const MESH_PRISM_MM = 0.5;
 /** Breps with more faces than this aren't searched for a prism (the outline search is quadratic). */
 const MESH_PRISM_MAX_FACES = 256;
+/** Shapes with more faces than this aren't read as a run piece (a tube of a few dozen faces is usual). */
+const RUN_PRISM_MAX_FACES = 4096;
 /** A slot `slottedPrism` leaves out is no higher than this, mm, from its floor to its ceiling. */
 const MESH_SLOT_MM = 20;
 
@@ -465,7 +474,7 @@ export class GeometryReader {
       }
       case "IFCFACETEDBREP": {
         // ArchiCAD writes many walls as a brep (its "elements with junctions" export): one that is a straight upright prism reads as one.
-        let prism = opts.meshPrisms ? this.meshPrism(e.args[0], frame) : opts.meshPrismsAlong ? this.meshPrismAlong(e.args[0], frame) : null;
+        let prism = opts.meshPrisms ? this.meshPrism(e.args[0], frame) : opts.meshPrismsAlong ? this.meshPrismAlong(e.args[0], frame) : opts.meshRuns && e.args[0] ? this.runPrism([e.args[0]], frame) : null;
         if (typeof prism === "string" && opts.slottedPrisms) prism = this.slottedPrism(e.args[0], frame) ?? prism;
         if (typeof prism === "string" && opts.notchedPrisms) {
           const notched = this.notchedPrism(e.args[0], frame);
@@ -488,7 +497,8 @@ export class GeometryReader {
       case "IFCSHELLBASEDSURFACEMODEL": {
         const sets = e.args[0]?.kind === "list" ? e.args[0].items : [];
         // One closed set of faces is a solid like a brep's shell (Revit writes "Compound Ceiling" coverings so): a prism reads as one.
-        const prism = opts.meshPrisms && sets.length === 1 && this.closedFaces(sets[0]) ? this.meshPrism(sets[0], frame) : null;
+        // A tube of faces is a run piece pushed along its length (Revit writes pipes so).
+        const prism = opts.meshRuns ? this.runPrism(sets, frame) : opts.meshPrisms && sets.length === 1 && this.closedFaces(sets[0]) ? this.meshPrism(sets[0], frame) : null;
         if (prism && typeof prism !== "string") {
           out.extrusions.push(prism);
           if (prism.holes) out.holed = true;
@@ -862,6 +872,100 @@ export class GeometryReader {
     return { base: prism.base.map((p) => apply(turn, p)), along: rotate(turn, prism.along) };
   }
 
+  /**
+   * A tube of faces (the shells or face sets given) that is one section pushed straight along its length: every
+   * corner on one of two end faces square to the line between their middles (within `MESH_PRISM_MM`), the same
+   * convex section at each end, so nothing lies between them but the sides. The section is the start end's corners
+   * in order round it; one whose corners lie on one circle is that circle (`roundSection`). Which way is along: the
+   * longest edge, then the line between the middles of its two halves; it starts at its west end (south, bottom).
+   * Else, in words, why not (for reports and research only: the shape stays "a mesh").
+   */
+  runPrism(shellRefs: readonly StepToken[], frame: Frame): ImportExtrusion | string {
+    const pts: ImportPoint[] = [];
+    let d: ImportPoint | null = null;
+    let longest = 0;
+    let faces = 0;
+    for (const shellRef of shellRefs) {
+      const shell = this.entity(shellRef);
+      const faceRefs = shell?.args[0]?.kind === "list" ? shell.args[0].items : [];
+      faces += faceRefs.length;
+      if (faces > RUN_PRISM_MAX_FACES) return "too many faces";
+      for (const f of faceRefs) {
+        const bounds = this.entity(f)?.args[0];
+        if (bounds?.kind !== "list" || bounds.items.length === 0) return "a face that couldn't be read";
+        for (const bound of bounds.items) {
+          const loop = this.entity(this.entity(bound)?.args[0]);
+          const refs = loop?.type === "IFCPOLYLOOP" && loop.args[0]?.kind === "list" ? loop.args[0].items : [];
+          if (refs.length < 3) return "a face that couldn't be read";
+          const loopPts: ImportPoint[] = [];
+          for (const r of refs) {
+            const q = this.point(r);
+            if (!q) return "a face that couldn't be read";
+            loopPts.push(apply(frame, q));
+          }
+          loopPts.forEach((a, i) => {
+            const b = loopPts[(i + 1) % loopPts.length] as ImportPoint;
+            const v = add(b, mul(a, -1));
+            const l = Math.hypot(v.x, v.y, v.z);
+            if (l > longest) [longest, d] = [l, mul(v, 1 / l)];
+          });
+          pts.push(...loopPts);
+        }
+      }
+    }
+    if (!d || faces < 3) return "fewer than three faces";
+    // Each corner once (to 0.01 mm).
+    const key = (p: ImportPoint): string => `${Math.round(p.x * 100)},${Math.round(p.y * 100)},${Math.round(p.z * 100)}`;
+    const corners = [...new Map(pts.map((p) => [key(p), p])).values()];
+    const middle = (end: readonly ImportPoint[]): ImportPoint => mul(end.reduce((sum, p) => add(sum, p), { x: 0, y: 0, z: 0 }), 1 / Math.max(end.length, 1));
+    // Which way is along: first the longest edge, then (a side split into triangles has a diagonal longer than the
+    // piece) the line between the middles of the corners in each half of its length.
+    let dir: ImportPoint = d;
+    let ends: [ImportPoint[], ImportPoint[]] = [[], []];
+    let lo = 0;
+    let hi = 0;
+    for (let pass = 0; pass < 3; pass++) {
+      const ts = corners.map((p) => dot(p, dir));
+      lo = Math.min(...ts);
+      hi = Math.max(...ts);
+      if (!(hi - lo > 1)) return "flat";
+      const half = (lo + hi) / 2;
+      ends = [corners.filter((_, i) => (ts[i] as number) < half), corners.filter((_, i) => (ts[i] as number) >= half)];
+      const next = norm(add(middle(ends[1]), mul(middle(ends[0]), -1)));
+      if (Math.hypot(next.x, next.y, next.z) < 0.5) return "flat";
+      dir = next;
+    }
+    const ts = corners.map((p) => dot(p, dir));
+    lo = Math.min(...ts);
+    hi = Math.max(...ts);
+    if (ts.some((t) => Math.abs(t - lo) > MESH_PRISM_MM && Math.abs(t - hi) > MESH_PRISM_MM)) return "corners between its ends";
+    ends = [corners.filter((_, i) => Math.abs((ts[i] as number) - lo) <= MESH_PRISM_MM), corners.filter((_, i) => Math.abs((ts[i] as number) - hi) <= MESH_PRISM_MM)];
+    // A tube has no way of its own: it starts at its west end (its south end running north-south, its bottom upright).
+    const way = hi - lo;
+    const first = Math.abs(dir.x * way) > MESH_PRISM_MM ? dir.x : Math.abs(dir.y * way) > MESH_PRISM_MM ? dir.y : dir.z;
+    const [from, to] = first < 0 ? [ends[1], ends[0]] : ends;
+    if (from.length < 3 || from.length !== to.length) return "ends of different sections";
+    const a = middle(from);
+    const b = middle(to);
+    const along = add(b, mul(a, -1));
+    const axis = norm(along);
+    // Square ends, and the far end the near one moved along the line.
+    if (from.some((p) => Math.abs(dot(add(p, mul(a, -1)), axis)) > MESH_PRISM_MM) || to.some((p) => Math.abs(dot(add(p, mul(b, -1)), axis)) > MESH_PRISM_MM)) return "an end that isn't square to its length";
+    if (!from.every((p) => to.some((q) => Math.hypot(q.x - p.x - along.x, q.y - p.y - along.y, q.z - p.z - along.z) <= MESH_PRISM_MM))) return "ends of different sections";
+    // The section's corners in order round its middle; it must be convex, so that order is its outline.
+    const u = norm(Math.abs(axis.z) < 0.9 ? cross({ x: 0, y: 0, z: 1 }, axis) : cross({ x: 1, y: 0, z: 0 }, axis));
+    const v = cross(axis, u);
+    const angle = (p: ImportPoint): number => Math.atan2(dot(add(p, mul(a, -1)), v), dot(add(p, mul(a, -1)), u));
+    const base = [...from].sort((p, q) => angle(p) - angle(q));
+    const turns = base.map((p, i) => {
+      const q = base[(i + 1) % base.length] as ImportPoint;
+      const r = base[(i + 2) % base.length] as ImportPoint;
+      return dot(cross(add(q, mul(p, -1)), add(r, mul(q, -1))), axis);
+    });
+    if (turns.some((t) => t < -1e-6)) return "a section that isn't convex";
+    return roundSection({ base, along });
+  }
+
   private brepPoints(shellRef: StepToken | undefined, frame: Frame, out: ShapeReading): void {
     const shell = this.entity(shellRef);
     const faces = shell?.args[0]?.kind === "list" ? shell.args[0].items : [];
@@ -1063,4 +1167,23 @@ export function boundsIn(frame: Frame, points: readonly ImportPoint[]): { min: I
     max.z = Math.max(max.z, z);
   }
   return { min, max };
+}
+
+/** A section is round when it has at least this many corners, all this near (mm) one distance from their middle. */
+const ROUND_SECTION_CORNERS = 8;
+const ROUND_SECTION_MM = 0.5;
+
+/**
+ * An extrusion whose section is a polygon of at least eight corners all on one circle round their middle (within
+ * 0.5 mm), with that circle set on it: a pipe drawn as flat faces has its corners on its outside, so the circle's
+ * radius is the pipe's. Any other extrusion as it is.
+ */
+export function roundSection(prism: ImportExtrusion): ImportExtrusion {
+  const pts = prism.base;
+  if (prism.circle || prism.holes || pts.length < ROUND_SECTION_CORNERS) return prism;
+  const centre = mul(pts.reduce((sum, p) => add(sum, p), { x: 0, y: 0, z: 0 }), 1 / pts.length);
+  const reach = pts.map((p) => Math.hypot(p.x - centre.x, p.y - centre.y, p.z - centre.z));
+  const radius = Math.max(...reach);
+  if (radius - Math.min(...reach) > ROUND_SECTION_MM) return prism;
+  return { ...prism, circle: { centre, radius } };
 }
