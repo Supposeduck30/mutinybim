@@ -1,7 +1,8 @@
 import { OUTLINE_WITH_HOLES, polygonAreaAndCentroid, type ImportExtrusion, type ImportPoint } from "@permitzip/bim-kernel";
 import type { ReadEntity, StepFile, StepToken } from "../read";
 import { notchedPrismFromFaces, type NotchedPrismFace } from "./notched-prism";
-import { cappedPrism, clipTopCut, withTopCut } from "./top-cuts";
+import { trimmedBox } from "./box-trims";
+import { cappedPrism, clipFootCut, clipTopCut, withFootCut, withTopCut } from "./top-cuts";
 
 /**
  * Placements and the solids the importer reads exactly (round 9 I9): local
@@ -46,7 +47,9 @@ export interface ReadShapeOptions {
   readonly notchedPrisms?: boolean;
   /**
    * Read planes cutting an upright solid's top (a half-space clipping it, or a brep's top faces) as its top cuts
-   * (`ImportTopCut`, see `top-cuts.ts`). For walls: a wall's body profile keeps a top that isn't level.
+   * (`ImportTopCut`, see `top-cuts.ts`), and planes cutting its foot as its foot cuts; and a half-space that takes a
+   * slab right across a box off it as the smaller box left (see `box-trims.ts`). For walls: a wall's body profile
+   * keeps a top and a foot that aren't level.
    */
   readonly topCuts?: boolean;
 }
@@ -108,6 +111,8 @@ export interface ShapeReading {
   holed?: boolean;
   /** Planes cutting a solid's top were read as its top cuts. Only that: `unread` says anything else that wasn't read. */
   topCut?: boolean;
+  /** Planes cutting a solid's foot were read as its foot cuts. Only that: `unread` says anything else that wasn't read. */
+  footCut?: boolean;
 }
 
 export function numberList(token: StepToken | undefined, dimensions: 2 | 3): token is { readonly kind: "list"; readonly items: readonly Extract<StepToken, { kind: "number" }>[] } {
@@ -442,14 +447,25 @@ export class GeometryReader {
         this.item(e.args[1] ?? { kind: "null" }, frame, first, depth + 1, opts);
         // Revit often writes a cut whose plane lies on the wall's face: it removes nothing, so the wall reads as uncut.
         const cuts = !this.removesNothing(e, frame, first);
+        const one = cuts && opts.topCuts && !first.unread && !first.holed && first.extrusions.length === 1 && !first.extrusions[0]?.circle ? (first.extrusions[0] as ImportExtrusion) : null;
         // A plane cutting the top off one upright extrusion: kept on it, for a wall to take as its top.
-        const top = cuts && opts.topCuts && !first.unread && !first.holed && first.extrusions.length === 1 && !first.extrusions[0]?.circle ? clipTopCut(this, e, frame) : null;
-        out.extrusions.push(...(top ? [withTopCut(first.extrusions[0] as ImportExtrusion, top)] : first.extrusions));
-        out.points.push(...first.points);
+        const top = one ? clipTopCut(this, e, frame) : null;
+        // A plane square to a box that takes a slab off it right across (an end, its foot, one face): the box left.
+        const trimmed = one && !top ? trimmedBox(this, e, frame, one) : null;
+        // A plane cutting the foot off: kept on it, for a wall to take as its foot.
+        const foot = one && !top && !trimmed ? clipFootCut(this, e, frame) : null;
+        if (trimmed) {
+          out.extrusions.push(trimmed);
+          for (const p of trimmed.base) out.points.push(p, add(p, trimmed.along));
+        } else {
+          out.extrusions.push(...(top ? [withTopCut(one as ImportExtrusion, top)] : foot ? [withFootCut(one as ImportExtrusion, foot)] : first.extrusions));
+          out.points.push(...first.points);
+        }
         if (first.holed) out.holed = true;
         if (first.topCut || top) out.topCut = true;
+        if (first.footCut || foot) out.footCut = true;
         if (first.unread) out.unread ??= first.unread;
-        if (cuts && !top) out.unread ??= "cut by another shape";
+        if (cuts && !top && !trimmed && !foot) out.unread ??= "cut by another shape";
         return;
       }
       case "IFCMAPPEDITEM": {

@@ -5,7 +5,8 @@ import type { Frame, GeometryReader } from "./geometry";
 /**
  * The tops of upright solids cut by planes, read as those planes (`ImportTopCut`), for walls whose top isn't level:
  * a half-space clipping an extrusion (Revit's gables and walls cut to a roof), and the top faces of a brep that is an
- * upright prism but for its top (ArchiCAD's dormer cheeks, knee walls and gables). Neither guesses: anything else is
+ * upright prism but for its top (ArchiCAD's dormer cheeks, knee walls and gables). Their feet too, cut by a
+ * half-space from below (Revit's walls standing on a stair or ramp). Neither guesses: anything else is
  * null, and the shape stays unread as before.
  */
 
@@ -35,6 +36,15 @@ const unit = (a: ImportPoint): ImportPoint => {
  * cut to a plan polygon. A boxed half-space's box only helps a renderer; the cut is its plane's.
  */
 export function clipTopCut(geo: GeometryReader, e: ReadEntity, frame: Frame): ImportTopCut | null {
+  return clipCut(geo, e, frame, 1);
+}
+
+/** As `clipTopCut`, the cut a half-space makes in the foot of `first`: its removed side faces down, its normal too. */
+export function clipFootCut(geo: GeometryReader, e: ReadEntity, frame: Frame): ImportTopCut | null {
+  return clipCut(geo, e, frame, -1);
+}
+
+function clipCut(geo: GeometryReader, e: ReadEntity, frame: Frame, side: 1 | -1): ImportTopCut | null {
   if (e.args[0]?.kind !== "enum" || e.args[0].value !== "DIFFERENCE") return null;
   const cut = geo.entity(e.args[2]);
   if (!cut || !["IFCHALFSPACESOLID", "IFCPOLYGONALBOUNDEDHALFSPACE", "IFCBOXEDHALFSPACE"].includes(cut.type)) return null;
@@ -45,7 +55,7 @@ export function clipTopCut(geo: GeometryReader, e: ReadEntity, frame: Frame): Im
   if (!(Math.hypot(local.z.x, local.z.y, local.z.z) > 0)) return null;
   // AgreementFlag TRUE: the plane's normal points away from the half-space's material, the part that is removed.
   const n = unit(flag.value === "T" ? { x: -local.z.x, y: -local.z.y, z: -local.z.z } : local.z);
-  if (!(n.z > UPRIGHT)) return null;
+  if (!(side * n.z > UPRIGHT)) return null;
   if (cut.type !== "IFCPOLYGONALBOUNDEDHALFSPACE") return { point: local.o, normal: n };
   const at = compose(frame, geo.axis2(cut.args[2]));
   const up = unit(at.z);
@@ -62,6 +72,11 @@ export function clipTopCut(geo: GeometryReader, e: ReadEntity, frame: Frame): Im
 /** `extrusion` with `cut` added to its top cuts. */
 export function withTopCut(extrusion: ImportExtrusion, cut: ImportTopCut): ImportExtrusion {
   return { ...extrusion, topCuts: [...(extrusion.topCuts ?? []), cut] };
+}
+
+/** `extrusion` with `cut` added to its foot cuts. */
+export function withFootCut(extrusion: ImportExtrusion, cut: ImportTopCut): ImportExtrusion {
+  return { ...extrusion, footCuts: [...(extrusion.footCuts ?? []), cut] };
 }
 
 /** Twice a plan loop's signed area. */
