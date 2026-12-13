@@ -322,6 +322,11 @@ export interface ImportGroup {
   readonly link?: ImportGroupLink;
   /** What the file says the group is in this model's own words (a MutinyBIM export writes them). Absent: it doesn't say. */
   readonly stated?: ImportGroupStated;
+  /**
+   * Set when the file has no object for this group and the reader made it from what its members say of it (the system
+   * name each piece carries in its own property sets): those words, for the import report. Absent: the file has it.
+   */
+  readonly madeFrom?: string;
 }
 
 /** A group's kind as the file names it in this model's own words, each null when the file doesn't say. */

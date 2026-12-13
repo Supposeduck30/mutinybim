@@ -14,6 +14,7 @@ import { specificEntityOf } from "./legacy-entities";
 import { GeometryReader, apply, boundsIn, boundsOf, compose, hostFrame, type Frame } from "./geometry";
 import { boxEvidence } from "./box-evidence";
 import { hasGlazedLeaf, stylesByItem } from "./glazed-leaf";
+import { revitSystemGroup, revitSystemKey, revitSystemOf } from "./revit-mep";
 
 /**
  * Read a linked IFC model into the importer's neutral products (round 9
@@ -1026,6 +1027,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
   };
 
   const products: ImportProduct[] = [];
+  /** Systems the file has no object for, made from what their pieces' own properties name, by `revitSystemKey`. */
+  const madeSystems = new Map<string, { readonly system: { readonly name: string; readonly classification: string }; readonly members: string[] }>();
   const unreadable: ImportSource["unreadable"][number][] = [];
   const unreadableObjects: ImportUnreadableObject[] | undefined = opts.collectObjectEvidence ? [] : undefined;
   const checkedIds = opts.collectObjectEvidence ? new Set<string>() : undefined;
@@ -1131,6 +1134,14 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const common = openingThermalPset(entity);
     const opening: OpeningProperties | undefined = common ? { common, ratios: {}, measured: {} } : undefined;
     const sets = properties(e.id, type, opening);
+    // A piece the file puts in no system, whose own properties name the one it is in (Revit's IFC2X3 export).
+    const madeSystem = groupsOf.has(e.id) ? null : revitSystemOf(sets);
+    if (madeSystem) {
+      const key = revitSystemKey(madeSystem);
+      const made = madeSystems.get(key) ?? { system: madeSystem, members: [] };
+      made.members.push(sourceId);
+      madeSystems.set(key, made);
+    }
     const enumAttributes = entity === "IfcDoor" || entity === "IfcWindow" ? openingEnum(entity, e, type, legacy) : undefined;
     // Let the normal field mapping consume the visual evidence. An authored choice, including false, wins.
     const op = enumAttributes?.OperationType?.value;
@@ -1188,7 +1199,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       ...(measuredOpeningBody ? { measuredOpeningBody: true } : {}),
       ...(sectionName ? { sectionName } : {}),
       ...(openings > 0 ? { openings } : {}),
-      groupIds: groupsOf.get(e.id) ?? [],
+      groupIds: groupsOf.get(e.id) ?? (madeSystem ? [revitSystemKey(madeSystem)] : []),
       geometry: { extrusions: shape.extrusions, bounds: boundsOf(shape.points), unread: shape.unread ?? (shape.topCut ? TOP_CUTS : shape.holed ? OUTLINE_WITH_HOLES : null), ...(evidence ? { boxEvidence: evidence } : {}) },
       placement: local ? { origin: frame.o, xAxis: frame.x, zAxis: frame.z, bounds: boundsIn(frame, shape.points) } : null,
       ...(lineFace ? { lineFace } : {}),
@@ -1219,6 +1230,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     if (layer && drawnByWhole(id)) products[index] = { ...layer, physical: false };
   }
   for (const [entity, count] of shapeless) unreadable.push({ entity, count, reason: noShape });
+  for (const { system, members } of madeSystems.values()) groups.push(revitSystemGroup(system, members));
   return { id: opts.sourceId, label: opts.label, disciplines: opts.disciplines, storeys, groups, products, unreadable,
     ...(unreadableObjects ? { unreadableObjects } : {}), ...(duplicateSourceIds ? { duplicateSourceIds: [...duplicateSourceIds] } : {}) };
 }

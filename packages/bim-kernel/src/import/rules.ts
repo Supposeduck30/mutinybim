@@ -674,14 +674,68 @@ function systemRowOf(group: ImportGroup, connector: string | null): ServiceRow |
   return best?.row ?? null;
 }
 
-/** The system a run's file group becomes: the registered system kind whose IFC home and words match it. */
+/** The group the file puts a product in that this import can read, by its id. */
+function groupOf(ctx: ImportRuleContext, p: ImportProduct): { readonly id: string; readonly group: ImportGroup } | null {
+  for (const id of p.groupIds) {
+    const group = ctx.group(id);
+    if (group) return { id, group };
+  }
+  return null;
+}
+
+/** The name of the one system made for the runs of a kind the file puts in no system, when nothing they join is in one. */
+const NO_SYSTEM_NAME = "Runs in no system";
+
+/**
+ * The system for a run the file puts in no system: the one system of what its openings join, when they are in just
+ * one; else a system of the registered catch-all kind (`UNKNOWN_SYSTEM_KIND`) that every such run of its kind shares,
+ * when one carries this kind of run. The report says which. Else why not.
+ */
+function systemOfNeighbours(ctx: ImportRuleContext, p: ImportProduct, domain: RunDomain): MepSystem | string {
+  const near = new Map<string, ImportProduct>();
+  for (const port of p.ports) {
+    for (const far of ctx.joinedTo(port)) {
+      const held = groupOf(ctx, far.product);
+      if (held) near.set(held.id, far.product);
+    }
+  }
+  const [only, ...more] = [...near.values()];
+  if (only && more.length === 0) {
+    const system = systemFor(ctx, only, domain);
+    if (typeof system !== "string") {
+      ctx.note(`Runs the file puts in no system came in in "${system.name}", the one system of what they join; check them`);
+      return system;
+    }
+  }
+  if (more.length > 0) return "the file doesn't put it in a system, and what it joins is in more than one";
+  const row = activeServiceRegistry().rows.find((r) => r.id === UNKNOWN_SYSTEM_KIND && r.asSystem && r.connector === connectorDomainOf(domain));
+  if (!row) return "the file doesn't put it in a system, and nothing it joins is in one";
+  return ctx.shared<MepSystem>(`system:none:${domain}`, () => {
+    const name = NO_SYSTEM_NAME;
+    ctx.note(`Runs the file puts in no system, joined to nothing in one, came in in one system, "${name}", of kind ${row.label}; put them in their own systems`);
+    return {
+      id: ctx.idFor(`no system:${domain}`),
+      kind: "mep_system",
+      version: 0,
+      authoredRev: {},
+      partition: { ...GLOBAL_PARTITION, discipline: ctx.cls.discipline },
+      name,
+      systemKind: row.id,
+      domain,
+      provenance: { source: ctx.provenance(p).source },
+    };
+  });
+}
+
+/** The system a run's file group becomes: the registered system kind whose IFC home and words match it. A run in no group: `systemOfNeighbours`. */
 function systemFor(ctx: ImportRuleContext, p: ImportProduct, domain: RunDomain): MepSystem | string {
-  const groupId = p.groupIds.find((id) => ctx.group(id) !== null);
-  const group = groupId ? ctx.group(groupId) : null;
-  if (!group || !groupId) return "the file doesn't put it in a system";
+  const held = groupOf(ctx, p);
+  if (!held) return systemOfNeighbours(ctx, p, domain);
+  const { id: groupId, group } = held;
   return ctx.shared<MepSystem>(`system:${groupId}`, () => {
     const best = systemRowOf(group, connectorDomainOf(domain));
     if (!best) return `no registered system kind matches its system "${group.name ?? groupId}"`;
+    if (group.madeFrom) ctx.note(`System "${(group.name?.trim() || "Imported system").slice(0, 120)}": the file has no system object for it, so it was made from ${group.madeFrom}`);
     const stated = statedSystemClass(group);
     const slopes = domain === "pipe" && best.id === group.stated?.systemKind && isGravity(best.id)
       ? pipeDesignSchema.shape.slopes.safeParse(group.stated.pipeSlopeBands)

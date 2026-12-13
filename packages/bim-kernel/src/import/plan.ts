@@ -580,7 +580,8 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
   // Groups a class takes that no record came from: one note per class and reason, ahead of the per-product notes, so what the file grouped isn't lost silently.
   const leftGroups = new Map<string, { label: string; why: string; names: string[] }>();
   for (const group of source.groups) {
-    if (sourced.has(group.sourceId)) continue;
+    // A group the reader made up (the file has no object for it) is nothing the file had to lose.
+    if (sourced.has(group.sourceId) || group.madeFrom) continue;
     const cls = map.candidates(group)[0];
     if (!cls) continue;
     // Why its rule didn't bring it in; none when no rule converts groups of its class.
