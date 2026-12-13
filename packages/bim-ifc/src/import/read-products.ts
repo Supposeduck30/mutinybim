@@ -14,7 +14,7 @@ import { specificEntityOf } from "./legacy-entities";
 import { GeometryReader, apply, boundsIn, boundsOf, compose, hostFrame, type Frame } from "./geometry";
 import { boxEvidence } from "./box-evidence";
 import { hasGlazedLeaf, stylesByItem } from "./glazed-leaf";
-import { revitSystemGroup, revitSystemKey, revitSystemOf } from "./revit-mep";
+import { revitPipeMaterialOf, revitSystemGroup, revitSystemKey, revitSystemOf } from "./revit-mep";
 
 /**
  * Read a linked IFC model into the importer's neutral products (round 9
@@ -1163,11 +1163,15 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const materialId = sets[UNMAPPED_PARAMETER_SET]?.[MATERIAL_ID_KEY] ?? sets.MutinyBIM_Type?.[MATERIAL_ID_KEY];
     const lengths = readLengths([...(type ? refs(type.args[5]) : []), ...(psetsOf.get(e.id) ?? [])]);
     const statedClassId = statedClassOf(sets[ELEMENT_SET]);
-    const runSizing = nominalMm !== undefined || storedRun ? {
+    const fileMaterial = materialOf.get(e.id) ?? (type ? (materialOf.get(type.id) ?? null) : null);
+    // A pipe the file names no material for, whose Revit properties do (`revitPipeMaterialOf`).
+    const revitMaterial = pipe && fileMaterial === null && typeof storedRun?.material !== "string" && typeof storedRun?.materialId !== "string" ? revitPipeMaterialOf(sets) : null;
+    const runSizing = nominalMm !== undefined || storedRun || revitMaterial?.material ? {
       ...(nominalMm !== undefined ? { nominalMm } : {}),
       ...(typeof storedRun?.material === "string" ? { material: storedRun.material } : {}),
       ...(typeof storedRun?.materialId === "string" ? { materialId: storedRun.materialId } : {}),
       ...(typeof storedRun?.spec === "string" ? { spec: storedRun.spec } : {}),
+      ...(revitMaterial?.material ? { material: revitMaterial.material, materialWords: revitMaterial.words } : {}),
     } : undefined;
     // Dedicated rules can place a whole from mesh or box points alone. Use the same
     // shape reading, including mapped fallback, even when no representation is named Body.
@@ -1217,7 +1221,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
         width: widthIndex !== null ? numberOf(e.args[widthIndex], scale) : null,
         height: heightIndex !== null ? numberOf(e.args[heightIndex], scale) : null,
       },
-      material: materialOf.get(e.id) ?? (type ? (materialOf.get(type.id) ?? null) : null),
+      material: fileMaterial ?? (revitMaterial && !revitMaterial.material ? revitMaterial.words : null),
       ...(typeof materialId === "string" && materialId.trim() ? { materialId: materialId.trim() } : {}),
       ...(runSizing ? { runSizing } : {}),
       ports,

@@ -262,6 +262,12 @@ export interface ImportProduct {
     readonly material?: string;
     readonly materialId?: string;
     readonly spec?: string;
+    /**
+     * The file's own words for the material, when the reader took `material` from them (a word another tool uses for
+     * one of this model's materials) rather than from the file naming that material: for the report. Absent: the file
+     * names it.
+     */
+    readonly materialWords?: string;
   };
   readonly ports: readonly ImportPort[];
   /**

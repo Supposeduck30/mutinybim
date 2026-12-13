@@ -5,7 +5,7 @@ import type { ImportGroup, ParamValue } from "@permitzip/bim-kernel";
  * missing. Revit's IFC2X3 export often writes no system (no IfcDistributionSystem, no IfcRelAssignsToGroup) and no
  * material association for a run, but every piece carries the system it is in and the pipe's material as plain
  * properties: "System Name" and "System Classification" (an older export: "System Type") in its "Mechanical" set
- * ("PSet_Revit_Mechanical").
+ * ("PSet_Revit_Mechanical"), and "Material" there or in its type's ("PSet_Revit_Type_Mechanical").
  */
 
 type Sets = Readonly<Record<string, Readonly<Record<string, ParamValue>>>>;
@@ -49,4 +49,35 @@ export function revitSystemKey(system: { readonly name: string; readonly classif
 /** A group for a system the file has no object for, made from what its members' Revit properties name. */
 export function revitSystemGroup(system: { readonly name: string; readonly classification: string }, memberIds: readonly string[]): ImportGroup {
   return { sourceId: revitSystemKey(system), entity: "IfcDistributionSystem", name: system.name, predefinedType: null, objectType: system.classification, memberIds, madeFrom: REVIT_SYSTEM_WORDS };
+}
+
+/**
+ * Revit's material words for a pipe, as the material id the pipe catalogs use. Revit's pipe types say "Plastic",
+ * "Carbon Steel" or "Copper"; "Plastic" is taken as PVC (the plastic Revit's own pipe types are, schedule 40), and
+ * the importer says so. A word not listed here is left for the importer to match by name, or to say it doesn't.
+ */
+const PIPE_MATERIALS: Readonly<Record<string, string>> = {
+  plastic: "pvc",
+  pvc: "pvc",
+  cpvc: "cpvc",
+  abs: "abs",
+  pex: "pex",
+  copper: "copper",
+  "carbon steel": "steel",
+  steel: "steel",
+  "black steel": "black_steel",
+  galvanized: "galvanized",
+  "galvanized steel": "galvanized",
+  "cast iron": "cast_iron",
+};
+
+/**
+ * A pipe's material as its Revit properties name it: the file's own words, and the catalog's id for them when they
+ * are among Revit's words above (null: match them by name). Null when they name none.
+ */
+export function revitPipeMaterialOf(sets: Sets): { readonly material: string | null; readonly words: string } | null {
+  const words = text(sets, "Material");
+  if (!words || /^(?:material|n\/a|<by category>)$/i.test(words)) return null;
+  const key = words.toLowerCase().replace(/\s+/g, " ");
+  return { material: PIPE_MATERIALS[key] ?? null, words };
 }

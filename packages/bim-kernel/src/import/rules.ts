@@ -32,6 +32,7 @@ import { areaHolesProblem } from "../placement/area-holes";
 import { elementClass } from "../categories/element";
 import { KERNEL_LINK_IMPORT_RULES } from "./links";
 import { importedPipeSize } from "./pipe-size";
+import { pipeMaterialRow } from "../routing/pipe/material-rows";
 import { instanceParameters, instanceValues, libraryParameters, readParameters, valuesLeftNote } from "./values";
 import { matchesPartBox } from "./box-evidence";
 import { LINKED_HOST, NO_HOST_IN_FILE } from "./host-from-shape";
@@ -809,6 +810,9 @@ const runSegment: ImportRuleDef = {
     if (!sizeFitsDomain(size, domain)) return fail("its size needs the add-on that owns these runs' sizes (nominal size and material) to come in");
     const system = systemFor(ctx, p, domain);
     if (typeof system === "string") return fail(system);
+    // A material read from another tool's word for it: the report says which one it came in as.
+    const words = p.runSizing?.materialWords;
+    if (words && size.shape === "pipe") ctx.note(`Pipes the file says are "${words}" came in as ${pipeMaterialRow(size.materialId ?? size.material)?.label ?? size.material}; check their material`);
     const z = level.elevationMm;
     // Keep the slope of a short run near its required pitch; rounding both ends to tenths can change it.
     const coordinate = size.shape === "pipe" ? unitPart : round;
