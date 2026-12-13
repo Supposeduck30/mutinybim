@@ -37,7 +37,7 @@ import { pipeMaterialRow } from "../routing/pipe/material-rows";
 import { instanceParameters, instanceValues, libraryParameters, readParameters, valuesLeftNote } from "./values";
 import { matchesPartBox } from "./box-evidence";
 import { LINKED_HOST, NO_HOST_IN_FILE } from "./host-from-shape";
-import { holedPrism, type HoledPrism, lyingSweep, outlineArea, outlineCentre, rectangleAxis, roundPlan, shortPiece, straightPieceAxis, straightSweep, verticalPrism, pieceRun, type PieceRun, layerStack } from "./shape";
+import { holedPrism, type HoledPrism, lyingSweep, outlineArea, outlineCentre, rectangleAxis, roundPlan, runSweep, shortPiece, straightPieceAxis, straightSweep, verticalPrism, pieceRun, type PieceRun, layerStack } from "./shape";
 import { unevenLayers } from "./uneven-layers";
 import { cutTop, withoutTopCuts } from "./wall-top";
 import { OUTLINE_WITH_HOLES, TOP_CUTS, UNCLASSED_OPTION, type ImportGroup, type ImportJoin, type ImportPoint, type ImportPort, type ImportProduct, type ImportRuleResult } from "./types";
@@ -802,8 +802,9 @@ const runSegment: ImportRuleDef = {
     const pipeEntity = p.entity === "IfcPipeSegment" || p.generalEntities?.includes("IfcPipeSegment");
     const domain = ctx.fields.domain ?? (pipeEntity ? "pipe" : undefined);
     if (!isRunDomain(domain)) return fail(`${ctx.cls.label} doesn't say what kind of run it is`);
-    const sweep = straightSweep(p.geometry);
+    const sweep = runSweep(p.geometry, p.runLength);
     if (!sweep) return fail(p.geometry.unread ? `its shape is ${p.geometry.unread}` : "it isn't one straight piece with a constant section");
+    if (typeof sweep === "string") return fail(sweep);
     const size: RunSize | string = sweep.section.shape === "round"
       ? domain === "pipe" ? importedPipeSize(p, sweep.section.diameter) : { shape: "round", diameter: round(sweep.section.diameter) }
       : { shape: "rect", width: round(sweep.section.width), height: round(sweep.section.height) };

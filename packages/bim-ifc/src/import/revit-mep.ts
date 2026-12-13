@@ -81,3 +81,22 @@ export function revitPipeMaterialOf(sets: Sets): { readonly material: string | n
   const key = words.toLowerCase().replace(/\s+/g, " ");
   return { material: PIPE_MATERIALS[key] ?? null, words };
 }
+
+/** Where a straight run piece's length is stated: the standard base quantities, then Revit's own dimensions. */
+const RUN_LENGTH_SETS = [/^Qto_(?:Pipe|Duct)SegmentBaseQuantities$/, /^(?:PSet_Revit_)?Dimensions$/i];
+
+/**
+ * The length the file states for a straight run piece, mm, from its lengths whose unit the reader settled (metres,
+ * by set and property): a standard base quantity's "Length", else Revit's "Length" in its "Dimensions" set. Absent:
+ * neither says.
+ */
+export function statedRunLengthMm(lengths: Readonly<Record<string, Readonly<Record<string, number>>>> | undefined): number | undefined {
+  if (!lengths) return undefined;
+  for (const set of RUN_LENGTH_SETS) {
+    for (const [name, values] of Object.entries(lengths)) {
+      const m = set.test(name) ? values.Length : undefined;
+      if (typeof m === "number" && Number.isFinite(m) && m > 0) return Number((m * 1000).toPrecision(12));
+    }
+  }
+  return undefined;
+}

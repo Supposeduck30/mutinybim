@@ -14,7 +14,7 @@ import { specificEntityOf } from "./legacy-entities";
 import { GeometryReader, apply, boundsIn, boundsOf, compose, hostFrame, type Frame } from "./geometry";
 import { boxEvidence } from "./box-evidence";
 import { hasGlazedLeaf, stylesByItem } from "./glazed-leaf";
-import { revitPipeMaterialOf, revitSystemGroup, revitSystemKey, revitSystemOf } from "./revit-mep";
+import { revitPipeMaterialOf, revitSystemGroup, revitSystemKey, revitSystemOf, statedRunLengthMm } from "./revit-mep";
 
 /**
  * Read a linked IFC model into the importer's neutral products (round 9
@@ -1163,6 +1163,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const materialId = sets[UNMAPPED_PARAMETER_SET]?.[MATERIAL_ID_KEY] ?? sets.MutinyBIM_Type?.[MATERIAL_ID_KEY];
     const lengths = readLengths([...(type ? refs(type.args[5]) : []), ...(psetsOf.get(e.id) ?? [])]);
     const statedClassId = statedClassOf(sets[ELEMENT_SET]);
+    // A straight piece's stated length: it says which way a piece drawn as a box runs.
+    const runLength = pipe || entity === "IfcDuctSegment" || general.includes("IfcDuctSegment") || general.includes("IfcFlowSegment") ? statedRunLengthMm(lengths) : undefined;
     const fileMaterial = materialOf.get(e.id) ?? (type ? (materialOf.get(type.id) ?? null) : null);
     // A pipe the file names no material for, whose Revit properties do (`revitPipeMaterialOf`).
     const revitMaterial = pipe && fileMaterial === null && typeof storedRun?.material !== "string" && typeof storedRun?.materialId !== "string" ? revitPipeMaterialOf(sets) : null;
@@ -1224,6 +1226,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       material: fileMaterial ?? (revitMaterial && !revitMaterial.material ? revitMaterial.words : null),
       ...(typeof materialId === "string" && materialId.trim() ? { materialId: materialId.trim() } : {}),
       ...(runSizing ? { runSizing } : {}),
+      ...(runLength !== undefined ? { runLength } : {}),
       ports,
       ...(parts.length > 0 ? { parts } : {}),
     });

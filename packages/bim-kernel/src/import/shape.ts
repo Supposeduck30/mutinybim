@@ -97,6 +97,29 @@ export function straightSweep(geometry: ImportGeometry): StraightSweep | null {
   return { ...sweep(centroid3(corners)), section: { shape: "rect", width, height }, upright };
 }
 
+/** How near a stated length must be to a body's to be its length, mm. */
+const STATED_LENGTH_MM = 1;
+
+/**
+ * A straight run piece's line and section (`straightSweep`), or why it can't be told. A rectangle pushed straight up
+ * whose plan side is longer than the push is either a short upright piece wider than it is long, or a level piece
+ * drawn as its footprint pushed up by its depth (Revit writes a level rectangular run so): the length the file
+ * states for the piece says which, the push or the footprint's long side (then it is read lying, `lyingSweep`). With
+ * no stated length it is read as drawn, standing up (as other tools, and this one's own export, write a short riser);
+ * a stated length that is neither, a reason. Null: not one straight piece.
+ */
+export function runSweep(geometry: ImportGeometry, statedLengthMm: number | undefined): StraightSweep | string | null {
+  const sweep = straightSweep(geometry);
+  if (!sweep || sweep.section.shape !== "rect") return sweep;
+  const push = Math.hypot(sweep.end.x - sweep.start.x, sweep.end.y - sweep.start.y, sweep.end.z - sweep.start.z);
+  const upright = Math.abs(sweep.end.z - sweep.start.z) > 0.99996 * push;
+  if (!upright || Math.max(sweep.section.width, sweep.section.height) <= push + STATED_LENGTH_MM) return sweep;
+  if (statedLengthMm === undefined || Math.abs(statedLengthMm - push) <= STATED_LENGTH_MM) return sweep;
+  const lying = lyingSweep(geometry);
+  if (lying && Math.abs(statedLengthMm - Math.hypot(lying.end.x - lying.start.x, lying.end.y - lying.start.y)) <= STATED_LENGTH_MM) return lying;
+  return "it is drawn as a box that could stand up or lie along its long side, and the length the file states is neither";
+}
+
 /**
  * A beam drawn as its plan footprint pushed straight up (ArchiCAD writes a flat steel strip this way), read lying
  * down: its line runs along the footprint's long side, through its middle, and its section is the short side across

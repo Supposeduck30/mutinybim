@@ -269,6 +269,11 @@ export interface ImportProduct {
      */
     readonly materialWords?: string;
   };
+  /**
+   * The length the file states for a straight run piece, mm, apart from its shape (a base quantity, or another
+   * tool's own length property): it settles which way a piece drawn as a box runs. Absent: the file doesn't say.
+   */
+  readonly runLength?: number;
   readonly ports: readonly ImportPort[];
   /**
    * The products the file makes it of (`IfcRelAggregates`), by `sourceId`, in the file's order: a roof's slabs.
