@@ -12,6 +12,7 @@ import type { BimElement, ElementId, Level, ModelState, ParamValue, Vec2 } from 
 import { IFC_IMPORT_RULE_POINT, type ImportGroupContext, type ImportRuleContext, type ImportRuleDef, type ImportWrittenValue } from "./rule-point";
 import { reverseClassMap } from "./reverse-map";
 import { joinRuns, partConnectorAt } from "./joins";
+import { meetAtFittings } from "./fitting-meets";
 import { closeLinks } from "./links";
 import { hostFinder } from "./host-from-shape";
 import { importElementId, importedAngledWalls, importedPartPortId, importedUnclassedBoxes, importedUnnamedValues } from "./rules";
@@ -128,10 +129,17 @@ export function planIfcImport(source: ImportSource, opts: PlanImportOptions): If
   return withModelStatePacks(opts.model, () => planInScope(source, opts));
 }
 
-function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPlan {
+function planInScope(file: ImportSource, opts: PlanImportOptions): IfcImportPlan {
   const registry = opts.registry ?? activeClassRegistry();
   const rules = opts.rules ?? activePackSet().items(IFC_IMPORT_RULE_POINT);
   const map = reverseClassMap(registry, rules);
+  // Fittings the file draws with length, read as a fitting here is: at the point their runs meet (`fitting-meets.ts`).
+  const kindsOf = (p: ImportProduct): readonly string[] => {
+    const answer = map.choose(p);
+    return answer.ok ? (answer.choice.rule.forKinds ?? []) : [];
+  };
+  const met = meetAtFittings(file.products, (p) => kindsOf(p).includes("run_fitting"), (p) => kindsOf(p).includes("run_segment"));
+  const source: ImportSource = met.products === file.products ? file : { ...file, products: met.products };
   const records: BimElement[] = [];
   const byId = new Map<string, BimElement>();
   const converted = new Map<string, ElementId>();
@@ -142,6 +150,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     if (linkedRows && linkedRows.length < IMPORT_OBJECT_EVIDENCE_PER_OUTCOME) recordImportObjectEvidence(linkedRows, product, { outcome: "linked", reason });
   };
   const notes = new Set<string>();
+  if (met.read > 0) notes.add(`${met.read === 1 ? "1 fitting the file draws with length was" : `${met.read} fittings the file draws with length were`} read at the point where the runs ${met.read === 1 ? "it joins" : "they join"} meet, and those runs drawn on to that point`);
   const shared = new Map<string, BimElement | string>();
   const exists = (id: ElementId) => byId.has(id) || opts.model.elements[id] !== undefined;
   /** Source ids a planned record says it came from (a product's, a group's). */

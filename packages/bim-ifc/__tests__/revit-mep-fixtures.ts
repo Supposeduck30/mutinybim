@@ -32,10 +32,10 @@ const unit = (v: P3): P3 => {
 /** Any direction square to `v`. */
 const across = (v: P3): P3 => (Math.abs(v[2]) > 0.9 ? [1, 0, 0] : unit([-v[1], v[0], 0]));
 
-/** A port at `at` (world, as the storey is at 0) facing `facing`, on product `owner`. */
-function port(t: IfcText, owner: number, name: string, at: P3, facing: P3): number {
-  const placement = t.place(t.storeyPlacements.get("Level 1") ?? null, t.axis3(at, facing, across(facing)));
-  const id = t.add("IFCDISTRIBUTIONPORT", `${t.guid()},$,'${name}',$,$,#${placement},$,.SOURCEANDSINK.`);
+/** A port at `at` (world, as the storey is at 0) facing `facing`, on product `owner`; with no `at`, a port with no place (Revit's IFC2X3 export writes them so). */
+export function port(t: IfcText, owner: number, name: string, at: P3 | null, facing: P3 = [1, 0, 0]): number {
+  const placement = at ? `#${t.place(t.storeyPlacements.get("Level 1") ?? null, t.axis3(at, facing, across(facing)))}` : "$";
+  const id = t.add("IFCDISTRIBUTIONPORT", `${t.guid()},$,'${name}',$,$,${placement},$,.SOURCEANDSINK.`);
   t.add("IFCRELCONNECTSPORTTOELEMENT", `${t.guid()},$,$,$,#${id},#${owner}`);
   return id;
 }
