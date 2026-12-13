@@ -882,6 +882,9 @@ export class GeometryReader {
    */
   runPrism(shellRefs: readonly StepToken[], frame: Frame): ImportExtrusion | string {
     const pts: ImportPoint[] = [];
+    // Corners at most, over all its faces (each read one by one, never spread into a call: a face of 200,000 corners
+    // would overflow the stack).
+    const RUN_PRISM_MAX_CORNERS = 4 * RUN_PRISM_MAX_FACES;
     let d: ImportPoint | null = null;
     let longest = 0;
     let faces = 0;
@@ -897,6 +900,7 @@ export class GeometryReader {
           const loop = this.entity(this.entity(bound)?.args[0]);
           const refs = loop?.type === "IFCPOLYLOOP" && loop.args[0]?.kind === "list" ? loop.args[0].items : [];
           if (refs.length < 3) return "a face that couldn't be read";
+          if (pts.length + refs.length > RUN_PRISM_MAX_CORNERS) return "too many corners";
           const loopPts: ImportPoint[] = [];
           for (const r of refs) {
             const q = this.point(r);
@@ -909,7 +913,7 @@ export class GeometryReader {
             const l = Math.hypot(v.x, v.y, v.z);
             if (l > longest) [longest, d] = [l, mul(v, 1 / l)];
           });
-          pts.push(...loopPts);
+          for (const q of loopPts) pts.push(q);
         }
       }
     }
@@ -926,8 +930,7 @@ export class GeometryReader {
     let hi = 0;
     for (let pass = 0; pass < 3; pass++) {
       const ts = corners.map((p) => dot(p, dir));
-      lo = Math.min(...ts);
-      hi = Math.max(...ts);
+      [lo, hi] = spanOf(ts);
       if (!(hi - lo > 1)) return "flat";
       const half = (lo + hi) / 2;
       ends = [corners.filter((_, i) => (ts[i] as number) < half), corners.filter((_, i) => (ts[i] as number) >= half)];
@@ -936,8 +939,7 @@ export class GeometryReader {
       dir = next;
     }
     const ts = corners.map((p) => dot(p, dir));
-    lo = Math.min(...ts);
-    hi = Math.max(...ts);
+    [lo, hi] = spanOf(ts);
     if (ts.some((t) => Math.abs(t - lo) > MESH_PRISM_MM && Math.abs(t - hi) > MESH_PRISM_MM)) return "corners between its ends";
     ends = [corners.filter((_, i) => Math.abs((ts[i] as number) - lo) <= MESH_PRISM_MM), corners.filter((_, i) => Math.abs((ts[i] as number) - hi) <= MESH_PRISM_MM)];
     // A tube has no way of its own: it starts at its west end (its south end running north-south, its bottom upright).
@@ -1182,8 +1184,18 @@ export function roundSection(prism: ImportExtrusion): ImportExtrusion {
   const pts = prism.base;
   if (prism.circle || prism.holes || pts.length < ROUND_SECTION_CORNERS) return prism;
   const centre = mul(pts.reduce((sum, p) => add(sum, p), { x: 0, y: 0, z: 0 }), 1 / pts.length);
-  const reach = pts.map((p) => Math.hypot(p.x - centre.x, p.y - centre.y, p.z - centre.z));
-  const radius = Math.max(...reach);
-  if (radius - Math.min(...reach) > ROUND_SECTION_MM) return prism;
+  const [least, radius] = spanOf(pts.map((p) => Math.hypot(p.x - centre.x, p.y - centre.y, p.z - centre.z)));
+  if (radius - least > ROUND_SECTION_MM) return prism;
   return { ...prism, circle: { centre, radius } };
+}
+
+/** The least and the most of some numbers, by a loop (a spread into Math.min overflows the stack on a long list). */
+function spanOf(values: readonly number[]): [number, number] {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const v of values) {
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  return [lo, hi];
 }

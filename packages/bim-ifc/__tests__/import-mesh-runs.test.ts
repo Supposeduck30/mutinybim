@@ -125,4 +125,17 @@ describe("a pipe or duct piece drawn as a tube of flat faces", () => {
     expect(segments(plan)).toEqual([]);
     expect(linkedReasons(plan)).toEqual(["its shape is a mesh", "its shape is a mesh", "its shape is a mesh"]);
   });
+
+  it("a piece drawn as one face of 200,000 corners stays linked as a mesh, and the rest of the file still comes in", () => {
+    const f = IfcText.start();
+    f.storey("Level 1", 0);
+    const n = 200_000;
+    const huge = brep(f, [Array.from({ length: n }, (_, i): P3 => [Math.cos((2 * Math.PI * i) / n) * 30, Math.sin((2 * Math.PI * i) / n) * 30, 0])]);
+    const d1 = ductOf(f, "Huge face", huge, "Brep");
+    const d2 = ductOf(f, "Round", surfaceModel(f, tube(ringX(150), [1000, 2000, 2800], [4000, 0, 0], true)), "SurfaceModel");
+    f.assign(f.system("Supply Air 1", "AIRCONDITIONING"), [d1, d2]);
+    const plan = importIfc(f.text(), opts);
+    expect(segments(plan)).toHaveLength(1);
+    expect(linkedReasons(plan)).toHaveLength(1);
+  });
 });
