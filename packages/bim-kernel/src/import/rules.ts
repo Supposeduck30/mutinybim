@@ -20,6 +20,7 @@ import { jointIssue, pipeParams } from "../routing/pipe/families";
 import { isGravity, pipeDesignSchema } from "../routing/pipe/design";
 import { accessoryIssue, hostedPipeIssues } from "../routing/pipe/run-checks";
 import { pipeTurnAngles } from "../routing/pipe/turn-angles";
+import { drawnWidth } from "../routing/pipe/geometry";
 import { PIPE_TURN_TOLERANCE_DEG, type RunIssue } from "../routing/validate";
 import { activeServiceRegistry } from "../services/registry";
 import { BUILTIN_CONNECTOR_IDS } from "../services/builtin";
@@ -812,6 +813,10 @@ const runSegment: ImportRuleDef = {
     if (typeof system === "string") return fail(system);
     // A material read from another tool's word for it: the report says which one it came in as.
     const words = p.runSizing?.materialWords;
+    // A body drawn at its nominal size rather than its outside diameter (`importedPipeSize`): the report says so.
+    if (size.shape === "pipe" && p.runSizing?.nominalMm === undefined && sweep.section.shape === "round" && Math.abs(sweep.section.diameter - size.nominalMm) < 0.1 && Math.abs(drawnWidth(size) - size.nominalMm) >= 1) {
+      ctx.note("Pipes drawn at their nominal size, not their outside diameter, came in at that nominal size");
+    }
     if (words && size.shape === "pipe") ctx.note(`Pipes the file says are "${words}" came in as ${pipeMaterialRow(size.materialId ?? size.material)?.label ?? size.material}; check their material`);
     const z = level.elevationMm;
     // Keep the slope of a short run near its required pitch; rounding both ends to tenths can change it.
