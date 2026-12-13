@@ -86,10 +86,13 @@ const area2 = (loop: readonly { x: number; y: number }[]): number => loop.reduce
 }, 0);
 
 /**
- * A closed shell that is an upright prism but for its top, as the prism up to its highest corner and the cuts its top
- * faces make: every face flat at its bottom, upright, or a top face above the bottom; the bottom faces making one
- * outline with no holes, and the top faces, seen from above, covering it once (their areas add up to its area, so no
- * face overhangs another: each point of the footprint has one top face over it). Null for anything else.
+ * A closed shell that is an upright prism but for its top and its foot, as the prism from its lowest corner to
+ * its highest and the cuts its top and bottom faces make: every face upright or lying (each a plane), and each point
+ * of the footprint under exactly one lying face's middle and over one (so each lying face is a bottom face or a top
+ * face, told by which of the two it is at its own middle); the bottom faces making one outline with no holes, and the
+ * top faces and the bottom faces, seen from above, each covering it once (their areas add up to its area, so no face
+ * overhangs another). A bottom face above the lowest corner is a cut from below (`footCuts`: a wall's foot stepped
+ * up over part of its length). Null for anything else.
  */
 export function cappedPrism(geo: GeometryReader, shellRef: StepToken | undefined, frame: Frame, maxFaces: number): ImportExtrusion | null {
   const shell = geo.entity(shellRef);
@@ -108,8 +111,7 @@ export function cappedPrism(geo: GeometryReader, shellRef: StepToken | undefined
   const zMin = Math.min(...faces.flat().map((p) => p.z));
   const zMax = Math.max(...faces.flat().map((p) => p.z));
   if (!(zMax - zMin > 1)) return null;
-  const bottoms: ImportPoint[][] = [];
-  const tops: { pts: ImportPoint[]; n: ImportPoint }[] = [];
+  const lying: { pts: ImportPoint[]; n: ImportPoint }[] = [];
   for (const pts of faces) {
     // Newell's normal: the way the face's loop turns.
     const sum = pts.reduce((s, p, i) => {
@@ -120,22 +122,48 @@ export function cappedPrism(geo: GeometryReader, shellRef: StepToken | undefined
     // Which way a face's loop runs isn't trusted: a face is told by where it is, and its normal taken upward.
     const turned = unit(sum);
     if (Math.abs(turned.z) <= UPRIGHT) continue;
-    if (pts.every((p) => Math.abs(p.z - zMin) <= FLAT_MM)) {
-      bottoms.push(pts);
-      continue;
-    }
     const n = turned.z > 0 ? turned : { x: -turned.x, y: -turned.y, z: -turned.z };
     // Every corner on the face's plane.
     if (pts.some((p) => Math.abs(dot(n, { x: p.x - (pts[0] as ImportPoint).x, y: p.y - (pts[0] as ImportPoint).y, z: p.z - (pts[0] as ImportPoint).z })) > FLAT_MM)) return null;
-    tops.push({ pts, n });
+    lying.push({ pts, n });
+  }
+  // A lying face is a bottom face or a top face by what is over and under its middle: one other lying face, above it
+  // or below it. A face flat at the lowest corner is a bottom face whatever lies over it.
+  const bottoms: ImportPoint[][] = [];
+  const raised: { pts: ImportPoint[]; n: ImportPoint }[] = [];
+  const tops: { pts: ImportPoint[]; n: ImportPoint }[] = [];
+  for (const face of lying) {
+    // A face no wider seen from above than corners are apart on one plane (a sliver writers leave where two edges
+    // meet) covers nothing: neither.
+    const xs = face.pts.map((p) => p.x);
+    const ys = face.pts.map((p) => p.y);
+    const extent = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    if (Math.abs(area2(face.pts)) / 2 <= FLAT_MM * extent) continue;
+    if (face.pts.every((p) => Math.abs(p.z - zMin) <= FLAT_MM)) {
+      bottoms.push(face.pts);
+      continue;
+    }
+    const mid = middleOf(face.pts, lying.map((f) => f.pts));
+    if (!mid) return null;
+    const over = lying.filter((f) => f !== face && insidePlan(mid, f.pts));
+    if (over.length !== 1) return null;
+    const other = over[0] as (typeof lying)[number];
+    const [here, there] = [heightOn(face, mid), heightOn(other, mid)];
+    if (Math.abs(here - there) <= FLAT_MM) return null;
+    if (here > there) tops.push(face);
+    else {
+      bottoms.push(face.pts);
+      raised.push(face);
+    }
   }
   if (bottoms.length === 0 || tops.length === 0) return null;
   // The bottom faces' edges, those two of them share taken out: what is left goes once round the outline.
   const key = (p: ImportPoint): string => `${Math.round(p.x / FLAT_MM)},${Math.round(p.y / FLAT_MM)}`;
   const edges = new Map<string, [ImportPoint, ImportPoint]>();
   for (const face of bottoms) {
-    // Each face clockwise seen from above (looking down), so an edge two faces share runs opposite ways in them.
-    const loop = area2(face) > 0 ? [...face].reverse() : face;
+    // Each face clockwise seen from above (looking down), so an edge two faces share runs opposite ways in them; a
+    // corner on a straight edge left out, so an edge one face splits where another meets it is still one edge.
+    const loop = straightened(area2(face) > 0 ? [...face].reverse() : face);
     for (const [i, p] of loop.entries()) {
       const q = loop[(i + 1) % loop.length] as ImportPoint;
       if (key(p) === key(q)) continue;
@@ -161,8 +189,83 @@ export function cappedPrism(geo: GeometryReader, shellRef: StepToken | undefined
   const footprint = Math.abs(area2(outline));
   const covered = tops.reduce((sum, t) => sum + Math.abs(area2(t.pts)), 0);
   if (Math.abs(covered - footprint) > AREA_SHARE * footprint) return null;
+  const under = bottoms.reduce((sum, pts) => sum + Math.abs(area2(pts)), 0);
+  if (Math.abs(under - footprint) > AREA_SHARE * footprint) return null;
   // The footprint anticlockwise seen from above.
   const base = area2(outline) < 0 ? [...outline].reverse() : outline;
   const topCuts: ImportTopCut[] = tops.map(({ pts, n }) => ({ point: pts[0] as ImportPoint, normal: n, within: pts.map((p) => ({ x: p.x, y: p.y })) }));
-  return { base, along: { x: 0, y: 0, z: zMax - zMin }, topCuts };
+  // A bottom face above the lowest corner cuts away what is under it: its normal pointing down, into that part.
+  const footCuts: ImportTopCut[] = raised.map(({ pts, n }) => ({ point: pts[0] as ImportPoint, normal: { x: -n.x, y: -n.y, z: -n.z }, within: pts.map((p) => ({ x: p.x, y: p.y })) }));
+  return { base, along: { x: 0, y: 0, z: zMax - zMin }, topCuts, ...(footCuts.length > 0 ? { footCuts } : {}) };
+}
+
+/** A loop seen from above without the corners that lie on the straight line between their neighbours. */
+function straightened(loop: readonly ImportPoint[]): ImportPoint[] {
+  const out = [...loop];
+  for (let i = 0; out.length > 3 && i < out.length; ) {
+    const a = out[(i + out.length - 1) % out.length] as ImportPoint;
+    const p = out[i] as ImportPoint;
+    const b = out[(i + 1) % out.length] as ImportPoint;
+    const l = Math.hypot(b.x - a.x, b.y - a.y);
+    const off = l > 1e-9 ? Math.abs((p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x)) / l : Math.hypot(p.x - a.x, p.y - a.y);
+    const between = (p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y) >= 0 && (p.x - b.x) * (a.x - b.x) + (p.y - b.y) * (a.y - b.y) >= 0;
+    if (off <= FLAT_MM && between) out.splice(i, 1);
+    else i += 1;
+  }
+  return out;
+}
+
+/** A lying face's height over a plan point: its plane's. */
+function heightOn(face: { readonly pts: readonly ImportPoint[]; readonly n: ImportPoint }, p: { x: number; y: number }): number {
+  const o = face.pts[0] as ImportPoint;
+  return o.z - (face.n.x * (p.x - o.x) + face.n.y * (p.y - o.y)) / face.n.z;
+}
+
+/** Whether a plan point is inside a face seen from above. */
+function insidePlan(p: { x: number; y: number }, pts: readonly ImportPoint[]): boolean {
+  let odd = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[i] as ImportPoint;
+    const b = pts[j] as ImportPoint;
+    if (a.y > p.y !== b.y > p.y && p.x < a.x + ((p.y - a.y) * (b.x - a.x)) / (b.y - a.y)) odd = !odd;
+  }
+  return odd;
+}
+
+/** A plan point this near an edge isn't taken as a face's middle, mm. */
+const OFF_EDGE_MM = 0.1;
+
+/**
+ * A plan point well inside a face seen from above and off every lying face's edges (so which faces it is under or
+ * over isn't a matter of rounding): across the face along lines at odd fractions of its depth, the middle of the
+ * widest stretch inside it. Null when no such point is found.
+ */
+function middleOf(pts: readonly ImportPoint[], faces: readonly (readonly ImportPoint[])[]): { x: number; y: number } | null {
+  const ys = pts.map((p) => p.y);
+  const [y0, y1] = [Math.min(...ys), Math.max(...ys)];
+  const nearEdge = (p: { x: number; y: number }): boolean => faces.some((f) => f.some((a, i) => {
+    const b = f[(i + 1) % f.length] as ImportPoint;
+    const l = Math.hypot(b.x - a.x, b.y - a.y);
+    if (l < 1e-9) return Math.hypot(p.x - a.x, p.y - a.y) <= OFF_EDGE_MM;
+    const t = Math.max(0, Math.min(l, ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / l));
+    return Math.hypot(a.x + ((b.x - a.x) * t) / l - p.x, a.y + ((b.y - a.y) * t) / l - p.y) <= OFF_EDGE_MM;
+  }));
+  for (const k of [0.4871, 0.3119, 0.6733, 0.1291, 0.8713]) {
+    const y = y0 + (y1 - y0) * k;
+    const xs: number[] = [];
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const a = pts[i] as ImportPoint;
+      const b = pts[j] as ImportPoint;
+      if (a.y > y !== b.y > y) xs.push(a.x + ((y - a.y) * (b.x - a.x)) / (b.y - a.y));
+    }
+    xs.sort((a, b) => a - b);
+    let best: { x: number; y: number } | null = null;
+    let widest = 0;
+    for (let i = 0; i + 1 < xs.length; i += 2) {
+      const w = (xs[i + 1] as number) - (xs[i] as number);
+      if (w > widest) [widest, best] = [w, { x: (xs[i] as number) + w * 0.4613, y }];
+    }
+    if (best && !nearEdge(best)) return best;
+  }
+  return null;
 }

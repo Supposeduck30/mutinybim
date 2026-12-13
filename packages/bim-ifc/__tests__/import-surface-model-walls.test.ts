@@ -6,8 +6,12 @@
  * length (sloped, stepped, arched in straight pieces) converts with that top kept as its body profile. A face set
  * that isn't closed says nothing honest about a solid, so it stays linked as a mesh. Synthetic STEP only.
  *
- * Fails on main: a surface-model wall was only read when it was a plain prism; one with its top cut stayed linked as
- * "its shape is a mesh".
+ * A wall whose foot steps up over part of its length (over a lower roof: the Clinic's panels and partitions) converts
+ * with its foot kept in the body profile too, from a surface model or a brep alike; a foot stepped under part of its
+ * thickness, or stepped up over a door in it (the door's opening cut out of the body), stays linked and says why.
+ *
+ * Fails on main: a surface-model wall was only read when it was a plain prism, and a brep wall only when its bottom
+ * was flat; such walls stayed linked as "its shape is a mesh".
  */
 import type { Wall } from "@permitzip/bim-kernel";
 import { importIfc } from "../src";
@@ -94,3 +98,76 @@ describe("a wall written as a closed surface model, its top cut", () => {
     expect(classOf(plan, "arch.wall")).toMatchObject({ converted: 0, linked: [{ reason: "its shape is a mesh", count: 1 }] });
   });
 });
+
+describe("a wall whose top bends in short stretches", () => {
+  it("keeps a bend followed closely by another station", () => {
+    const f = IfcText.start();
+    f.storey("Level 1", 0);
+    // The top bends at 500 and has a station 3 mm on: neither may be straightened away (the bend is 50 mm deep).
+    surfaceWall(f, "Panel", elevationFaces([[0, 0], [1000, 0], [1000, 3050], [503, 3149.4], [500, 3150], [0, 3200]], 200));
+    const [wall] = wallsOf(importIfc(f.text(), opts));
+    expect(profile(wall)).toEqual([[0, 0, 3200], [503, 0, 3149], [1000, 0, 3050]]);
+  });
+});
+
+describe("a wall whose foot steps up over part of its length", () => {
+  it("a surface-model panel stepped up at one end, its top falling, converts with foot and top", () => {
+    const f = IfcText.start();
+    f.storey("Level 1", 0);
+    // Like the Clinic's panel 375598: its foot 1560 up over its first 300, its top falling from 3400 to 2900.
+    surfaceWall(f, "Panel", elevationFaces([[0, 1560], [300, 1560], [300, 0], [1000, 0], [1000, 2900], [500, 3200], [0, 3400]], 267));
+    const plan = importIfc(f.text(), opts);
+    expect(classOf(plan, "arch.wall")).toMatchObject({ converted: 1, linked: [] });
+    const [wall] = wallsOf(plan);
+    expect(wall).toMatchObject({ thickness: 267, height: 3280, placement: { startOffsetMm: 1560, endOffsetMm: 0 } });
+    expect(profile(wall)).toEqual([[0, 1560, 3400], [300, 1560, 3280], [300, 0, 3280], [500, 0, 3200], [1000, 0, 2900]]);
+  });
+
+  it("a brep partition with a notch at the foot of one end converts with the notch as a step in its foot", () => {
+    const f = IfcText.start();
+    f.storey("Level 1", 0);
+    const faces = elevationFaces([[0, 0], [1081, 0], [1081, 500], [1108, 500], [1108, 1968], [0, 1968]], 124);
+    f.product("Level 1", "IFCWALL", "Partition", [0, 0, 0], f.body([brep(f, faces)], "Body", "Brep"), ".STANDARD.", { axis: [1, 0, 0] });
+    const [wall] = wallsOf(importIfc(f.text(), opts));
+    expect(wall).toMatchObject({ height: 1968 });
+    expect(profile(wall)).toEqual([[0, 0, 1968], [1081, 0, 1968], [1081, 500, 1968], [1108, 500, 1968]]);
+  });
+
+  it("a foot stepped under only part of its thickness stays linked and says why", () => {
+    const f = IfcText.start();
+    f.storey("Level 1", 0);
+    // A furring wall 54 thick with a 42 x 57 rebate along its foot on one side (the Clinic's furring 396777).
+    const [y0, y1, y2] = [-27, 15, 27];
+    const [l, h, r] = [3900, 1816, 57];
+    const faces: P3[][] = [
+      [[0, y0, r], [l, y0, r], [l, y0, h], [0, y0, h]],
+      [[0, y2, 0], [0, y2, h], [l, y2, h], [l, y2, 0]],
+      [[0, y1, 0], [l, y1, 0], [l, y2, 0], [0, y2, 0]],
+      [[0, y0, h], [l, y0, h], [l, y2, h], [0, y2, h]],
+      [[0, y0, r], [0, y1, r], [l, y1, r], [l, y0, r]],
+      [[l, y1, 0], [l, y1, r], [0, y1, r], [0, y1, 0]],
+      [[0, y0, r], [0, y0, h], [0, y2, h], [0, y2, 0], [0, y1, 0], [0, y1, r]],
+      [[l, y0, r], [l, y1, r], [l, y1, 0], [l, y2, 0], [l, y2, h], [l, y0, h]],
+    ];
+    surfaceWall(f, "Furring", faces);
+    const plan = importIfc(f.text(), opts);
+    expect(wallsOf(plan)).toEqual([]);
+    expect(classOf(plan, "arch.wall")).toMatchObject({ converted: 0, linked: [{ reason: "its foot isn't the same across its thickness (sloped across it, or cut under part of it)", count: 1 }] });
+  });
+
+  it("a foot stepped up over a door in the wall stays linked, and so does the door", () => {
+    const f = IfcText.start();
+    f.storey("Level 1", 0);
+    // The door's opening cut out of the body from below: the wall's foot 2100 up over the door.
+    const id = surfaceWall(f, "Over a door", elevationFaces([[0, 0], [1000, 0], [1000, 2100], [1900, 2100], [1900, 0], [3000, 0], [3000, 3000], [0, 3000]], 150));
+    f.door("Level 1", id, [0, 0], 1450, 900, 2100, "D1");
+    const plan = importIfc(f.text(), opts);
+    expect(classOf(plan, "arch.wall")).toMatchObject({ converted: 0, linked: [{ reason: "its foot steps up where a door or window is in it (the file cuts the opening out from below)", count: 1 }] });
+  });
+});
+
+function brep(f: IfcText, faces: readonly (readonly P3[])[]): number {
+  const loop = (pts: readonly P3[]) => f.add("IFCPOLYLOOP", `(${pts.map(([x, y, z]) => `#${f.pt(x, y, z)}`).join(",")})`);
+  const ids = faces.map((pts) => f.add("IFCFACE", `(#${f.add("IFCFACEOUTERBOUND", `#${loop(pts)},.T.`)})`));
+  return f.add("IFCFACETEDBREP", `#${f.add("IFCCLOSEDSHELL", `(${ids.map((i) => `#${i}`).join(",")})`)}`);
+}

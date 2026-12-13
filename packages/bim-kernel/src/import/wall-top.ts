@@ -126,12 +126,7 @@ export function cutTop(axis: PlanAxis, bottom: number, top: number, cuts: readon
   if (end && end.atMm < length - SAME_AT_MM) stations.push({ atMm: length, z: end.z });
   if (stations.some((s) => s.z - bottom < 1)) return TOP_AT_FOOT;
   // Drop the stations a straight run passes through.
-  const kept = stations.filter((s, i) => {
-    const p = stations[i - 1];
-    const q = stations[i + 1];
-    if (!p || !q || s.atMm - p.atMm <= SAME_AT_MM || q.atMm - s.atMm <= SAME_AT_MM) return true;
-    return Math.abs(p.z + ((q.z - p.z) * (s.atMm - p.atMm)) / (q.atMm - p.atMm) - s.z) > SAME_MM / 2;
-  });
+  const kept = straightRunsJoined(stations, (s) => [s.z]);
   const highest = Math.max(...kept.map((s) => s.z));
   if (kept.every((s) => highest - s.z <= SAME_MM)) return { top: highest, stations: null };
   return { top: highest, stations: kept };
@@ -192,9 +187,11 @@ function stationAt(stations: Stations, s: number, fromAfter: boolean): number {
  * `bottom`), over a line `length` long: both heights at every station either has, stepping where either steps.
  */
 export function cutBody(length: number, bottom: number, top: number, cutT: CutTop | null, cutF: CutFoot | null): CutBody | string {
+  // Where the top meets the foot, the cut that does it: the foot's when only the foot is cut, else the top's.
+  const meets = cutF && !cutT ? FOOT_AT_TOP : TOP_AT_FOOT;
   const highest = cutT?.top ?? top;
   const lowest = cutF?.bottom ?? bottom;
-  if (highest - lowest < 1) return cutF ? FOOT_AT_TOP : TOP_AT_FOOT;
+  if (highest - lowest < 1) return meets;
   if (!cutT?.stations && !cutF?.stations) return { bottom: lowest, top: highest, stations: null };
   const tops: Stations = cutT?.stations ?? [{ atMm: 0, z: highest }];
   const feet: Stations = cutF?.stations ?? [{ atMm: 0, z: lowest }];
@@ -206,37 +203,72 @@ export function cutBody(length: number, bottom: number, top: number, cutT: CutTo
     if (s > 0) stations.push(before);
     if (s === 0 || (s < length && (Math.abs(after.base - before.base) > SAME_MM || Math.abs(after.top - before.top) > SAME_MM))) stations.push(after);
   }
-  if (stations.some((s) => s.top - s.base < 1)) return cutF ? FOOT_AT_TOP : TOP_AT_FOOT;
-  // Drop the stations a straight run passes through.
-  const kept = stations.filter((s, i) => {
-    const p = stations[i - 1];
-    const q = stations[i + 1];
-    if (!p || !q || s.atMm - p.atMm <= SAME_AT_MM || q.atMm - s.atMm <= SAME_AT_MM) return true;
-    const t = (s.atMm - p.atMm) / (q.atMm - p.atMm);
-    return Math.abs(p.base + (q.base - p.base) * t - s.base) > SAME_MM / 2 || Math.abs(p.top + (q.top - p.top) * t - s.top) > SAME_MM / 2;
-  });
-  return { bottom: lowest, top: highest, stations: kept };
+  if (stations.some((s) => s.top - s.base < 1)) return meets;
+  // Drop the stations a straight run of both passes through.
+  return { bottom: lowest, top: highest, stations: straightRunsJoined(stations, (s) => [s.base, s.top]) };
 }
 
 /**
- * A shape whose planes cut its top, as the shape without them and the cuts: each upright solid made as tall as the
- * tallest, its own top kept as one more cut over its footprint, so layers cut to a roof at different heights read
- * as one stack (their tops then have to agree across the wall, as one solid's do). Planes cutting its foot are
- * taken off as they are (`footCuts`).
+ * Stations without those a straight run passes through: a station is left out when it, and every one left out since
+ * the last one kept, lies on the straight line from that one to the next (each height of `heights` within half of
+ * `SAME_MM`). Measured from the last station kept, not the one before it, so a slow bend read as many short
+ * stretches isn't straightened away. A step (two stations at one place) is always kept.
+ */
+function straightRunsJoined<T extends { readonly atMm: number }>(stations: readonly T[], heights: (s: T) => readonly number[]): T[] {
+  const kept: T[] = [];
+  let skipped: T[] = [];
+  for (let i = 0; i < stations.length; i++) {
+    const s = stations[i] as T;
+    const p = kept[kept.length - 1];
+    const q = stations[i + 1];
+    const on = (r: T): boolean => {
+      if (!p || !q) return false;
+      const t = (r.atMm - p.atMm) / (q.atMm - p.atMm);
+      const [hp, hq, hr] = [heights(p), heights(q), heights(r)];
+      return hr.every((h, k) => Math.abs((hp[k] as number) + ((hq[k] as number) - (hp[k] as number)) * t - h) <= SAME_MM / 2);
+    };
+    if (p && q && s.atMm - p.atMm > SAME_AT_MM && q.atMm - s.atMm > SAME_AT_MM && [...skipped, s].every(on)) {
+      skipped.push(s);
+      continue;
+    }
+    kept.push(s);
+    skipped = [];
+  }
+  return kept;
+}
+
+/**
+ * A shape whose planes cut its top (and its foot), as the shape without them and the cuts: each upright solid made as
+ * tall as the tallest, its own top kept as one more cut over its footprint, so layers cut to a roof at different
+ * heights read as one stack (their tops then have to agree across the wall, as one solid's do). When any solid's
+ * foot is cut, each is taken down to the lowest likewise, its own foot kept as one more foot cut.
  */
 export function withoutTopCuts(geometry: ImportGeometry): { readonly geometry: ImportGeometry; readonly cuts: readonly ImportTopCut[]; readonly footCuts: readonly ImportTopCut[] } {
   const upright = (x: ImportExtrusion): boolean => Math.hypot(x.along.x, x.along.y) <= 1e-6 * Math.abs(x.along.z) && x.along.z > 0;
-  const tops = geometry.extrusions.map((x) => Math.max(...x.base.map((p) => p.z)) + x.along.z);
+  const lows = geometry.extrusions.map((x) => Math.max(...x.base.map((p) => p.z)));
+  const tops = geometry.extrusions.map((x, i) => (lows[i] as number) + x.along.z);
   const highest = Math.max(...tops);
+  const lowest = Math.min(...lows);
+  const fromBelow = geometry.extrusions.some((x) => (x.footCuts?.length ?? 0) > 0);
   const cuts: ImportTopCut[] = [];
   const footCuts: ImportTopCut[] = [];
   const extrusions = geometry.extrusions.map(({ topCuts, footCuts: feet, ...x }, i) => {
     cuts.push(...(topCuts ?? []));
     footCuts.push(...(feet ?? []));
+    if (geometry.extrusions.length < 2 || !upright(x)) return x;
+    const within = x.base.map((p) => ({ x: p.x, y: p.y }));
     const own = tops[i] as number;
-    if (geometry.extrusions.length < 2 || !upright(x) || highest - own <= SAME_MM / 2) return x;
-    cuts.push({ point: { x: 0, y: 0, z: own }, normal: { x: 0, y: 0, z: 1 }, within: x.base.map((p) => ({ x: p.x, y: p.y })) });
-    return { ...x, along: { x: 0, y: 0, z: x.along.z + highest - own } };
+    let out = x;
+    if (highest - own > SAME_MM / 2) {
+      cuts.push({ point: { x: 0, y: 0, z: own }, normal: { x: 0, y: 0, z: 1 }, within });
+      out = { ...out, along: { x: 0, y: 0, z: out.along.z + highest - own } };
+    }
+    const low = lows[i] as number;
+    if (fromBelow && low - lowest > SAME_MM / 2) {
+      footCuts.push({ point: { x: 0, y: 0, z: low }, normal: { x: 0, y: 0, z: -1 }, within });
+      out = { ...out, base: out.base.map((p) => ({ ...p, z: p.z - (low - lowest) })), along: { x: 0, y: 0, z: out.along.z + low - lowest } };
+    }
+    return out;
   });
   return { geometry: { ...geometry, unread: null, extrusions }, cuts, footCuts };
 }
