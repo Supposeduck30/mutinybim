@@ -500,13 +500,7 @@ export class GeometryReader {
       }
       case "IFCFACETEDBREP": {
         // ArchiCAD writes many walls as a brep (its "elements with junctions" export): one that is a straight upright prism reads as one.
-        let prism = opts.meshPrisms ? this.meshPrism(e.args[0], frame) : opts.meshPrismsAlong ? this.meshPrismAlong(e.args[0], frame) : null;
-        if (typeof prism === "string" && opts.slottedPrisms) prism = this.slottedPrism(e.args[0], frame) ?? prism;
-        if (typeof prism === "string" && opts.notchedPrisms) {
-          const notched = this.notchedPrism(e.args[0], frame);
-          if (typeof notched !== "string") prism = notched;
-        }
-        if (typeof prism === "string" && opts.topCuts) prism = cappedPrism(this, e.args[0], frame, MESH_PRISM_MAX_FACES) ?? prism;
+        const prism = opts.meshPrisms ? this.shellPrism(e.args[0], frame, opts) : opts.meshPrismsAlong ? this.meshPrismAlong(e.args[0], frame) : null;
         if (prism && typeof prism !== "string") {
           out.extrusions.push(prism);
           if (prism.holes) out.holed = true;
@@ -522,11 +516,13 @@ export class GeometryReader {
       case "IFCFACEBASEDSURFACEMODEL":
       case "IFCSHELLBASEDSURFACEMODEL": {
         const sets = e.args[0]?.kind === "list" ? e.args[0].items : [];
-        // One closed set of faces is a solid like a brep's shell (Revit writes "Compound Ceiling" coverings so): a prism reads as one.
-        const prism = opts.meshPrisms && sets.length === 1 && this.closedFaces(sets[0]) ? this.meshPrism(sets[0], frame) : null;
+        // One closed set of faces is a solid like a brep's shell (Revit writes "Compound Ceiling" coverings and some
+        // walls so): it reads as a brep's would, a prism, a slotted prism or a prism with its top cut.
+        const prism = opts.meshPrisms && sets.length === 1 && this.closedFaces(sets[0]) ? this.shellPrism(sets[0], frame, opts) : null;
         if (prism && typeof prism !== "string") {
           out.extrusions.push(prism);
           if (prism.holes) out.holed = true;
+          if (prism.topCuts) out.topCut = true;
           for (const p of prism.base) out.points.push(p, add(p, prism.along));
           return;
         }
@@ -537,6 +533,22 @@ export class GeometryReader {
       default:
         out.unread ??= `a ${e.type.replace(/^IFC/, "").toLowerCase()} shape`;
     }
+  }
+
+  /**
+   * A closed shell read as an upright solid, by each reader `opts` asks for in turn: a prism (`meshPrism`), one with
+   * thin slots cut into it (`slottedPrism`), one with shallow notches (`notchedPrism`), one with its top cut
+   * (`cappedPrism`). Else, in words, why it isn't a prism.
+   */
+  private shellPrism(shellRef: StepToken | undefined, frame: Frame, opts: ReadShapeOptions): ImportExtrusion | string {
+    let prism = this.meshPrism(shellRef, frame);
+    if (typeof prism === "string" && opts.slottedPrisms) prism = this.slottedPrism(shellRef, frame) ?? prism;
+    if (typeof prism === "string" && opts.notchedPrisms) {
+      const notched = this.notchedPrism(shellRef, frame);
+      if (typeof notched !== "string") prism = notched;
+    }
+    if (typeof prism === "string" && opts.topCuts) prism = cappedPrism(this, shellRef, frame, MESH_PRISM_MAX_FACES) ?? prism;
+    return prism;
   }
 
   /**
