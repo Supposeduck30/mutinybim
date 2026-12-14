@@ -3,7 +3,8 @@
  *
  * A run the file draws a hair off square (Revit's export writes risers 0.03° off plumb and level pipes 0.05° off
  * their heading) is set square: within 0.1° of plumb, plumb; a pipe within 0.1° of a 45° heading in plan, on it. One
- * end moves: one joined to nothing, or one whose join stays within the model's join tolerance. A run further off,
+ * end moves: one the file joins to nothing, or one that moves no further than the model's join tolerance (an end
+ * the file joins counts though what it joins stays on the linked model). A run further off,
  * or one no end of which can move without opening a join, stays as the file draws it. The report says how many were
  * set square.
  *
@@ -11,7 +12,7 @@
  * support.
  */
 import type { RunSegment } from "@permitzip/bim-kernel";
-import { join, linkedReasons, material, plan, segment, start, type P3 } from "./revit-mep-fixtures";
+import { fitting, join, linkedReasons, material, plan, segment, start, type P3 } from "./revit-mep-fixtures";
 
 const COLD = { "System Classification": "Domestic Cold Water", "System Name": "Domestic Cold Water 1" };
 const R = 22.225 / 2;
@@ -63,5 +64,35 @@ describe("runs drawn a hair off square", () => {
     );
     expect(runs[1]).toEqual({ start: { x: 0, y: 0, z: 3000 }, end: { x: 0, y: 0, z: 6000 } });
     expect(runs[3]).toEqual({ start: { x: 0, y: 3000, z: 3000 }, end: { x: 1.5, y: 3000, z: 6000 } });
+  });
+
+  it("counts an end the file joins to a fitting that stays linked as joined: it moves only within the join tolerance", () => {
+    const t = start();
+    const pieces: readonly (readonly [P3, P3])[] = [
+      // 0.3 mm off plumb: either end may move that far.
+      [[0, 0, 0], [0.3, 0, 3000]],
+      // 1.5 mm off plumb: neither end may.
+      [[0, 3000, 0], [1.5, 3000, 3000]],
+      // 0.064° off its heading over 5,640: 6.3 mm, neither end may.
+      [[0, 6000, 3000], [5640, 6006.3, 3000]],
+    ];
+    const made = pieces.map(([a, b], i) => segment(t, "IFCPIPESEGMENT", `Pipe ${i}`, a, b, { r: R }));
+    t.pset("Mechanical", made.map((m) => m.id), COLD);
+    material(t, "Copper", made.map((m) => m.id));
+    // A fitting with one opening at each end, of no kind the import reads: each stays on the linked model.
+    pieces.forEach(([a, b], i) => {
+      const below = fitting(t, "IFCPIPEFITTING", `Below ${i}`, [a[0] - 10, a[1], a[2]], [a]);
+      const above = fitting(t, "IFCPIPEFITTING", `Above ${i}`, [b[0] + 10, b[1], b[2]], [b]);
+      join(t, made[i]!.ports[0]!, below.ports[0]!);
+      join(t, made[i]!.ports[1]!, above.ports[0]!);
+    });
+    const p = plan(t);
+    expect(linkedReasons(p)).toHaveLength(6);
+    const runs = p.records.filter((r): r is RunSegment => r.kind === "run_segment").map((r) => ({ start: r1(r.start), end: r1(r.end) }));
+    expect(runs).toEqual([
+      { start: { x: 0, y: 0, z: 0 }, end: { x: 0, y: 0, z: 3000 } },
+      { start: { x: 0, y: 3000, z: 0 }, end: { x: 1.5, y: 3000, z: 3000 } },
+      { start: { x: 0, y: 6000, z: 3000 }, end: { x: 5640, y: 6006.3, z: 3000 } },
+    ]);
   });
 });

@@ -13,7 +13,8 @@ import { IFC_IMPORT_RULE_POINT, type ImportGroupContext, type ImportRuleContext,
 import { reverseClassMap } from "./reverse-map";
 import { joinRuns, partConnectorAt } from "./joins";
 import { meetAtFittings } from "./fitting-meets";
-import { SQUARE_DEG, squareNearRuns } from "./square-runs";
+import { runSweep } from "./shape";
+import { type FileJoins, SQUARE_DEG, squareNearRuns } from "./square-runs";
 import { closeLinks } from "./links";
 import { hostFinder } from "./host-from-shape";
 import { importElementId, importedAngledWalls, importedPartPortId, importedUnclassedBoxes, importedUnnamedValues } from "./rules";
@@ -529,7 +530,8 @@ function planInScope(file: ImportSource, opts: PlanImportOptions): IfcImportPlan
   if (inferred > 0) note(`${inferred === 1 ? "1 door or window" : `${inferred} doors or windows`}: the file doesn't say which wall ${inferred === 1 ? "it is" : "each is"} in, so it was put in the one wall it sits inside; check ${inferred === 1 ? "it" : "them"}`);
   joinRuns({ source, record: planned, replace, converted: convertedRecord, joinedTo, level: levelFor, note, toleranceMm: opts.model.settings.connectorToleranceMm });
   // Runs drawn a hair off plumb or off a 45° heading, set square once joined (`square-runs.ts`).
-  const square = squareNearRuns(records, replace, opts.model.settings.connectorToleranceMm);
+  const fileJoins = runEndsJoinedInFile(source.products, converted);
+  const square = squareNearRuns(records, replace, opts.model.settings.connectorToleranceMm, fileJoins);
   if (square.count > 0) note(`${square.count === 1 ? "1 run the file draws" : `${square.count} runs the file draws`} within ${SQUARE_DEG}° of straight up and down, or of a 45° heading in plan, ${square.count === 1 ? "was" : "were"} set square; no end moved more than ${lengthText(square.movedMm)}`);
 
   // A wall's end cut at an angle isn't kept on the wall: the model draws it again where the wall meets its neighbour.
@@ -658,6 +660,30 @@ function planInScope(file: ImportSource, opts: PlanImportOptions): IfcImportPlan
     ? { total: source.products.length + source.unreadable.reduce((total, entry) => total + entry.count, 0), rows: [...convertedRows, ...linkedRows, ...source.unreadableObjects] }
     : undefined;
   return { records, converted, report, ...(objectEvidence ? { objectEvidence } : {}), ...(fieldProbes?.size ? { fieldProbes } : {}) };
+}
+
+/**
+ * Which ends of each converted run the file joins to something (`FileJoins`): a joined connection point at the end
+ * of the piece's line it is nearer, or, with no place, both ends (it can't be told which).
+ */
+function runEndsJoinedInFile(products: readonly ImportProduct[], converted: ReadonlyMap<string, ElementId>): FileJoins {
+  const sourceOf = new Map([...converted].map(([sourceId, id]) => [id as string, sourceId]));
+  const productOf = new Map(products.map((p) => [p.sourceId, p]));
+  return (r) => {
+    const p = productOf.get(sourceOf.get(r.id as string) ?? "");
+    const joined = { start: false, end: false };
+    const sweep = p ? runSweep(p.geometry, p.runLength) : null;
+    for (const port of p?.ports ?? []) {
+      if (port.connectedTo.length === 0) continue;
+      if (!port.position || !sweep || typeof sweep === "string") {
+        joined.start = joined.end = true;
+        continue;
+      }
+      const to = (q: { x: number; y: number; z: number }) => Math.hypot(q.x - (port.position?.x ?? 0), q.y - (port.position?.y ?? 0), q.z - (port.position?.z ?? 0));
+      joined[to(sweep.start) <= to(sweep.end) ? "start" : "end"] = true;
+    }
+    return joined;
+  };
 }
 
 /** How far a drawn corner may be from the file's before a wall's angled end is said not to come out as drawn, mm. */
