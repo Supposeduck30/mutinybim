@@ -676,11 +676,14 @@ function systemRowOf(group: ImportGroup, connector: string | null): ServiceRow |
   return best?.row ?? null;
 }
 
-/** The group the file puts a product in that this import can read, by its id. */
+/** The group entities that are systems, in lower case (a reader may not spell them in IFC's case); a plain group, a Revit model group, holds no system. */
+const SYSTEM_GROUPS = new Set(["ifcsystem", "ifcdistributionsystem", "ifcdistributioncircuit", "ifcbuildingsystem"]);
+
+/** The first system the file puts a product in that this import can read, by its id. */
 function groupOf(ctx: ImportRuleContext, p: ImportProduct): { readonly id: string; readonly group: ImportGroup } | null {
   for (const id of p.groupIds) {
     const group = ctx.group(id);
-    if (group) return { id, group };
+    if (group && SYSTEM_GROUPS.has(group.entity.toLowerCase())) return { id, group };
   }
   return null;
 }

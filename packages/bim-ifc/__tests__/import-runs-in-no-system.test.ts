@@ -8,7 +8,8 @@
  * - with no such properties, in the one system of what they join;
  * - joined to nothing in a system, a pipe comes in in one shared system of the catch-all kind ("Runs in no system");
  *   a duct, which no catch-all kind carries, stays linked and says why.
- * A piece that lists several systems (equipment does, joined by commas) is put in none of them.
+ * A piece that lists several systems (equipment does, joined by commas) is put in none of them. A plain group (a
+ * Revit model group) is no system: a piece in one comes in as if it were in none.
  *
  * Fails before the fix: every such piece stayed linked as "the file doesn't put it in a system".
  */
@@ -69,5 +70,16 @@ describe("runs the file puts in no system", () => {
     expect(runs(p)).toHaveLength(2);
     expect(linkedReasons(p)).toEqual(["the file doesn't put it in a system, and nothing it joins is in one"]);
     expect(p.report.notes).toContain('Runs the file puts in no system, joined to nothing in one, came in in one system, "Runs in no system", of kind Other; put them in their own systems');
+  });
+
+  it("a piece in a plain group (a Revit model group) still comes in in the system its own properties name", () => {
+    const t = start();
+    const a = segment(t, "IFCDUCTSEGMENT", "Duct A", [0, 0, 3000], [4000, 0, 3000], { w: 400, h: 300 });
+    t.pset("Mechanical", [a.id], { "System Classification": "Supply Air", "System Name": "Mechanical Supply Air 1" });
+    const group = t.add("IFCGROUP", `${t.guid()},$,'Model Group:Toilet core',$,$`);
+    t.add("IFCRELASSIGNSTOGROUP", `${t.guid()},$,$,$,(#${a.id}),$,#${group}`);
+    const p = plan(t);
+    expect(linkedReasons(p)).toEqual([]);
+    expect(systems(p)).toEqual([{ name: "Mechanical Supply Air 1", systemKind: "supply_air" }]);
   });
 });

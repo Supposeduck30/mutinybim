@@ -16,6 +16,9 @@ import { boxEvidence } from "./box-evidence";
 import { hasGlazedLeaf, stylesByItem } from "./glazed-leaf";
 import { revitPipeMaterialOf, revitSystemGroup, revitSystemKey, revitSystemOf, statedRunLengthMm } from "./revit-mep";
 
+/** The group entities that are systems, as the file writes them. */
+const SYSTEM_GROUPS = new Set(["IFCSYSTEM", "IFCDISTRIBUTIONSYSTEM", "IFCDISTRIBUTIONCIRCUIT", "IFCBUILDINGSYSTEM"]);
+
 /**
  * Read a linked IFC model into the importer's neutral products (round 9
  * I9): storeys, groups (distribution systems), and every placed product with
@@ -497,6 +500,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
   }
   const groupsOf = new Map<number, string[]>();
   const groupIds = new Set<number>();
+  /** The GlobalIds of the groups that are systems (a plain group, a Revit model group, holds no system). */
+  const systemGroups = new Set<string>();
   /** What the file assigns to each group, by GlobalId, each once, in the file's order (a set, so a group of every product in the file is still read in one pass). */
   const membersOf = new Map<number, Set<string>>();
   for (const r of all("IFCRELASSIGNSTOGROUP")) {
@@ -505,6 +510,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const id = gid(g);
     if (!id) continue;
     groupIds.add(g);
+    if (SYSTEM_GROUPS.has(file.entities.get(g)?.type ?? "")) systemGroups.add(id);
     const members = membersOf.get(g) ?? new Set<string>();
     membersOf.set(g, members);
     for (const o of refs(r.args[4])) {
@@ -1135,7 +1141,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const opening: OpeningProperties | undefined = common ? { common, ratios: {}, measured: {} } : undefined;
     const sets = properties(e.id, type, opening);
     // A piece the file puts in no system, whose own properties name the one it is in (Revit's IFC2X3 export).
-    const madeSystem = groupsOf.has(e.id) ? null : revitSystemOf(sets);
+    const madeSystem = (groupsOf.get(e.id) ?? []).some((g) => systemGroups.has(g)) ? null : revitSystemOf(sets);
     if (madeSystem) {
       const key = revitSystemKey(madeSystem);
       const made = madeSystems.get(key) ?? { system: madeSystem, members: [] };
@@ -1205,7 +1211,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       ...(measuredOpeningBody ? { measuredOpeningBody: true } : {}),
       ...(sectionName ? { sectionName } : {}),
       ...(openings > 0 ? { openings } : {}),
-      groupIds: groupsOf.get(e.id) ?? (madeSystem ? [revitSystemKey(madeSystem)] : []),
+      groupIds: [...(groupsOf.get(e.id) ?? []), ...(madeSystem ? [revitSystemKey(madeSystem)] : [])],
       geometry: { extrusions: shape.extrusions, bounds: boundsOf(shape.points), unread: shape.unread ?? (shape.topCut ? TOP_CUTS : shape.holed ? OUTLINE_WITH_HOLES : null), ...(evidence ? { boxEvidence: evidence } : {}) },
       placement: local ? { origin: frame.o, xAxis: frame.x, zAxis: frame.z, bounds: boundsIn(frame, shape.points) } : null,
       ...(lineFace ? { lineFace } : {}),
