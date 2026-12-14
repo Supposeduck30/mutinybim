@@ -50,4 +50,18 @@ describe("a pipe's Revit size label", () => {
     expect(linkedReasons(p)).toEqual([]);
     expect(nominals(p)).toEqual([38.1, 19.05, 19.05]);
   });
+
+  it("reads a copper pipe labelled DN 6 and drawn 6.35 across as ⅛ in, whose tube is 6.35 (¼ in) outside", () => {
+    // Revit's DN 6 is ⅛ in; ⅛ in copper tube is ¼ in outside. The label, Revit's own nominal diameter (6 mm) and the body
+    // read as an outside diameter all agree. Only a guess that the file draws every copper pipe at its nominal size
+    // would make it ¼ in, against what the file states.
+    const t = start();
+    const a = segment(t, "IFCPIPESEGMENT", "⅛ in", [0, 0, 3000], [3000, 0, 3000], { r: 6.35 / 2 });
+    t.pset("PSet_Revit_Dimensions", [a.id], { Size: "6 mm\\X\\F8" });
+    t.pset("Mechanical", [a.id], COLD);
+    material(t, "Copper", [a.id]);
+    const p = plan(t);
+    expect(linkedReasons(p)).toEqual([]);
+    expect(nominals(p)).toEqual([3.175]);
+  });
 });
