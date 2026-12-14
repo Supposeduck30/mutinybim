@@ -14,7 +14,7 @@ import { specificEntityOf } from "./legacy-entities";
 import { GeometryReader, apply, boundsIn, boundsOf, compose, hostFrame, type Frame } from "./geometry";
 import { boxEvidence } from "./box-evidence";
 import { hasGlazedLeaf, stylesByItem } from "./glazed-leaf";
-import { revitPipeMaterialOf, revitSystemGroup, revitSystemKey, revitSystemOf, statedRunLengthMm } from "./revit-mep";
+import { revitNominalMm, revitPipeMaterialOf, revitSystemGroup, revitSystemKey, revitSystemOf, statedRunLengthMm } from "./revit-mep";
 
 /** The group entities that are systems, as the file writes them. */
 const SYSTEM_GROUPS = new Set(["IFCSYSTEM", "IFCDISTRIBUTIONSYSTEM", "IFCDISTRIBUTIONCIRCUIT", "IFCBUILDINGSYSTEM"]);
@@ -1161,7 +1161,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       : undefined;
     const sectionName = typeof section === "string" && section.trim() ? section.trim() : undefined;
     const pipe = entity === "IfcPipeSegment" || general.includes("IfcPipeSegment");
-    const nominalMm = pipe ? runNominalMm(e.id, type) : undefined;
+    // A nominal size the file states: its own (the IFC set, ours), else the size label Revit writes (`revitNominalMm`).
+    const nominalMm = pipe ? (runNominalMm(e.id, type) ?? revitNominalMm(sets)) : undefined;
     const storedRun = pipe ? sets.MutinyBIM_Run : undefined;
     const fittingMake = fittingMakeOf(sets, ownSets?.values ?? []);
     const lineFace = lineFaceOf(sets[PLACEMENT_SET]);
