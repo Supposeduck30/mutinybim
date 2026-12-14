@@ -1,13 +1,15 @@
 /**
  * @jest-environment node
  *
- * A rectangular duct drawn as its plan footprint pushed up by its depth (Revit writes a level rectangular duct so: a
- * 14 m duct as a 14,425 by 300 rectangle pushed up 300) comes in level, along the footprint's long side, when the
- * length the file states for it is that side; a short upright piece wider than it is long (its stated length the
- * push) still stands up, as does one with no stated length (read as drawn, as before). A stated length that is
- * neither leaves it linked, with the reason, rather than coming in on its end.
+ * A rectangular duct drawn as a box comes in along the edge of the box that is the length the file states for it.
+ * Revit draws a level rectangular duct as its plan footprint pushed up by its depth (a 14 m duct as a 14,425 by 300
+ * rectangle pushed up 300; a duct shorter than it is wide as a 100 by 300 one), a short riser as its side pushed
+ * across, and a sloped duct as its side pushed level. A short upright piece whose stated length is the push still
+ * stands up, as does one with no stated length (read as drawn, as before). A stated length that is no edge of the box
+ * leaves it linked, with the reason, rather than coming in pointing the wrong way.
  *
- * Fails before the fix: the level duct came in as a 300 mm riser 4,000 mm wide.
+ * Fails before the fix: the level duct came in as a 300 mm riser 4,000 mm wide (and, before the review fix, the
+ * short level duct as a riser, the riser level and the sloped duct level).
  */
 import type { RunSegment } from "@permitzip/bim-kernel";
 import type { IfcText } from "./i9-fixtures";
@@ -27,6 +29,19 @@ function boxDuct(t: IfcText, name: string, centre: readonly [number, number], z:
   }
   return id;
 }
+
+/** A duct drawn as an `x` by `y` rectangle at `at`, its x along `xDir`, pushed `depth` along `push` (square to both), with its stated length. */
+function turnedBox(t: IfcText, name: string, at: readonly [number, number, number], push: readonly [number, number, number], xDir: readonly [number, number, number], x: number, y: number, depth: number, lengthMm: number): number {
+  const id = t.product("Level 1", "IFCDUCTSEGMENT", name, [0, 0, 0], t.body([t.extrude(t.rect(x, y), depth, t.axis3(at, push, xDir))]), "$");
+  t.pset("Mechanical", [id], SUPPLY);
+  const prop = t.add("IFCPROPERTYSINGLEVALUE", `'Length',$,IFCLENGTHMEASURE(${lengthMm}),$`);
+  t.add("IFCRELDEFINESBYPROPERTIES", `${t.guid()},$,$,$,(#${id}),#${t.add("IFCPROPERTYSET", `${t.guid()},$,'Dimensions',$,(#${prop})`)}`);
+  return id;
+}
+
+const rounded = (v: { x: number; y: number; z: number }) => ({ x: Math.round(v.x * 10) / 10, y: Math.round(v.y * 10) / 10, z: Math.round(v.z * 10) / 10 });
+const roundedSize = (size: RunSegment["size"]) => (size.shape === "rect" ? { shape: "rect", width: Math.round(size.width), height: Math.round(size.height) } : size);
+const BOX_REASON = "it is drawn as a box, and the length the file states is none of its edges";
 
 const runs = (p: ReturnType<typeof plan>) => p.records.filter((r): r is RunSegment => r.kind === "run_segment").map((r) => ({ start: r.start, end: r.end, size: r.size }));
 
@@ -49,6 +64,31 @@ describe("a rectangular duct drawn as a box", () => {
     boxDuct(t, "Neither", [2000, 2000], 3000, 4000, 400, 300, 2500);
     const p = plan(t);
     expect(runs(p)).toEqual([{ start: { x: 0, y: 0, z: 3000 }, end: { x: 0, y: 0, z: 3300 }, size: expect.objectContaining({ shape: "rect" }) }]);
-    expect(linkedReasons(p)).toEqual(["it is drawn as a box that could stand up or lie along its long side, and the length the file states is neither"]);
+    expect(linkedReasons(p)).toEqual([BOX_REASON]);
+  });
+
+  it("lies along the short side of its footprint when that is its stated length (a duct shorter than it is wide)", () => {
+    const t = start();
+    boxDuct(t, "Short level duct", [0, 0], 3000, 100, 300, 300, 100);
+    const p = plan(t);
+    expect(linkedReasons(p)).toEqual([]);
+    expect(runs(p)).toEqual([{ start: { x: -50, y: 0, z: 3150 }, end: { x: 50, y: 0, z: 3150 }, size: { shape: "rect", width: 300, height: 300 } }]);
+  });
+
+  it("stands up along a side pushed across, and slopes along a sloped side pushed level, when that side is its stated length", () => {
+    const t = start();
+    // A riser 256 high, drawn as its 256 by 300 side (256 up) pushed 300 east.
+    turnedBox(t, "Riser", [0, 0, 3000], [1, 0, 0], [0, 0, 1], 256, 300, 300, 256);
+    // A 45° duct 434.6 long, drawn as its 434.6 by 300 side (434.6 up the slope, northwards) pushed 300 east.
+    const a = Math.SQRT1_2;
+    turnedBox(t, "Sloped", [0, 5000, 3000], [1, 0, 0], [0, a, a], 434.6, 300, 300, 434.6);
+    const p = plan(t);
+    expect(linkedReasons(p)).toEqual([]);
+    const got = p.records.filter((r): r is RunSegment => r.kind === "run_segment").map((r) => ({ start: rounded(r.start), end: rounded(r.end), size: roundedSize(r.size) }));
+    const h = Math.round(217.3 * a * 10) / 10;
+    expect(got).toEqual([
+      { start: { x: 150, y: 0, z: 2872 }, end: { x: 150, y: 0, z: 3128 }, size: { shape: "rect", width: 300, height: 300 } },
+      { start: { x: 150, y: 5000 - h, z: 3000 - h }, end: { x: 150, y: 5000 + h, z: 3000 + h }, size: { shape: "rect", width: 300, height: 300 } },
+    ]);
   });
 });

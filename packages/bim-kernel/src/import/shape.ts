@@ -100,24 +100,57 @@ export function straightSweep(geometry: ImportGeometry): StraightSweep | null {
 /** How near a stated length must be to a body's to be its length, mm. */
 const STATED_LENGTH_MM = 1;
 
+/** Why a box-shaped run piece stays linked: its stated length is none of its edges. */
+export const BOX_LENGTH_UNREAD = "it is drawn as a box, and the length the file states is none of its edges";
+
 /**
- * A straight run piece's line and section (`straightSweep`), or why it can't be told. A rectangle pushed straight up
- * whose plan side is longer than the push is either a short upright piece wider than it is long, or a level piece
- * drawn as its footprint pushed up by its depth (Revit writes a level rectangular run so): the length the file
- * states for the piece says which, the push or the footprint's long side (then it is read lying, `lyingSweep`). With
- * no stated length it is read as drawn, standing up (as other tools, and this one's own export, write a short riser);
- * a stated length that is neither, a reason. Null: not one straight piece.
+ * A straight run piece's line and section (`straightSweep`), or why it can't be told. A rectangle pushed along is a
+ * box with three edges, and a tool may draw a run along any of them: Revit writes a level rectangular run as its
+ * footprint pushed up by its depth, a short riser as its side pushed across, and a sloped one as its side pushed
+ * level. The length the file states for the piece says which edge is its line: the push (read as drawn), or a side of
+ * the section (`boxEdgeSweep`). A stated length that is none of them, a reason. With no stated length it is read as
+ * drawn (other tools, and this one's own export, draw a run along its push). Null: not one straight piece.
  */
 export function runSweep(geometry: ImportGeometry, statedLengthMm: number | undefined): StraightSweep | string | null {
   const sweep = straightSweep(geometry);
-  if (!sweep || sweep.section.shape !== "rect") return sweep;
-  const push = Math.hypot(sweep.end.x - sweep.start.x, sweep.end.y - sweep.start.y, sweep.end.z - sweep.start.z);
-  const upright = Math.abs(sweep.end.z - sweep.start.z) > 0.99996 * push;
-  if (!upright || Math.max(sweep.section.width, sweep.section.height) <= push + STATED_LENGTH_MM) return sweep;
-  if (statedLengthMm === undefined || Math.abs(statedLengthMm - push) <= STATED_LENGTH_MM) return sweep;
-  const lying = lyingSweep(geometry);
-  if (lying && Math.abs(statedLengthMm - Math.hypot(lying.end.x - lying.start.x, lying.end.y - lying.start.y)) <= STATED_LENGTH_MM) return lying;
-  return "it is drawn as a box that could stand up or lie along its long side, and the length the file states is neither";
+  if (!sweep || sweep.section.shape !== "rect" || statedLengthMm === undefined) return sweep;
+  if (Math.abs(statedLengthMm - len(sub3(sweep.end, sweep.start))) <= STATED_LENGTH_MM) return sweep;
+  return boxEdgeSweep(geometry, statedLengthMm) ?? BOX_LENGTH_UNREAD;
+}
+
+const sub3 = (p: ImportPoint, q: ImportPoint): ImportPoint => ({ x: p.x - q.x, y: p.y - q.y, z: p.z - q.z });
+
+/**
+ * A box (a rectangle pushed square to itself) read along the side of its section that is `lengthMm` long: its line
+ * through the box's middle, its section the other side and the push, width the one nearer level. The line starts at
+ * its west end (its south end running north-south, its bottom running up), as a box has no way of its own. Null: not
+ * a square box, or not exactly one side that long.
+ */
+function boxEdgeSweep(geometry: ImportGeometry, lengthMm: number): StraightSweep | null {
+  const [only] = geometry.extrusions;
+  if (!only) return null;
+  const corners = only.rectangle ? only.base : rectangleCorners(only.base);
+  const [a, b, c] = corners ?? [];
+  if (!corners || !a || !b || !c) return null;
+  const push = only.along;
+  const sides = [sub3(b, a), sub3(c, b)];
+  const dot = (p: ImportPoint, q: ImportPoint): number => p.x * q.x + p.y * q.y + p.z * q.z;
+  if (sides.some((side) => Math.abs(dot(side, push)) > 0.009 * len(side) * len(push))) return null;
+  const matches = sides.filter((side) => Math.abs(len(side) - lengthMm) <= STATED_LENGTH_MM);
+  const [line] = matches;
+  if (!line || matches.length > 1) return null;
+  const other = line === sides[0] ? (sides[1] as ImportPoint) : (sides[0] as ImportPoint);
+  const middle = centroid3(corners);
+  const centre = { x: middle.x + push.x / 2, y: middle.y + push.y / 2, z: middle.z + push.z / 2 };
+  const half = { x: line.x / 2, y: line.y / 2, z: line.z / 2 };
+  const p = sub3(centre, half);
+  const q = { x: centre.x + half.x, y: centre.y + half.y, z: centre.z + half.z };
+  const first = Math.abs(line.x) > SAME_LENGTH_MM ? line.x : Math.abs(line.y) > SAME_LENGTH_MM ? line.y : line.z;
+  const [start, end] = first < 0 ? [q, p] : [p, q];
+  // Width the edge nearer level; the section stands upright when that edge is level.
+  const slope = (v: ImportPoint): number => Math.abs(v.z) / Math.max(len(v), 1e-9);
+  const [width, height] = slope(other) <= slope(push) ? [other, push] : [push, other];
+  return { start, end, section: { shape: "rect", width: len(width), height: len(height) }, upright: slope(width) < 0.009 };
 }
 
 /**

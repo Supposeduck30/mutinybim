@@ -263,7 +263,7 @@ export function meetAtFittings(products: readonly ImportProduct[], isFitting: (p
 
 /**
  * An extrusion along a straight piece's line, moved and stretched so the line runs from `start` to `end`. One the file
- * pushes along some other way (a level rectangle drawn as its footprint pushed up, `lyingSweep`) is drawn afresh: its
+ * pushes along some other edge of its box (a level rectangle drawn as its footprint pushed up, `runSweep`) is drawn afresh: its
  * section square to the line at `start`, width level across it, height up.
  */
 function drawnOn(e: ImportExtrusion, sweep: StraightSweep, start: ImportPoint, end: ImportPoint): ImportExtrusion {
