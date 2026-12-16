@@ -525,7 +525,8 @@ export class GeometryReader {
         const items = rep?.args[3]?.kind === "list" ? rep.args[3].items : [];
         // operator() reads the common scale only. A second or third factor can turn a disk into an ellipse.
         const op = this.entity(e.args[1]);
-        if (!op || !items.length) return this.incompleteBody(out);
+        if (!op || !items.length || !/^IFCCARTESIANTRANSFORMATIONOPERATOR[23]D(?:NONUNIFORM)?$/.test(op.type)
+          || this.entity(op.args[2])?.type !== "IFCCARTESIANPOINT") return this.incompleteBody(out);
         const nonuniform = op.type === "IFCCARTESIANTRANSFORMATIONOPERATOR3DNONUNIFORM" ? 5
           : op.type === "IFCCARTESIANTRANSFORMATIONOPERATOR2DNONUNIFORM" ? 4 : null;
         const uniform = uniformDiskMap && (nonuniform === null ||
