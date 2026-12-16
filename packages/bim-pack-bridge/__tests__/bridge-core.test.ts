@@ -594,6 +594,20 @@ END-ISO-10303-21;`;
         model: makeBaseModel(), sourceId, label: sourceId, referenceId: `ref-${sourceId}`,
         sourceKey: sourceId, disciplines: ["structure", "civil"],
       });
+      for (const items of ["#11,#21", "#21,#11"]) {
+        const partial = scaledIfc.replace("Tessellation',(#11)", "Tessellation',(" + items + ")")
+          .replace("#12=IFCSHAPEREPRESENTATION", "#21=IFCTRIANGULATEDFACESET(#10,$,.T.,((1,2,404)),$);\n#12=IFCSHAPEREPRESENTATION")
+          .replace("#20=IFCRELCONTAINEDINSPATIALSTRUCTURE", "#22=IFCPILE('0000000000000000000022',$,'Pile',$,$,#8,#17,$,.BORED.,$);\n#20=IFCRELCONTAINEDINSPATIALSTRUCTURE")
+          .replace("(#18,#19),#7", "(#18,#19,#22),#7");
+        const result = plan(partial, "partial");
+        for (const classId of [BRIDGE_CLASS.pile, BRIDGE_CLASS.bearing]) {
+          expect(result.report.classes.find((row) => row.classId === classId)).toMatchObject({
+            converted: 0, linked: [{ reason: "an incomplete mesh", count: 1 }],
+          });
+        }
+        const retained = withUpgradePolicy(() => true, () => landImport(makeBaseModel(), result.records));
+        expect(buildBridgeSummary(retained.model.elements)).toMatchObject({ pileCount: 0, bearingCount: 0, pileConcreteM3: 0 });
+      }
       const first = plan(scaledIfc, "scaled-1");
       expect(first.report.converted).toBe(2);
       const landed = withUpgradePolicy(() => true, () => landImport(makeBaseModel(), first.records));

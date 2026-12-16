@@ -819,6 +819,14 @@ function missingBodyReason(product: ImportProduct, mesh: BridgeStoredMesh | unde
   return unread ?? (bounds ? null : "it has no readable geometry or bounds");
 }
 
+// Piles and bearings publish dimensions from the complete body. A readable
+// subset can still be useful for display on other classes.
+function incompleteSupportReason(product: ImportProduct, mesh: BridgeStoredMesh | undefined): string | null {
+  const { unread } = product.geometry;
+  if (unread && unread !== MESH_GEOMETRY) return unread;
+  return missingBodyReason(product, mesh);
+}
+
 function makeMeshDeckImportRule(
   classId: string,
   label: string,
@@ -962,7 +970,7 @@ export const BRIDGE_IFC_IMPORT_RULES: readonly ImportRuleDef[] = [
       const level = ctx.level(product);
       if (!level) return { ok: false, reason: "it isn't on a storey this model has a level for" };
       const mesh = mergeImportMeshes(product.geometry.meshes);
-      const reason = missingBodyReason(product, mesh);
+      const reason = incompleteSupportReason(product, mesh);
       if (reason) return { ok: false, reason };
       const disks = product.geometry.sweptDisks;
       const disk = disks?.length === 1 ? disks[0] : undefined;
@@ -1016,7 +1024,7 @@ export const BRIDGE_IFC_IMPORT_RULES: readonly ImportRuleDef[] = [
       const level = ctx.level(product);
       if (!level) return { ok: false, reason: "it isn't on a storey this model has a level for" };
       const mesh = mergeImportMeshes(product.geometry.meshes);
-      const reason = missingBodyReason(product, mesh);
+      const reason = incompleteSupportReason(product, mesh);
       if (reason) return { ok: false, reason };
       const pt = (product.predefinedType ?? "POT").toLowerCase();
       const bearingType: BridgeBearingType =
