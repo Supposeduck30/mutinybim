@@ -10,8 +10,8 @@
  * Fails before the fix: every one of these fittings stayed linked as "a kind of fitting that isn't read from the
  * file yet".
  */
-import type { RunFitting, RunSegment } from "@permitzip/bim-kernel";
-import type { IfcText } from "./i9-fixtures";
+import { landImport, settleDropped, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
+import { hostModel, type IfcText } from "./i9-fixtures";
 import { fitting as positionedFitting, join, linkedReasons, plan, port, segment, start, type P3 } from "./revit-mep-fixtures";
 
 const SUPPLY = { "System Classification": "Supply Air", "System Name": "Mechanical Supply Air 1" };
@@ -208,5 +208,61 @@ describe("a proposed join commits only with its fitting", () => {
     const p = plan(t);
     expect(fittings(p)).toHaveLength(0);
     expect(segments(p).map(s => [s.start.x, s.end.x])).toEqual([[0, 900], [10900, 12000]]);
+  });
+});
+
+describe("a fitting refused while landing the plan", () => {
+  it("restores both native ends on retry but keeps them extended if the elbow lands", () => {
+    const t = start();
+    const a = duct(t, "A", [0, 0, 3000], [900, 0, 3000], 100);
+    const b = duct(t, "B", [1000, 100, 3000], [1000, 1000, 3000], 100);
+    const elbow = fitting(t, "Elbow", [900, -100, 2900], [1100, 100, 3100], 2);
+    join(t, a.ports[1]!, elbow.ports[0]!);
+    join(t, elbow.ports[1]!, b.ports[0]!);
+    const p = plan(t);
+    const [first, second] = segments(p);
+    const bend = fittings(p)[0]!;
+    const accepted = landImport(hostModel(), p.records, { size: 1 });
+    expect(accepted.dropped).toEqual([]);
+    expect(accepted.model.elements[first!.id]).toMatchObject({ end: { x: 1000 }, links: { end: { elementId: bend.id } } });
+    expect(accepted.model.elements[bend.id]).not.toHaveProperty("extensionOrigins");
+
+    // Force a deterministic, fitting-only refusal using the provenance check.
+    const retry = structuredClone(p.records);
+    const refused = retry.find((r) => r.id === bend.id)!;
+    Reflect.deleteProperty(refused, "provenance");
+    const landed = landImport(hostModel(), retry, { size: 1 });
+    expect(landed.dropped.map((r) => r.id)).toEqual([bend.id]);
+    expect(landed.model.elements[bend.id]).toBeUndefined();
+    expect(landed.model.elements[first!.id]).toMatchObject({ end: { x: 900, y: 0 } });
+    expect(landed.model.elements[second!.id]).toMatchObject({ start: { x: 1000, y: 100 } });
+    expect(first!.end.x).toBe(1000);
+  });
+
+  it("recomputes a surviving tap's station from the restored host start, once", () => {
+    const t = start();
+    const main = duct(t, "Main", [100, 0, 3000], [3900, 0, 3000], 200, 3);
+    const branch = duct(t, "Branch", [2000, 300, 3000], [2000, 1500, 3000], 75);
+    const supply = duct(t, "Supply", [-1000, 0, 3000], [-100, 0, 3000], 150);
+    const tap = fitting(t, "Tap", [1900, 150, 2900], [2100, 300, 3100], 2);
+    const transition = fitting(t, "Transition", [-100, -200, 2800], [100, 200, 3200], 2);
+    join(t, main.ports[2]!, tap.ports[0]!);
+    join(t, tap.ports[1]!, branch.ports[0]!);
+    join(t, supply.ports[1]!, transition.ports[0]!);
+    join(t, transition.ports[1]!, main.ports[0]!);
+    const p = plan(t);
+    const lost = fittings(p).find((r) => r.fittingType === "transition")!;
+    const seated = fittings(p).find((r) => r.host)!;
+    const [trunk, leg] = segments(p);
+    expect(seated.host!.s).toBe(2000);
+    const dropped = new Set([lost.id]);
+    const { kept } = settleDropped(p.records, dropped);
+    expect(kept.find((r) => r.id === trunk!.id)).toMatchObject({ start: { x: 100 }, branches: [seated.id] });
+    expect(kept.find((r) => r.id === seated.id)).toMatchObject({ position: { x: 2000 }, host: { s: 1900 } });
+    expect(kept.find((r) => r.id === leg!.id)).toMatchObject({ start: { y: 200 } });
+    expect(settleDropped(kept, dropped).kept).toEqual(kept);
+    dropped.add(seated.id);
+    const next = settleDropped(kept, dropped).kept;
+    expect(next.find((r) => r.id === leg!.id)).toMatchObject({ start: { y: 300 } });
   });
 });

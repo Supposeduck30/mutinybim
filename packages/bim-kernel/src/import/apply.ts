@@ -4,6 +4,7 @@ import { KernelError, TrackedReader } from "../model";
 import { stampNewElements } from "../organization/rules";
 import { draftElements } from "../store";
 import type { BimElement, ElementId, ModelState } from "../types";
+import { landingRecord, restoreRunEnds } from "./extension-origins";
 import { validateModel } from "../validate";
 
 /**
@@ -43,7 +44,7 @@ export function landImportChunk(model: ModelState, records: readonly BimElement[
     if (r.kind !== "part_type" && r.kind !== "level" && typeof provenanceOf(r) !== "object") {
       return { ok: false, error: { code: "invalid_value", message: `${r.id} doesn't say which linked model it came from. Nothing changed.`, elementIds: [r.id] } };
     }
-    working[r.id] = r;
+    working[r.id] = landingRecord(r);
     touched.push(r.id);
   }
   if (touched.length === 0) return { ok: false, error: { code: "invalid_value", message: "Nothing to import in this part of the model. Nothing changed.", elementIds: [] } };
@@ -179,7 +180,7 @@ export function importRefusals(model: ModelState, records: readonly BimElement[]
   let working = draftElements(model.elements);
   const before = refused.size;
   for (const r of kept) {
-    working[r.id] = r;
+    working[r.id] = landingRecord(r);
     // One record at a time, so a check that refuses one record names each record it refuses, not just the first.
     try {
       runEditHooks(model, working, [r.id]);
@@ -193,7 +194,7 @@ export function importRefusals(model: ModelState, records: readonly BimElement[]
   if (refused.size > before) {
     kept = landable(records, refused);
     working = draftElements(model.elements);
-    for (const r of kept) working[r.id] = r;
+    for (const r of kept) working[r.id] = landingRecord(r);
     try {
       runEditHooks(model, working, kept.map((r) => r.id));
     } catch (err) {
@@ -380,5 +381,5 @@ export function settleDropped(records: readonly BimElement[], dropped: ReadonlyS
     if (next.length === kept.length) break;
     kept = next;
   }
-  return { kept: kept.map((r) => unjoined(r, gone)), needing };
+  return { kept: restoreRunEnds(records, kept, gone).map((r) => unjoined(r, gone)), needing };
 }

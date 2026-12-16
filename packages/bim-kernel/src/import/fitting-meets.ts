@@ -1,3 +1,4 @@
+import type { ExtensionOrigin } from "./extension-origins";
 import type { RunSegment } from "../types";
 import type { ImportRuleContext } from "./rule-point";
 import { importedRunPoint } from "./rules";
@@ -239,11 +240,13 @@ export function meetAtFittings(products: readonly ImportProduct[], isFitting: (p
 /** The fitting rule alone sees these proposed run ends and ports. Commit both ends only with a converted fitting. */
 export function stageFitting(product: ImportProduct, reading: Reading, ctx: ImportRuleContext, hosts: ReadonlySet<string>) {
   const runs = new Map<string, RunSegment>();
+  const origins: ExtensionOrigin[] = [];
   for (const { meeting, to } of reading.moves) {
     const run = ctx.converted(meeting.far.sourceId);
     const level = ctx.level(meeting.far);
     // A branch's station is measured from its host's start. Do not move that start after seating a branch.
     if (!meeting.end || run?.kind !== "run_segment" || !level || (meeting.end === "start" && hosts.has(run.id))) return null;
+    origins.push({ segmentId: run.id, end: meeting.end, point: run[meeting.end] });
     runs.set(meeting.far.sourceId, { ...run, [meeting.end]: importedRunPoint(to, level.elevationMm, run.size) });
   }
   const position = (port: ImportPort): ImportPort => ({ ...port, position: reading.points.get(port.id) ?? port.position });
@@ -252,5 +255,5 @@ export function stageFitting(product: ImportProduct, reading: Reading, ctx: Impo
     converted: (id) => runs.get(id) ?? ctx.converted(id),
     joinedTo: (port) => ctx.joinedTo(port).map((join) => ({ ...join, port: position(join.port) })),
   };
-  return { product: { ...product, predefinedType: reading.type, ports: product.ports.map(position) }, ctx: staged, runs };
+  return { product: { ...product, predefinedType: reading.type, ports: product.ports.map(position) }, ctx: staged, runs, origins };
 }

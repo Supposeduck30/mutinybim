@@ -12,6 +12,7 @@ import type { BimElement, ElementId, Level, ModelState, ParamValue, Vec2 } from 
 import { IFC_IMPORT_RULE_POINT, type ImportGroupContext, type ImportRuleContext, type ImportRuleDef, type ImportWrittenValue } from "./rule-point";
 import { reverseClassMap } from "./reverse-map";
 import { joinRuns, partConnectorAt } from "./joins";
+import type { PlannedFitting } from "./extension-origins";
 import { meetAtFittings, stageFitting } from "./fitting-meets";
 import { runSweep } from "./shape";
 import { type FileJoins, SQUARE_DEG, squareNearRuns } from "./square-runs";
@@ -520,7 +521,11 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
       if (staged && proposal) {
         for (const run of staged.runs.values()) replace(run);
         for (const [id, point] of proposal.points) acceptedPoints.set(id, point);
-        if (staged.runs.size > 0) extended++;
+        if (staged.origins.length > 0) {
+          const fitting: PlannedFitting = { ...own, extensionOrigins: staged.origins };
+          replace(fitting);
+          extended++;
+        }
       }
     }
     // Counted as the class it lands as: a plain column whose file type a subclass shares is a column, not that subclass.
