@@ -3,7 +3,7 @@ import {
   type Command, type FormGrid, type FormScheduleDefinition, type ModelState,
 } from '@permitzip/bim-kernel'
 import { planFieldEdit } from '@permitzip/bim-kernel/schedules'
-import { panelSchedule, parseLoadClass, type PanelSlot } from '@permitzip/bim-pack-electrical'
+import { electricalLinkDesign, panelSchedule, parseLoadClass, type PanelSlot } from '@permitzip/bim-pack-electrical'
 import { toSI } from '@permitzip/bim-units'
 
 // A slot grid is immutable for the evaluated body. Share the panel lookup across its cells.
@@ -44,12 +44,13 @@ export function distributionCell(model: ModelState, form: FormScheduleDefinition
 
   // Empty descriptions, overrides and classes can have computed display defaults.
   // Start edits with only what the engineer actually entered.
+  const design = electricalLinkDesign(link)
   const raw: Readonly<Record<string, string | number | undefined>> = {
     description: link.description,
-    'electrical.ratingA': link.electrical?.ratingA,
-    'electrical.lengthFt': link.electrical?.lengthFt,
-    'electrical.feederType': link.electrical?.feederType,
-    'electrical.loadClass': link.electrical?.loadClass,
+    'electrical.ratingA': design?.ratingA,
+    'electrical.lengthFt': design?.lengthFt,
+    'electrical.feederType': design?.feederType,
+    'electrical.loadClass': design?.loadClass,
   }
   if (!Object.hasOwn(raw, writer.argument)) return null
   const rawValue = String(raw[writer.argument] ?? '')

@@ -122,7 +122,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "duct-bank",
     title: "Duct bank and conduit",
-    builds: "A 2 x 3 duct bank of 4 in. PVC buried 3 ft below grade, bending at each way's minimum radius from the add-on's conduit table, with a 90° stub-up into the building. Inside, a 3/4 in. EMT run with one-shot bends and a 30° kick. A site power plan on sheet E-102.",
+    builds: "A 2 x 3 duct bank of 4 in. PVC buried 3 ft below grade, bending at each way's minimum radius from the add-on's conduit table, with a 90° stub-up into the building. Inside, a 3/4 in. EMT run with one-shot bends and a 30° kick. A site power plan on sheet E-105.",
     topics: ["conduit", "duct bank", "ductbank", "emt", "pvc", "rmc", "raceway", "bend radius", "stub-up", "site electric", "underground", "below grade"],
   },
   {
@@ -301,6 +301,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Kitchen DWV, grease & indirect waste",
     builds: "A commercial kitchen and restroom core with segregated sanitary waste, dedicated grease waste through an inline 100 gpm grease interceptor, separate clear-water/indirect waste, named soil stack, IPC 708 cleanout spacing, under-slab DWV plan (negative viewBottom, non-negative viewDepth), live riser diagram, and fixture schedule on sheet P-101.",
     topics: ["plumbing", "dwv", "sanitary", "grease waste", "grease interceptor", "indirect waste", "cleanouts", "stack", "under-slab", "riser"],
+  },
+  {
+    name: "typical-bath-group-stack",
+    title: "Typical bath group stack",
+    builds: "A three-storey soil stack and building drain with typical bath-group load points from a load template (5 DFU, 3 in. waste connection) instead of drawn fixtures, drains laid at the nominal 1/8 and 1/4 in per ft, and plumbing.sizeSystem's proposal showing no drain below a bath group under 3 in.",
+    topics: ["plumbing", "typical unit", "load template", "bath group", "bathroom group", "load point", "soil stack", "stack", "sanitary", "dfu", "water closet", "minimum drain size", "waste connection", "size system", "slope"],
   },
   {
     name: "export-3d-object",

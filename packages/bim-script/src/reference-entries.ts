@@ -712,7 +712,7 @@ export default defineScript({
     summary: "A pipe size: nominal diameter and material.",
     signature: "pipe(nominal: Measure, material: PipeMaterial): RunSize",
     example: route(`    routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(1), "copper"), system: { id: "dcw-1", kind: "domestic_cold_water" }, height: units.ft(9), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(15), y: units.ft(0) }] });`),
-    topics: ["pipe", "piping", "size", "water"],
+    topics: ["pipe size", "pipe", "piping", "size", "water"],
   },
   {
     name: "routes.atConnector",
@@ -747,14 +747,14 @@ export default defineScript({
     summary: "A duct, pipe or conduit run through the points in order; the kernel places elbows (conduit: bends at the trade size's minimum radius), and `slope` makes a drain fall along it. Pass `pumped: true` for pressurized or lifted discharge on gravity systems (sets `flow.pumped: true` and skips gravity slope pitching and slope checks; auto-detected when starting from a pump discharge connector or continuing a pumped run). Inline accessories (`duct_accessory`, `pipe_accessory`, or connectors with explicit `role: \"passthrough\"`) pass downstream flow upstream automatically, and saving a `part_type` refreshes serving run flows in the same commit. Every leg is at least the shortest straight piece: the model's setting (150 mm by default) for duct and conduit, and for pipe one outside diameter when that is less (a close nipple, as in the 90 mm stub of 1-1/2\" PVC in dwv-fitting-rules), as long as the fittings at its ends fit; the refusal gives the leg and the length it needs. `capEnd: true` closes the run's free end with a cap (an end cap). Starting on a straight piece's open end (`from: routes.atRunEnd(…)`), the first leg has to leave it straight out, or the kernel refuses the route; `turnAtStart: true` lets that first leg turn with its elbow right on the end instead (the kernel refuses a turn it can't make there and says why, for example a piece too short for the elbow, a size change, or a rectangular duct turning up or down; it has no effect on any other start, such as a fitting's open port). A height change between two points rises straight up (`riseStyle: \"vertical\"`, the default) or on a slope of 60°, 45° or 22½° (`riseStyle: \"60\" | \"45\" | \"22.5\"`) where the run's fittings make that bend (PVC and cast iron drains have 1/6 and 1/16 bends; the kernel refuses an angle the fittings don't make, in words). When `from` or `to` is a side `run_branch` on a level trunk, the point at that end must be on the trunk in plan (see routes.branch).",
     signature: "along(ctx: ScriptContext, spec: RouteSpec): RouteHandle",
     example: route(`    routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(3), "pvc"), system: { id: "san-1", kind: "sanitary" }, height: units.ft(-1), slope: { rise: units.in(0.25), per: units.ft(1) }, points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(40), y: units.ft(0) }] });`),
-    topics: ["route", "duct", "pipe", "run", "slope", "drain", "sanitary", "gravity", "pumped", "force main", "sump pump", "lifted discharge", "passthrough", "conduit", "rise", "60 degree", "22.5 degree", "offset", "cap", "end cap", "close the end", "shortest straight piece", "minimum straight length", "short stub", "trap arm", "close nipple"],
+    topics: ["draw a pipe", "route", "duct", "pipe", "run", "slope", "drain", "sanitary", "gravity", "pumped", "force main", "sump pump", "lifted discharge", "passthrough", "conduit", "rise", "60 degree", "22.5 degree", "offset", "cap", "end cap", "close the end", "shortest straight piece", "minimum straight length", "short stub", "trap arm", "close nipple"],
   },
   {
     name: "routes.conduit",
-    summary: "A conduit size: trade size and type (`\"emt\" | \"rmc\" | \"imc\" | \"pvc\" | \"fmc\"`). Route it with `routes.along({ domain: \"conduit\", system: { kind: \"power\" } })` (also lighting, data, fire alarm, and site electric `civil.electric_site` / telecom `civil.telecom`). The Electrical add-on refuses a trade size the type isn't listed in (EMT and IMC 1/2\" to 4\", RMC and PVC to 6\", FMC 1/2\" to 4\"), bends any angle up to 90° at the NEC Chapter 9 Table 2 radius for the size (`fittings: { elbow_round: { family: \"conduit.bend\", params: { method: \"one_shot\" } } }` for one-shot and full shoe benders; `\"other\"`, the larger radius, by default), refuses a run bending more than 360° in all (pull points), and refuses branches: end a run at a box and route on from it. `ctx.read(\"electrical.conduit_products\", { type })` lists sizes, outside diameters and bend radii. Built-in values need checking for permit work.",
+    summary: "A conduit size: trade size and type (`\"emt\" | \"rmc\" | \"imc\" | \"pvc\" | \"fmc\"`). Route it with `routes.along({ domain: \"conduit\", system: { kind: \"power\" } })` (also lighting, data, fire alarm, and site electric `civil.electric_site` / telecom `civil.telecom`). The Electrical add-on refuses a trade size the type isn't listed in (EMT and IMC 1/2\" to 4\", RMC and PVC to 6\", FMC 1/2\" to 4\"), bends any angle up to 90° at the NEC Chapter 9 Table 2 radius for the size (`fittings: { elbow_round: { family: \"conduit.bend\", params: { method: \"one_shot\" } } }` for one-shot and full shoe benders; `\"other\"`, the larger radius, by default), refuses a run bending more than 360° in all (pull points), and refuses branches: end a run at a box and route on from it. `ctx.read(\"electrical.conduit_products\", { type })` lists sizes, OD sources, bend radii and full internal areas in square inches. PVC shows both Schedule 40 and Schedule 80. Select the matching area explicitly. Built-in values need checking for permit work.",
     signature: "conduit(tradeSize: Measure, type: ConduitType): RunSize",
     example: KIT_EXAMPLE_SOURCES["duct-bank"]!,
-    topics: ["conduit", "raceway", "emt", "rmc", "imc", "pvc", "fmc", "trade size", "bend", "bend radius", "one shot", "pull point", "360 degrees", "site electric", "telecom", "stub-up"],
+    topics: ["conduit", "raceway", "internal area", "outside diameter", "Schedule 40", "Schedule 80", "emt", "rmc", "imc", "pvc", "fmc", "trade size", "bend", "bend radius", "one shot", "pull point", "360 degrees", "site electric", "telecom", "stub-up"],
   },
   {
     name: "routes.ductBank",
@@ -1410,10 +1410,10 @@ export default defineScript({
   },
   {
     name: "ctx.calc",
-    summary: "Runs one calculation on the model as the script has it so far, and returns its values (each with key, value, unit and citations) or the reason it can't. Use the answer to decide edits: a pipe size, a slope, a breaker. Name the code edition (necEdition, plumbingEdition, fuelGasEdition). Name model-reading calculations in `reads.calc` so the host includes what they need. The run stops if the slice is incomplete.",
-    signature: "calc(request: { calc: string; inputs: unknown; necEdition?: \"2020\" | \"2023\"; plumbingEdition?: string; fuelGasEdition?: string; editions?: Record<string, string>; jurisdiction?: string; state?: string }): { ok: true; run: CalcRun } | { ok: false; reason: string }",
+    summary: "Runs one calculation on the model as the script has it so far, and returns its values (each with key, value, unit and citations) or the reason it can't. Use the answer to decide edits: a pipe size, a slope, a breaker. Name the code edition (necEdition, plumbingEdition, fuelGasEdition; nec_edition, plumbing_edition and fuel_gas_edition, the names a refusal gives, work too). Name model-reading calculations in `reads.calc` so the host includes what they need. The run stops if the slice is incomplete.",
+    signature: "calc(request: { calc: string; inputs: unknown; necEdition?: \"2020\" | \"2023\"; nec_edition?: \"2020\" | \"2023\"; plumbingEdition?: string; plumbing_edition?: string; fuelGasEdition?: string; fuel_gas_edition?: string; editions?: Record<string, string>; jurisdiction?: string; state?: string }): { ok: true; run: CalcRun } | { ok: false; reason: string }",
     example: route(DRAIN),
-    topics: ["calculation", "size a drain", "pipe size", "duct size", "voltage drop", "service size", "pressure", "calc"],
+    topics: ["calculation", "calculate", "code edition", "NEC edition", "plumbing edition", "fuel gas edition", "size a drain", "pipe size", "duct size", "voltage drop", "service size", "pressure", "calc"],
   },
   {
     name: "building.level",
@@ -2531,10 +2531,10 @@ export default defineScript({
   },
   {
     name: "building.loadTemplate",
-    summary: "Defines or updates a reusable unit/assembly `load_template` (`items` of connection types/quantities and/or a detailed `sourceGroupId`); every linked `load_point` resolves its quantities live.",
+    summary: "Defines or updates a reusable unit/assembly `load_template` (`items` of connection types/quantities and/or a detailed `sourceGroupId`); every linked `load_point` resolves its quantities live. Quantities add; connection sizes don't: the template keeps the largest written size of each kind among its items (`perInstance.sizes`). For a unit with a water closet, either name it (`{ connectionType: \"WC-FT\" }`, or a label that says water closet) or write its waste connection (`values: { dfu: 5, sizes: { w: '3\"' } }`): `plumbing.sizeSystem` then holds every drain below its load points at 3 in.",
     signature: "loadTemplate(ctx: ScriptContext, spec: LoadTemplateSpec): LoadTemplateSummary",
     example: layout(`    const tpl = building.loadTemplate(ctx, { key: "UNIT-1BR", name: "1-Bedroom Typical Unit", items: [{ connectionType: "WC-FT", count: 1 }, { connectionType: "LAV", count: 1 }, { service: "power", label: "Unit demand", values: { va: 12000 } }] });\n    ctx.report("Template", tpl);`),
-    topics: ["typical unit", "load template", "multifamily", "wsfu", "dfu", "load point"],
+    topics: ["typical unit", "load template", "multifamily", "wsfu", "dfu", "load point", "bath group", "bathroom group", "minimum drain size", "waste connection size", "includes a water closet"],
   },
   {
     name: "building.loadTemplates",
@@ -2626,7 +2626,7 @@ export default defineScript({
     summary: "Unified inventory of open duct/pipe run ends and unconnected placed-part connectors (duct, pipe, electrical), omitting ports marked `open_as_designed` / `capped` / `future` or hooded intakes unless `includeIntentional: true`.",
     signature: "openEnds(ctx: ScriptContext, spec?: OpenEndsSpec): OpenEndsReport",
     example: route(`${DUCTS}\n    const open = checks.openEnds(ctx, { domains: ["duct", "pipe", "electrical"] });\n    ctx.report("open_ends", open);`),
-    topics: ["open ends", "unconnected connectors", "free connectors", "open ports", "open_as_designed", "connector dispositions", "open-part-connector", "open-run-end"],
+    topics: ["unconnected fixtures", "open ends", "unconnected connectors", "free connectors", "open ports", "open_as_designed", "connector dispositions", "open-part-connector", "open-run-end"],
   },
   {
     name: "checks.routingZones",
@@ -3191,10 +3191,10 @@ export default defineScript({
   },
   {
     name: "plumbing.sizeSystem",
-    summary: "Runs `plumbing.gas_system` (for fuel gas) or `plumbing.size_system` (for water, sanitary, vent, storm, DHWR), optionally applies `set_pipe_sizes` (`apply: true`, `allowSmaller`), and returns structured before/after pipe size changes and findings.",
+    summary: "Runs `plumbing.gas_system` (for fuel gas) or `plumbing.size_system` (for water, sanitary, vent, storm, DHWR), optionally applies `set_pipe_sizes` (`apply: true`, `allowSmaller`), and returns structured before/after pipe size changes and findings. Name the code with `plumbingEdition` / `fuelGasEdition` (`plumbing_edition` / `fuel_gas_edition`, the names a refusal gives, work too) or `state`. Sanitary: a drain laid at a nominal slope (1/8, 1/4 in per ft) is read at that slope's column of Table 710.1(1); no drain is proposed smaller than 3 in. below a water closet, whether a drawn fixture or a typical load point whose `building.loadTemplate` has one, nor smaller than the waste connection a typical load point writes (`sizes.w`); a pipe nothing drains through is left as drawn. See the `typical-bath-group-stack` example.",
     signature: "sizeSystem(ctx: ScriptContext, spec: PlumbingSizeSystemSpec): PlumbingSizeSystemResult",
     example: route(`    const range = equipment.place(ctx, { level: "L1", type: "builtin:plumbing-gas-range@1", at: { x: units.ft(15), y: units.ft(4) }, mark: "GR-1" });\n    const main = routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(1), "black_steel"), system: { id: "gas-1", kind: "natural_gas", name: "Fuel Gas" }, height: units.ft(9), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }] });\n    routes.connectInto(ctx, { from: [{ elementId: range.id, port: "g" }], into: main.segment(1) });\n    plumbing.setSystemDesign(ctx, "gas-1", { fuel: "natural_gas", inletPressureInWc: 7, allowableDropInWc: 0.5, gasSizing: "longest_length" });\n    const sized = plumbing.sizeSystem(ctx, { system: "gas-1", apply: true, fuelGasEdition: "2021" });\n    if (!sized.ok) throw new Error(sized.reason ?? "Gas sizing failed.");\n    ctx.report("Gas sizing", { applied: sized.applied, changes: sized.changes.length });`, '{ levels: true, calc: ["plumbing.gas_system"] }'),
-    topics: ["plumbing", "size pipes", "pipe sizing", "gas sizing", "water sizing", "drain sizing", "set_pipe_sizes", "ifgc", "ipc"],
+    topics: ["fixture units", "plumbing", "size pipes", "pipe sizing", "gas sizing", "water sizing", "drain sizing", "sanitary sizing", "soil stack", "water closet minimum", "typical load point", "plumbing_edition", "set_pipe_sizes", "ifgc", "ipc"],
   },
   {
     name: "plumbing.placeAccessory",

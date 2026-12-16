@@ -230,7 +230,7 @@ Unified inventory of open duct/pipe run ends and unconnected placed-part connect
 openEnds(ctx: ScriptContext, spec?: OpenEndsSpec): OpenEndsReport
 ```
 
-Topics: open ends, unconnected connectors, free connectors, open ports, open_as_designed, connector dispositions, open-part-connector, open-run-end
+Topics: unconnected fixtures, open ends, unconnected connectors, free connectors, open ports, open_as_designed, connector dispositions, open-part-connector, open-run-end
 
 <details><summary>Example script</summary>
 
