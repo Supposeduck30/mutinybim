@@ -1,6 +1,7 @@
+import { canonicalJson } from "../canonical";
 import { z } from "zod";
 import { DEFAULT_UNIT_SYSTEM, fineLengthText, lengthText, unitSystemOf, type UnitSystem } from "../display-units";
-import { finish, refuse, type AuthoredWrite, type ExecuteResult, type IntentPredicate } from "../command-core";
+import { finish, refuse, registerEditHook, type AuthoredWrite, type ExecuteResult, type IntentPredicate } from "../command-core";
 import { TrackedReader, requireKind } from "../model";
 import { systemKindSchema, type SystemKind } from "../parts";
 import { DISCIPLINES_REGISTRY_FEATURE } from "../disciplines/types";
@@ -14,7 +15,7 @@ import { draftElements, elementsOfKind } from "../store";
 import { asElementId, type BimElement, type ElementId, type Level, type ModelState, type Partition, type Vec2 } from "../types";
 import {
   angleBetween,
-  connectorAccepts,
+  connectorRunFit,
   connectorSize,
   dir3,
   dot3,
@@ -22,6 +23,7 @@ import {
   hostedPoints,
   isVertical,
   len3,
+  linksOf,
   p3,
   partConnector,
   portInfo,
@@ -49,7 +51,8 @@ import { systemKindLabel } from "./system-label";
 import { refitTouched } from "./fitting-follow";
 import { joinParts, joinPartsCommandSchema } from "./join-parts";
 import { chooseFitting } from "./follow-core";
-import { branchLabelOnFace, packFittingFamilyRow, type FittingFamilyRow } from "../registry/fitting-family-point";
+import { activePackSet } from "../packs/scope";
+import { branchLabelOnFace, FITTING_FAMILY_POINT, packFittingFamilyRow, type FittingFamilyRow } from "../registry/fitting-family-point";
 import { anyAngleTurnLimit, ductLegPlanIssue, elbowTurnFor } from "./route-angles";
 import { workingAngleOf } from "../work-frame";
 import { isSlopeAt, pipeTurnAngles, runSlopeAngles, turnAnglesWords } from "./pipe/turn-angles";
@@ -251,7 +254,9 @@ class RouteBuilder {
         if (conn.systemKind !== system.systemKind) {
           refuse("profile_incompatible", `${cname} is ${systemRules(conn.systemKind).label.toLowerCase()}; this run is ${system.name}`, [part.id]);
         }
-        const own = connectorAccepts(conn, size) ? null : connectorSize(conn, size);
+        const fit = connectorRunFit(conn, size);
+        if (typeof fit === "object") refuse("profile_incompatible", fit.refused, [part.id]);
+        const own = fit === "direct" ? null : connectorSize(conn, size);
         return { kind: "part", ref: { elementId: part.id, port: ep.connectorId }, position: w.position, outward: w.direction, size: own, label: cname, ...(part.partition ? { zone: part.partition.zone } : {}) };
       }
       case "run_end": {
@@ -721,7 +726,8 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
   const lastLeg = legs[legs.length - 1];
   if (!firstLeg || !lastLeg) refuse("invalid_value", "A route needs at least one straight piece");
   // An elbow right on the straight piece's open end the route starts on: the turn is between that piece and the first leg.
-  const turnOn = cmd.turnAtStart && start?.kind === "run_end" && start.ref && b.working[start.ref.elementId]?.kind === "run_segment" && dot3(firstLeg, start.outward) < 0.999 ? start.ref : null;
+  const straightDot = straightJoinDot(cmd.domain);
+  const turnOn = cmd.turnAtStart && start?.kind === "run_end" && start.ref && b.working[start.ref.elementId]?.kind === "run_segment" && dot3(firstLeg, start.outward) < straightDot ? start.ref : null;
   let turnAtStartDeg: number | null = null;
   if (turnOn && start) {
     if (start.size) refuse("profile_incompatible", `An elbow right at ${start.label} has to be its size; route straight out first to change size`, [turnOn.elementId]);
@@ -734,7 +740,7 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
   }
   const branchAligned = (leg: RunPoint, outward: RunPoint, sign: 1 | -1, anchor: Anchor): boolean => {
     const d3 = dot3(leg, outward) * sign;
-    if (d3 >= 0.999) return true;
+    if (d3 >= (anchor.kind === "run_end" ? straightDot : 0.999)) return true;
     // Pitched pipe branches tilt slightly off horizontal along z while staying exact in plan.
     if (pipe && anchor.kind === "run_branch" && !isVertical(leg) && !isVertical(outward)) {
       const lPlan = Math.hypot(leg.x, leg.y);
@@ -1019,8 +1025,6 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
       fittings[k] = { ...f, partition: partitionOnFloor(partition, floorOf(f.position.z)) };
     });
   }
-  const turnLimit = runTurnLimitIssue(fittings);
-  if (turnLimit) refuse("unsupported_geometry", turnLimit);
   for (const s of segments) b.put(s);
   for (const f of fittings) b.put(f);
   for (const el of edits.values()) b.put(el);
@@ -1044,21 +1048,102 @@ function turnFamilyRow(system: MepSystem, size: RunSize): FittingFamilyRow | nul
   return packFittingFamilyRow(systemDefault(system, slotFor(ELBOW, [size]), size).family);
 }
 
-/** Why the run's turns add up to more than a family placed in it allows (its `runTurnLimit`), or null. */
-function runTurnLimitIssue(fittings: readonly RunFitting[]): string | null {
+function hasTurnLimit(domain: RunSegment["domain"]): boolean {
+  return activePackSet().memo("kernel.turn_limited_domains", (set) =>
+    new Set(set.items(FITTING_FAMILY_POINT).filter((row) => row.runTurnLimit).map((row) => row.family.domain)),
+  ).has(domain);
+}
+
+// For a limited path, match the half-degree collinearity threshold used
+// inside a route. A looser join would silently discard small bends.
+function straightJoinDot(domain: RunSegment["domain"]): number {
+  return hasTurnLimit(domain) ? Math.cos(0.5 * Math.PI / 180) : 0.999;
+}
+
+// Allow repairing a legacy path one disconnect at a time. A replacement
+// link, changed fitting, or any other simultaneous change must still pass.
+function onlyRemovedLink(before: BimElement | undefined, after: BimElement): boolean {
+  if (!before || before.kind !== after.kind) return false;
+  const old = linksOf(before);
+  if (old.length !== linksOf(after).length + 1) return false;
+  const removed = old.find(([port]) => !linkAt(after, port));
+  return !!removed && canonicalJson(withLink(before, removed[0], null)) === canonicalJson(after);
+}
+
+/**
+ * A limit belongs to the connected run, even when a straight edit joins two
+ * already bent runs. Check the final links once per touched path. Stop at
+ * equipment ports and junctions. Sharing a system does not join two paths.
+ */
+registerEditHook("run-turn-limit", (base, working, touchedIds) => {
+  let visited: Set<ElementId> | undefined;
+  for (const id of touchedIds) {
+    const root = working[id];
+    if (!throughRun(root)) continue;
+    if (visited?.has(id)) continue;
+    if (!hasTurnLimit(root.domain) || onlyRemovedLink(base.elements[id], root)) continue;
+    visited ??= new Set();
+    checkRunTurns(base, working, root, visited);
+  }
+});
+
+function throughRun(el: BimElement | undefined): el is RunSegment | RunFitting {
+  return el?.kind === "run_segment" || (el?.kind === "run_fitting" && !el.host && el.ports.length === 2);
+}
+
+type TurnLimit = FittingFamilyRow["runTurnLimit"];
+
+function stricterLimit(current: TurnLimit, candidate: TurnLimit, size: RunSize): TurnLimit {
+  if (!candidate || (current && current.maxDeg <= candidate.maxDeg)) return current;
+  return !candidate.appliesTo || candidate.appliesTo(size) ? candidate : current;
+}
+
+function checkRunTurns(base: ModelState, elements: Readonly<Record<string, BimElement>>, root: RunSegment | RunFitting, visited: Set<ElementId>): void {
+  const pending = [root];
+  // A refused edit leaves only the base model available for selection.
+  let existing: ElementId | undefined;
+  const system = elements[root.systemId];
   let total = 0;
-  let limit: { readonly maxDeg: number; readonly reason: string } | null = null;
-  for (const f of fittings) {
-    if (f.fittingType !== ELBOW) continue;
-    total += f.angleDeg ?? 90;
-    const own = f.family ? packFittingFamilyRow(f.family)?.runTurnLimit : undefined;
-    const size = f.ports[0]?.size;
-    if (own && (!own.appliesTo || (size !== undefined && own.appliesTo(size)))) {
-      if (!limit || own.maxDeg < limit.maxDeg) limit = own;
+  let joinTurns = 0;
+  let limit: TurnLimit;
+  while (pending.length) {
+    const el = pending.pop();
+    if (!el || visited.has(el.id)) continue;
+    visited.add(el.id);
+    if (!existing && base.elements[el.id]) existing = el.id;
+    if (el.kind === "run_fitting" && el.fittingType === ELBOW) {
+      // A pre-family elbow uses its system's default. An explicitly named
+      // family must resolve on its own, never to a different family's limit.
+      const family = el.family ?? resolveFitting(system?.kind === "mep_system" ? system : null, el)?.family.id;
+      const row = family ? packFittingFamilyRow(family) : null;
+      const size = el.ports[0]?.size;
+      if (!row || !size) refuse("unsupported_geometry", `Cannot check the total turn through ${el.label}. Resolve its fitting family and size first.`, base.elements[el.id] ? [el.id] : []);
+      total += el.angleDeg ?? 90;
+      limit = stricterLimit(limit, row.runTurnLimit, size);
+    }
+    for (const [port, link] of linksOf(el)) {
+      const next = elements[link.elementId];
+      if (!throughRun(next) || next.systemId !== root.systemId || next.domain !== root.domain || visited.has(next.id)) continue;
+      // A near-straight join can still change direction, even at the open
+      // port of an existing bend. Outward directions oppose at a flush join.
+      const here = portInfo(elements, { elementId: el.id, port });
+      const there = portInfo(elements, link);
+      if (here && there) {
+        const turn = 180 - angleBetween(here.direction, there.direction);
+        joinTurns += turn;
+        // A path made solely of joined straight pieces has no fitting to supply its limit.
+        if (turn > 0 && el.kind === "run_segment" && next.kind === "run_segment" && system?.kind === "mep_system") {
+          limit = stricterLimit(limit, turnFamilyRow(system, el.size)?.runTurnLimit, el.size);
+        }
+      }
+      pending.push(next);
     }
   }
-  if (!limit || total <= limit.maxDeg + 0.5) return null;
-  return `This run turns ${Math.round(total * 10) / 10}° in all, more than ${limit.maxDeg}°: ${limit.reason}`;
+  // Match elbow precision once, so repeated small turns do not round away.
+  total += Math.round(joinTurns * 100) / 100;
+  if (limit && total > limit.maxDeg + 0.5) {
+    refuse("unsupported_geometry", `This run turns ${Math.round(total * 10) / 10}° in all, more than ${limit.maxDeg}°: ${limit.reason}`, existing ? [existing] : []);
+  }
 }
 
 const FITTING_WORD: Readonly<Record<RunFitting["fittingType"], string>> = { elbow: "elbow", transition: "transition", tap: "tap", tee: "tee", wye: "wye", cap: "cap", offset: "offset", accessory: "accessory" };
@@ -1142,7 +1227,9 @@ function connectRuns(model: ModelState, cmd: Extract<RoutingCommand, { type: "co
   if (ia.link || ib.link) refuse("already_exists", "One of those ends is already connected; disconnect it first", [a.id, c.id]);
   const gap = len3(sub3(ia.position, ib.position));
   if (gap > tol) refuse("disconnected", `They're ${lengthText(gap, unitSystemOf(model))} apart; route between them instead`, [a.id, c.id]);
-  if (dot3(ia.direction, ib.direction) > -0.999) refuse("unsupported_geometry", "Those ends don't face each other; route between them with an elbow", [a.id, c.id]);
+  const straightDot = a.kind === "run_segment" || a.kind === "run_fitting" ? straightJoinDot(a.domain)
+    : c.kind === "run_segment" || c.kind === "run_fitting" ? straightJoinDot(c.domain) : 0.999;
+  if (dot3(ia.direction, ib.direction) > -straightDot) refuse("unsupported_geometry", "Those ends don't face each other; route between them with an elbow", [a.id, c.id]);
   const na = withLink(a, ra.port, rb);
   const nb = withLink(c, rb.port, ra);
   if (!na || !nb) refuse("wrong_kind", "Only runs and part connectors can be connected", [a.id, c.id]);

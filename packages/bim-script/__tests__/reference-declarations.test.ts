@@ -86,6 +86,22 @@ describe("kit reference declarations and examples", () => {
     [...KIT_ENTRIES, ...KIT_RECIPES].forEach((e, i) =>
       files.set(`/ex/${i}-${e.name.replace(/\W/g, "_")}.ts`, e.example),
     );
+    // The stored script schema requires labeled options, unlike a part parameter.
+    files.set("/ex/script-choice.ts", `
+      import type { ParameterDecl } from "@permitzip/bim-script";
+      const step: ParameterDecl = { type: "choice", label: "Step", choices: [{ value: "clear", label: "Clear" }] };
+      // @ts-expect-error A bare string cannot be saved as a script choice.
+      const invalid: ParameterDecl = { type: "choice", label: "Step", choices: ["clear"] };
+    `);
+    files.set("/ex/parameter-contract.ts", `
+      import type { ParameterDecl, Measure } from "@permitzip/bim-script";
+      const part: ParameterDecl = { type: "part_type", label: "Type", category: "fixture" };
+      const note: ParameterDecl = { type: "text", label: "Note", description: "Brief note", maxLength: 60 };
+      // @ts-expect-error A part type is selected by category, with no stored default.
+      const invalid: ParameterDecl = { type: "part_type", label: "Type", default: "unused" };
+      declare const distance: Measure;
+      const length: ParameterDecl = { type: "quantity", label: "Length", kind: "length", unit: "mm", min: distance, default: 0 };
+    `);
     const errors = typeCheck(files);
     expect(Object.fromEntries(errors)).toEqual({});
   }, 120_000);
