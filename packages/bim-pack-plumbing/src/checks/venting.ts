@@ -326,11 +326,272 @@ function codeRulesFor(els: Elements, override?: ResolvedPlumbingCodeRules): Reso
 
 // ------------------------------------------------------------------ 1. Circuit Venting (IPC 914)
 
+const CIRCUIT_VENT_NAME_RE = /\bcircuit[- ]?vent/i;
+
+function isServiceFitting(els: Elements, el: BimElement | undefined, service: "drain" | "vent"): el is Extract<BimElement, { kind: "run_fitting" }> {
+  if (el?.kind !== "run_fitting") return false;
+  const sys = els[el.systemId];
+  if (sys?.kind !== "mep_system") return false;
+  return service === "vent" ? serviceOf(sys.systemKind) === "vent" : sys.systemKind === "sanitary" || sys.systemKind === "grease_waste";
+}
+
+/** Boolean forms of the pipe tests, for walks that branch on several kinds of element in turn. */
+const isVentPipe = (els: Elements, el: BimElement | undefined): boolean => isVentSegment(els, el);
+const isDrainPipe = (els: Elements, el: BimElement | undefined): boolean => isDrainSegment(els, el);
+
+/** A vent pipe marked as a circuit vent: by its system's name or its own label. */
+function isMarkedCircuitVent(els: Elements, vent: RunSegment): boolean {
+  return CIRCUIT_VENT_NAME_RE.test(systemOf(els, vent.systemId)?.name ?? "") || CIRCUIT_VENT_NAME_RE.test(segmentLabelOf(vent));
+}
+
+/**
+ * The vent pipes, and any air admittance valve, a takeoff leads to through vent fittings alone,
+ * never back onto the drain it leaves (`from`). Vent pipes found are added to `out`.
+ */
+function ventsOffTakeoff(els: Elements, takeoff: string, from: string, levelId: string, out: Set<string>): boolean {
+  const seen = new Set<string>([from, takeoff]);
+  const queue: string[] = [takeoff];
+  let vented = false;
+  while (queue.length > 0) {
+    const id = queue.shift() as string;
+    const el = els[id];
+    if (isVentSegment(els, el)) {
+      out.add(el.id);
+      vented = true;
+      continue;
+    }
+    if (isAirAdmittanceVent(els, id, levelId)) {
+      vented = true;
+      continue;
+    }
+    if (!isServiceFitting(els, el, "vent")) continue;
+    for (const nb of runNeighbours(els, id)) {
+      if (seen.has(nb)) continue;
+      seen.add(nb);
+      queue.push(nb);
+    }
+  }
+  return vented;
+}
+
+/** What one fixture's own trap arm carries before it first meets another drain. */
+interface TrapArmVents {
+  /** A vent pipe or air admittance valve is teed on the arm upstream of its first junction (IPC 909 / 918). */
+  readonly vented: boolean;
+  /** The vent pipes leaving the arm there: that fixture's own vents, not a vent shared by a battery. */
+  readonly ventSegIds: ReadonlySet<string>;
+}
+
+const trapArmCache = new WeakMap<object, Map<string, TrapArmVents>>();
+
+/**
+ * Walks a fixture's trap arm from its drain outlet, pipe by pipe and through in-line fittings, up to the
+ * arm's first junction with another drain: a tee or wye on the arm, the tee the arm ends on, another
+ * fixture or a story-high stack. A vent takeoff, an air admittance valve or an unlinked vent end on the
+ * arm before that point vents this fixture alone (IPC 909, 918); a vent at or past it is shared.
+ */
+function trapArmVents(els: Elements, part: PartInstance): TrapArmVents {
+  let byPart = trapArmCache.get(els);
+  if (!byPart) {
+    byPart = new Map();
+    trapArmCache.set(els, byPart);
+  }
+  const hit = byPart.get(part.id);
+  if (hit) return hit;
+  const ventSegIds = new Set<string>();
+  let vented = false;
+  const def = partDefOf(els, part);
+  const index = ventPipeIndex(els);
+  const isVentNode = (id: string): boolean => isVentSegment(els, els[id]) || isServiceFitting(els, els[id], "vent") || isAirAdmittanceVent(els, id, part.levelId);
+  for (const c of def ? resolveConnectors(def, part.values) : []) {
+    if (c.domain !== "pipe" || (c.systemKind !== "sanitary" && c.systemKind !== "grease_waste")) continue;
+    let prev = `${part.id}#${c.id}`;
+    const first = runNeighbours(els, prev);
+    if (first.length !== 1) continue;
+    let cur: string | undefined = first[0];
+    const visited = new Set<string>([prev]);
+    while (cur !== undefined && !visited.has(cur)) {
+      visited.add(cur);
+      let next: string | undefined;
+      const hash = cur.indexOf("#");
+      const el = hash >= 0 ? undefined : els[cur];
+      if (hash >= 0) {
+        // Another fixture is a junction; an in-line part (a trap, a coupling) passes the arm on.
+        const other = els[cur.slice(0, hash)];
+        if (other?.kind !== "part" || isPlumbingFixturePart(els, other)) break;
+        const onward = runNeighbours(els, cur).filter((nb) => nb !== prev && !visited.has(nb));
+        if (onward.length !== 1) break;
+        next = onward[0];
+      } else if (el?.kind === "run_segment" && isVentPipe(els, el)) {
+        // A vent pipe joined end to end to the arm: the arm stops there, vented.
+        ventSegIds.add(el.id);
+        vented = true;
+        break;
+      } else if (el?.kind === "run_fitting") {
+        // Arriving at a tee or wye through its branch: the arm ends on another pipe, its first junction.
+        if (el.host && el.host.segmentId !== prev) break;
+        const onward = runNeighbours(els, cur).filter((nb) => nb !== prev && !visited.has(nb));
+        const drains = onward.filter((nb) => !isVentNode(nb));
+        if (drains.length !== 1) break;
+        for (const nb of onward) if (nb !== drains[0] && ventsOffTakeoff(els, nb, cur, part.levelId, ventSegIds)) vented = true;
+        next = drains[0];
+      } else if (el?.kind === "run_segment" && isDrainPipe(els, el)) {
+        if (isVertical(el) && Math.abs(worldZ(els, el.levelId, el.end.z) - worldZ(els, el.levelId, el.start.z)) >= STACK_MIN_RISE_MM) break;
+        const prevId = prev.includes("#") ? prev.slice(0, prev.indexOf("#")) : prev;
+        const fromEnd = el.links.end?.elementId === prevId && el.links.start?.elementId !== prevId;
+        const len = index.segs.get(el.id)?.len ?? 0;
+        const along = (s: number): number => (fromEnd ? len - s : s);
+        const items: { readonly d: number; readonly ventSegId?: string; readonly fittingId?: string }[] = [];
+        for (const tap of index.tapsOnDrain.get(el.id) ?? []) items.push({ d: along(tap.s), ventSegId: tap.ventSegId });
+        for (const id of el.branches) {
+          const f = els[id];
+          if (f?.kind === "run_fitting" && f.host) items.push({ d: along(f.host.s), fittingId: id });
+        }
+        items.sort((a, b) => a.d - b.d);
+        let junction = false;
+        for (const item of items) {
+          if (item.ventSegId !== undefined) {
+            ventSegIds.add(item.ventSegId);
+            vented = true;
+          } else if (isServiceFitting(els, els[item.fittingId as string], "vent")) {
+            if (ventsOffTakeoff(els, item.fittingId as string, el.id, part.levelId, ventSegIds)) vented = true;
+          } else if (isServiceFitting(els, els[item.fittingId as string], "drain")) {
+            junction = true;
+            break;
+          }
+        }
+        if (junction) break;
+        const exit = fromEnd ? el.links.start : el.links.end;
+        if (!exit) break;
+        next = els[exit.elementId]?.kind === "part" ? `${exit.elementId}#${exit.port}` : exit.elementId;
+      } else {
+        break;
+      }
+      prev = cur;
+      cur = next;
+    }
+  }
+  const result: TrapArmVents = { vented, ventSegIds };
+  byPart.set(part.id, result);
+  return result;
+}
+
+/** A fixture vented on its own: a vent or air admittance valve on its vent connector or on its own trap arm. */
+function fixtureVentedOnOwnArm(els: Elements, part: PartInstance): boolean {
+  return fixtureHasOwnVent(els, part, true) || trapArmVents(els, part).vented;
+}
+
+/** The fixtures and vents one horizontal branch serves, and the stacks it reaches. */
+interface CircuitBattery {
+  readonly branchSegs: readonly RunSegment[];
+  readonly fixtures: readonly PartInstance[];
+  readonly ventSegs: ReadonlyMap<string, RunSegment>;
+  readonly connectedStacks: ReadonlyMap<ElementId, RunSegment>;
+}
+
+/** A story-high vertical drain that is not a fixture's own drop: a stack the branch discharges into. */
+function isStackDrop(seg: RunSegment): boolean {
+  return isVertical(seg) && Math.abs(seg.end.z - seg.start.z) >= STACK_MIN_RISE_MM;
+}
+
+/**
+ * The fixtures a fixture drain teed into a branch serves: its pipes and in-line fittings from the tee,
+ * short of any further tee on it (a branch of its own) and of a stack.
+ */
+function fixturesOnFixtureDrain(els: Elements, tee: string, hostId: string, out: Map<string, PartInstance>): void {
+  const seen = new Set<string>([tee, hostId]);
+  const queue = runNeighbours(els, tee).filter((nb) => !seen.has(nb));
+  for (const nb of queue) seen.add(nb);
+  while (queue.length > 0) {
+    const node = queue.shift() as string;
+    const hash = node.indexOf("#");
+    if (hash >= 0) {
+      const part = els[node.slice(0, hash)];
+      if (part?.kind === "part" && isPlumbingFixturePart(els, part)) out.set(part.id, part);
+      continue;
+    }
+    const el = els[node];
+    if (el?.kind === "run_segment") {
+      if (!isDrainPipe(els, el) || isStackDrop(el)) continue;
+    } else if (el?.kind !== "run_fitting" || el.host) {
+      // A tee met at its branch: this drain joins another pipe there.
+      continue;
+    }
+    for (const nb of runNeighbours(els, node)) {
+      if (seen.has(nb)) continue;
+      // A tee hosted on this drain starts a branch of its own.
+      if (el.kind === "run_segment" && (el.branches as readonly string[]).includes(nb)) continue;
+      seen.add(nb);
+      queue.push(nb);
+    }
+  }
+}
+
+/**
+ * One horizontal branch (IPC 202): the horizontal drains joined end to end through in-line fittings, with
+ * the fixture drains teed into them. It stops where it is teed into another drain (the building drain or a
+ * larger branch) and at a stack, so a network of branches is never read as one battery.
+ */
+function horizontalBranchOf(els: Elements, seed: RunSegment): CircuitBattery {
+  const branchSegs: RunSegment[] = [];
+  const fixtures = new Map<string, PartInstance>();
+  const ventIds = new Set<string>();
+  const ventSegs = new Map<string, RunSegment>();
+  const connectedStacks = new Map<ElementId, RunSegment>();
+  const seen = new Set<string>([seed.id]);
+  const queue: string[] = [seed.id];
+  while (queue.length > 0) {
+    const node = queue.shift() as string;
+    const hash = node.indexOf("#");
+    if (hash >= 0) {
+      const part = els[node.slice(0, hash)];
+      if (part?.kind === "part" && isPlumbingFixturePart(els, part)) fixtures.set(part.id, part);
+      continue;
+    }
+    const el = els[node];
+    if (el?.kind === "run_segment" && isVentPipe(els, el)) {
+      ventSegs.set(el.id, el);
+      continue;
+    }
+    if (el?.kind === "run_segment") {
+      if (!isDrainPipe(els, el)) continue;
+      if (isStackDrop(el)) {
+        connectedStacks.set(el.id, el);
+        continue;
+      }
+      if (!isVertical(el)) branchSegs.push(el);
+      // Tees on this branch: a vent takeoff is a branch vent; a drain is a fixture drain joining the branch.
+      for (const id of el.branches) {
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const f = els[id];
+        if (isServiceFitting(els, f, "vent")) ventsOffTakeoff(els, id, el.id, el.levelId, ventIds);
+        else if (isServiceFitting(els, f, "drain")) fixturesOnFixtureDrain(els, id, el.id, fixtures);
+      }
+    } else if (el?.kind !== "run_fitting" || el.host) {
+      // A tee reached through its branch port: this branch is teed into another drain there.
+      continue;
+    }
+    for (const nb of runNeighbours(els, node)) {
+      if (seen.has(nb)) continue;
+      seen.add(nb);
+      queue.push(nb);
+    }
+  }
+  const { segs } = ventEndsOf(els);
+  for (const at of ventEndsAtBranch(els, branchSegs)) ventIds.add((segs[at] as RunSegment).id);
+  for (const seg of segs) if (ventIds.has(seg.id) && !ventSegs.has(seg.id)) ventSegs.set(seg.id, seg);
+  return { branchSegs, fixtures: [...fixtures.values()], ventSegs, connectedStacks };
+}
+
 /**
  * Checks circuit-vented horizontal branches (IPC 914):
  *  - Detects branches tagged with `vent_method: "circuit"` / `circuit_vent: true` / system name
- *    matching `circuit vent`, OR horizontal sanitary branches serving a battery of >= 3 fixtures
- *    where fixtures share branch-level vent(s) instead of individual fixture vents.
+ *    matching `circuit vent`, OR one horizontal branch (up to the drain or stack it joins) serving a
+ *    battery of >= 3 fixtures that share a vent on the branch instead of a vent of their own.
+ *  - A fixture with a vent or air admittance valve on its own trap arm, upstream of the arm's first
+ *    junction with another drain, is vented on its own (IPC 909 / 918): it is not in the battery, and
+ *    that vent is not a circuit vent.
  *  - Verifies fixture count <= `venting.circuitVentMaxFixtures` (default 8),
  *    circuit vent pipe size >= `venting.circuitVentMinSizeIn` (default 2") and >= half the branch drain,
  *    and relief vent presence when discharging into a multi-story stack (`venting.circuitVentRequireReliefVent`).
@@ -342,7 +603,7 @@ export function checkCircuitVenting(model: Pick<ModelState, "elements">, rulesOv
   const code = rules.codeBasis;
   const findings: VentingFinding[] = [];
 
-  // Group horizontal sanitary segments into connected horizontal branches (stop at vertical stacks).
+  // Group horizontal sanitary segments into connected drainage networks (stop at vertical stacks).
   const horizDrains = elementsOfKind(els, "run_segment").filter((s) => isDrainSegment(els, s) && !isVertical(s));
   const seen = new Set<string>();
 
@@ -371,18 +632,8 @@ export function checkCircuitVenting(model: Pick<ModelState, "elements">, rulesOv
         const seg: RunSegment = el;
         if (Boolean(isDrainSegment(els, seg))) {
           if (isVertical(seg)) {
-            // A short vertical fixture drop (<= 6 ft) terminating at a fixture is part of this
-            // horizontal battery branch, not a multi-story soil/waste stack.
-            const riseMm = Math.abs(seg.end.z - seg.start.z);
-            const linksFixture =
-              (seg.links.start && els[seg.links.start.elementId]?.kind === "part" && isPlumbingFixturePart(els, els[seg.links.start.elementId] as PartInstance)) ||
-              (seg.links.end && els[seg.links.end.elementId]?.kind === "part" && isPlumbingFixturePart(els, els[seg.links.end.elementId] as PartInstance));
-            if (!linksFixture && riseMm >= 1800) {
-              connectedStacks.set(seg.id, seg);
-              continue;
-            }
-            // Traverse short vertical fixture drops to collect their attached fixtures without merging separate stories
-            if (riseMm >= 1800) {
+            // A short vertical fixture drop (< 6 ft) is part of this branch; a taller one is a soil/waste stack.
+            if (isStackDrop(seg)) {
               connectedStacks.set(seg.id, seg);
               continue;
             }
@@ -420,78 +671,105 @@ export function checkCircuitVenting(model: Pick<ModelState, "elements">, rulesOv
     }
     const sys = systemOf(els, branchSegs[0]!.systemId);
     const taggedCircuit =
-      (sys ? /\bcircuit[- ]?vent/i.test(sys.name) : false) ||
+      (sys ? CIRCUIT_VENT_NAME_RE.test(sys.name) : false) ||
       fixtures.some((p) => partVentMethod(els, p) === "circuit") ||
-      [...ventSegs.values()].some((v) => {
-        const vs = systemOf(els, v.systemId);
-        return (vs ? /\bcircuit[- ]?vent/i.test(vs.name) : false) || /\bcircuit[- ]?vent/i.test(segmentLabelOf(v));
-      });
+      [...ventSegs.values()].some((v) => isMarkedCircuitVent(els, v));
 
-    // Topological battery detection: >= 3 unvented fixtures on a horizontal branch with at least 1 vent tapping the branch directly.
-    const unventedFixtures = fixtures.filter((p) => !fixtureHasOwnVent(els, p));
-    const isCircuitBranch = taggedCircuit || (unventedFixtures.length >= 3 && ventSegs.size >= 1);
-    if (!isCircuitBranch) continue;
-
-    const anchor = branchSegs[0]!;
-    const branchMaxIn = Math.max(...branchSegs.map((s) => nominalInOf(s.size)));
-    const fixtureCount = taggedCircuit ? Math.max(fixtures.length, unventedFixtures.length) : unventedFixtures.length;
-
-    // 1. Max fixtures on a circuit-vented branch (IPC 914.1: default 8)
-    if (fixtureCount > vr.circuitVentMaxFixtures) {
-      findings.push({
-        kind: "circuit_vent",
-        code: "circuit_vent_too_many_fixtures",
-        severity: "error",
-        elementIds: [anchor.id, ...fixtures.map((f) => f.id)],
-        anchorId: anchor.id,
-        message: `Circuit-vented branch ${runLabel(els, anchor)} serves ${fixtureCount} fixtures, exceeding the ${vr.circuitVentMaxFixtures}-fixture limit (${code} / IPC 914.1)`,
-        cite: `${code} / IPC 914.1`,
-        fixHint: `split the battery into separate circuit-vented branches of at most ${vr.circuitVentMaxFixtures} fixtures each, or add individual/branch vents`,
-      });
+    if (taggedCircuit) {
+      // A run marked as circuit vented is read as drawn: the whole connected network is the battery.
+      checkCircuitBattery(els, { branchSegs, fixtures, ventSegs, connectedStacks }, true, vr, code, findings);
+      continue;
     }
-
-    // 2. Minimum circuit vent diameter (IPC 914.3: >= 2" and >= half the horizontal branch drain)
-    const minVentIn = Math.max(vr.circuitVentMinSizeIn, branchMaxIn / 2);
-    for (const vs of ventSegs.values()) {
-      const ventIn = nominalInOf(vs.size);
-      if (ventIn + 1e-6 < minVentIn) {
-        findings.push({
-          kind: "circuit_vent",
-          code: "circuit_vent_undersized",
-          severity: "error",
-          elementIds: [vs.id, anchor.id],
-          anchorId: vs.id,
-          message: `Circuit vent ${runLabel(els, vs)} is ${Math.round(ventIn * 100) / 100}", smaller than the ${Math.round(minVentIn * 100) / 100}" minimum (>= ${vr.circuitVentMinSizeIn}" and half the ${Math.round(branchMaxIn * 100) / 100}" branch; ${code} / IPC 914.3)`,
-          cite: `${code} / IPC 914.3`,
-          fixHint: `resize the circuit vent to at least ${Math.round(minVentIn * 100) / 100}"`,
-        });
-      }
-    }
-
-    // 3. Relief vent required when a circuit-vented branch connects to a stack receiving drainage from an upper story (IPC 914.4)
-    if (vr.circuitVentRequireReliefVent && connectedStacks.size > 0) {
-      const branchElev = levelElevationOf(els, anchor.levelId) + (anchor.start.z + anchor.end.z) / 2;
-      const hasUpperDrainage = [...connectedStacks.values()].some((st) => {
-        const topZ = Math.max(levelElevationOf(els, st.levelId) + st.start.z, levelElevationOf(els, st.levelId) + st.end.z);
-        return topZ > branchElev + 1800; // stack extends >= 6 ft above this branch (upper floor drainage)
-      });
-      // A circuit-vented branch on a multi-story stack needs at least 2 vent connections (circuit vent + relief vent)
-      if (hasUpperDrainage && ventSegs.size < 2) {
-        findings.push({
-          kind: "circuit_vent",
-          code: "circuit_vent_relief_missing",
-          severity: "warning",
-          elementIds: [anchor.id, ...connectedStacks.keys()],
-          anchorId: anchor.id,
-          message: `Circuit-vented branch ${runLabel(els, anchor)} joins a stack receiving upper-story drainage with no relief vent (${ventSegs.size} vent connection found; ${code} / IPC 914.4)`,
-          cite: `${code} / IPC 914.4`,
-          fixHint: "add a relief vent between the most downstream fixture on the circuit-vented branch and the soil/waste stack",
-        });
-      }
+    // Otherwise each horizontal branch is its own battery, up to the building drain or stack it joins (IPC 914.1).
+    const inBranch = new Set<string>();
+    for (const seg of branchSegs) {
+      if (inBranch.has(seg.id)) continue;
+      const battery = horizontalBranchOf(els, seg);
+      for (const s of battery.branchSegs) inBranch.add(s.id);
+      if (battery.branchSegs.length === 0) continue;
+      checkCircuitBattery(els, battery, false, vr, code, findings);
     }
   }
 
   return findings;
+}
+
+function checkCircuitBattery(
+  els: Elements,
+  battery: CircuitBattery,
+  taggedCircuit: boolean,
+  vr: ResolvedPlumbingCodeRules["venting"],
+  code: string,
+  findings: VentingFinding[],
+): void {
+  const { branchSegs, fixtures, connectedStacks } = battery;
+  // A vent on one fixture's own trap arm vents that fixture alone: it is no circuit vent (IPC 914.2), unless marked as one.
+  const armVents = new Set<string>();
+  for (const f of fixtures) for (const id of trapArmVents(els, f).ventSegIds) armVents.add(id);
+  const ventSegs = [...battery.ventSegs.values()].filter((v) => !armVents.has(v.id) || isMarkedCircuitVent(els, v));
+
+  // Topological battery detection: >= 3 fixtures with no vent of their own and at least 1 vent tapping the branch.
+  const unventedFixtures = fixtures.filter((p) => !fixtureVentedOnOwnArm(els, p));
+  const isCircuitBranch = taggedCircuit || (unventedFixtures.length >= 3 && ventSegs.length >= 1);
+  if (!isCircuitBranch) return;
+
+  const anchor = branchSegs[0]!;
+  const branchMaxIn = Math.max(...branchSegs.map((s) => nominalInOf(s.size)));
+  const fixtureCount = taggedCircuit ? Math.max(fixtures.length, unventedFixtures.length) : unventedFixtures.length;
+
+  // 1. Max fixtures on a circuit-vented branch (IPC 914.1: default 8)
+  if (fixtureCount > vr.circuitVentMaxFixtures) {
+    findings.push({
+      kind: "circuit_vent",
+      code: "circuit_vent_too_many_fixtures",
+      severity: "error",
+      elementIds: [anchor.id, ...fixtures.map((f) => f.id)],
+      anchorId: anchor.id,
+      message: `Circuit-vented branch ${runLabel(els, anchor)} serves ${fixtureCount} fixtures, exceeding the ${vr.circuitVentMaxFixtures}-fixture limit (${code} / IPC 914.1)`,
+      cite: `${code} / IPC 914.1`,
+      fixHint: `split the battery into separate circuit-vented branches of at most ${vr.circuitVentMaxFixtures} fixtures each, or add individual/branch vents`,
+    });
+  }
+
+  // 2. Minimum circuit vent diameter (IPC 914.3: >= 2" and >= half the horizontal branch drain)
+  const minVentIn = Math.max(vr.circuitVentMinSizeIn, branchMaxIn / 2);
+  for (const vs of ventSegs) {
+    const ventIn = nominalInOf(vs.size);
+    if (ventIn + 1e-6 < minVentIn) {
+      findings.push({
+        kind: "circuit_vent",
+        code: "circuit_vent_undersized",
+        severity: "error",
+        elementIds: [vs.id, anchor.id],
+        anchorId: vs.id,
+        message: `Circuit vent ${runLabel(els, vs)} is ${Math.round(ventIn * 100) / 100}", smaller than the ${Math.round(minVentIn * 100) / 100}" minimum (>= ${vr.circuitVentMinSizeIn}" and half the ${Math.round(branchMaxIn * 100) / 100}" branch; ${code} / IPC 914.3)`,
+        cite: `${code} / IPC 914.3`,
+        fixHint: `resize the circuit vent to at least ${Math.round(minVentIn * 100) / 100}"`,
+      });
+    }
+  }
+
+  // 3. Relief vent required when a circuit-vented branch connects to a stack receiving drainage from an upper story (IPC 914.4)
+  if (vr.circuitVentRequireReliefVent && connectedStacks.size > 0) {
+    const branchElev = levelElevationOf(els, anchor.levelId) + (anchor.start.z + anchor.end.z) / 2;
+    const hasUpperDrainage = [...connectedStacks.values()].some((st) => {
+      const topZ = Math.max(levelElevationOf(els, st.levelId) + st.start.z, levelElevationOf(els, st.levelId) + st.end.z);
+      return topZ > branchElev + 1800; // stack extends >= 6 ft above this branch (upper floor drainage)
+    });
+    // A circuit-vented branch on a multi-story stack needs at least 2 vent connections (circuit vent + relief vent)
+    if (hasUpperDrainage && ventSegs.length < 2) {
+      findings.push({
+        kind: "circuit_vent",
+        code: "circuit_vent_relief_missing",
+        severity: "warning",
+        elementIds: [anchor.id, ...connectedStacks.keys()],
+        anchorId: anchor.id,
+        message: `Circuit-vented branch ${runLabel(els, anchor)} joins a stack receiving upper-story drainage with no relief vent (${ventSegs.length} vent connection found; ${code} / IPC 914.4)`,
+        cite: `${code} / IPC 914.4`,
+        fixHint: "add a relief vent between the most downstream fixture on the circuit-vented branch and the soil/waste stack",
+      });
+    }
+  }
 }
 
 // ------------------------------------------------------------------ 2. Island Fixture Venting (IPC 916)
