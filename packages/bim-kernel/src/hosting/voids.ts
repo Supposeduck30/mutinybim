@@ -1,9 +1,10 @@
+import { clipPolygonToConvex, signedPolygonArea } from "../drawing/polygon-clip";
 import { areaConvexPieces } from "../placement/area-pieces";
 import { lineJoinsOf, type LineJoins } from "../joins/solve";
 import { wallBaseAtMm } from "../placement/surface-bind";
 import { hostedIds } from "../qto/hosted";
 import { tiltedZ, type Tilt } from "../geometry";
-import type { BimElement, Vec2, WallBodyPoint } from "../types";
+import type { BimElement, Vec2, Wall, WallBodyPoint } from "../types";
 import { hostVoidRow, type HostVoid } from "./contract";
 
 /**
@@ -119,6 +120,30 @@ function spanOf(v: HostVoid): Span {
     hi = Math.max(hi, p.y);
   }
   return { a, b, lo, hi };
+}
+
+/** A level opening can extend past a sloped top or foot. Anchor its outline at the
+ * midpoint base, as for the host solid, and deduct only the part inside each stretch. */
+export function wallVoidAreaM2(wall: Wall, v: HostVoid): number {
+  const profile = wall.bodyProfile;
+  if (!profile || profile.length < 2) return voidAreaM2(v);
+  const { a, b } = spanOf(v);
+  if (!(b > a)) return 0;
+  const base = wallBaseAtMm(wall, (a + b) / 2);
+  const opening = v.profile.map((p) => ({ x: p.x, y: base + p.y }));
+  let areaMm2 = 0;
+  for (let i = 1; i < profile.length; i++) {
+    const left = profile[i - 1]!;
+    const right = profile[i]!;
+    if (left.atMm >= b) break;
+    if (right.atMm <= a || right.atMm <= left.atMm) continue;
+    const clipped = clipPolygonToConvex(opening, [
+      { x: left.atMm, y: left.baseMm }, { x: right.atMm, y: right.baseMm },
+      { x: right.atMm, y: right.topMm }, { x: left.atMm, y: left.topMm },
+    ]);
+    areaMm2 += Math.abs(signedPolygonArea(clipped));
+  }
+  return areaMm2 / 1e6;
 }
 
 /** The host's outline between `s0` and `s1` along it (open ends keep the joined faces). */

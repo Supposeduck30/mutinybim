@@ -45,6 +45,32 @@ describe("q7 kernel measure rules", () => {
     expect(volume?.value).toBeCloseTo(area * 0.2, 6);
   });
 
+  it.each([-1, 1])("deducts only the door above a sloping wall foot (%i)", (direction) => {
+    const bodyProfile = [
+      { atMm: 0, baseMm: 600 - direction * 600, topMm: 3000 },
+      { atMm: 6000, baseMm: 600 + direction * 600, topMm: 3000 },
+    ];
+    const m = modelOf([
+      wallRecord("w1", { x: 0, y: 0 }, { x: 6000, y: 0 }, { bodyProfile, thickness: 200 }),
+      openingRecord("d1", "w1", "door", 1000, 2000, 3000),
+    ]);
+    // The door stands level at 600 mm. A 500 × 100 mm triangle at one jamb is below the foot.
+    expect(measuredValue(m.elements, "w1", "qto.area_net")).toBeCloseTo(14.4 - 2 + 0.025, 6);
+    expect(measuredValue(m.elements, "w1", "qto.volume")).toBeCloseTo(2.485, 6);
+  });
+
+  it("clips one opening across a step without counting the zero-width station", () => {
+    const bodyProfile = [
+      { atMm: 0, baseMm: 0, topMm: 3000 }, { atMm: 3000, baseMm: 0, topMm: 3000 },
+      { atMm: 3000, baseMm: 0, topMm: 1500 }, { atMm: 6000, baseMm: 0, topMm: 1500 },
+    ];
+    const m = modelOf([
+      wallRecord("w1", { x: 0, y: 0 }, { x: 6000, y: 0 }, { bodyProfile }),
+      openingRecord("d1", "w1", "door", 1000, 2100, 3200),
+    ]);
+    expect(measuredValue(m.elements, "w1", "qto.area_net")).toBeCloseTo(13.5 - 0.3 * 2.1 - 0.7 * 1.5, 6);
+  });
+
   it("keeps the length but withholds areas and volume for a profile that doubles back", () => {
     const bodyProfile = [0, 3000, 2000, 6000].map((atMm) => ({ atMm, baseMm: 0, topMm: 3000 }));
     const m = modelOf([wallRecord("w1", { x: 0, y: 0 }, { x: 6000, y: 0 }, { bodyProfile })]);

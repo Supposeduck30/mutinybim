@@ -8,7 +8,7 @@ import { columnVerticalSpan } from "../placement/top-tie";
 import { activeClassRegistry } from "../registry";
 import { spaceAreaM2 } from "../spaces/space-geometry";
 import type { BimElement, Wall } from "../types";
-import { hostVoidsOf, voidAreaM2 } from "../hosting/voids";
+import { hostVoidsOf, wallVoidAreaM2 } from "../hosting/voids";
 import { BOUNDARY_MEASURES, boundaryQuantities, boundaryQuantityReads } from "./boundary";
 import { hostedIds } from "./hosted";
 import { MEASURE_RULE_POINT, type MeasureDef, type MeasureRuleDef } from "./types";
@@ -104,7 +104,7 @@ const WALL_RULE: MeasureRuleDef = {
     const gross = wallFaceAreaM2(el, length);
     if (gross !== null) {
       let openings = 0;
-      for (const v of hostVoidsOf(elements, el.id)) openings += voidAreaM2(v);
+      for (const v of hostVoidsOf(elements, el.id)) openings += wallVoidAreaM2(el, v);
       const net = Math.max(0, gross - openings);
       out["qto.area_gross"] = gross;
       out["qto.area_net"] = net;

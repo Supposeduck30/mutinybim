@@ -234,6 +234,23 @@ describe("a door or window under a foot the file cuts", () => {
     expect(door).toMatchObject({ kind: "opening", values: { [OPENING_SILL_KEY]: 100 } });
   });
 
+  it.each([
+    [1500, 1.89], // The door fits below the sloping top.
+    [3000, 1.89 - 0.45 * 0.135 / 2], // The top crosses the middle of the door head.
+    [4500, 0.9 * 1.65], // The whole door head projects above the wall.
+  ])("takes off only the part of a door inside a raised, sloping wall at %i mm", (along, cutArea) => {
+    const { wall, door } = withDoor([
+      { at: [0, 0, 500], n: [0, 0, -1] },
+      { at: [0, 0, 3500], n: [0.3, 0, 1] },
+    ], along, 500, [6000, 200, 4000]);
+    if (!wall || !door) throw new Error("Expected a native wall and door");
+    const elements = { [wall.id]: wall, [door.id]: door };
+    const gross = 6 * (3 + 1.2) / 2;
+    expect(measuredValue(elements, wall.id, "qto.area_gross")).toBeCloseTo(gross, 6);
+    expect(measuredValue(elements, wall.id, "qto.area_net")).toBeCloseTo(gross - cutArea, 6);
+    expect(measuredValue(elements, wall.id, "qto.volume")).toBeCloseTo((gross - cutArea) * 0.2, 6);
+  });
+
   it("a sloping foot cut that rises over a door's bottom keeps the wall linked", () => {
     // The foot rises from 0 at x = 2500 to 1500 at x = 0; the door spans 1050 to 1950, where the foot is 330 to 870.
     const l = Math.hypot(0.6, 1);
