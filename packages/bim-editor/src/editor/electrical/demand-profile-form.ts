@@ -1,5 +1,5 @@
 import { DemandProfileError, NEC_EDITIONS, isDerivedDemandProfile, type DemandProfileOverride, type DerivedDemandProfile, type NecEditionYear } from '@permitzip/bim-calc'
-import { demandProfileEntries, demandProfileEntryLabel, electricalDemandProfiles, electricalRulesForProfile, hasRegisteredElectricalRules, necRuleSets, type DemandProfileEntry } from '@permitzip/bim-pack-electrical'
+import { demandProfileEntries, demandProfileEntryLabel, demandProfileEntryOf, electricalDemandProfiles, electricalRulesForProfile, hasRegisteredElectricalRules, necRuleSets, type DemandProfileEntry } from '@permitzip/bim-pack-electrical'
 import type { ModelState } from '@permitzip/bim-kernel'
 
 /**
@@ -46,7 +46,7 @@ export interface ProfileDraft {
   }
 }
 
-const projectProfiles = (model: Model, except?: string) =>
+export const projectProfiles = (model: Model, except?: string) =>
   demandProfileEntries(model)
     .map((r) => r.entry)
     .filter((e) => e.name !== except && !hasRegisteredElectricalRules(e.name))
@@ -136,7 +136,7 @@ function overrideOf(line: LineDraft, by: string): DemandProfileOverride | string
   if (line.change === 'keep' || line.kind === 'fixed') return null
   const who = by.trim() ? { by: by.trim() } : {}
   const reason = line.reason.trim()
-  if (!reason) return `${line.label}: give the reason for the change. It prints with the line.`
+  if (!reason) return `${line.label}: give the reason for the change. The calculation cites it.`
   if (line.change === 'custom') return line.custom ? { ...line.custom, reason, ...who } : null
   if (line.change === 'full') return line.kind === 'adder' ? { line: line.key, factor: 1, reason, ...who } : { line: line.key, rule: { kind: 'full' }, reason, ...who }
   const percent = line.percent.trim() === '' ? Number.NaN : Number(line.percent)
@@ -154,6 +154,8 @@ export function entryOfDraft(model: Model, draft: ProfileDraft, replaces: string
   const id = draft.id.trim()
   if (!id) return 'Give the profile a name. Schedules and panels use it to pick the profile.'
   if (hasRegisteredElectricalRules(id)) return `${id} is the name of a code method. Pick another name.`
+  const existing = demandProfileEntryOf(model.elements, id)
+  if (existing && existing.name !== replaces) return `${id} is already in this project. Edit that profile or pick another name.`
   if (!draft.label.trim()) return 'Give the profile a label. It prints under every schedule that uses it.'
   if (!NEC_EDITIONS.includes(draft.edition)) return 'Pick the code edition.'
   const saved = draft.saved

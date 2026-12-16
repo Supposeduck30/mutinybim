@@ -48,11 +48,11 @@ export function PanelDemandForm({ model, part, canEdit, editBlocked, submit, onM
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [part.id, saved.profile, saved.reason, saved.facts, saved.zone, saved.manual])
 
-  const choices = registeredElectricalRules(model)
+  const choices = useMemo(() => registeredElectricalRules(model), [model])
   const known = profile === '' || choices.some((c) => c.id === profile)
   const zones = useMemo(() => elementValues(model.elements).filter((el) => el.kind === 'zone').filter((el) => zoneBoundsOf(el).kind === 'spaces'), [model.elements])
   const linked = useMemo(() => resolveLinkedArea(model.elements, { values: { [NODE_DEMAND_ZONE_KEY]: zone } }, []), [model.elements, zone])
-  const status = panelDemandStatus(model, part.id)
+  const status = useMemo(() => panelDemandStatus(model, part.id), [model, part.id])
   const area = manual.trim() ? Number(manual) : null
   const invalidArea = !zone && area !== null && (!Number.isFinite(area) || area <= 0)
   const factProblems = facts.trim() ? parseNodeDemandFacts(facts).problems : []

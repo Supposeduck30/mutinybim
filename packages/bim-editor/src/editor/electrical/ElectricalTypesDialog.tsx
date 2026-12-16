@@ -17,6 +17,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ui/tabs'
 import type { SubmitCommand } from '../views-sheets/types'
+import { FirmDemandProfiles } from './FirmDemandProfiles'
 import { DraftingStandardTab } from './DraftingStandardTab'
 import { baseChoices, baseLines, draftOf, entryOfDraft, newDraft, rebase, type LineChange, type LineDraft, type ProfileDraft } from './demand-profile-form'
 
@@ -542,8 +543,9 @@ function DemandProfilesTab({ model, canEdit, editBlocked, submit, edition }: Com
   return (
     <div className="flex flex-col gap-3">
       <FieldDescription>
-        How this project counts its loads where it departs from the code method: start from a registered profile, change the lines you need, and give the reason for each. The reason prints with the line. Schedules and panels pick a profile by its name.
+        Start from a registered profile, change the lines you need, and give a reason for each change. The calculation cites each reason. Schedules and panels pick a profile by its name.
       </FieldDescription>
+      {canEdit && !editBlocked && <FirmDemandProfiles model={model} copy={(profile) => send(saveCommand(profile, null), `copy demand profile ${profile.name}`)} />}
       {records.length === 0 ? (
         <Empty className="border">
           <EmptyHeader>
@@ -635,7 +637,7 @@ function DemandProfilesTab({ model, canEdit, editBlocked, submit, edition }: Com
                     onChange={(v) => setLine(line.key, { change: v })}
                   />
                   <TextField id={`dp-percent-${line.key}`} label={i === 0 ? 'Percent' : ''} value={line.change === 'percent' ? line.percent : ''} placeholder={line.change === 'percent' ? '75' : ''} onChange={(v) => setLine(line.key, { percent: v, change: 'percent' })} />
-                  <TextField id={`dp-reason-${line.key}`} label={i === 0 ? 'Reason (prints with the line)' : ''} value={line.reason} placeholder={line.change === 'keep' ? '' : 'Why this project departs here'} onChange={(v) => setLine(line.key, { reason: v })} />
+                  <TextField id={`dp-reason-${line.key}`} label={i === 0 ? 'Reason for change' : ''} value={line.reason} placeholder={line.change === 'keep' ? '' : 'Why this project departs here'} onChange={(v) => setLine(line.key, { reason: v })} />
                 </>
               )}
             </div>
