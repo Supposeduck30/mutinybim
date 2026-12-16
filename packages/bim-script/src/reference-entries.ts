@@ -736,6 +736,20 @@ export default defineScript({
     topics: ["routing", "cable tray", "open section", "dimensions"],
   },
   {
+    name: "routes.assignServiceRuns",
+    summary: "Assign or replace the physical run segments of a service link, such as a feeder's conduit. Read the link, its endpoint parts and the run segments. Pass distinct run_segment IDs or [] to clear before deleting a segment. Services can share a segment. This does not connect ports or check continuity, capacity or fill.",
+    signature: "assignServiceRuns(ctx: ScriptContext, linkId: string, segmentIds: readonly string[]): void",
+    example: KIT_EXAMPLE_SOURCES["service-runs"]!,
+    topics: ["service link", "feeder", "circuit", "conduit", "raceway", "assign", "replace", "clear", "realizedBy"],
+  },
+  {
+    name: "routes.serviceRuns",
+    summary: "Read the run segment IDs assigned to a service link, including edits in this script. An unassigned feeder returns []. Read the service_link first. A listed conduit can represent a partial route.",
+    signature: "serviceRuns(ctx: ScriptContext, linkId: string): readonly string[]",
+    example: KIT_EXAMPLE_SOURCES["service-runs"]!,
+    topics: ["service link", "feeder", "circuit", "conduit", "raceway", "read", "assigned", "realizedBy"],
+  },
+  {
     name: "routes.reviewSelection",
     summary: "Review explicit native route pieces on a system using the kernel's existing connection checks. Report tracked sizes, fitting families, disjoint components, intentionally open ports and missing inputs. This does not claim clearance, ratings, fabrication or valid export.",
     signature: "reviewSelection(ctx: ScriptContext, input: { system: string; members: readonly string[]; expectedOpen?: readonly { elementId: string; port: string }[] }): RouteSelectionReview",
@@ -751,7 +765,7 @@ export default defineScript({
   },
   {
     name: "routes.conduit",
-    summary: "A conduit size: trade size and type (`\"emt\" | \"rmc\" | \"imc\" | \"pvc\" | \"fmc\"`). Route it with `routes.along({ domain: \"conduit\", system: { kind: \"power\" } })` (also lighting, data, fire alarm, and site electric `civil.electric_site` / telecom `civil.telecom`). The Electrical add-on refuses a trade size the type isn't listed in (EMT and IMC 1/2\" to 4\", RMC and PVC to 6\", FMC 1/2\" to 4\"), bends any angle up to 90° at the NEC Chapter 9 Table 2 radius for the size (`fittings: { elbow_round: { family: \"conduit.bend\", params: { method: \"one_shot\" } } }` for one-shot and full shoe benders; `\"other\"`, the larger radius, by default), refuses a run bending more than 360° in all (pull points), and refuses branches: end a run at a box and route on from it. `ctx.read(\"electrical.conduit_products\", { type })` lists sizes, OD sources, bend radii and full internal areas in square inches. PVC shows both Schedule 40 and Schedule 80. Select the matching area explicitly. Built-in values need checking for permit work.",
+    summary: "A conduit size: trade size and type (`\"emt\" | \"rmc\" | \"imc\" | \"pvc\" | \"fmc\"`). Route it with `routes.along({ domain: \"conduit\", system: { kind: \"power\" } })` (also lighting, data, fire alarm, and site electric `civil.electric_site` / telecom `civil.telecom`). The Electrical add-on refuses a trade size the type isn't listed in (EMT and IMC 1/2\" to 4\", RMC and PVC to 6\", FMC 1/2\" to 4\"), bends any angle up to 90° at the NEC Chapter 9 Table 2 radius for the size (`fittings: { elbow_round: { family: \"conduit.bend\", params: { method: \"one_shot\" } } }` for one-shot and full shoe benders; `\"other\"`, the larger radius, by default), and refuses branches. The 360° limit follows connected segments and fittings through continuations and straight joins. The check stops at equipment ports. Verify pull points separately. `ctx.read(\"electrical.conduit_products\", { type })` lists sizes, OD sources, bend radii and full internal areas in square inches. PVC shows both Schedule 40 and Schedule 80. Select the matching area explicitly. Built-in values need checking for permit work.",
     signature: "conduit(tradeSize: Measure, type: ConduitType): RunSize",
     example: KIT_EXAMPLE_SOURCES["duct-bank"]!,
     topics: ["conduit", "raceway", "internal area", "outside diameter", "Schedule 40", "Schedule 80", "emt", "rmc", "imc", "pvc", "fmc", "trade size", "bend", "bend radius", "one shot", "pull point", "360 degrees", "site electric", "telecom", "stub-up"],
