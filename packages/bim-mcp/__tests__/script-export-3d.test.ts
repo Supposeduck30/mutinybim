@@ -27,7 +27,7 @@ function glbTriangles(file: Uint8Array): { objects: number; vertices: number; tr
     scenes: { nodes: number[] }[];
     nodes: { mesh: number }[];
     meshes: { primitives: { mode?: number; indices: number; attributes: { POSITION: number } }[] }[];
-    accessors: { bufferView: number; byteOffset?: number; componentType: number; count: number }[];
+    accessors: { bufferView: number; byteOffset?: number; componentType: number; count: number; min?: number[] }[];
     bufferViews: { byteOffset?: number }[];
   };
   const binStart = 20 + jsonLength + 8;
@@ -36,7 +36,10 @@ function glbTriangles(file: Uint8Array): { objects: number; vertices: number; tr
     const a = doc.accessors[accessor]!;
     return { ...a, offset: binStart + (doc.bufferViews[a.bufferView]!.byteOffset ?? 0) + (a.byteOffset ?? 0) };
   };
-  const roots = doc.scenes[doc.scene ?? 0]!.nodes;
+  const scene = doc.scenes[doc.scene ?? 0];
+  if (!scene) throw new Error("No active scene");
+  const roots = scene.nodes;
+  expect(roots.map((id) => doc.nodes[id]?.mesh)).toEqual(doc.meshes.map((_, i) => i));
   let vertices = 0;
   let triangles = 0;
   let badIndices = 0;
@@ -56,7 +59,40 @@ function glbTriangles(file: Uint8Array): { objects: number; vertices: number; tr
       for (let i = 0; i < position.count * 3; i++) if (!Number.isFinite(view.getFloat32(position.offset + i * 4, true))) badPositions += 1;
     }
   }
-  return { objects: roots.length, vertices, triangles, badIndices, badPositions };
+
+  // For an oversized scene, verify the part limit and decode every root
+  // in disjoint groups. The binary data and accessors stay unchanged.
+  const counts = { objects: roots.length, vertices, triangles, badIndices, badPositions };
+  const options = { mmPerUnit: 1000, upAxis: "y" } as const;
+  if (triangles <= IMPORT_LIMITS.triangles) {
+    expect(readGltf(file, options).indices.length).toBe(triangles * 3);
+    return counts;
+  }
+  expect(() => readGltf(file, options)).toThrow("more than " + IMPORT_LIMITS.triangles + " triangles");
+  const batch = file.slice();
+  let decoded = 0;
+  // The separate demonstration areas can also be more than one part's
+  // maximum extent apart. Group nearby meshes using their metre coordinates.
+  const groups = new Map<string, number[]>();
+  for (const id of roots) {
+    const prim = doc.meshes[id]?.primitives[0];
+    const min = prim && doc.accessors[prim.attributes.POSITION]?.min;
+    if (!min) throw new Error("Missing position bounds");
+    const cell = min.map((v) => Math.floor(v / 100)).join(",");
+    const group = groups.get(cell) ?? [];
+    group.push(id);
+    groups.set(cell, group);
+  }
+  for (const group of groups.values()) {
+    scene.nodes = group;
+    const json = new TextEncoder().encode(JSON.stringify(doc));
+    expect(json.length).toBeLessThanOrEqual(jsonLength);
+    batch.fill(0x20, 20, 20 + jsonLength);
+    batch.set(json, 20);
+    decoded += readGltf(batch, options).indices.length;
+  }
+  expect(decoded).toBe(triangles * 3);
+  return counts;
 }
 
 describe("bim_run_script 3D model & object export (GLB, OBJ, STL)", () => {
@@ -162,6 +198,7 @@ describe("bim_run_script 3D model & object export (GLB, OBJ, STL)", () => {
       expect(full.triangles).toBeGreaterThan(IMPORT_LIMITS.triangles / 2);
       expect(full.badIndices).toBe(0);
       expect(full.badPositions).toBe(0);
+      expect(() => readGltf(fullGlbBytes.subarray(0, -1), { mmPerUnit: 1000, upAxis: "y" })).toThrow("cut short");
     } finally {
       await rm(outDir, { recursive: true, force: true });
     }

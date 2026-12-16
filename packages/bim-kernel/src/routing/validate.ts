@@ -183,14 +183,15 @@ function segmentIssues(elements: Elements, el: RunSegment, settings: ModelSettin
   const shortest = shortestStraightMm(settings, el.size);
   if (len < shortest - 1e-3) {
     issues.push({ code: "min_straight_length", message: `${runLabel(elements, el)} would be ${lengthText(len, unitSystemOf(settings))} long, shorter than the ${lengthText(shortest, unitSystemOf(settings), { round: "up" })} minimum straight piece`, elementIds: [el.id] });
-  } else if (len < settings.minStraightMm - 1e-3 && !el.flex) {
-    // Shorter than the model's setting, which pipe may be: the fittings at its ends still have to fit.
+  }
+  for (const [port, link] of [["start", el.links.start], ["end", el.links.end]] as const) if (link) linkIssues(elements, el, port, link, settings.connectorToleranceMm, issues, unitSystemOf(settings));
+  if (el.domain === "pipe" && !el.flex && len >= shortest - 1e-3 && (el.links.start || el.links.end)) {
+    // End fittings may need more than the nominal straight minimum, even on a long pipe.
     const piece = straightPiece(elements, el);
     if (piece.lengthMm < -0.5) {
       issues.push({ code: "min_straight_length", message: `${runLabel(elements, el)} would be ${lengthText(len, unitSystemOf(settings))} long, but the fittings at its ends need ${lengthText(piece.cutStart + piece.cutEnd, unitSystemOf(settings), { round: "up" })}; make it longer or choose tighter fittings`, elementIds: [el.id] });
     }
   }
-  for (const [port, link] of [["start", el.links.start], ["end", el.links.end]] as const) if (link) linkIssues(elements, el, port, link, settings.connectorToleranceMm, issues, unitSystemOf(settings));
   // Pipe: slope, and hosted tees / valves by their real lengths (a stack or a pitched drain hosts branches too).
   if (el.domain === "pipe") {
     pipeRoutingIssues(elements, el, settings, issues);
