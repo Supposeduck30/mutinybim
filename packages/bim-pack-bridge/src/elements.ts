@@ -2,8 +2,10 @@ import { asElementId, polygonAreaAndCentroid, type ElementId, type KindSolidShap
 import {
   alignment3dLengthMm,
   closedTriangleMeshVolumeM3,
+  isSolidSweptDisk,
   MESH_GEOMETRY,
   sampleAlignment3d,
+  solidCylinder,
   sweepSectionAlongAlignment,
   sweptDiskPathLengthMm,
   tessellateSectionedSolid,
@@ -503,7 +505,7 @@ function pileSolidShape(rec: BridgePileRecord): KindSolidShape {
     form: "swept_disk",
     paths: [
       {
-        radiusMm: Math.max(50, p.diameterMm / 2),
+        radiusMm: p.diameterMm / 2,
         pointsMm: [
           { x: p.xMm, y: p.yMm, z: p.cutOffElevationMm },
           { x: p.xMm + dx, y: p.yMm + dy, z: toeZ },
@@ -819,11 +821,16 @@ function missingBodyReason(product: ImportProduct, mesh: BridgeStoredMesh | unde
   return unread ?? (bounds ? null : "it has no readable geometry or bounds");
 }
 
-// Piles and bearings publish dimensions from the complete body. A readable
-// subset can still be useful for display on other classes.
-function incompleteSupportReason(product: ImportProduct, mesh: BridgeStoredMesh | undefined): string | null {
-  const { unread } = product.geometry;
+// A bearing can retain its complete mesh, but never infer its dimensions
+// from one part of a mixed or cut body.
+function incompleteBearingReason(product: ImportProduct, mesh: BridgeStoredMesh | undefined): string | null {
+  const { unread, extrusions, sweptDisks = [] } = product.geometry;
   if (unread && unread !== MESH_GEOMETRY) return unread;
+  if (product.openings || !sweptDisks.every(isSolidSweptDisk) ||
+      extrusions.some(e => e.outerBound || e.holes?.length || e.topCuts?.length)) {
+    return "the support has a bore, opening or cut that would be lost";
+  }
+  if (sweptDisks.length + extrusions.length + Number(!!mesh) > 1) return "the support has multiple bodies";
   return missingBodyReason(product, mesh);
 }
 
@@ -965,34 +972,24 @@ export const BRIDGE_IFC_IMPORT_RULES: readonly ImportRuleDef[] = [
     label: "Bridge piles",
     forKinds: [BRIDGE_KIND.pile],
     convert(product: ImportProduct, ctx: ImportRuleContext) {
-      const box = product.geometry.bounds && boundsCenterAndSize(product);
-      if (!box) return { ok: false, reason: product.geometry.unread ?? "it has no readable body bounds" };
       const level = ctx.level(product);
       if (!level) return { ok: false, reason: "it isn't on a storey this model has a level for" };
-      const mesh = mergeImportMeshes(product.geometry.meshes);
-      const reason = incompleteSupportReason(product, mesh);
-      if (reason) return { ok: false, reason };
-      const disks = product.geometry.sweptDisks;
-      const disk = disks?.length === 1 ? disks[0] : undefined;
-      if (disks?.length && (!disk || disk.closed || disk.pointsMm.length !== 2)) {
-        return { ok: false, reason: "a straight pile needs one unambiguous head and toe" };
-      }
-      const [a, b] = disk?.pointsMm ?? [];
-      const head = a && b && a.z < b.z ? b : a;
-      const toe = a && b && a.z < b.z ? a : b;
+      const cylinder = !product.openings && solidCylinder(product.geometry);
+      if (!cylinder) return { ok: false, reason: product.geometry.unread ?? "the pile is not a single solid cylinder" };
+      const { start, end, diameter } = cylinder;
+      const [head, toe] = start.z < end.z ? [end, start] : [start, end];
       const pt = (product.predefinedType ?? "BORED").toLowerCase();
       const pileType: BridgePileSpec["pileType"] =
         pt === "driven" ? "driven" : pt === "cohesion" || pt === "friction" ? "cfa" : "bored";
       const spec: BridgePileSpec = {
         mark: product.tag ?? product.name ?? product.sourceId,
         pileType,
-        xMm: head?.x ?? box.cx,
-        yMm: head?.y ?? box.cy,
-        cutOffElevationMm: head?.z ?? box.maxZ,
-        designToeElevationMm: toe?.z ?? box.minZ,
-        ...(head && toe ? { toeOffsetMm: { x: toe.x - head.x, y: toe.y - head.y } } : {}),
-        diameterMm: disk ? disk.radiusMm * 2 : Math.max(150, Math.round(Math.min(box.w, box.d))),
-        ...(mesh ? { mesh } : {}),
+        xMm: head.x,
+        yMm: head.y,
+        cutOffElevationMm: head.z,
+        designToeElevationMm: toe.z,
+        toeOffsetMm: { x: toe.x - head.x, y: toe.y - head.y },
+        diameterMm: diameter,
       };
       const issue = pileElevationIssue(spec);
       if (issue) return { ok: false, reason: issue };
@@ -1024,7 +1021,7 @@ export const BRIDGE_IFC_IMPORT_RULES: readonly ImportRuleDef[] = [
       const level = ctx.level(product);
       if (!level) return { ok: false, reason: "it isn't on a storey this model has a level for" };
       const mesh = mergeImportMeshes(product.geometry.meshes);
-      const reason = incompleteSupportReason(product, mesh);
+      const reason = incompleteBearingReason(product, mesh);
       if (reason) return { ok: false, reason };
       const pt = (product.predefinedType ?? "POT").toLowerCase();
       const bearingType: BridgeBearingType =
@@ -1067,7 +1064,7 @@ export const BRIDGE_IFC_IMPORT_RULES: readonly ImportRuleDef[] = [
       const level = ctx.level(product);
       if (!level) return { ok: false, reason: "it isn't on a storey this model has a level for" };
       const { sweptDisks: paths, unread, meshes, extrusions } = product.geometry;
-      if (!paths?.length || unread || meshes?.length || extrusions.length) {
+      if (!paths?.length || !paths.every(isSolidSweptDisk) || product.openings || unread || meshes?.length || extrusions.length) {
         return { ok: false, reason: "it has no complete tendon path to measure" };
       }
       const attrs = product.properties.IfcTendon;

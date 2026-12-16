@@ -35,9 +35,7 @@ function exec(model: ModelState, cmd: Record<string, unknown>): ModelState {
 describe("@permitzip/bim-pack-bridge standalone pack", () => {
   const packSet = PackSet.create([BRIDGE_PACK]);
 
-  it.each(["#47,#404", "#404,#47", "#404"])("keeps an incomplete surface linked even with a placement (%s)", (shells) => {
-    withPackSet(packSet, () => {
-      const file = `ISO-10303-21;
+  const bridgeHeader = `ISO-10303-21;
 HEADER;
 FILE_DESCRIPTION(('ViewDefinition [ReferenceView]'),'2;1');
 FILE_NAME('partial.ifc','2026-12-16T00:00:00',('QC'),('QC'),'QC','QC','');
@@ -52,7 +50,51 @@ DATA;
 #6=IFCCARTESIANPOINT((0.,0.,0.));
 #7=IFCBRIDGE('0000000000000000000007',$,'Bridge',$,$,#8,$,$,.ELEMENT.,.GIRDER.);
 #8=IFCLOCALPLACEMENT($,#4);
-#9=IFCRELAGGREGATES('0000000000000000000009',$,$,$,#1,(#7));
+#9=IFCRELAGGREGATES('0000000000000000000009',$,$,$,#1,(#7));`;
+
+  it("schedules only a single solid cylindrical pile, regardless of axis or body order", () => {
+    withPackSet(packSet, () => {
+      const plan = (items: string, bearing = false) => importIfc(`${bridgeHeader}
+#10=IFCCARTESIANPOINT((0.,0.,-10.));
+#11=IFCPOLYLINE((#6,#10));
+#12=IFCPOLYLINE((#10,#6));
+#13=IFCSWEPTDISKSOLID(#11,0.2,$,$,$);
+#14=IFCSWEPTDISKSOLID(#11,0.2,0.15,$,$);
+#15=IFCSWEPTDISKSOLID(#12,0.2,$,$,$);
+#16=IFCCIRCLEPROFILEDEF(.AREA.,$,$,0.2);
+#17=IFCCIRCLEHOLLOWPROFILEDEF(.AREA.,$,$,0.2,0.05);
+#18=IFCDIRECTION((0.,0.,-1.));
+#19=IFCEXTRUDEDAREASOLID(#16,#4,#18,10.);
+#20=IFCEXTRUDEDAREASOLID(#17,#4,#18,10.);
+#21=IFCDIRECTION((0.6,0.,-0.8));
+#22=IFCEXTRUDEDAREASOLID(#16,#4,#21,10.);
+#23=IFCSHAPEREPRESENTATION(#2,'Body','SolidModel',(${items}));
+#24=IFCPRODUCTDEFINITIONSHAPE($,$,(#23));
+#25=${bearing ? "IFCBEARING('0000000000000000000025',$,'Bearing',$,$,#8,#24,$,.POT.)" : "IFCPILE('0000000000000000000025',$,'Pile',$,$,#8,#24,$,.BORED.,$)"};
+#26=IFCRELCONTAINEDINSPATIALSTRUCTURE('0000000000000000000026',$,$,$,(#25),#7);
+ENDSEC;
+END-ISO-10303-21;`, {
+        model: makeBaseModel(), sourceId: "piles", label: "piles", referenceId: "r",
+        sourceKey: "piles", disciplines: ["structure", "civil"],
+      });
+      const unsupported = ["#14", "#20", "#13,#14", "#14,#13", "#13,#19", "#19,#13"];
+      for (const items of unsupported) expect(plan(items, true).report.stayLinked).toBe(1);
+      const cylinders = ["#13", "#15", "#19"];
+      for (const items of [...cylinders, "#22", ...unsupported]) {
+        const result = plan(items);
+        const solid = cylinders.includes(items);
+        expect(result.report.stayLinked).toBe(solid ? 0 : 1);
+        const landed = withUpgradePolicy(() => true, () => landImport(makeBaseModel(), result.records));
+        expect(buildBridgeSummary(landed.model.elements)).toMatchObject({
+          pileCount: solid ? 1 : 0, totalPileLengthM: solid ? 10 : 0, pileConcreteM3: solid ? 1.257 : 0,
+        });
+      }
+    });
+  });
+
+  it.each(["#47,#404", "#404,#47", "#404"])("keeps an incomplete surface linked even with a placement (%s)", (shells) => {
+    withPackSet(packSet, () => {
+      const file = `${bridgeHeader}
 #41=IFCCARTESIANPOINT((2.,0.,0.));
 #42=IFCCARTESIANPOINT((2.,2.,0.));
 #43=IFCCARTESIANPOINT((0.,2.,0.));
