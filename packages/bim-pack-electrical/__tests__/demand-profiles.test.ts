@@ -652,6 +652,22 @@ describe("a panel that names its own demand profile", () => {
     expect(read(b, "electrical.feeder_proposal", { panel: "H1", nec_edition: "2023" })).toMatchObject({ refused: expect.stringContaining("missing.base") });
   });
 
+  it("says a refusal once, names nodes by their mark, and reuses the refused engine (#1098 review)", () => {
+    const b = referenceBuilding();
+    b.ok({ type: "save_catalog_entry", entry: { ...saved, profile: { ...saved.profile, base: "missing.base" } } } as never);
+    // The schedule's own rules are refused and so is everything upstream: one refusal, no element id.
+    const footer = schedule(b, "project.h1").footer;
+    expect(footer.split("can't be used").length - 1).toBe(1);
+    expect(footer.split("Connected loads only").length - 1).toBe(1);
+    expect(footer).not.toMatch(/Upstream mdp/);
+    // A node whose own rules hold, under a refused upstream: the upstream is named by its mark, and the fallback engine is kept.
+    withUpgradePolicy(() => true, () => b.ok({ type: "set_element_values", elementIds: ["mdp"], values: { "electrical.demand_profile": "project.h1", "electrical.demand_profile_reason": "Test" } } as never));
+    const first = electricalNodeDisplayReport(b.head, "h1", "nec-2023");
+    const again = electricalNodeDisplayReport(b.head, "h1", "nec-2023");
+    expect(first.refused).toContain("Upstream MDP");
+    expect(again.report?.rules).toBe(first.report?.rules);
+  });
+
   it("keeps a rejected registered method printable until its panel facts are corrected", () => {
     const b = referenceBuilding();
     const baseline = schedule(b);

@@ -175,6 +175,33 @@ export function electricalDisplayReport(model: Model, nodeId: string, id?: strin
   return electricalNodeDisplayReport(model, nodeId, id, false).report;
 }
 
+/** A node as the words about it name it: its distribution name, else its mark, else its id. */
+function nodeName(model: Model, nodeId: string): string {
+  const el = model.elements[nodeId];
+  if (el?.kind !== "part") return nodeId;
+  return distributionOf(model.elements, el)?.name || el.mark || el.id;
+}
+
+/**
+ * One engine per refused rules and reason. The engine caches on element
+ * identity, so a refused panel redrawn on every schedule, tag and read reuses
+ * its work instead of building a new engine each call. Kept apart from the
+ * registered engines, which other panels share; bounded per rules, as reasons
+ * name nodes.
+ */
+const REFUSED_ENGINES = new WeakMap<ElectricalRules, Map<string, ElectricalLoadEngine>>();
+const REFUSED_PER_RULES = 64;
+function refusedEngine(rules: ElectricalRules, error: DemandProfileError): ElectricalLoadEngine {
+  let byReason = REFUSED_ENGINES.get(rules);
+  if (!byReason) REFUSED_ENGINES.set(rules, (byReason = new Map()));
+  const known = byReason.get(error.message);
+  if (known) return known;
+  if (byReason.size >= REFUSED_PER_RULES) byReason.clear();
+  const engine = new ElectricalLoadEngine(unavailableProfile(rules, error));
+  byReason.set(error.message, engine);
+  return engine;
+}
+
 /** Select each node independently. A method can fail only once it sees the
  * panel facts. Keep the refusal local to this evaluation, never in the
  * registered engine shared by other panels or the next model revision. */
@@ -187,7 +214,7 @@ export function electricalNodeDisplayReport(model: Model, nodeId: string, id?: s
   const upstream = (source: string) => {
     const chosen = electricalEngineForNode(supply, model, source);
     const reason = chosen.engine.rules.unavailableReason;
-    if (reason !== undefined) throw new DemandProfileError(`Upstream ${chosen.override?.node ?? source}: ${reason}`);
+    if (reason !== undefined) throw new DemandProfileError(`Upstream ${chosen.override?.node ?? nodeName(model, source)}: ${reason}`);
     return chosen.engine;
   };
   let report: ElectricalNodeReport | null;
@@ -195,7 +222,8 @@ export function electricalNodeDisplayReport(model: Model, nodeId: string, id?: s
     report = engine.report(model, nodeId, followNodes || base.rules.areaUpstreamRulesId ? upstream : undefined);
   } catch (error) {
     if (!(error instanceof DemandProfileError)) throw error;
-    report = new ElectricalLoadEngine(unavailableProfile(engine.rules, error)).report(model, nodeId);
+    // Rules already refused print their own reason once; an upstream refusal adds nothing to connected loads only.
+    report = (engine.rules.unavailableReason !== undefined ? engine : refusedEngine(engine.rules, error)).report(model, nodeId);
   }
   const refused = report?.rules.unavailableReason ?? null;
   return { report, refused, override: refused && override ? { ...override, used: false } : override };
