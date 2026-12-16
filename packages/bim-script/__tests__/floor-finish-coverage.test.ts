@@ -294,3 +294,15 @@ it("keeps the total 1 mm² limit inclusive across a true break in a wedge", asyn
   });
   expect(await wedge(5000.00202)).toMatchObject({ status: "fail", uncoveredArea: { value: expect.closeTo(1.01e-6, 12) } });
 });
+
+it("accepts an asymmetric 0.9595 + 0.0405 mm² gap and rejects the larger control", async () => {
+  const wedge = (x: number) => check({
+    target: { zone: { levelId: "L1", outline: points([{ x: 0, y: 0 }, { x, y: 0 }, { x: 5000, y: 1200 }, { x: 0, y: 1200 }]) } },
+    finishIds: ["wide"], exclusions: [points(rect(4995, 5005, 380, 1020))],
+  });
+  expect(await wedge(5000.003)).toMatchObject({
+    status: "pass", uncoveredArea: units.of("area", 1, "mm2"),
+    regions: [{ area: units.of("area", 0.9595, "mm2") }, { area: units.of("area", 0.0405, "mm2") }],
+  });
+  expect(await wedge(5000.00303)).toMatchObject({ status: "fail", uncoveredArea: { value: expect.closeTo(1.01e-6, 12) } });
+});

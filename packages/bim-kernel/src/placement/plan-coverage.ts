@@ -5,6 +5,7 @@ import { ringEdges, xAt, type Edge } from "./area-pieces";
 import type { AreaPlacement } from "./geometric";
 
 type Footprint = Pick<AreaPlacement, "outline" | "holes">;
+type Gap = { firstLeft: Edge; firstRight: Edge; left: Edge; right: Edge; low: number; high: number; l0: number; r0: number; width0: number; width1: number };
 type Corner = { readonly x: Measure; readonly y: Measure };
 export type PlanAreaCoverage = {
   readonly expectedArea: Measure;
@@ -51,30 +52,58 @@ function gridLine(e: Edge) {
   return { dx, dy, intercept: x * dy - y * dx };
 }
 
-function continues(previous: Edge, next: Edge, y: number, joint: number, interpolated: number): boolean {
-  if (previous === next) return true;
+function sameGridLine(previous: Edge, next: Edge): boolean | undefined {
   const a = gridLine(previous), b = gridLine(next);
   if (a && b) return a.dx * b.dy === b.dx * a.dy && a.intercept * b.dy === b.intercept * a.dy;
-  return xAt(previous, y) === joint && interpolated === joint;
+  return undefined;
 }
 
-// Called only at the ends of the reported gaps, after joining bands.
-function gapWidth(left: Edge, right: Edge, y: number, width: number): number {
-  // Stored endpoints and vertical sides already use the grid-aware span.
-  const storedLeft = left.x0 === left.x1 || y === left.y0 || y === left.y1;
-  const storedRight = right.x0 === right.x1 || y === right.y0 || y === right.y1;
-  if (storedLeft && storedRight) return width;
-  const microns = Math.round(y * 1000);
-  if (!width || !Number.isSafeInteger(microns) || microns / 1000 !== y) return width;
+function continues(previous: Edge, next: Edge, y: number, joint: number, interpolated: number): boolean {
+  if (previous === next) return true;
+  return sameGridLine(previous, next) ?? (xAt(previous, y) === joint && interpolated === joint);
+}
+
+type Fraction = { n: bigint; d: bigint };
+
+// A cut through a grid edge can leave a fraction of a micrometre. Keep it
+// through the trapezoid calculation and the sum across interrupted gaps.
+function cutWidth(left: Edge, right: Edge, at: bigint, scale: bigint, width: number): Fraction | null {
+  if (!width) return { n: 0n, d: 1n };
   const l = gridLine(left), r = gridLine(right);
-  if (!l || !r) return width;
-  const at = BigInt(microns);
-  const difference = (r.dx * at + r.intercept) * l.dy - (l.dx * at + l.intercept) * r.dy;
-  const denominator = l.dy * r.dy;
-  if (difference <= 0n) return 0;
-  // Preserve integer micrometres even when the products exceed 2^53.
-  if (difference % denominator === 0n) return Number(difference / denominator) / 1000;
-  return Number(difference) / Number(denominator * 1000n);
+  if (!l || !r) return null;
+  const difference = (r.dx * at + r.intercept * scale) * l.dy - (l.dx * at + l.intercept * scale) * r.dy;
+  return { n: difference > 0n ? difference : 0n, d: l.dy * r.dy * scale };
+}
+
+function add(a: Fraction, b: Fraction): Fraction {
+  return { n: a.n * b.d + b.n * a.d, d: a.d * b.d };
+}
+
+function cutArea2(gap: Gap): Fraction | null {
+  // An exclusion may cut a grid edge at a finer coordinate. Use the
+  // smallest decimal scale that round-trips both cuts without snapping.
+  for (let scale = 1; Number.isSafeInteger(scale); scale *= 10) {
+    const units = scale * 1000;
+    const low = Math.round(gap.low * units), high = Math.round(gap.high * units);
+    if (!Number.isSafeInteger(low) || !Number.isSafeInteger(high)) return null;
+    if (low / units !== gap.low || high / units !== gap.high) continue;
+    const factor = BigInt(scale);
+    const a = cutWidth(gap.firstLeft, gap.firstRight, BigInt(low), factor, gap.width0);
+    const b = cutWidth(gap.left, gap.right, BigInt(high), factor, gap.width1);
+    if (!a || !b) return null;
+    const sum = add(a, b);
+    return { n: (BigInt(high) - BigInt(low)) * sum.n, d: sum.d * factor };
+  }
+  return null;
+}
+
+function cutMm2({ n, d }: Fraction): number {
+  // Divide out whole half-square-micrometres first. Across many gaps a
+  // common denominator can exceed Number's range even for a tiny area.
+  const whole = n / d, remainder = n % d;
+  if (!remainder) return Number(whole) / 2_000_000;
+  const shift = BigInt(Math.max(0, d.toString(2).length - 1023));
+  return (Number(whole) + Number(remainder >> shift) / Number(d >> shift)) / 2_000_000;
 }
 
 // For grid-aligned gaps the trapezoid rule gives an exact integer in
@@ -139,7 +168,6 @@ export function planAreaCoverage(target: Footprint, exclusions: readonly Footpri
   }
 
   const ys = [...lines].sort((a, b) => a - b);
-  type Gap = { firstLeft: Edge; firstRight: Edge; left: Edge; right: Edge; low: number; high: number; l0: number; r0: number; width0: number; width1: number };
   const gaps: Gap[] = [];
   let previous = new Map<number, Gap>();
   let covered = 0;
@@ -178,7 +206,17 @@ export function planAreaCoverage(target: Footprint, exclusions: readonly Footpri
         // A collinear vertex or coincident edge can change the edge object.
         // Integrate a gap once from its endpoints only if both sides meet
         // and continue straight across the joint, without rounding a bend.
-        const below = previous.get(l0);
+        let below = previous.get(l0);
+        // Coincident sides may interpolate the same joint to different
+        // floating-point keys. Only an identical grid line can recover it.
+        if (!below) {
+          for (const other of previous.values()) {
+            if (sameGridLine(other.left, left)) {
+              below = other;
+              break;
+            }
+          }
+        }
         const t = below ? (low - below.low) / (high - below.low) : 0;
         if (below &&
           continues(below.left, left, low, l0, below.l0 + (l1 - below.l0) * t) &&
@@ -202,19 +240,23 @@ export function planAreaCoverage(target: Footprint, exclusions: readonly Footpri
 
   const regions: PlanAreaCoverage["regions"][number][] = [];
   let uncovered = 0, compensation = 0, gridTotal2 = 0;
+  let cuts: Fraction = { n: 0n, d: 1n };
   for (const gap of gaps) {
-    const { left, right, low, high, l0, r0 } = gap;
-    const width0 = gapWidth(gap.firstLeft, gap.firstRight, low, gap.width0);
-    const width1 = gapWidth(left, right, high, gap.width1);
+    const { left, right, low, high, l0, r0, width0, width1 } = gap;
     const height = spanMm(high, low);
-    const mm2 = height * (width0 + width1) / 2;
+    const exact = gridArea2(height, width0, width1);
+    const cut = exact === null ? cutArea2(gap) : null;
+    const mm2 = cut ? cutMm2(cut) : height * (width0 + width1) / 2;
     if (!Number.isFinite(mm2)) return "The polygon coordinates are outside the supported range.";
     const outline = [modelCorner(l0, low)];
     if (width0 > 0) outline.push(modelCorner(r0, low));
     outline.push(modelCorner(xAt(right, high), high));
     if (width1 > 0) outline.push(modelCorner(xAt(left, high), high));
     regions.push({ outline, area: area(mm2) });
-    const exact = gridArea2(height, width0, width1);
+    if (cut) {
+      cuts = add(cuts, cut);
+      continue;
+    }
     if (exact !== null && Number.isSafeInteger(gridTotal2 + exact)) {
       gridTotal2 += exact;
       continue;
@@ -225,7 +267,7 @@ export function planAreaCoverage(target: Footprint, exclusions: readonly Footpri
     compensation = (next - uncovered) - adjusted;
     uncovered = next;
   }
-  uncovered += gridTotal2 / 2_000_000;
+  uncovered += cutMm2(add(cuts, { n: BigInt(gridTotal2), d: 1n }));
   const expected = covered + uncovered;
   if (!Number.isFinite(expected) || expected <= 0) return "Supply a target with positive area after exclusions.";
   return { expectedArea: area(expected), coveredArea: area(covered), uncoveredArea: area(uncovered), regions };

@@ -145,3 +145,47 @@ it("measures the two ends of an interrupted taper independently of the sweep ori
   expect(planAreaCoverage(target, [bridge], [finish])).toMatchObject(expected);
   expect(planAreaCoverage(target, [], [finish, bridge])).toMatchObject(expected);
 });
+
+it("keeps one wedge when coincident sloping edges change owner at a grid vertex", () => {
+  const a = { x: 0, y: 0 }, b = { x: 5000.333, y: 0 }, c = { x: 1000.333, y: 2000 }, d = { x: 0, y: 2000 };
+  const whole = { outline: [a, b, c, d] };
+  const split = { outline: [a, b, { x: 3684.333, y: 658 }, c, d] };
+  const target = { outline: [a, { x: 5000.334, y: 0 }, c, d] };
+  const gap = measure("area", 1, "mm2");
+  for (const pieces of [[whole], [split], [whole, split], [split, whole]]) {
+    expect(planAreaCoverage(target, [], pieces)).toMatchObject({ uncoveredArea: gap, regions: [{ area: gap }] });
+  }
+});
+
+it.each([[1200, 5000.003, 380, 1020], [2182, 5000.001, 1000, 1182]])(
+  "sums fractional widths before rounding a broken %i mm taper", (height, right, from, to) => {
+    const finish = rectangle(0, 0, 5000, height);
+    const [a, , c, d] = finish.outline;
+    const target = { outline: [a, { x: right, y: 0 }, c, d] };
+    const bridge = rectangle(4995, from, 10, to - from);
+    const expected = { uncoveredArea: measure("area", 1, "mm2"), regions: [expect.anything(), expect.anything()] };
+    expect(planAreaCoverage(target, [bridge], [finish])).toMatchObject(expected);
+    expect(planAreaCoverage(target, [], [finish, bridge])).toMatchObject(expected);
+    expect(planAreaCoverage(target, [], [bridge, finish])).toMatchObject(expected);
+  },
+);
+
+it("preserves a fine cut opposite a grid cut on the same taper", () => {
+  const finish = rectangle(0, 0, 5000, 1800.001);
+  const [a, , c, d] = finish.outline;
+  const target = { outline: [a, { x: 5000.512, y: 0 }, c, d] };
+  // The remaining 7.8125 mm strip has a mean width of 0.128 mm.
+  const exclusions = [rectangle(4995, 0, 10, 1346.0945), rectangle(4995, 1353.907, 10, 500)];
+  expect(planAreaCoverage(target, exclusions, [finish])).toMatchObject({ uncoveredArea: measure("area", 1, "mm2") });
+});
+
+it("retains a fractional total across many separated cuts", () => {
+  const finish = rectangle(0, 0, 5000, 1201);
+  const [a, , c, d] = finish.outline;
+  const target = { outline: [a, { x: 5000.003, y: 0 }, c, d] };
+  const bridges = Array.from({ length: 60 }, (_, i) => rectangle(4995, 20 * i + 10, 10, i === 59 ? 11 : 10));
+  const result = planAreaCoverage(target, bridges, [finish]);
+  // Sixty 10 mm strips have their average centre at y = 595 mm.
+  expect(result).toMatchObject({ uncoveredArea: { value: expect.closeTo(600 * 0.003 * (1 - 595 / 1201) * 1e-6, 16) } });
+  if (typeof result !== "string") expect(result.regions).toHaveLength(60);
+});
