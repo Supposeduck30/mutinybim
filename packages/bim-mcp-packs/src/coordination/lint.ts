@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { lintConfigSchema, LintDeadline, RULESETS, SNAPSHOT_MODES, blockFinding, type Finding, type LintConfig, type LintEngine } from "@permitzip/bim-lint";
-import { elementsOfKind, type ModelState } from "@permitzip/bim-kernel";
+import { activeLintRules, lintConfigSchema, LintDeadline, rulesTurnedOff, RULESETS, SNAPSHOT_MODES, blockFinding, type Finding, type LintConfig, type LintEngine } from "@permitzip/bim-lint";
+import { checkRuleOverridesSchema, elementsOfKind, type ModelState } from "@permitzip/bim-kernel";
 import { summarizeModel } from "@permitzip/bim-sync";
 import { withPinnedPacks } from "@permitzip/bim-editor/contracts/building-model/installed-packs";
 import { acceptanceReasonProblem } from "./acceptance-reason";
@@ -53,6 +53,7 @@ const settingsInput = {
   max_findings: z.number().int().min(1).max(8).optional(),
   snapshot: z.enum(SNAPSHOT_MODES).optional(),
   disabled_rules: z.array(z.string().min(1).max(60)).max(40).optional(),
+  rule_overrides: checkRuleOverridesSchema.optional().describe("This thread's own per-rule settings: { <rule id>: { enabled?, severity?, params? } }. Replaces the thread's earlier ones. The model's firm and project settings sit under them."),
 };
 
 /**
@@ -79,7 +80,10 @@ export type FindingLookup = { readonly status: "found"; readonly finding: Findin
  * "unconfirmed" when the whole-model check ran out of time.
  */
 export function lookupCurrentFinding(engine: LintEngine, model: ModelState, base: LintConfig, findingId: string, budgetMs = CHECK_BUDGET_MS): FindingLookup {
-  const configs: LintConfig[] = [true, false].map((linked) => ({ ...base, ruleset: "issue", disabled_rules: [], include_linked: linked }));
+  // A finding of a rule the stored settings turned off is still a finding someone may have accepted: look for it with that rule on.
+  const ruleId = findingId.split(":")[0] ?? "";
+  const forced = ruleId ? { rule_overrides: { ...(base.rule_overrides ?? {}), [ruleId]: { ...(base.rule_overrides?.[ruleId] ?? {}), enabled: true } } } : {};
+  const configs: LintConfig[] = [true, false].map((linked) => ({ ...base, ...forced, ruleset: "issue", disabled_rules: [], include_linked: linked }));
   const none: ReadonlySet<string> = new Set();
   const ids = findingIdElementIds(findingId).filter((id) => model.elements[id] !== undefined);
   if (ids.length > 0) {
@@ -215,6 +219,11 @@ export function registerBimLintTools(server: McpServer, caller: ResolveBimCaller
             findings: page.map((f) => ({ id: f.id, ...blockFinding(f), at: f.at })),
             ...(findings.length > offset + PAGE ? { next_offset: offset + PAGE } : {}),
             not_available: withPinnedPacks(model, () => engine.availability(cfg)).filter((r) => !r.available).map((r) => r.rule),
+            ...((() => {
+              // A rule the firm's or the project's stored settings turned off is a departure from the shipped rule set: say which, who and why.
+              const off = withPinnedPacks(model, () => rulesTurnedOff(model, cfg, activeLintRules()));
+              return off.length > 0 ? { turned_off: off } : {};
+            })()),
             ...(linked.note ? { linked: linked.note } : {}),
           });
         });

@@ -1,4 +1,5 @@
-import { feetText, resolveConnectors, runHeightMm, slopeText, loadOf, runNeighbours, linksOf, partNode, type RunGraphNode, segmentLength3, elementsOfKind, slopeInPerFt, pipeDims, nominalSizeText, systemRules, partLabelOf, drainSystemKinds, paramValue, resolveFitting } from "@permitzip/bim-kernel";
+import { loadPointLoad, runEndOf, feetText, resolveConnectors, runHeightMm, slopeText, loadOf, runNeighbours, linksOf, partNode, type RunGraphNode, segmentLength3, elementsOfKind, slopeInPerFt, pipeDims, nominalSizeText, systemRules, partLabelOf, drainSystemKinds, paramValue, resolveFitting } from "@permitzip/bim-kernel";
+import { isDeclaredVentThroughRoof } from "../checks/venting";
 import { gasNetwork, pressureLabel, type GasRegulator, type RegulatorRole } from "../routing/pipe/gas-zones";
 import { GAS_FUEL_LABEL, type GasFuel } from "../routing/pipe/gas-fuel";
 import { pipeSystemReportOf, type PipeSystemReport } from "../routing/pipe/hydraulics";
@@ -526,10 +527,14 @@ function rootNode(elements: Elements, system: MepSystem, report: PipeSystemRepor
     if (el?.kind === "part") return nodes.find((n) => n.startsWith(`${rootId}#`)) ?? null;
     if (nodes.includes(rootId)) return rootId;
   }
-  // Vent and other uncalculated piping: the highest open end (the vent through the roof), else the system's entry run.
+  // A connected roof outlet closes the pipe end. Include it alongside open ends before falling back to the entry run.
   let best: { n: Node; z: number } | null = null;
   for (const n of nodes) {
-    const el = elements[n];
+    const el = elements[idOf(n)];
+    if (system.systemKind === "vent" && el?.kind === "part" && isDeclaredVentThroughRoof(elements, el)) {
+      const z = runHeightMm(elements, el.levelId, el.offsetMm ?? 0);
+      if (!best || z > best.z + 0.5) best = { n, z };
+    }
     if (el?.kind !== "run_segment") continue;
     for (const end of ["start", "end"] as const) {
       if (adjacencyOf(elements).endLink(el, end)) continue;
@@ -791,7 +796,13 @@ function plumbingTree(elements: Elements, system: MepSystem, hidden: ReadonlySet
         }
         if (farPos !== null) advance(farPos);
         if (next === null) {
-          if (terminal) {
+          // A load point on that end (a typical unit, an estimate) is what the line ends at; it is drawn by its own node, not as an open end.
+          const loadOnEnd = kids.some((k) => {
+            const lp = elements[idOf(k)];
+            const on = lp?.kind === "load_point" ? runEndOf(lp) : null;
+            return on !== null && on !== undefined && on.elementId === seg.id && on.port === farEnd;
+          });
+          if (terminal && !loadOnEnd) {
             const id = `${seg.id}:${farEnd}`;
             if (!hidden.has(id)) stations.push(node(uniqueId(id), seg.id, "terminal", terminal, [{ text: terminal }], seg.levelId, abs3(elements, seg.levelId, seg[farEnd]), edgeOf(close()), []));
           }
@@ -833,6 +844,17 @@ function plumbingTree(elements: Elements, system: MepSystem, hidden: ReadonlySet
     const levelId = el.kind === "run_fitting" || el.kind === "run_segment" || el.kind === "part" ? el.levelId : null;
     const name = el.kind === "run_fitting" ? el.label : el.kind === "part" ? partName(elements, el.id) : "BRANCH";
     if (el.kind === "part") return line(k, at, null);
+    if (el.kind === "load_point") {
+      // A load point on a run end stands for what is connected there (a typical unit): a terminal at that end, named by its mark.
+      const on = runEndOf(el);
+      const host = on ? elements[on.elementId] : undefined;
+      const end = host?.kind === "run_segment" && on ? (on.port === "start" ? host.start : host.end) : undefined;
+      const label = (el.mark || el.templateKey || el.connectionType || "LOAD").toUpperCase();
+      // Its own load, as a fixture's is written, so a floor's total counts it.
+      const own = calculated ? Math.round(loadPointLoad(elements, el) * 100) / 100 : 0;
+      const lines = [{ text: label, bold: true }, ...(own > 0 && unit ? [{ text: `${own.toLocaleString("en-US")} ${unit}` }] : [])];
+      return [node(uniqueId(el.id), el.id, "terminal", label, lines, host?.kind === "run_segment" ? host.levelId : null, host?.kind === "run_segment" && end ? abs3(elements, host.levelId, end) : undefined, edgeOf(before), [])];
+    }
     return [node(uniqueId(el.id), el.id, "branch", name, [], levelId, where, edgeOf(before), line(k, at, null))];
   };
 

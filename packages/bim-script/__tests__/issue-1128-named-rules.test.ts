@@ -8,9 +8,9 @@
  */
 import { ipcTables } from "@permitzip/bim-calc";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, catalogElementId, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, catalogElementId, executeCommand, withUpgradePolicy, type Command, type LintSettingsEntry, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { PackSet, contribute, definePack } from "@permitzip/bim-kernel/packs";
-import { LINT_RULE_POINT } from "@permitzip/bim-lint";
+import { LINT_RULE_POINT, storedRuleOverrides } from "@permitzip/bim-lint";
 import { DEFAULT_PLUMBING_CODE_RULES, VENT_LAYOUT_RULES, resolvePlumbingCodeRulesFromEntry } from "@permitzip/bim-pack-plumbing";
 import { checks, defineScript, plumbing, runScript, searchReference, sliceModel, type ScriptDefinition, type ScriptOutput } from "@permitzip/bim-script";
 import { serverProtocol } from "@permitzip/bim-sync";
@@ -67,7 +67,7 @@ describe("checks.rules: the rule ids a script can name", () => {
     const { output } = await exec(await longTrapArmModel(), script);
     expect(report<number>(output, "all")).toBeGreaterThan(100);
     expect(report<unknown[]>(output, "trap")).toEqual([
-      { id: "trap-arm-length", title: "Fixture drain longer from trap weir to vent than its trap size allows (IPC 909.1 / Table 909.1)", severity: "error", version: 1, pack: "systems", scope: "system", rulesets: ["default", "issue"] },
+      { id: "trap-arm-length", title: "Fixture drain longer from trap weir to vent than its trap size allows (IPC 909.1 / Table 909.1)", severity: "error", defaultSeverity: "error", version: 1, pack: "systems", source: "addon", scope: "system", rulesets: ["default", "issue"], inRuleset: true, enabled: true, setBy: [], parameters: [] },
     ]);
     const coordination = report<string[]>(output, "coordination");
     expect(coordination).toContain("clash-hard");
@@ -106,6 +106,84 @@ describe("checks.rules: the rule ids a script can name", () => {
   });
 });
 
+describe("rule settings written as catalog commands", () => {
+  const empty: ModelState = { modelId: "settings", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  const layer = (rules: LintSettingsEntry["rules"]): Command => ({
+    type: "save_catalog_entry", entry: { type: "lint_settings", name: "Project", rules },
+  });
+  const trap = "trap-arm-length";
+
+  it("refuses a direct or batched departure without a reason, including a partial read", async () => {
+    for (const batch of [false, true]) {
+      const script = defineScript({
+        kind: "layout", parameters: {}, reads: { levels: true },
+        run(ctx) {
+          if (batch) ctx.editSteps({ type: "batch_edits", commands: [layer({ [trap]: { severity: "warning" } })] });
+          else ctx.edit(layer({ [trap]: { enabled: false } }));
+        },
+      });
+      await expect(exec(empty, script)).rejects.toThrow(/trap-arm-length.*needs a note/);
+    }
+  });
+
+  it("keeps the last accepted working record if a later replacement drops its reason", async () => {
+    const script = defineScript({
+      kind: "layout", parameters: {}, reads: { levels: true },
+      run(ctx) {
+        ctx.edit(layer({ [trap]: { enabled: false, note: "Variance A" } }));
+        try {
+          ctx.edit(layer({ [trap]: { enabled: false } }));
+        } catch (err) {
+          ctx.report("refusal", String(err));
+        }
+        ctx.report("off", checks.clashReport(ctx, { ruleset: "issue" }).turned_off);
+      },
+    });
+    const { output, model } = await exec(empty, script);
+    expect(report(output, "refusal")).toMatch(/needs a note/);
+    expect(report(output, "off")).toEqual([expect.objectContaining({ rule: trap, note: "Variance A" })]);
+    expect(output.kind === "edits" && output.batches.flatMap((b) => b.commands)).toHaveLength(1);
+    expect(storedRuleOverrides(model).project[trap]?.note).toBe("Variance A");
+    expect(storedRuleOverrides(empty).project).toEqual({});
+  });
+
+  it("preserves old settings and undeclared parameters carried through an unrelated edit", async () => {
+    const prior = {
+      [trap]: { enabled: false },
+      "future.rule": { enabled: false },
+      "equipment-requirements-drift": { params: { futureLimit: 12 } },
+    };
+    const before = runCmds(empty, [layer(prior)]);
+    const script = defineScript({
+      kind: "layout", parameters: {}, reads: { levels: true },
+      run(ctx) {
+        ctx.edit({ type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 });
+        checks.configureRules(ctx, { rules: { "equipment-requirements-drift": { severity: "error" } } });
+      },
+    });
+    const { model } = await exec(before, script);
+    expect(model.elements.L1?.kind).toBe("level");
+    expect(storedRuleOverrides(model).project).toEqual({
+      ...prior, "equipment-requirements-drift": { params: { futureLimit: 12 }, severity: "error" },
+    });
+    expect(storedRuleOverrides(before).project).toEqual(prior);
+  });
+
+  it("checks changed parameters and uses the script's own add-ons", async () => {
+    const id = "scopetest.capacity";
+    const pack = definePack({ id: "scopetest", name: "Scope test", version: "1.0.0", kernel: "^1.14.0" }, [
+      contribute(LINT_RULE_POINT, [{ id, title: "Check a part", version: 1, pack: "scopetest", severity: "info", scope: "element", kinds: ["part"], run: () => undefined }]),
+    ]);
+    const save = (rules: LintSettingsEntry["rules"], packs: PackSet) => {
+      const script = defineScript({ kind: "layout", parameters: {}, reads: { all: true }, run(ctx) { ctx.edit(layer(rules)); } });
+      return runScript(script, { slice: sliceModel(empty, script.manifest.reads, [], serverProtocol().features), packs, values: {}, scriptHash: "sha256:settings" });
+    };
+    await expect(save({ [id]: { enabled: false } }, PackSet.create([pack]))).resolves.toMatchObject({ kind: "edits" });
+    await expect(save({ [id]: { enabled: false } }, PackSet.create([]))).rejects.toThrow(/runs no rule/);
+    await expect(save({ "equipment-requirements-drift": { params: { numericRelativeTolerance: 4 } } }, PackSet.create([]))).rejects.toThrow(/numericRelativeTolerance/);
+  });
+});
+
 describe("onlyRules: run the named rules and no others", () => {
   it("returns the named rule's findings, the same ones the whole rule set reports for that rule", async () => {
     const model = await longTrapArmModel();
@@ -140,6 +218,47 @@ describe("onlyRules: run the named rules and no others", () => {
       return err instanceof Error ? err.message : String(err);
     }
   };
+
+  it("validates a requested rule even when the touched set is empty", async () => {
+    expect(await refusal({ scope: "touched", onlyRules: ["trap-arm-lenght"] })).toMatch(/No check rule is named/);
+    expect(await refusal({ scope: "touched", onlyRules: ["trap-arm-length"] })).toBe("no refusal");
+  });
+
+  it("refuses an explicitly requested check disabled by the project", async () => {
+    const script = defineScript({
+      kind: "layout", parameters: {}, reads: READS,
+      run(ctx) {
+        // Turning off a rule that cites a code clause needs a reason (#1128 licensed review).
+        checks.configureRules(ctx, { rules: { "trap-arm-length": { enabled: false, note: "Variance from the plumbing official" } } });
+        checks.clashes(ctx, { onlyRules: ["trap-arm-length"], scope: "all" });
+      },
+    });
+    await expect(exec(await longTrapArmModel(), script)).rejects.toThrow(/trap-arm-length.*disabled/i);
+  });
+
+  it("reports each new exclusion when the rule set or saved reason changes in a script", async () => {
+    const script = defineScript({
+      kind: "layout", parameters: {}, reads: { all: true },
+      run(ctx) {
+        checks.configureRules(ctx, { rules: {
+          "labels-collide-on-sheet": { enabled: false, note: "Drawing standard" },
+          "trap-arm-length": { enabled: false, note: "Variance A" },
+        } });
+        checks.clashes(ctx, { ruleset: "documents", scope: "all" });
+        checks.clashes(ctx, { ruleset: "issue", scope: "all" });
+        checks.clashes(ctx, { ruleset: "issue", scope: "all" });
+        checks.configureRules(ctx, { rules: { "trap-arm-length": { note: "Variance B" } } });
+        checks.clashes(ctx, { ruleset: "issue", scope: "all" });
+      },
+    });
+    const { output } = await exec(await longTrapArmModel(), script);
+    const disclosures = output.report?.filter((r) => r.label === "Rules the stored settings turned off");
+    expect(disclosures?.map((r) => r.value)).toEqual([
+      [expect.objectContaining({ rule: "labels-collide-on-sheet", note: "Drawing standard" })],
+      [expect.objectContaining({ rule: "trap-arm-length", note: "Variance A" })],
+      [expect.objectContaining({ rule: "trap-arm-length", note: "Variance B" })],
+    ]);
+  });
 
   it("a misspelt id is refused with the close names, not read as no findings", async () => {
     expect(await refusal({ onlyRules: ["trap-arm-lenght"] })).toMatch(/No check rule is named "trap-arm-lenght"\. Close: .*trap-arm-length/);

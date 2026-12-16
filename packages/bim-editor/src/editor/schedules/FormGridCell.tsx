@@ -3,6 +3,7 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import { toast } from 'sonner'
 import type { Command } from '@permitzip/bim-kernel'
+import { Button } from '../../ui/button'
 import { Input } from '../../ui/input'
 import type { SubmitCommand } from '../views-sheets/types'
 
@@ -58,9 +59,10 @@ export function FormGridCell(props: Props) {
     return <CellInput {...props} active={active} />
   }
   return (
-    <button
+    <Button
       type="button"
-      className="block min-h-6 w-full min-w-10 truncate rounded-sm px-1.5 text-inherit hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      variant="ghost"
+      className="block h-auto min-h-6 w-full min-w-10 truncate rounded-sm px-1.5 py-0 font-normal text-inherit hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       style={{ textAlign: 'inherit' }}
       title={['Click to edit ' + label, writer.impact, writer.hint].filter(Boolean).join(' · ')}
       data-schedule-cell={cellKey}
@@ -78,7 +80,7 @@ export function FormGridCell(props: Props) {
       }}
     >
       {shown || '—'}
-    </button>
+    </Button>
   )
 }
 

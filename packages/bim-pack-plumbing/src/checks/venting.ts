@@ -216,6 +216,13 @@ export function isPlumbingFixturePart(els: Elements, part: PartInstance): boolea
   );
 }
 
+/** A roof outlet must be declared by the placed part. A vent connector or a mark alone is insufficient. */
+export function isDeclaredVentThroughRoof(els: Elements, part: PartInstance): boolean {
+  const def = partDefOf(els, part);
+  const role = def && readPartParam(def, part, "default_connection_type");
+  return part.planned === undefined && typeof role === "string" && role.trim().toUpperCase() === "VTR";
+}
+
 /** A placed air admittance valve, told by its starter type or its family and type names. A mark such as "AAV-1" alone is insufficient. */
 export function isAirAdmittanceValvePart(els: Elements, valve: BimElement | undefined): valve is PartInstance {
   if (valve?.kind !== "part" || valve.planned !== undefined) return false;
@@ -1002,19 +1009,20 @@ export function checkStackVenting(model: Pick<ModelState, "elements">, rulesOver
 
     // 3. Stack vent DFU capacity (project override or IPC Table 913.4)
     const totalDfu = fixtures.reduce((sum, f) => sum + fixtureDfu(els, f), 0);
-    const maxDfu =
-      vr.stackVentMaxDfu ??
-      IPC_913_4_MAX_DFU.find((row) => stackMaxIn <= row.sizeIn + 1e-6)?.maxDfu ??
-      100;
+    const table = IPC_913_4_MAX_DFU.find((row) => stackMaxIn <= row.sizeIn + 1e-6);
+    const maxDfu = vr.stackVentMaxDfu ?? table?.maxDfu ?? 100;
     if (totalDfu > maxDfu + 1e-6) {
+      const cite = vr.stackVentMaxDfu !== null
+        ? "Project plumbing settings (venting.stackVentMaxDfu)"
+        : table ? `${code} / IPC Table 913.4` : "Fallback limit outside the stack vent table";
       findings.push({
         kind: "stack_vent",
         code: "stack_vent_over_dfu",
         severity: "error",
         elementIds: [anchor.id, ...fixtures.map((f) => f.id)],
         anchorId: anchor.id,
-        message: `Stack-vented stack ${runLabel(els, anchor)} (${Math.round(stackMaxIn * 100) / 100}") carries ${Math.round(totalDfu * 10) / 10} DFU, exceeding the ${maxDfu} DFU limit (${code} / IPC Table 913.4)`,
-        cite: `${code} / IPC Table 913.4`,
+        message: `Stack-vented stack ${runLabel(els, anchor)} (${Math.round(stackMaxIn * 100) / 100}") carries ${Math.round(totalDfu * 10) / 10} DFU, exceeding the ${maxDfu} DFU limit (${cite})`,
+        cite,
         fixHint: "upsize the waste stack or add individual/branch vents to the fixtures",
       });
     }

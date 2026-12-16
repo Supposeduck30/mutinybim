@@ -11,6 +11,8 @@ import {
   HOST_VOID_POINT,
   hostedIds,
   isLiveElement,
+  LINT_SETTINGS_FIRM_ID,
+  LINT_SETTINGS_PROJECT_ID,
   ORGANIZATION_ROUTING_ZONES_ID,
   relianceOfRecord,
   slabCutKinds,
@@ -515,6 +517,12 @@ export function sliceModel(
   const routingZonesEl = model.elements[ORGANIZATION_ROUTING_ZONES_ID];
   if (routingZonesEl?.kind === "organization" && !routingZonesEl.deleted && !elements[routingZonesEl.id]) {
     elements[routingZonesEl.id] = routingZonesEl;
+  }
+  // The model's stored check rule settings (firm, project) come along by id, so `checks.clashes`,
+  // `checks.rules` and `checks.configureRules` see the same rules whatever the script's reads name.
+  for (const settingsId of [LINT_SETTINGS_FIRM_ID, LINT_SETTINGS_PROJECT_ID]) {
+    const settingsEl = model.elements[settingsId];
+    if (settingsEl?.kind === "service_catalog" && !elements[settingsEl.id]) elements[settingsEl.id] = settingsEl;
   }
   // Always hydrate model-level Code Study / jurisdiction determinations (so calcs honor adopted
   // editions automatically) plus active determinations anchored to elements or systems already

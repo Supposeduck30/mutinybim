@@ -286,7 +286,7 @@ export function FormScheduleViewer({
 
           {!editBlocked && (
             <div id={statusId} role="status" className="sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-background py-1 text-xs text-muted-foreground">
-              {impact && <span className="rounded bg-amber-100 px-2 py-1 font-medium text-amber-950 dark:bg-amber-950 dark:text-amber-100">{impact}</span>}
+              {impact && <span className="rounded border border-warning-300 bg-warning-50 px-2 py-1 font-medium text-warning-800">{impact}</span>}
               <span>{active?.hint ?? (active ? 'Enter moves down · Tab moves across · Esc cancels' : 'Click a cell to edit · Enter moves down · Tab moves across')}</span>
             </div>
           )}
