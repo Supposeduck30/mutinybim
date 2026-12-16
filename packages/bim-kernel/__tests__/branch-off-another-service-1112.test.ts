@@ -23,7 +23,7 @@ const ADDON = definePack({ id: "zzrl", name: "Relief line test add-on", version:
   ]),
   contribute(SERVICE_BRANCH_POINT, [
     { id: "zzrl.relief", serviceId: "zzrl.relief", branchesFrom: ["fire_protection_wet"], continuesFrom: "any_open_end" },
-    { id: "zzrl.tap", serviceId: "zzrl.tap", branchesFrom: ["fire_protection_wet"] },
+    { id: "zzrl.tap", serviceId: "zzrl.tap", branchesFrom: ["fire_protection_wet"], continuesFrom: "takeoff_only" },
   ]),
 ]);
 
@@ -186,6 +186,16 @@ describe("a branch onto another service's run (#1112)", () => {
     expect(runNeighbours(m.elements, "main-s1")).toEqual([]);
   });
 
+  it("keeps a version 1 branch row without continuesFrom usable at an open end", () => {
+    const legacy = definePack({ id: "zzrl", name: "Relief line test add-on", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` }, [
+      contribute(SERVICE_POINT, [{ ...wet, id: "zzrl.relief", label: "Relief (test add-on)" }]),
+      contribute(SERVICE_BRANCH_POINT, [{ id: "zzrl.relief", serviceId: "zzrl.relief", branchesFrom: ["fire_protection_wet"] }]),
+    ]);
+    withPackSet(PackSet.create([legacy]), () => {
+      expect(serviceContinuesFrom("zzrl.relief", "fire_protection_wet")).toBe("any_open_end");
+    });
+  });
+
   it("continuing end to end needs the row's continuesFrom: a takeoff-only row branches but does not continue", () => {
     withPackSet(PackSet.create([ADDON]), () => {
       expect(serviceContinuesFrom("zzrl.relief", "fire_protection_wet")).toBe("any_open_end");
@@ -202,7 +212,7 @@ describe("a branch onto another service's run (#1112)", () => {
     // Made while the relief row allowed any open end; read back under a row that allows takeoffs only.
     const TAKEOFF_ONLY = definePack({ id: "zzrl", name: "Relief line test add-on", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` }, [
       contribute(SERVICE_POINT, [{ ...wet, id: "zzrl.relief", label: "Relief (test add-on)" }]),
-      contribute(SERVICE_BRANCH_POINT, [{ id: "zzrl.relief", serviceId: "zzrl.relief", branchesFrom: ["fire_protection_wet"] }]),
+      contribute(SERVICE_BRANCH_POINT, [{ id: "zzrl.relief", serviceId: "zzrl.relief", branchesFrom: ["fire_protection_wet"], continuesFrom: "takeoff_only" }]),
     ]);
     const m = withPackSet(PackSet.create([ADDON]), () => {
       const built = main();

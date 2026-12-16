@@ -25,6 +25,7 @@ import {
   fixtureDfu,
   fixtureHasOwnVent,
   isAirAdmittanceValvePart,
+  isVentTakeoffBelowCenterline,
   isPlumbingFixturePart,
   partDefOf,
   partVentMethod,
@@ -522,6 +523,7 @@ class Dwv {
       const queue = [fittingId];
       while (queue.length > 0 && found === null) {
         const id = queue.shift() as string;
+        if (isVentTakeoffBelowCenterline(this.els, this.els[id])) continue;
         for (const nb of this.neighbours(id)) {
           if (seen.has(nb)) continue;
           seen.add(nb);

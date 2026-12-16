@@ -413,10 +413,12 @@ describe("licensed review probes on the merged tree (#1112)", () => {
     const side = commit(before, { type: "route_run", idPrefix: "sv", levelId: "lvl-1", domain: "pipe", size: PVC(2), elevationMm: 1.5 * FT, system: VENT, from: { kind: "run_branch", segmentId: trapArm(before) }, points: [{ x: 3 * FT, y: 0 }, { x: 3 * FT, y: 2 * FT }, { x: 3 * FT, y: 2 * FT, elevationMm: 9 * FT }] });
     expect(checkVentConnections(side).map((f) => f.code)).toEqual(["vent_takeoff_below_centerline"]);
     expect(unventedTraps(side)).toEqual(["sink-1"]);
+    expect(analyzeVentLayout(side).fixtures.find((f) => f.fixtureId === "sink-1")?.ventedBy).toBe(null);
     // The same vent taken off the top does vent the trap.
     const top = commit(before, { type: "route_run", idPrefix: "tv", levelId: "lvl-1", domain: "pipe", size: PVC(2), elevationMm: 9 * FT, system: VENT, from: { kind: "run_branch", segmentId: trapArm(before), face: "top" }, points: [{ x: 3 * FT, y: 0 }] });
     expect(checkVentConnections(top)).toEqual([]);
     expect(unventedTraps(top)).toEqual([]);
+    expect(analyzeVentLayout(top).fixtures.find((f) => f.fixtureId === "sink-1")?.ventedBy).toBe("dry");
   });
 
   it("probe A: a vent off the bottom of the trap arm is flagged and does not vent the trap", () => {
@@ -429,6 +431,7 @@ describe("licensed review probes on the merged tree (#1112)", () => {
     }
     expect(checkVentConnections(bottom.model).map((f) => [f.code, f.message.match(/from its (\w+)/)?.[1]])).toEqual([["vent_takeoff_below_centerline", "bottom"]]);
     expect(unventedTraps(bottom.model)).toEqual(["sink-1"]);
+    expect(analyzeVentLayout(bottom.model).fixtures.find((f) => f.fixtureId === "sink-1")?.ventedBy).toBe(null);
   });
 
   it("probe B: a vent 25 ft down a 1-1/2 in. trap arm is flagged by the trap arm length rule (Table 909.1, 6 ft)", () => {

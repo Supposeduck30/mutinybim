@@ -884,7 +884,7 @@ function ventedApartFromStack(els: Elements, part: PartInstance, stackIds: Reado
       if (!drain) continue;
       if (isVertical(el) && Math.abs(worldZ(els, el.levelId, el.end.z) - worldZ(els, el.levelId, el.start.z)) >= STACK_MIN_RISE_MM) continue;
       if (!isVertical(el)) horizontalBranch.push(el);
-    } else if (el?.kind !== "run_fitting") {
+    } else if (el?.kind !== "run_fitting" || isVentTakeoffBelowCenterline(els, el)) {
       continue;
     }
     for (const nb of runNeighbours(els, node)) {
