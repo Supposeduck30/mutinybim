@@ -3,7 +3,7 @@
  *
  * A run the file draws a hair off square (Revit's export writes risers 0.03° off plumb and level pipes 0.05° off
  * their heading) is set square: within 0.1° of plumb, plumb; a pipe within 0.1° of a 45° heading in plan, on it. One
- * end moves: one the file joins to nothing, or one that moves no further than the model's join tolerance (an end
+ * end moves, by at most the model's connector tolerance, preferring a free end (an end
  * the file joins counts though what it joins stays on the linked model). A run further off,
  * or one no end of which can move without opening a join, stays as the file draws it. The report says how many were
  * set square.
@@ -32,15 +32,29 @@ function pipes(pieces: readonly (readonly [P3, P3])[], joins: readonly (readonly
 describe("runs drawn a hair off square", () => {
   it("sets a riser 0.03° off plumb plumb, and a pipe 0.05° off its heading onto it; the report says so", () => {
     const { p, runs } = pipes([
-      [[0, 0, 0], [1.5, 0, 3000]],
-      [[0, 5000, 3000], [3000, 5002.6, 3000]],
+      [[0, 0, 0], [0.3, 0, 600]],
+      [[0, 5000, 3000], [500, 5000.4, 3000]],
     ]);
     expect(linkedReasons(p)).toEqual([]);
     expect(runs).toEqual([
-      { start: { x: 0, y: 0, z: 0 }, end: { x: 0, y: 0, z: 3000 } },
-      { start: { x: 0, y: 5000, z: 3000 }, end: { x: r1({ x: Math.hypot(3000, 2.6), y: 0, z: 0 }).x, y: 5000, z: 3000 } },
+      { start: { x: 0, y: 0, z: 0 }, end: { x: 0, y: 0, z: 600 } },
+      { start: { x: 0, y: 5000, z: 3000 }, end: { x: r1({ x: Math.hypot(500, 0.4), y: 0, z: 0 }).x, y: 5000, z: 3000 } },
     ]);
     expect(p.report.notes.some((n) => n.startsWith("2 runs the file draws within 0.1° of straight up and down, or of a 45° heading in plan, were set square"))).toBe(true);
+  });
+
+  it("keeps the supplied coordinates when even a free end would exceed connector tolerance", () => {
+    const { p, runs } = pipes([
+      [[0, 0, 0], [1.5, 0, 3000]],
+      [[0, 5000, 3000], [3000, 5002.6, 3000]],
+      [[0, 8000, 3000], [100000, 8155, 3000]],
+    ]);
+    expect(runs.map((r) => r.end)).toEqual([
+      { x: 1.5, y: 0, z: 3000 },
+      { x: 3000, y: 5002.6, z: 3000 },
+      { x: 100000, y: 8155, z: 3000 },
+    ]);
+    expect(p.report.notes.some((n) => n.includes("set square"))).toBe(false);
   });
 
   it("leaves a run further off than 0.1° as the file draws it", () => {
@@ -54,7 +68,7 @@ describe("runs drawn a hair off square", () => {
       [
         [[0, 0, 0], [0, 0, 3000]],
         // Joined below: its top moves.
-        [[0, 0, 3000], [1.5, 0, 6000]],
+        [[0, 0, 3000], [0.3, 0, 6000]],
         // Joined at both ends, 1.5 mm off: either end would leave its join 1.5 mm open.
         [[0, 3000, 0], [0, 3000, 3000]],
         [[0, 3000, 3000], [1.5, 3000, 6000]],

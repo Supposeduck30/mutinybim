@@ -7,8 +7,8 @@ import type { PortRef, RunPoint, RunSegment } from "../routing/types";
  * routing doesn't support, though it is plainly meant square. Revit's IFC export writes such runs.
  *
  * Once every run is planned and joined, a run within `SQUARE_DEG` of plumb is set plumb, and a pipe within it of a
- * 45° plan heading is turned onto that heading (its slope kept). One end moves: an end the file joins to nothing,
- * else one that moves no further than the model's join tolerance (and, joined here, stays that near what it joins).
+ * 45° plan heading is turned onto that heading (its slope kept). Prefer an unjoined end. Any end may move at most
+ * the model's join tolerance and, if joined, must stay within that tolerance of what it joins.
  * An end the file joins counts as joined though what it joins stays on the linked model: it may be joined later. A run nothing would let move that way, a
  * run with branches on it, and flex stay as the file draws them. Nothing further off than `SQUARE_DEG` moves.
  */
@@ -74,6 +74,7 @@ export function squareNearRuns(records: readonly BimElement[], replace: (r: BimE
     ];
     const gapAfter = (o: (typeof options)[number]): number => {
       const moved = o.end === "end" ? dist(r.end, o.finish) : dist(r.start, o.start);
+      if (moved > toleranceMm) return Infinity;
       const link = r.links[o.end];
       if (!link) return joins[o.end] ? moved : 0;
       const far = farPoint(byId, link);
