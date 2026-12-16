@@ -1103,6 +1103,24 @@ describe("a firm library's demand profile copied into a project", () => {
 describe("load evidence in printed demand schedules", () => {
   beforeAll(() => { installFirstPartyAddOns(); });
 
+  it("withholds feeder proposals on incomplete branches and restores them after a recorded zero", () => {
+    const b = referenceBuilding();
+    const read = (id: string, panel: string) => ELECTRICAL_SCRIPT_READS.find((r) => r.id === id)!.run(b.head, { panel, nec_edition: "2023" });
+    const propose = (panel: string) => read("electrical.feeder_proposal", panel);
+    const complete = propose("l1");
+    expect(complete).toHaveProperty("entry");
+    b.place("unknown", "receptacle", { voltage: 120 });
+    b.ok({ type: "create_service_link", linkId: "c-extra", sourceId: "l1", positions: [17], members: [{ elementId: "unknown" }] });
+    for (const panel of ["l1", "mdp"]) {
+      expect(read("electrical.loads", panel)).toMatchObject({ links: expect.arrayContaining([expect.objectContaining({ incomplete: true })]) });
+      expect(propose(panel)).toEqual({ refused: expect.stringContaining("incomplete loads") });
+    }
+    expect(propose("h1")).toHaveProperty("entry");
+    b.ok({ type: "set_parameters", id: "unknown", scope: "instance", values: { load_va: 0 } });
+    expect(propose("l1")).toMatchObject({ entry: expect.any(Object) });
+    expect(propose("mdp")).toHaveProperty("entry");
+  });
+
   it("marks unrecorded loads through the transformer and restores demand for an explicit zero", () => {
     const b = referenceBuilding();
     const form = (kind: "panel" | "switchboard", elementId: string) => evaluateFormSchedule(b.head, { kind, elementId, rules: "nec-2023", template: builtinFormTemplate(kind) });

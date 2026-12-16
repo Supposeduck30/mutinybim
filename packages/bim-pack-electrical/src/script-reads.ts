@@ -3,7 +3,7 @@ import { DEMAND_FACT_NAME, DEMAND_PROFILE_LIMITS, DemandProfileError, NEC_EDITIO
 import { CONDUIT_TYPES, QUANTITIES, QUANTITY_KEYS, bagSummary, connectionTypeSummary, connectionTypes, readActiveCodeAdoptions, type ModelState } from "@permitzip/bim-kernel";
 import { circuitTemplateOf, circuitTemplates } from "./catalog/circuit-templates";
 import { demandProfileEntries, demandProfileEntryOf, type DemandProfileEntry } from "./catalog/demand-profiles";
-import { electricalNodeDisplayReport, electricalRulesById, hasRegisteredElectricalRules } from "./fields/rules-registry";
+import { electricalNodeDisplayReport, electricalNodeSizingReport, electricalRulesById, hasRegisteredElectricalRules } from "./fields/rules-registry";
 import { feederTypeText, feederTypes } from "./catalog/feeder-types";
 import { loadClasses } from "./catalog/load-classes";
 import { NEC_DEMAND_METHODS, demandChoiceProblem, electricalRulesForProfile, necElectricalRules, necRulesFor, profileElectricalRules, type NecDemandMethod } from "./calc/aggregation-rules";
@@ -254,7 +254,7 @@ export interface FeederProposalOptions {
 /** The feeder type a panel's demand load needs (its record ready to save), or why not. */
 export function feederProposal(model: ModelState, nec: NecEdition, panelId: string, options: FeederProposalOptions = {}) {
   const engine = new ElectricalLoadEngine(options.rules ?? necElectricalRules(nec));
-  const { report, refused } = electricalNodeDisplayReport(model, panelId, engine, !options.rules);
+  const { report, refused } = electricalNodeSizingReport(model, panelId, engine, !options.rules);
   if (refused) return { refused };
   return feederFromReport(model, nec, panelId, report, options);
 }
@@ -381,7 +381,7 @@ function feederRead(model: ModelState, input: unknown) {
     return { refused: "Say which NEC edition the project is under (2020 or 2023), or record code_of_record.electrical or jurisdiction on the model." };
   }
   const { length_ft, material, conduit } = parsed.data;
-  const { report, refused, override: own } = electricalNodeDisplayReport(model, panelId, new ElectricalLoadEngine(r.rules), followNodes(parsed.data));
+  const { report, refused, override: own } = electricalNodeSizingReport(model, panelId, new ElectricalLoadEngine(r.rules), followNodes(parsed.data));
   if (refused) return { refused };
   if (!report) return { refused: `${parsed.data.panel} has no load report.` };
   const rules = report.rules;

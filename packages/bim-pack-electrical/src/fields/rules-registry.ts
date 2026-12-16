@@ -228,3 +228,11 @@ export function electricalNodeDisplayReport(model: Model, nodeId: string, id?: s
   const refused = report?.rules.unavailableReason ?? null;
   return { report, refused, override: refused && override ? { ...override, used: false } : override };
 }
+
+/** Display the recorded subtotal, but never use it as the full load for a feeder. */
+export function electricalNodeSizingReport(...args: Parameters<typeof electricalNodeDisplayReport>) {
+  const result = electricalNodeDisplayReport(...args);
+  const { report, refused } = result;
+  if (refused || !report || !report.links.some((link) => link.incomplete)) return result;
+  return { ...result, refused: `${report.name} has incomplete loads. Check its circuits and downstream feeders before sizing.` };
+}
