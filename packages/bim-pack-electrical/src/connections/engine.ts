@@ -277,8 +277,16 @@ export class ElectricalLoadEngine {
   }
 
   /** The panel-schedule numbers at a node, its supply, capacity chain and findings. */
-  report(model: Pick<ModelState, "elements">, nodeId: string): ElectricalNodeReport | null {
-    return buildNodeReport(this, this.reports, model, nodeId, new Set());
+  report(model: Pick<ModelState, "elements">, nodeId: string, upstreamEngine?: (id: string) => ElectricalLoadEngine): ElectricalNodeReport | null {
+    // A panel can use different demand rules from its supply. Resolve at every
+    // hop while keeping one cycle guard and each engine's own report cache.
+    const seen = new Set<string>();
+    const visit = (id: string, engine: ElectricalLoadEngine): ElectricalNodeReport | null => {
+      if (seen.has(id)) return null;
+      seen.add(id);
+      return buildNodeReport(engine, engine.reports, model, id, (source) => visit(source, upstreamEngine?.(source) ?? engine));
+    };
+    return visit(nodeId, this);
   }
 
   /** Every piece of distribution equipment, sources first (each node before the ones it feeds), then by name. */
@@ -466,7 +474,7 @@ export interface ElectricalNodeReport {
   readonly capacity: CapacityResult;
   readonly findings: readonly ElectricalFinding[];
   readonly links: readonly LinkLoad[];
-  readonly rules: { readonly id: string; readonly label: string; readonly placeholder: boolean };
+  readonly rules: Pick<ElectricalRules, "id" | "label" | "placeholder" | "unavailableReason">;
   /** Loads naming this node and on no circuit (estimates still uncovered, typed loads): counted in `connectedVa`. Absent: none. */
   readonly estimates?: readonly EstimateShare[];
 }
@@ -683,16 +691,15 @@ interface ReportEntry {
 }
 
 /** Reports by node, re-used while the node's loads, its feeder and the report upstream are the same objects. */
-function buildNodeReport(engine: ElectricalLoadEngine, cache: Map<string, ReportEntry>, model: Pick<ModelState, "elements">, nodeId: string, seen: Set<string>): ElectricalNodeReport | null {
+function buildNodeReport(engine: ElectricalLoadEngine, cache: Map<string, ReportEntry>, model: Pick<ModelState, "elements">, nodeId: string, upstream: (id: string) => ElectricalNodeReport | null): ElectricalNodeReport | null {
   const elements = model.elements;
   const part = elements[nodeId];
   if (part?.kind !== "part") return null;
   const loads = engine.loads(model, nodeId);
   if (!loads) return null;
-  seen.add(nodeId);
   const info = loads.info;
   const s = supplyOf(elements, part, info);
-  const up = s && !seen.has(s.source.id) ? buildNodeReport(engine, cache, model, s.source.id, seen) : null;
+  const up = s ? upstream(s.source.id) : null;
   const prior = cache.get(nodeId);
   const mark = s?.link.electrical?.feederType;
   const feederTypeRecord = mark ? elements[catalogElementId("feeder_type", mark)] : undefined;
@@ -717,7 +724,12 @@ function buildNodeReport(engine: ElectricalLoadEngine, cache: Map<string, Report
     capacity,
     findings: findingsOf(elements, part, info, loads, perPhase, capacity, s),
     links: loads.links,
-    rules: { id: engine.rules.id, label: engine.rules.label, placeholder: engine.rules.placeholder },
+    rules: {
+      id: engine.rules.id,
+      label: engine.rules.label,
+      placeholder: engine.rules.placeholder,
+      ...(engine.rules.unavailableReason !== undefined ? { unavailableReason: engine.rules.unavailableReason } : {}),
+    },
     ...(loads.estimates ? { estimates: loads.estimates.shares } : {}),
   };
   cache.set(nodeId, { loads, supplyLink: s?.link ?? null, feederTypeRecord, up, report });

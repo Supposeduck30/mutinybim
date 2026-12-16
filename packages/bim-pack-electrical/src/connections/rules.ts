@@ -92,6 +92,8 @@ export interface ElectricalRules {
   readonly label: string;
   /** True when these are not a code calculation (no code pack chosen). Reports say so on every page. */
   readonly placeholder: boolean;
+  /** A selected profile failed. Ordinary connected-only reports have no refusal. */
+  readonly unavailableReason?: string;
   demand(input: DemandInput): DemandResult;
   /** What a feeder's conductors may carry, behind a device of `deviceA` (it decides the terminal column), or null when the rules can't read the size. */
   conductorAmpacity(conductors: ConductorSet, deviceA: number | null): AmpacityAnswer | null;

@@ -1,4 +1,4 @@
-import { ElectricalLoadEngine } from "../connections/engine";
+import { ElectricalLoadEngine, type ElectricalNodeReport } from "../connections/engine";
 import { distributionOf } from "../connections/systems";
 import { CONNECTED_LOAD_ONLY, type ElectricalRules } from "../connections/rules";
 import { defineExtensionPoint, activePackSet, type PackSet } from "@permitzip/bim-kernel/packs";
@@ -44,14 +44,14 @@ export function hasRegisteredElectricalRules(id: string): boolean {
   return ruleTable().byId.has(id);
 }
 
-function unavailableProfile(entry: DemandProfileEntry, error: DemandProfileError): ElectricalRules {
+function unavailableProfile(rules: ElectricalRules, error: DemandProfileError): ElectricalRules {
   // A refusal disables profile demand factors. The saved edition still supplies
   // the motor, conductor and ampacity tables used by the panel and feeder fields.
   return {
-    ...necElectricalRules(entry.edition),
-    id: entry.name,
-    label: `${demandProfileEntryLabel(entry)} can't be used (${error.message}) Connected loads only`,
+    ...rules,
+    label: `${rules.label} can't be used (${error.message}) Connected loads only`,
     placeholder: true,
+    unavailableReason: error.message,
     demand: CONNECTED_LOAD_ONLY.demand,
   };
 }
@@ -95,7 +95,7 @@ function projectRules(model: Model, id: string): ProjectRules | null {
   } catch (error) {
     if (!(error instanceof DemandProfileError)) throw error;
     // A saved profile that can't be used prints that on the schedule, with connected loads only, never a silent other answer.
-    rules = unavailableProfile(entry, error);
+    rules = unavailableProfile({ ...necElectricalRules(entry.edition), id: entry.name, label: demandProfileEntryLabel(entry) }, error);
   }
   const made: ProjectRules = { chain, rules, engine: null };
   PROJECT_RULES.set(entry, made);
@@ -172,8 +172,8 @@ export interface NodeDemandEngine {
  * and a read agree. The override is the node's alone: nodes upstream still
  * work the whole inventory below them under their own rules.
  */
-export function electricalEngineForNode(id: string | null | undefined, model: Model, nodeId: string): NodeDemandEngine {
-  const fallback = () => electricalEngineFor(id, model);
+export function electricalEngineForNode(id: string | ElectricalLoadEngine | null | undefined, model: Model, nodeId: string): NodeDemandEngine {
+  const fallback = () => typeof id === "object" && id ? id : electricalEngineFor(id, model);
   const node = model.elements[nodeId];
   if (node?.kind !== "part") return { engine: fallback(), override: null };
   const named = node.values[NODE_DEMAND_PROFILE_KEY];
@@ -185,7 +185,8 @@ export function electricalEngineForNode(id: string | null | undefined, model: Mo
   const unused = (says: string): NodeDemandEngine => ({ engine: fallback(), override: { profile, reason, node: mark, used: false, says } });
   if (!ruleTable().byId.has(profile) && !projectRules(model, profile)) return unused(`${mark} names demand profile ${profile}, which is not registered or saved in this model, so it is not used.`);
   if (!reason) return unused(`${mark} names demand profile ${profile} without a reason, so it is not used. Give the reason on ${mark} (${NODE_DEMAND_REASON_KEY}).`);
-  return { engine: electricalEngineFor(profile, model), override: { profile, reason, node: mark, used: true, says: `Set on ${mark}: ${reason}` } };
+  const engine = electricalEngineFor(profile, model);
+  return { engine, override: { profile, reason, node: mark, used: engine.rules.unavailableReason === undefined, says: `Set on ${mark}: ${reason}` } };
 }
 
 /** The engine a node's own profile calls for, or null when the node names none that holds. */
@@ -194,25 +195,29 @@ export function nodeOverrideEngine(model: Model, nodeId: string): ElectricalLoad
   return own.override?.used ? own.engine : null;
 }
 
-/** A saved rule may fail only once it sees a particular panel's loads or facts.
- * Keep that panel printable without changing the rule for other panels. */
-function displayReport(engine: ElectricalLoadEngine, model: Model, nodeId: string, id: string | null | undefined) {
-  try {
-    return engine.report(model, nodeId);
-  } catch (error) {
-    if (!(error instanceof DemandProfileError) || !id || hasRegisteredElectricalRules(id)) throw error;
-    const entry = demandProfileEntryOf(model.elements, id);
-    if (!entry) throw error;
-    return new ElectricalLoadEngine(unavailableProfile(entry, error)).report(model, nodeId);
-  }
-}
-
 export function electricalDisplayReport(model: Model, nodeId: string, id?: string | null) {
-  return displayReport(electricalEngineFor(id, model), model, nodeId, id);
+  return electricalNodeDisplayReport(model, nodeId, id, false).report;
 }
 
-/** The same, under the profile the node names for itself when that holds. */
-export function electricalNodeDisplayReport(model: Model, nodeId: string, id?: string | null) {
-  const { engine, override } = electricalEngineForNode(id, model, nodeId);
-  return { report: displayReport(engine, model, nodeId, override?.used ? override.profile : id), override };
+/** Select each node independently. A method can fail only once it sees the
+ * panel facts. Keep the refusal local to this evaluation, never in the
+ * registered engine shared by other panels or the next model revision. */
+export function electricalNodeDisplayReport(model: Model, nodeId: string, id?: string | ElectricalLoadEngine | null, followNodes = true) {
+  const base = typeof id === "object" && id ? id : electricalEngineFor(id, model);
+  const { engine, override } = followNodes ? electricalEngineForNode(base, model, nodeId) : { engine: base, override: null };
+  const upstream = (source: string) => {
+    const chosen = electricalEngineForNode(base, model, source);
+    const reason = chosen.engine.rules.unavailableReason;
+    if (reason !== undefined) throw new DemandProfileError(`Upstream ${chosen.override?.node ?? source}: ${reason}`);
+    return chosen.engine;
+  };
+  let report: ElectricalNodeReport | null;
+  try {
+    report = engine.report(model, nodeId, followNodes ? upstream : undefined);
+  } catch (error) {
+    if (!(error instanceof DemandProfileError)) throw error;
+    report = new ElectricalLoadEngine(unavailableProfile(engine.rules, error)).report(model, nodeId);
+  }
+  const refused = report?.rules.unavailableReason ?? null;
+  return { report, refused, override: refused && override ? { ...override, used: false } : override };
 }

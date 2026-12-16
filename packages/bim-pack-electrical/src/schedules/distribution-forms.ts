@@ -5,7 +5,6 @@ import { isCircuitableLoad, memberName, panelSchedule } from "../connections/pan
 import { distributionOf, hotConductors, PHASE_NAMES, type DistributionInfo } from "../connections/systems";
 import { feederTypeField } from "../fields/electrical-resolver";
 import { feederTypeRows } from "../fields/feeder-types";
-import { CONNECTED_LOAD_ONLY } from "../connections/rules";
 import { electricalEngineFor, electricalNodeDisplayReport } from "../fields/rules-registry";
 import { CONNECTION_TYPES_TEMPLATE, EQUIPMENT_CONNECTIONS_TEMPLATE, FEEDER_TEMPLATE, LIGHTING_CONTROLS_TEMPLATE, PANEL_TEMPLATE, SWITCHBOARD_TEMPLATE } from "./distribution-templates";
 import { PHOTOMETRIC_FORM_ROWS } from "../photometrics/schedules";
@@ -110,12 +109,12 @@ function circuitDescription(elements: Elements, link: ServiceLink, fallbackToMem
 
 function summaryOf(model: Pick<ModelState, "elements">, def: FormScheduleDefinition, nodeId: string, spareCount: number, spaceCount: number) {
   // A panel that names its own demand profile, with a reason, is calculated under it whatever the schedule asks for.
-  const { report, override } = electricalNodeDisplayReport(model, nodeId, def.rules);
+  const { report, override, refused } = electricalNodeDisplayReport(model, nodeId, def.rules);
   const s = def.template.summary;
   if (!report) return { summary: null, totals: [], footer: "" };
   // A profile can add allowances or replace modeled loads. Keep connected and phase totals physical.
   const separateBasis = kva(report.demand.connectedVa) !== kva(report.connectedVa);
-  const summary = s?.loadClasses
+  const summary = !refused && s?.loadClasses
     ? {
         headings: ["LOAD CLASS", separateBasis ? "BASIS (kVA)" : "CONNECTED (kVA)", "DEMAND FACTOR", "DEMAND (kVA)"],
         // An adder (largest motor +25%) has demand but no connected load of its own.
@@ -126,13 +125,13 @@ function summaryOf(model: Pick<ModelState, "elements">, def: FormScheduleDefinit
   if (s?.phaseTotals) for (const p of report.perPhase) totals.push({ label: `PHASE ${p.phase}`, value: `${kva(p.va)} kVA   ${amps(p.amps)}` });
   if (s?.totals) {
     totals.push({ label: "TOTAL CONNECTED LOAD", value: `${kva(report.connectedVa)} kVA   ${amps(report.connectedA)}` });
-    if (separateBasis) totals.push({ label: "PROFILE BASIS", value: `${kva(report.demand.connectedVa)} kVA` });
-    totals.push({ label: "TOTAL DEMAND LOAD", value: `${kva(report.demand.demandVa)} kVA   ${amps(report.demandA)}` });
-    if (report.capacity.limitedBy) totals.push({ label: "AVAILABLE CAPACITY", value: `${amps(report.capacity.limitedBy.amps)} (${report.capacity.limitedBy.description})` });
+    if (!refused && separateBasis) totals.push({ label: "PROFILE BASIS", value: `${kva(report.demand.connectedVa)} kVA` });
+    if (!refused) totals.push({ label: "TOTAL DEMAND LOAD", value: `${kva(report.demand.demandVa)} kVA   ${amps(report.demandA)}` });
+    if (!refused && report.capacity.limitedBy) totals.push({ label: "AVAILABLE CAPACITY", value: `${amps(report.capacity.limitedBy.amps)} (${report.capacity.limitedBy.description})` });
     totals.push({ label: "SPARES / SPACES", value: `${spareCount} / ${spaceCount}` });
   }
   // A saved profile that can't be used keeps its own words (what is wrong with it), not the general no-edition line.
-  const footer = !report.rules.placeholder ? `Demand: ${report.rules.label}` : report.rules.id === CONNECTED_LOAD_ONLY.id && report.rules.label === CONNECTED_LOAD_ONLY.label ? "Connected loads only: no code edition chosen for demand factors" : report.rules.label;
+  const footer = !report.rules.placeholder ? `Demand: ${report.rules.label}` : refused ? report.rules.label : "Connected loads only: no code edition chosen for demand factors";
   return { summary, totals, footer: override ? `${footer}${/[.!?]$/.test(footer) ? "" : "."} ${override.says}` : footer };
 }
 
