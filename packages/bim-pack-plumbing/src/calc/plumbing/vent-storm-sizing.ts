@@ -3,9 +3,10 @@ import { pipeLoadWalk, pipeNodeId, type PipeLoadWalk, type PipeWarning } from ".
 import { nominalLabel, methodCite, ipcCite, type IpcEdition, round, ipcTables } from "@permitzip/bim-calc";
 import type { CalcStep, Citation } from "@permitzip/bim-calc";
 import { absZ, changeFindings, labelOf, lengthFt, MM_PER_FT, proposalOf, segOf } from "./sizing-common";
+import { ventByTable } from "./vent-table";
 import type { PipeSizeProposal, PipeSizingFinding, PipeSizingRole, PipeSystemSizing, SizingOutcome, systemSizingMode } from "./system-sizing";
 
-const { NOT_IN_LIBRARY, STORM_MIN_SLOPE_IN_PER_FT, TABLE_1106_2_1, TABLE_1106_3, TABLE_1106_3_SLOPES, TABLE_710_1_2, TABLE_906_1, TABLE_906_1_VENT_IN, VENT_MIN_IN, VENT_UPSIZE_OVER_FT } = ipcTables;
+const { NOT_IN_LIBRARY, STORM_MIN_SLOPE_IN_PER_FT, TABLE_1106_2_1, TABLE_1106_3, TABLE_1106_3_SLOPES, TABLE_710_1_2, TABLE_906_1_VENT_IN, VENT_MIN_IN, VENT_UPSIZE_OVER_FT } = ipcTables;
 
 /**
  * Vent and storm sizing on the same path as water and sanitary
@@ -218,17 +219,6 @@ function drainServed(model: ModelState, served: readonly Served[]): { readonly s
     if (d && (!best || d.inches > best.inches)) best = d;
   }
   return best;
-}
-
-function ventByTable(stackIn: number, dfu: number, developedFt: number): { readonly inches: number; readonly row: { readonly stackIn: number; readonly dfu: number } } | { readonly reason: string } {
-  const stackRow = TABLE_906_1.map((r) => r.stackIn).find((s) => s >= stackIn - 1e-9);
-  if (stackRow === undefined) return { reason: `a ${nominalLabel(stackIn)}" stack is beyond Table 906.1` };
-  const row = TABLE_906_1.find((r) => r.stackIn === stackRow && r.dfu >= dfu - 1e-9);
-  if (!row) return { reason: `${round(dfu, 2)} DFU on a ${nominalLabel(stackRow)}" stack is beyond Table 906.1` };
-  const i = row.maxFt.findIndex((ft) => ft !== null && ft >= developedFt - 1e-9);
-  const inches = i >= 0 ? TABLE_906_1_VENT_IN[i] : undefined;
-  if (inches === undefined) return { reason: `no vent in Table 906.1 reaches ${round(developedFt, 1)} ft for ${row.dfu} DFU on a ${nominalLabel(row.stackIn)}" stack` };
-  return { inches, row };
 }
 
 export function sizeVentSystem(model: ModelState, system: MepSystem, ipc: IpcEdition, mode: Mode, sanitarySizing: (systemId: string) => PipeSystemSizing | null): SizingOutcome {
