@@ -44,6 +44,9 @@ describe("reference-finds-options", () => {
     ["fixture units", "plumbing.sizeSystem"],
     ["unconnected fixtures", "checks.openEnds"],
     ["draw a pipe", "routes.along"],
+    ["vertical connector", "routes.along"],
+    ["run height", "routes.along"],
+    ["vent riser", "aav-trap-arm"],
     ["pipe size", "routes.pipe"],
   ])('"%s" finds %s in the first three results', (query, target) => {
     expect(names(searchReference(query, 3))).toContain(target);

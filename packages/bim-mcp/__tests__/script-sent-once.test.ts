@@ -267,6 +267,11 @@ describe("script-sent-once", () => {
     expect(index).not.toHaveProperty("part_definition");
     expect(index).not.toHaveProperty("recipes");
     expect(JSON.stringify(index)).not.toContain("export default defineScript({\\n");
+    // A new recipe must not shadow the existing task in direct topic lookup.
+    for (const [task, name] of [["one-line", "One-line diagram"], ["transformer bond", "Transformer secondary grounding on a live one-line"]] as const) {
+      expect(index.tasks).toHaveProperty(task, name);
+      expect(await c.call("bim_script_reference", { topic: task })).toMatchObject({ name });
+    }
     const examples = index.examples as string[];
     expect(examples.map((row) => row.split(": ", 1)[0])).toEqual(KIT_EXAMPLES.map(({ name }) => name));
     expect(examples).toContain("rooftop-unit");
