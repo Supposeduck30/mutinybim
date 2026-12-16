@@ -57,7 +57,7 @@ import { backflowDeviceKindOf } from "./backflow";
  *   grease-authority-unknown             a grease-laden fixture and no sewer authority to say where it must go
  *   stack-base-branch-too-close          a branch within N pipe diameters of a stack's base or offset bend (off unless turned on)
  *   clear-water-in-grease-waste          clear-water fixture/equipment/condensate piped into grease waste or upstream of a grease interceptor (IPC 1003.3)
- *   vtr-air-intake-clearance             VTR / vent roof terminal within 10 ft horizontal and < 3 ft above an outdoor air intake / RTU / operable opening (IPC 903.5 / 903.2)
+ *   vtr-air-intake-clearance             VTR / vent roof terminal within 10 ft horizontal and < 3 ft above an outdoor air intake / RTU / operable opening (IPC 903.5)
  *   water-heater-condensate-neutralizer  condensing gas water heater lacking a condensate neutralizer or acid-neutralizing specification (IPC 803.2 / IFGC 307.2)
  *   closed-water-expansion-tank          closed domestic water system (backflow/PRV/check + water heater) with no expansion tank connected (IPC 607.3)
  *   gas-appliance-venting-check          gas-fired water heater/furnace/boiler with unconnected flue/combustion-air port or missing venting specification (IFGC 501.2 / 304)
@@ -355,7 +355,7 @@ function greaseWasteHitAt(els: Elements, targetId: ElementId, targetPort?: strin
   return null;
 }
 
-// ------------------------------------------------------------------ VTR vs outdoor air intake / operable opening (IPC 903.5 / 903.2)
+// ------------------------------------------------------------------ VTR vs outdoor air intake / operable opening (IPC 903.5)
 
 function isVtrPart(els: Elements, part: PartInstance): boolean {
   const def = partDef(els, part);
@@ -1168,7 +1168,7 @@ export const plumbingCodeRules: readonly RuleDef[] = [
     version: 1,
     pack: "systems",
     severity: "error",
-    title: "Vent roof termination (VTR) within 10 ft horizontally and less than 3 ft above an outdoor air intake, RTU or operable opening (IPC 903.5 / 903.2)",
+    title: "Vent roof termination (VTR) within 10 ft horizontally and less than 3 ft above an outdoor air intake, RTU or operable opening (IPC 903.5)",
     scope: "element",
     kinds: ["part"],
     reads: ["part", "opening"],

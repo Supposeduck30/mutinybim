@@ -1023,6 +1023,15 @@ own words. Every name is trade-neutral.
   members; `withoutDropped` takes a dropped member off a link and a dropped link's name off the
   parts, and drops a link whose source is dropped (`linksLostWith` gives the reason for the report).
 
+- 1.14.0 (Dec 16 2026), additive. A fitting family may supply
+  `FittingFamilyRow.runEnvelope(size)` for trade-sized runs of its declared
+  shapes, independently of elbow defaults. Return null for products outside
+  the catalog. Conflicting answers retain nominal geometry, regardless of
+  registration order. A supported product returns
+  `{ diameterMm, basis: "standard" | "upper_bound" }` or null. The body uses
+  that diameter through straights, bends and caps. Missing or invalid values
+  retain nominal geometry. Port sizes and centreline bend radii stay nominal.
+
 - 1.14.0 (Nov 28 2026), additive: an element-kind row may derive an IFC
   occurrence subtype with `ifcPredefinedType(el, cls)`, returning `{ entity,
   predefinedType }` or `null`. Export applies it only when `entity` matches
