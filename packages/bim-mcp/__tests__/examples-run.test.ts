@@ -15,10 +15,11 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { danglingReferences, entityCounts, exportIfc, readStep, type StepToken } from "@permitzip/bim-ifc";
-import { fieldText, lengthText, runNeighbours, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { builtinPartType, executeCommand, fieldText, lengthText, runNeighbours, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { evaluateClashReport, KIT_EXAMPLES, KIT_EXAMPLE_SOURCES, sliceModel, type ClashReport } from "@permitzip/bim-script";
 import { OPT_IN_EXAMPLE_SOURCES } from "../../bim-script/src/examples.generated";
-import { runExample, type ExampleRun } from "../src/examples";
+import { runExample, runScriptThroughCoreTools, type ExampleRun } from "../src/examples";
+import { starterModel } from "../src/cli";
 
 const REPO_ROOT = resolve(__dirname, "../../..");
 const DIR = resolve(__dirname, "../../bim-script/examples");
@@ -47,6 +48,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(files.length).toBeGreaterThan(0);
     expect(Object.keys(OPT_IN_EXAMPLE_SOURCES).sort()).toEqual(files);
     for (const f of files) expect(OPT_IN_EXAMPLE_SOURCES[f]).toBe(readFileSync(resolve(optIn, `${f}.ts`), "utf8").replace(/\r\n/g, "\n"));
+  });
+
+  it("aav-trap-arm refuses to overwrite an existing project library type", async () => {
+    const typeId = "example.aav.valve";
+    const existing = builtinPartType("builtin:lavatory-wall@1");
+    if (!existing) throw new Error("Expected a fixture from the plumbing library");
+    const seeded = executeCommand(starterModel("existing-type"), { type: "save_part_types", types: [{ typeId, definition: existing.definition }] });
+    if (!seeded.ok) throw new Error(seeded.error.message);
+    const result = await runScriptThroughCoreTools(seeded.model, KIT_EXAMPLE_SOURCES["aav-trap-arm"] ?? "", { repoRoot: REPO_ROOT, apply: false });
+    expect(result.preview).toMatchObject({ status: "stopped", nothing_changed: true });
+    expect(result.preview?.message).toContain(typeId);
+    expect(result.preview?.apply_with).toBeUndefined();
   });
 
   // A new model starts with "Level 1" (starterModel, as the tool server and the hosted app make it).
