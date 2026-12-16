@@ -117,6 +117,11 @@ export interface ShapeReading {
   holed?: boolean;
   /** Planes cutting a solid's top were read as its top cuts. Only that: `unread` says anything else that wasn't read. */
   topCut?: boolean;
+  /**
+   * The edge lengths, mm, of a run piece read as a box from its flat faces (`runPrism`): such a box was pushed no way
+   * of its own, so which edge is its length only a length the file states can say.
+   */
+  facedBoxEdges?: readonly [number, number, number];
 }
 
 export function numberList(token: StepToken | undefined, dimensions: 2 | 3): token is { readonly kind: "list"; readonly items: readonly Extract<StepToken, { kind: "number" }>[] } {
@@ -482,6 +487,7 @@ export class GeometryReader {
         }
         if (typeof prism === "string" && opts.topCuts) prism = cappedPrism(this, e.args[0], frame, MESH_PRISM_MAX_FACES) ?? prism;
         if (prism && typeof prism !== "string") {
+          if (opts.meshRuns) facedBox(out, prism);
           out.extrusions.push(prism);
           if (prism.holes) out.holed = true;
           if (prism.topCuts) out.topCut = true;
@@ -500,6 +506,7 @@ export class GeometryReader {
         // A tube of faces is a run piece pushed along its length (Revit writes pipes so).
         const prism = opts.meshRuns ? this.runPrism(sets, frame) : opts.meshPrisms && sets.length === 1 && this.closedFaces(sets[0]) ? this.meshPrism(sets[0], frame) : null;
         if (prism && typeof prism !== "string") {
+          if (opts.meshRuns) facedBox(out, prism);
           out.extrusions.push(prism);
           if (prism.holes) out.holed = true;
           for (const p of prism.base) out.points.push(p, add(p, prism.along));
@@ -1169,6 +1176,14 @@ export function boundsIn(frame: Frame, points: readonly ImportPoint[]): { min: I
     max.z = Math.max(max.z, z);
   }
   return { min, max };
+}
+
+/** A run piece read from its faces as a box: its three edge lengths, for the reader to match the stated length against. */
+function facedBox(out: ShapeReading, prism: ImportExtrusion): void {
+  const [a, b, c] = prism.base;
+  if (prism.circle || prism.base.length !== 4 || !a || !b || !c) return;
+  const edge = (p: ImportPoint, q: ImportPoint): number => Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z);
+  out.facedBoxEdges = [edge(a, b), edge(b, c), Math.hypot(prism.along.x, prism.along.y, prism.along.z)];
 }
 
 /** A section is round when it has at least this many corners, all this near (mm) one distance from their middle. */

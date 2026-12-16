@@ -16,6 +16,11 @@ import { boxEvidence } from "./box-evidence";
 import { hasGlazedLeaf, stylesByItem } from "./glazed-leaf";
 import { revitNominalMm, revitPipeMaterialOf, revitSystemGroup, revitSystemKey, revitSystemOf, statedRunLengthMm } from "./revit-mep";
 
+/** How near, mm, a stated length must be to a faced box's edge to name it (the kernel's stated-length tolerance). */
+const FACED_BOX_LENGTH_MM = 1;
+/** Read as "its shape is …": a faced box whose stated length names none of its edges, or more than one. */
+const FACED_BOX_UNREAD = "a box of flat faces, and the file states no length that is one of its edges alone, so which way it runs is unknown";
+
 /** The group entities that are systems, as the file writes them. */
 const SYSTEM_GROUPS = new Set(["IFCSYSTEM", "IFCDISTRIBUTIONSYSTEM", "IFCDISTRIBUTIONCIRCUIT", "IFCBUILDINGSYSTEM"]);
 
@@ -1172,6 +1177,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const statedClassId = statedClassOf(sets[ELEMENT_SET]);
     // A straight piece's stated length: it says which way a piece drawn as a box runs.
     const runLength = pipe || entity === "IfcDuctSegment" || general.includes("IfcDuctSegment") || general.includes("IfcFlowSegment") ? statedRunLengthMm(lengths) : undefined;
+    // A box read from flat faces runs along the one edge its stated length names; with no such edge, which way it runs is unknown.
+    if (shape.facedBoxEdges && shape.facedBoxEdges.filter((edge) => runLength !== undefined && Math.abs(edge - runLength) <= FACED_BOX_LENGTH_MM).length !== 1) shape.unread ??= FACED_BOX_UNREAD;
     const fileMaterial = materialOf.get(e.id) ?? (type ? (materialOf.get(type.id) ?? null) : null);
     // A pipe the file names no material for, whose Revit properties do (`revitPipeMaterialOf`).
     const revitMaterial = pipe && fileMaterial === null && typeof storedRun?.material !== "string" && typeof storedRun?.materialId !== "string" ? revitPipeMaterialOf(sets) : null;

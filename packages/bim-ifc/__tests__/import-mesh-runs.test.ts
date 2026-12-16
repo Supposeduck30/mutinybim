@@ -55,6 +55,12 @@ function ductOf(f: IfcText, name: string, item: number, kind: string): number {
   return f.product("Level 1", "IFCDUCTSEGMENT", name, [0, 0, 0], f.body([item], "Body", kind), ".RIGIDSEGMENT.");
 }
 
+/** The length the file states for a piece, mm, in Revit's "Dimensions" set. */
+function stated(f: IfcText, id: number, mm: number): void {
+  const prop = f.add("IFCPROPERTYSINGLEVALUE", `'Length',$,IFCLENGTHMEASURE(${mm}.),$`);
+  f.add("IFCRELDEFINESBYPROPERTIES", `${f.guid()},$,$,$,(#${id}),#${f.add("IFCPROPERTYSET", `${f.guid()},$,'Dimensions',$,(#${prop})`)}`);
+}
+
 /** Why each object stayed linked, one entry per object. */
 function linkedReasons(plan: ReturnType<typeof importIfc>): string[] {
   return plan.report.classes.flatMap((c) => c.linked.flatMap((l) => Array<string>(l.count).fill(l.reason)));
@@ -79,6 +85,8 @@ describe("a pipe or duct piece drawn as a tube of flat faces", () => {
     // Upright, its ends 0.01 mm off square (Revit writes risers a hair off plumb).
     const m2 = ductOf(f, "Riser", surfaceModel(f, tube(ringZ(100), [5000, 2000, 0], [0.01, 0, 3000], true)), "SurfaceModel");
     const m3 = ductOf(f, "Rect", brep(f, tube([[-300, 0, -150], [300, 0, -150], [300, 0, 150], [-300, 0, 150]], [0, 5000, 2600], [0, 5000, 0], false)), "Brep");
+    // A box has no way it was pushed: its stated length names the edge it runs along.
+    stated(f, m3, 5000);
     f.assign(f.system("Supply Air 1", "AIRCONDITIONING"), [m1, m2, m3]);
 
     const plan = importIfc(f.text(), opts);
@@ -137,5 +145,23 @@ describe("a pipe or duct piece drawn as a tube of flat faces", () => {
     const plan = importIfc(f.text(), opts);
     expect(segments(plan)).toHaveLength(1);
     expect(linkedReasons(plan)).toHaveLength(1);
+  });
+
+  it("a box of flat faces runs along the one edge its stated length names, and stays linked when no length names one edge alone", () => {
+    const f = IfcText.start();
+    f.storey("Level 1", 0);
+    const box = (w: number, h: number): P3[] => [[0, -w / 2, -h / 2], [0, w / 2, -h / 2], [0, w / 2, h / 2], [0, -w / 2, h / 2]];
+    // 600 wide, 300 deep, 100 long (east): shorter than it is wide.
+    const short = ductOf(f, "Short", brep(f, tube(box(600, 300), [0, 0, 3000], [100, 0, 0], false)), "Brep");
+    stated(f, short, 100);
+    // The same box with no stated length, and one whose stated length (300) is two of its edges.
+    const unsaid = ductOf(f, "Unsaid", brep(f, tube(box(600, 300), [0, 2000, 3000], [100, 0, 0], false)), "Brep");
+    const square = ductOf(f, "Square", brep(f, tube(box(300, 300), [0, 4000, 3000], [200, 0, 0], false)), "Brep");
+    stated(f, square, 300);
+    f.assign(f.system("Supply Air 1", "AIRCONDITIONING"), [short, unsaid, square]);
+    const plan = importIfc(f.text(), opts);
+    expect(segments(plan)).toEqual([{ start: { x: 0, y: 0, z: 3000 }, end: { x: 100, y: 0, z: 3000 }, size: expect.objectContaining({ shape: "rect" }) }]);
+    const why = "its shape is a box of flat faces, and the file states no length that is one of its edges alone, so which way it runs is unknown";
+    expect(linkedReasons(plan)).toEqual([why, why]);
   });
 });
