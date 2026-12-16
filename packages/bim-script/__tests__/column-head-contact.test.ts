@@ -256,6 +256,32 @@ describe("explicit column head contact (#984)", () => {
     }
   });
 
+  it("does not prove a legacy slab flush using the last normalized storey name", () => {
+    const m = post();
+    m.ok({ type: "update_level", levelId: "L2", elevationMm: 1230 });
+    const outline = [{ x: -500, y: -500 }, { x: 500, y: -500 }, { x: 500, y: 500 }, { x: -500, y: 500 }];
+    m.ok({ type: "create_element", kind: "slab", elementId: "rafter", levelId: "L2",
+      placement: { kind: "area", outline }, size: { thicknessMm: 200 } });
+    m.ok(mark);
+    const legacy = (): ModelState => {
+      const slab = m.head.elements.rafter;
+      if (slab?.kind !== "slab") throw new Error("Missing slab");
+      const copy = { ...slab, partition: { level: "Level 2", zone: "Z1", discipline: "structural" } };
+      delete copy.placement;
+      return { ...m.head, elements: { ...m.head.elements, rafter: copy } };
+    };
+    const gap = [{ subject: "joint/high", message: expect.stringMatching(/gap of 30 mm/) }];
+    expect(inspect(legacy())).toMatchObject(gap);
+    m.ok({ type: "create_level", levelId: "L3", name: "Level 02", elevationMm: 1200 });
+    expect(inspect(m.head)).toMatchObject(gap);
+    const ambiguous = legacy();
+    expect(measureVerticalFaceContact(ambiguous, ambiguous.elements.post!, ambiguous.elements.rafter!)).toBeNull();
+    expect(inspect(ambiguous)).toMatchObject([{ subject: "joint/unknown" }]);
+    for (const id of ["L2", "L3"]) expect(evaluateClashes(ambiguous, { ...config, ids: [id] })).toEqual(inspect(ambiguous));
+    const slice = sliceModel(ambiguous, { ids: ["post", "rafter", "joint", "L1", "L3"] });
+    expect(() => evaluateClashes(sliceAsModel(slice), config, [], slice)).toThrow(/reads.levels/);
+  });
+
   it("checks openings against the actual web and flange of a steel column", () => {
     const subjects = (x0: number, y0: number, y1: number) => {
       const m = twoLevels();

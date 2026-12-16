@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  anchorOf, columnVerticalSpan, elementLevel, fineLengthText, hostedIds, isLiveElement, measureVerticalFaceContact,
+  anchorOf, columnVerticalSpan, elementLevel, fineLengthText, hostedIds, isLiveElement, legacyFaceLevels, measureVerticalFaceContact,
   surfaceFaceKinds, unitSystemOf, type Beam, type Column, type FaceContactWitness, type ModelState,
 } from "@permitzip/bim-kernel";
 import { activePackSet, HOST_VOID_POINT, type RuleDef } from "@permitzip/bim-pack/runtime";
@@ -21,6 +21,7 @@ function inputs(model: Model, contact: ColumnHeadContact): Map<string, string> {
     const levelId = placement && "levelId" in placement ? placement.levelId :
       "levelId" in member ? member.levelId : elementLevel(model.elements, member)?.id;
     if (levelId) ids.set(levelId, "level");
+    for (const level of legacyFaceLevels(model.elements, member) ?? []) ids.set(level.id, "level");
     if (placement && "topLevelId" in placement && placement.topLevelId) ids.set(placement.topLevelId, "level");
     if ("typeId" in member && member.typeId) ids.set(member.typeId, "element_type");
   }
@@ -81,6 +82,10 @@ export const COLUMN_HEAD_CONTACT_RULE: RuleDef = {
   partialReadIssue(model, el, scope) {
     const c = isLiveElement(el) && readColumnHeadContact(el);
     if (!c) return null;
+    const target = model.elements[c.targetId];
+    if (target && !scope.holdsAll("level") && legacyFaceLevels(model.elements, target)) {
+      return "Set reads.levels to true to verify the legacy underside's storey.";
+    }
     for (const [id, kind] of inputs(model, c)) {
       if (!model.elements[id] && !scope.holdsAll(kind)) return `Include "${id}" in reads.ids or read all of kind "${kind}" to check the column head.`;
     }
