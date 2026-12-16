@@ -1,5 +1,6 @@
 import { lengthText, asElementId, type ElementId, type KindSolidShape, type RunPoint, type Vec2 } from "@permitzip/bim-kernel";
 import {
+  isSolidSweptDisk,
   sampleSweptDiskCenterline,
   sweptDiskPathLengthMm,
   type BimElement,
@@ -876,6 +877,10 @@ export const RC_IFC_IMPORT_RULES: readonly ImportRuleDef[] = [
       }
       if (p.geometry.unread || p.geometry.meshes?.length || p.geometry.extrusions.length) {
         return { ok: false, reason: "the swept bars do not account for the complete reinforcing body" };
+      }
+      // The native bar schedule derives steel mass from the full circular area.
+      if (!disks.every(isSolidSweptDisk)) {
+        return { ok: false, reason: "the bar schedule requires solid circular sections throughout the set" };
       }
       const level = ctx.level(p);
       if (!level) return { ok: false, reason: "it isn't on a storey this model has a level for" };
