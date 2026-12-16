@@ -92,3 +92,42 @@ describe("a rectangular duct drawn as a box", () => {
     ]);
   });
 });
+
+function quantityLength(t: IfcText, id: number, value: number, unit?: number): void {
+  const q = t.add("IFCQUANTITYLENGTH", `'Length',$,${unit ? "#" + unit : "$"},${value}.,$`);
+  const set = t.add("IFCELEMENTQUANTITY", `${t.guid()},$,'Qto_DuctSegmentBaseQuantities',$,$,(#${q})`);
+  t.add("IFCRELDEFINESBYPROPERTIES", `${t.guid()},$,$,$,(#${id}),#${set}`);
+}
+
+it("uses an actual base quantity before Dimensions, resolving the quantity's own length unit", () => {
+  const t = start();
+  const metres = t.add("IFCSIUNIT", "*,.LENGTHUNIT.,$,.METRE.");
+  const wrong = t.add("IFCSIUNIT", "*,.AREAUNIT.,$,.SQUARE_METRE.");
+  quantityLength(t, boxDuct(t, "Only quantity", [2000, 0], 3000, 4000, 400, 300), 4000);
+  quantityLength(t, boxDuct(t, "Metres", [2000, 1000], 3000, 4000, 400, 300, 300), 4, metres);
+  quantityLength(t, boxDuct(t, "No length unit", [2000, 2000], 3000, 4000, 400, 300, 4000), 300, wrong);
+  const p = plan(t);
+  expect(linkedReasons(p)).toEqual([]);
+  expect(runs(p)).toEqual([0, 1000, 2000].map((y) => ({
+    start: { x: 0, y, z: 3150 }, end: { x: 4000, y, z: 3150 }, size: { shape: "rect", width: 400, height: 300 },
+  })));
+});
+
+it("takes the axis of a faced box from IfcQuantityLength alone", () => {
+  const t = start();
+  const corners = [3000, 3300].flatMap(z => [[0, 0], [4000, 0], [4000, 400], [0, 400]].map(([x, y]) => t.pt(x!, y!, z)));
+  const faces = [[3, 2, 1, 0], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]].map(ids => {
+    const loop = t.add("IFCPOLYLOOP", `(${ids.map(i => "#" + corners[i]).join(",")})`);
+    return "#" + t.add("IFCFACE", `(#${t.add("IFCFACEOUTERBOUND", `#${loop},.T.`)})`);
+  });
+  const solid = t.add("IFCFACETEDBREP", `#${t.add("IFCCLOSEDSHELL", `(${faces.join(",")})`)}`);
+  const id = t.product("Level 1", "IFCDUCTSEGMENT", "Box", [0, 0, 0], t.body([solid], "Body", "Brep"), "$");
+  t.pset("Mechanical", [id], SUPPLY);
+  quantityLength(t, id, 4000);
+  const p = plan(t);
+  expect(linkedReasons(p)).toEqual([]);
+  expect(runs(p)).toHaveLength(1);
+  const run = runs(p)[0]!;
+  expect([run.start, run.end]).toEqual(expect.arrayContaining([{ x: 0, y: 200, z: 3150 }, { x: 4000, y: 200, z: 3150 }]));
+  expect(run.size).toEqual({ shape: "rect", width: 400, height: 300 });
+});

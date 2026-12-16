@@ -814,8 +814,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     readonly unit: { readonly unit: string; readonly scale: number } | null;
     /** The property or quantity names a unit of its own, read or not. */
     readonly unitNamed: boolean;
-    /** In a property set (not a quantity set): counted when the file names no parameter for it. */
-    readonly property: boolean;
+    /** Quantity entity, or null for a property set value. */
+    readonly quantity: string | null;
   }
   /** Every value in some sets, with the unit the file settles for each number. */
   const readValues = (setIds: readonly number[]): ReadValue[] => {
@@ -835,7 +835,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
           const named = refs(prop.args[3])[0];
           const measure = token?.kind === "typed" ? token.type : null;
           const unit = typeof v !== "number" ? null : named === undefined && measure && isRatioMeasure(measure) ? RATIO : unitOf(measure ? unitTypeOfMeasure(measure) : null, named);
-          out.push({ set: name, name: key, value: v, unit, unitNamed: named !== undefined, property: true });
+          out.push({ set: name, name: key, value: v, unit, unitNamed: named !== undefined, quantity: null });
         }
       } else if (set.type === "IFCELEMENTQUANTITY") {
         for (const qId of refs(set.args[5])) {
@@ -845,18 +845,18 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
           const v = q ? value(q.args[3]) : null;
           if (!q || type === undefined || !key || typeof v !== "number") continue;
           const named = refs(q.args[2])[0];
-          out.push({ set: name, name: key, value: v, unit: unitOf(type, named), unitNamed: named !== undefined, property: false });
+          out.push({ set: name, name: key, value: v, unit: unitOf(type, named), unitNamed: named !== undefined, quantity: q.type });
         }
       }
     }
     return out;
   };
-  /** Every length property in some sets whose unit the file settles, in SI metres. Later sets override earlier ones. */
+  /** Every length property or quantity in some sets whose unit the file settles, in SI metres. Later sets override earlier ones. */
   const readLengths = (setIds: readonly number[]): Record<string, Record<string, Quantity<"length">>> | undefined => {
     if (setIds.length === 0) return undefined;
     let out: Record<string, Record<string, Quantity<"length">>> | undefined;
     for (const measured of readValues(setIds)) {
-      if (!measured.property) continue;
+      if (measured.quantity !== null && measured.quantity !== "IFCQUANTITYLENGTH") continue;
       const unit = measured.unit?.unit;
       if (typeof measured.value === "number" && measured.unit && unit && isUnitCode(unit) && unitAllowed("length", unit)) {
         const si = toSI(measured.value * measured.unit.scale, unit);
@@ -890,7 +890,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       if (isParameterKeysSet(r.set)) continue;
       const parameter: ImportValueParameter | null = keyAt?.(r) ?? baselinePartParameter(r.set, r.name);
       if (!parameter) {
-        if (r.property && (!r.set.startsWith(OWN_SETS) || r.set === UNMAPPED_PARAMETER_SET)) unnamed += 1;
+        if (r.quantity === null && (!r.set.startsWith(OWN_SETS) || r.set === UNMAPPED_PARAMETER_SET)) unnamed += 1;
         continue;
       }
       if (typeof r.value !== "number") {
