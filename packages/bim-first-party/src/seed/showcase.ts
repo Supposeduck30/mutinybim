@@ -123,6 +123,8 @@ import {
   GAS_SIZING_TEMPLATE_ID,
   OUTFALL_AUDIT_TEMPLATE_ID,
   PLUMBING_FIXTURE_SCHEDULE,
+  VENT_LAYOUT_RULES,
+  analyzeVentLayout,
   PUMP_SCHEDULE,
   WATER_HEATER_SCHEDULE,
   WATER_PRESSURE_LOSS_TEMPLATE_ID,
@@ -166,6 +168,7 @@ import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
 import { SHORT_TAKEOFF_SYSTEM, showcaseShortTakeoffRuns, showcaseShortTakeoffSheet } from "./showcase-short-takeoff";
 import { DWV_RULES_SYSTEM, showcaseDwvFittingRuleRuns, showcaseDwvFittingRuleSheet } from "./showcase-dwv-fitting-rules";
+import { AAV_SYSTEMS, showcaseAavTrapArmRuns, showcaseAavTrapArmSheet } from "./showcase-aav-trap-arm";
 import { MOVED_STACK_SYSTEM, showcaseMovedStackBranches, showcaseMovedStackMove, showcaseMovedStackRuns, showcaseMovedStackSheet } from "./showcase-moved-stack";
 
 /**
@@ -235,6 +238,30 @@ function mustBuiltin(id: string) {
   const entry = builtinPartType(id);
   if (!entry) throw new Error(`showcase: missing built-in part type ${id}`);
   return entry;
+}
+
+/**
+ * The P-102 venting note: the fixtures as the plumbing venting rules read them (how each trap is
+ * vented, and its distance to the vent against IPC Table 909.1), and what the rules found.
+ * Worked out from the model when the Showcase is built, so the note says what the design is.
+ * It names no lengths: the note is text, and the model's display units can change after it is written.
+ */
+export function showcaseVentingCheckNote(model: ModelState): { runs: { text: string; bold?: boolean }[] }[] {
+  const { fixtures, findings } = analyzeVentLayout(model);
+  const names = (list: readonly { readonly mark: string }[]) => list.map((f) => f.mark).join(", ");
+  const own = fixtures.filter((f) => f.ventedBy === "own");
+  const wet = fixtures.filter((f) => f.ventedBy === "wet");
+  const other = fixtures.filter((f) => f.ventedBy !== "own" && f.ventedBy !== "wet");
+  const longest = own.filter((f) => f.limitMm !== null).reduce<(typeof own)[number] | null>((m, f) => (!m || f.trapArmMm > m.trapArmMm ? f : m), null);
+  const lines = [
+    `${fixtures.length} fixtures, ${VENT_LAYOUT_RULES.length} venting layout rules, ${findings.length === 0 ? "no findings" : `${findings.length} finding${findings.length === 1 ? "" : "s"}`}.`,
+    ...(own.length > 0 ? [`Dry vent at the fixture: ${names(own)}.${longest ? ` Longest trap to vent: ${longest.mark}, at ${Math.round((100 * longest.trapArmMm) / (longest.limitMm || 1))}% of its Table 909.1 length.` : ""}`] : []),
+    ...(wet.length > 0 ? [`Horizontal wet vent (912): ${names(wet)}, each joined on its own, downstream of a dry-vented lavatory on its floor. Water closets are not limited by Table 909.1.`] : []),
+    ...(other.length > 0 ? [`Other: ${other.map((f) => `${f.mark} (${f.ventedBy ?? "no vent found"})`).join(", ")}.`] : []),
+    "KS-1 joins the building drain downstream of the Level 1 wet vent (912.1). The vent stack starts at the Level 1 branch vent and drains back to the fixtures (905.2).",
+    ...findings.slice(0, 4).map((f) => f.message),
+  ];
+  return [{ runs: [{ text: "VENTING CHECK (IPC CHAPTER 9)", bold: true }] }, ...lines.map((text) => ({ runs: [{ text }] }))];
 }
 
 function findSeg(
@@ -2090,6 +2117,10 @@ function buildShowcase(modelId: string): ModelState {
 
   const sanZ = (xMm: number) => Math.round(-867 - (19.5 * FT - xMm) / 96);
   const sanSeg = () => findSeg(m, "san-main", (s) => Math.abs(s.end.x - s.start.x) > 500);
+  /** Where the kitchenette sink joins the building drain: between WC-1 (4'-0") and the L2 stack (2'-2"), below the wet vent. */
+  const KS_JOIN_X = 3.1 * FT;
+  /** Where the sink's 2" drain turns level under the slab: 19'-7" of pipe at 1/4" per ft above the building drain at the joint (the route sets the fall). */
+  const KS_UNDER_SLAB_Z = Math.round(sanZ(KS_JOIN_X) + (17.7 * FT - KS_JOIN_X + (Y_SAN - 15.0 * FT)) / 48);
   m = runCmds(m, [
     {
       type: "route_run",
@@ -2100,11 +2131,14 @@ function buildShowcase(modelId: string): ModelState {
       elevationMm: 450,
       system: SAN_SYS,
       from: { kind: "part", partId: "ks-101", connectorId: "w" },
+      // IPC 912.1: only the bathroom group drains into the horizontal wet vent (lavatories down to WC-1 at 4'-0").
+      // The kitchenette sink runs under the slab on its own and joins the building drain downstream of WC-1.
       points: [
         { x: Math.round(X_CORE_EAST_FACE + 349), y: Math.round(15.0 * FT), elevationMm: 450 },
         { x: Math.round(17.7 * FT), y: Math.round(15.0 * FT), elevationMm: 450 },
-        { x: Math.round(17.7 * FT), y: Math.round(15.0 * FT), elevationMm: sanZ(17.7 * FT) },
-        { x: Math.round(17.7 * FT), y: Math.round(Y_SAN), elevationMm: sanZ(17.7 * FT) },
+        { x: Math.round(17.7 * FT), y: Math.round(15.0 * FT), elevationMm: KS_UNDER_SLAB_Z },
+        { x: Math.round(KS_JOIN_X), y: Math.round(15.0 * FT), elevationMm: KS_UNDER_SLAB_Z },
+        { x: Math.round(KS_JOIN_X), y: Math.round(Y_SAN), elevationMm: KS_UNDER_SLAB_Z },
       ],
       to: { kind: "run_branch", segmentId: sanSeg() },
     },
@@ -2206,6 +2240,8 @@ function buildShowcase(modelId: string): ModelState {
     // IPC 708.1.5 stack-base cleanout (within 2 ft of base of 3" drainage stack) & IPC 708.1.4 L2 horizontal direction-change cleanout (within 3 ft of 90° bend, between WC-3 & WC-4)
     { type: "place_run_accessory", accessoryId: "co-stack-base", segmentId: sanSeg(), atMm: sanStackBaseAtMm, family: "dwv.cleanout_wye" },
     { type: "place_run_accessory", accessoryId: "co-stack-l2", segmentId: sanL2Header(), atMm: Math.round(2.8 * FT), family: "dwv.cleanout_wye" },
+    // IPC 708.1.4: the kitchenette sink's drain turns 90° under the slab on its way round the wet vent; a cleanout just past the turn.
+    { type: "place_run_accessory", accessoryId: "co-ks-bend", segmentId: findSeg(m, "san-ks1", (s) => s.start.z < 0 && Math.abs(s.end.y - s.start.y) > 500), atMm: Math.round(1.0 * FT), family: "dwv.cleanout_wye" },
     {
       type: "route_run",
       idPrefix: "san-wc3",
@@ -2278,7 +2314,8 @@ function buildShowcase(modelId: string): ModelState {
       levelId: "L1",
       domain: "pipe",
       size: pvc(3),
-      elevationMm: Math.round(4.5 * FT),
+      // IPC 905.2: the stack starts one elbow above the L1 branch vent (5'-0") and turns into it, so no capped leg hangs below the branch holding water.
+      elevationMm: Math.round(5.0 * FT) + 230,
       system: VENT_SYS,
       points: [{ x: Math.round(9.5 * FT), y: Math.round(Y_VENT) }],
       to: { kind: "part", partId: "vtr-1", connectorId: "v" },
@@ -2292,9 +2329,8 @@ function buildShowcase(modelId: string): ModelState {
       size: pvc(2),
       elevationMm: Math.round(5.0 * FT),
       system: VENT_SYS,
-      from: { kind: "run_branch", segmentId: "vent-stack-s1" },
+      from: { kind: "run_end", elementId: "vent-stack-s1", port: "start" },
       points: [
-        pt(9.5 * FT, Y_VENT),
         pt(17.5 * FT, Y_VENT),
         pt(17.5 * FT, 15.0 * FT),
         { x: Math.round(17.5 * FT), y: Math.round(15.0 * FT), elevationMm: 916 },
@@ -2735,11 +2771,29 @@ function buildShowcase(modelId: string): ModelState {
     },
 
     // Electrical Feeders (MDP → HP-1, MDP → T-1 → LP-1, MDP → Existing SD-1(E)) with NEC-sized copper conductors (live 3D length & AFC auto-calculated!)
-    { type: "create_service_link", linkId: "fdr-hp1", sourceId: "mdp", positions: [1, 3, 5], electrical: { ratingA: 225, conductors: { sets: 1, phaseSize: "4/0", neutralSize: "4/0", groundSize: "4", material: "cu" } }, description: "Feeder to Panel HP-1 (480Y/277V)", members: [{ elementId: "hp-1" }] },
-    { type: "create_service_link", linkId: "fdr-t1", sourceId: "mdp", positions: [2, 4, 6], electrical: { ratingA: 125, conductors: { sets: 1, phaseSize: "1", groundSize: "6", material: "cu" } }, description: "Feeder to 75 kVA Transformer T-1", members: [{ elementId: "t-1" }] },
+    // The schedule on E-101 has one shared type and one single-use type.
+    // LP-1 keeps its explicit conductor override when the shared type changes.
+    {
+      type: "save_catalog_entry",
+      entry: {
+        type: "feeder_type", mark: "F225", ratingA: 225, poles: 3,
+        conductors: { sets: 1, phaseSize: "4/0", neutralSize: "4/0", groundSize: "4", material: "cu" },
+        insulation: "THHN", conduit: { type: "EMT", tradeSize: "2-1/2" }, conduitBelowGrade: null, description: "Panel feeders",
+      },
+    },
+    {
+      type: "save_catalog_entry",
+      entry: {
+        type: "feeder_type", mark: "F125", ratingA: 125, poles: 3,
+        conductors: { sets: 1, phaseSize: "1", groundSize: "6", material: "cu" },
+        insulation: "THHN", conduit: { type: "RMC", tradeSize: "2" }, conduitBelowGrade: null, description: "Transformer primary",
+      },
+    },
+    { type: "create_service_link", linkId: "fdr-hp1", sourceId: "mdp", positions: [1, 3, 5], electrical: { ratingA: 225, feederType: "F225" }, description: "Feeder to Panel HP-1 (480Y/277V)", members: [{ elementId: "hp-1" }] },
+    { type: "create_service_link", linkId: "fdr-t1", sourceId: "mdp", positions: [2, 4, 6], electrical: { ratingA: 125, feederType: "F125" }, description: "Feeder to 75 kVA Transformer T-1", members: [{ elementId: "t-1" }] },
     { type: "create_service_link", linkId: "fdr-sd1e", sourceId: "mdp", positions: [7, 9, 11], electrical: { ratingA: 100, conductors: { sets: 1, phaseSize: "3", groundSize: "8", material: "cu" } }, description: "Existing Fused Disconnect SD-1(E) (Halftone Phase Demo)", members: [{ elementId: "sd-1e" }] },
     { type: "create_service_link", linkId: "fdr-sd2d", sourceId: "mdp", positions: [8, 10, 12], electrical: { ratingA: 100, conductors: { sets: 1, phaseSize: "3", groundSize: "8", material: "cu" } }, description: "Demolished Fused Disconnect SD-2(D) (Dashed Demo Phase)", members: [{ elementId: "sd-2d" }] },
-    { type: "create_service_link", linkId: "fdr-lp1", sourceId: "t-1", electrical: { ratingA: 225, conductors: { sets: 1, phaseSize: "4/0", neutralSize: "4/0", groundSize: "4", material: "cu" } }, description: "Secondary Feeder to Panel LP-1 (208Y/120V)", members: [{ elementId: "lp-1" }] },
+    { type: "create_service_link", linkId: "fdr-lp1", sourceId: "t-1", electrical: { ratingA: 225, feederType: "F225", conductors: { sets: 1, phaseSize: "4/0", neutralSize: "4/0", groundSize: "4", material: "cu" } }, description: "Secondary Feeder to Panel LP-1 (208Y/120V)", members: [{ elementId: "lp-1" }] },
 
     // Panel HP-1 (480Y/277V) Branch Circuits — EVERY heavy MEP & lighting load circuited (RTU-1 routed via local rooftop NEMA 3R disconnect SD-RTU-1 per NEC 440.14)!
     { type: "create_service_link", linkId: "ckt-hp-rtu", sourceId: "hp-1", positions: [1, 3, 5], electrical: { ratingA: 25 }, description: "RTU-1 via Local Disconnect SD-RTU-1", members: [{ elementId: "disc-rtu-1" }] },
@@ -4018,6 +4072,7 @@ function buildShowcase(modelId: string): ModelState {
         circuitGraphics: { style: "chamfered", hashMarksOn: "home_runs_and_switch_legs", showCircuits: false, switchLegs: true },
       },
     },
+    { type: "create_view", viewId: "view-sched-feeders", name: "Feeder schedule", viewType: "schedule", props: { discipline: "electrical", formSchedule: { kind: "feeder", template: builtinFormTemplate("feeder") } } },
     { type: "create_view", viewId: "view-sched-hp1", name: "Panel HP-1 Schedule (480Y/277V)", viewType: "schedule", props: { discipline: "electrical", formSchedule: { kind: "panel", elementId: "hp-1", template: builtinFormTemplate("panel"), rules: "nec-2023" } } },
     { type: "create_view", viewId: "view-sched-lp1", name: "Panel LP-1 Schedule (208Y/120V)", viewType: "schedule", props: { discipline: "electrical", formSchedule: { kind: "panel", elementId: "lp-1", template: builtinFormTemplate("panel"), rules: "nec-2023" } } },
     { type: "create_view", viewId: "view-sched-lctrl", name: "Lighting Controls Schedule", viewType: "schedule", props: { discipline: "electrical", formSchedule: { kind: "lighting_controls", template: builtinFormTemplate("lighting_controls") } } },
@@ -4097,6 +4152,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_sheet", sheetId: "sheet-e101", number: "E-101", name: "POWER PLANS & PANEL SCHEDULES", discipline: "electrical", group: "Electrical", sortOrder: 501 },
     { type: "place_viewport", viewportId: "vp-elec-power", sheetId: "sheet-e101", viewId: "view-elec-power", center: { x: 225, y: 175 } },
     { type: "place_viewport", viewportId: "vp-elec-power-l2", sheetId: "sheet-e101", viewId: "view-elec-power-l2", center: { x: 225, y: 425 } },
+    { type: "place_viewport", viewportId: "vp-sched-feeders", sheetId: "sheet-e101", viewId: "view-sched-feeders", center: { x: 225, y: 300 }, title: "none" },
     { type: "place_viewport", viewportId: "vp-sched-hp1", sheetId: "sheet-e101", viewId: "view-sched-hp1", center: { x: 615, y: 185 } },
     { type: "place_viewport", viewportId: "vp-sched-lp1", sheetId: "sheet-e101", viewId: "view-sched-lp1", center: { x: 615, y: 425 } },
 
@@ -4392,14 +4448,14 @@ function buildShowcase(modelId: string): ModelState {
       viewId: "view-plumb-riser-dwv",
       name: "Sanitary, Vent & Storm Riser Diagram",
       viewType: "detail",
-      props: { discipline: "plumbing", diagram: { kind: "plumbing_riser", hints: { systemKinds: ["sanitary", "vent", "storm"], compact: true, maxWidthMm: 460, hidden: [DWV_RULES_SYSTEM, MOVED_STACK_SYSTEM] } } },
+      props: { discipline: "plumbing", diagram: { kind: "plumbing_riser", hints: { systemKinds: ["sanitary", "vent", "storm"], compact: true, maxWidthMm: 460, hidden: [DWV_RULES_SYSTEM, ...AAV_SYSTEMS, MOVED_STACK_SYSTEM] } } },
     },
     {
       type: "create_view",
       viewId: "view-plumb-iso",
       name: "Sanitary, Vent & Storm Isometric Diagram",
       viewType: "detail",
-      props: { discipline: "plumbing", diagram: { kind: "plumbing_isometric", hints: { systemKinds: ["sanitary", "vent", "storm"], hidden: [DWV_RULES_SYSTEM, MOVED_STACK_SYSTEM] } } },
+      props: { discipline: "plumbing", diagram: { kind: "plumbing_isometric", hints: { systemKinds: ["sanitary", "vent", "storm"], hidden: [DWV_RULES_SYSTEM, ...AAV_SYSTEMS, MOVED_STACK_SYSTEM] } } },
     },
     { type: "create_sheet", sheetId: "sheet-p102", number: "P-102", name: "SANITARY, VENT & STORM PLANS, RISER & ISO", discipline: "plumbing", group: "Plumbing", sortOrder: 602 },
     { type: "place_viewport", viewportId: "vp-dwv-l1", sheetId: "sheet-p102", viewId: "view-plumb-dwv-l1", center: { x: 145, y: 100 } },
@@ -4431,6 +4487,16 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "DRAINAGE COORDINATION", bold: true }] },
         { runs: [{ text: "Metric routing messages show the drain grade as a percentage. Changing message units does not change the pipe slope." }] },
       ],
+    },
+
+    // IPC Chapter 9 venting check (#1128): what the venting rules read on this model, as a note beside the plans.
+    {
+      type: "create_text_note",
+      itemId: "note-p102-venting-check",
+      ownerId: "sheet-p102",
+      at: { x: 276, y: 392 },
+      width: 185,
+      paragraphs: showcaseVentingCheckNote(m),
     },
 
     // ---- Sheet P-103: Level 1 & Roof Fuel Gas Plans (cleanly split so zero L2 furniture bleeds!), ASPE Fuel Gas Riser, Gas Schedules, and Live IFGC Gas Sizing Calc Sheet ----
@@ -7020,6 +7086,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseShortTakeoffSheet(m));
   m = runCmds(m, showcaseDwvFittingRuleRuns());
   m = runCmds(m, showcaseDwvFittingRuleSheet(m));
+  m = runCmds(m, showcaseAavTrapArmRuns());
+  m = runCmds(m, showcaseAavTrapArmSheet(m, ["sys-vent"]));
   m = runCmds(m, showcaseMovedStackRuns(H1));
   m = runCmds(m, showcaseMovedStackBranches(m));
   m = runCmds(m, showcaseMovedStackMove(m));

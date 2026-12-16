@@ -19,15 +19,15 @@ import { KIT_ENTRIES as BASE_KIT_ENTRIES, KIT_RECIPES, type KitEntry, type KitRe
 const EXTRA_PLUMBING_ENTRIES: readonly KitEntry[] = [
   {
     name: "plumbing.getCodeRules",
-    summary: "Return the active project/jurisdiction plumbing code rule thresholds (cleanouts, wet/circuit/island/stack venting, water velocities & PRV, drainage slopes).",
-    topics: ["plumbing", "code", "rules", "ipc", "upc", "cleanout", "vent", "velocity", "slope", "settings", "jurisdiction"],
+    summary: "Return the active project/jurisdiction plumbing code rule thresholds (cleanouts, wet/circuit/island/stack venting, trap to vent distance by trap size (IPC Table 909.1), dry vent rise above the flood level rim, air admittance valve limits, water velocities & PRV, drainage slopes). The plumbing lint rules read these.",
+    topics: ["plumbing", "code", "rules", "ipc", "upc", "cleanout", "vent", "velocity", "slope", "settings", "jurisdiction", "trap arm", "trap to vent", "table 909.1", "wet vent", "dry vent", "air admittance valve", "aav"],
     signature: "getCodeRules(ctx: ScriptContext): PlumbingCodeRulesResolved",
     example: `import { defineScript, plumbing } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true },\n  parameters: {},\n  run(ctx) {\n    const rules = plumbing.getCodeRules(ctx);\n    ctx.report("Code rules", { codeBasis: rules.codeBasis, configured: rules.configured });\n  },\n});\n`,
   },
   {
     name: "plumbing.configureCodeRules",
-    summary: "Configure project/jurisdiction plumbing code rule overrides on the `plumbing_settings` catalog entry (non-IPC/UPC or firm standards).",
-    topics: ["plumbing", "code", "rules", "ipc", "upc", "cleanout", "vent", "wet", "circuit", "island", "stack", "velocity", "slope", "settings", "jurisdiction", "configure"],
+    summary: "Configure project/jurisdiction plumbing code rule overrides on the `plumbing_settings` catalog entry (non-IPC/UPC or firm standards). venting takes the limits the venting lint rules read: trapToVentMaxFtByTrapIn (IPC Table 909.1; replaces the table whole), trapArmMaxFallDiameters (909.2), fixtureOutletToTrapMaxIn (1002.1), wetVentMaxUpstreamFixtures (912.2.1), dryVentMinRiseAboveFloodRimIn (905.4 / 905.5), aavMinAboveDrainIn, aavStackMinAboveFloodRimIn, aavRequireSameFloor and aavRequireOpenAirVent (918), ventUpsizeOverFt (906.2).",
+    topics: ["plumbing", "code", "rules", "ipc", "upc", "cleanout", "vent", "wet", "circuit", "island", "stack", "velocity", "slope", "settings", "jurisdiction", "configure", "trap arm", "trap to vent", "table 909.1", "dry vent", "air admittance valve", "aav"],
     signature: "configureCodeRules(ctx: ScriptContext, spec: PlumbingCodeRulesSpec): PlumbingCodeRulesResolved",
     example: `import { defineScript, plumbing } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true },\n  parameters: {},\n  run(ctx) {\n    const rules = plumbing.configureCodeRules(ctx, { codeBasis: "UPC 2021", cleanouts: { maxSpacingFt: 100, maxDirectionChangeDeg: 135 }, water: { maxHotVelocityFps: 5 } });\n    ctx.report("Code rules", { codeBasis: rules.codeBasis, configured: rules.configured });\n  },\n});\n`,
   },
@@ -2477,7 +2477,12 @@ export interface ClashCheckSpec {
   readonly structureClearance?: Measure;
   readonly maxFindings?: number;
   readonly skipRules?: readonly string[];
+  /** Run these rules and no others (ids from checks.rules). With no ruleset given, every rule set is searched. */
+  readonly onlyRules?: readonly string[];
 }
+/** One check rule as checks.rules lists it: the id onlyRules takes, what it flags (with its code clause), and the rule sets that run it. */
+export interface CheckRuleInfo { readonly id: string; readonly title: string; readonly severity: "error" | "warning" | "info"; readonly version: number; readonly pack: string; readonly scope: "element" | "system" | "document" | "edit"; readonly rulesets: readonly ("default" | "coordination" | "documents" | "issue")[]; }
+export interface CheckRulesSpec { readonly search?: string; readonly ruleset?: "default" | "coordination" | "documents" | "issue"; }
 export interface CompactClashFinding {
   readonly rule: string;
   readonly severity: "error" | "warning" | "info";
@@ -3232,6 +3237,11 @@ export interface PlumbingCodeRulesSpec {
     readonly circuitVentMaxFixtures?: number; readonly circuitVentMinSizeIn?: number; readonly circuitVentRequireReliefVent?: boolean;
     readonly islandVentProhibitWaterCloset?: boolean; readonly islandVentRequireReturnVent?: boolean; readonly islandVentRequireCleanout?: boolean;
     readonly stackVentMaxStories?: number; readonly stackVentMaxDfu?: number;
+    /** IPC Table 909.1: most developed length (ft) from trap weir to vent, by trap size in inches; replaces the table whole. */
+    readonly trapToVentMaxFtByTrapIn?: Readonly<Record<string, number>>;
+    readonly trapArmMaxFallDiameters?: number; readonly fixtureOutletToTrapMaxIn?: number; readonly wetVentMaxUpstreamFixtures?: number;
+    readonly dryVentMinRiseAboveFloodRimIn?: number; readonly aavMinAboveDrainIn?: number; readonly aavStackMinAboveFloodRimIn?: number;
+    readonly aavRequireSameFloor?: boolean; readonly aavRequireOpenAirVent?: boolean; readonly ventUpsizeOverFt?: number;
   };
   readonly water?: {
     readonly maxColdVelocityFps?: number; readonly maxHotVelocityFps?: number; readonly maxDhwrVelocityFps?: number;
@@ -3255,6 +3265,10 @@ export interface PlumbingCodeRulesResolved {
     readonly circuitVentMaxFixtures: number; readonly circuitVentMinSizeIn: number; readonly circuitVentRequireReliefVent: boolean;
     readonly islandVentProhibitWaterCloset: boolean; readonly islandVentRequireReturnVent: boolean; readonly islandVentRequireCleanout: boolean;
     readonly stackVentMaxStories: number; readonly stackVentMaxDfu: number | null;
+    readonly trapToVentMaxFtByTrapIn: Readonly<Record<string, number>>;
+    readonly trapArmMaxFallDiameters: number; readonly fixtureOutletToTrapMaxIn: number; readonly wetVentMaxUpstreamFixtures: number;
+    readonly dryVentMinRiseAboveFloodRimIn: number; readonly aavMinAboveDrainIn: number; readonly aavStackMinAboveFloodRimIn: number;
+    readonly aavRequireSameFloor: boolean; readonly aavRequireOpenAirVent: boolean; readonly ventUpsizeOverFt: number;
   };
   readonly water: {
     readonly maxColdVelocityFps: number; readonly maxHotVelocityFps: number; readonly maxDhwrVelocityFps: number;

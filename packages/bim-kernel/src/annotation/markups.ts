@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { textWidth } from "./text-layout";
 import { registerSchemaStep, schemaSteps, type SchemaStep } from "../schema-version/registry";
 import type { DrawingItem } from "../documents";
 import type { Primitive } from "../drawing/sheet";
@@ -226,13 +227,87 @@ export function smoothStrokeSvgPath(points: readonly Vec2[], closed = false): st
   return segs.join(" ");
 }
 
+/** Shared paper layout for review ink on the editor, print and raster paths. */
+export interface MarkupLabel {
+  readonly at: Vec2;
+  readonly width: number;
+  readonly height: number;
+  readonly fontSize: number;
+  readonly lines: readonly string[];
+  readonly step: number;
+  readonly pad: number;
+}
+
+export function markupLabel(item: DrawingItem, paper: Vec2): MarkupLabel | undefined {
+  const text = item.markup?.note?.trim();
+  if (!text) return undefined;
+  const bounds = markupBounds(item);
+  const first = item.points[0];
+  if (!bounds || !first) return undefined;
+  const pad = 1.5;
+  const fontSize = 3.6;
+  const step = 4.5;
+  // Courier has a fixed advance. The PNG renderer maps monospace to
+  // Liberation Sans, where a wide letter can extend well past that advance.
+  const advance = fontSize * 0.6;
+  const measure = (s: string) => Math.max(s.length * advance, textWidth("regular", s, fontSize));
+  const available = Math.min(48 * advance, paper.x - 2 * pad - 4);
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(/\s+/)) {
+    if (line && measure(line + " " + word) > available) {
+      lines.push(line);
+      line = "";
+    }
+    if (line) line += " ";
+    for (const ch of word) {
+      if (line && measure(line + ch) > available) {
+        lines.push(line);
+        line = "";
+      }
+      line += ch;
+    }
+  }
+  if (line) lines.push(line);
+  const width = Math.max(...lines.map(measure)) + 2 * pad;
+  const height = lines.length * step + 2 * pad;
+  // Script callouts start at the free shelf end. Other shapes label outside the ink.
+  const shelf = item.markup?.markupKind === "callout";
+  const edge = shelf ? first : bounds.max;
+  const left = shelf && first.x < (item.points[1]?.x ?? first.x);
+  let x = left ? edge.x - width - 2 : edge.x + 2;
+  let y = shelf ? first.y - height - 2 : bounds.min.y;
+  // If the shelf runs out of paper, keep its label above or below the
+  // complete leader, including the wider glow on addressed callouts.
+  if (shelf && (x < 2 || x + width > paper.x - 2)) {
+    const above = bounds.min.y - height - 2;
+    y = above >= 2 ? above : bounds.max.y + 2;
+  }
+  // Clamping a right-hand label can hide its own pin. Try the other edges first.
+  if (!shelf && x + width > paper.x - 2) {
+    const beside = bounds.min.x - width - 2;
+    if (beside >= 2) {
+      x = beside;
+    } else {
+      x = (bounds.min.x + bounds.max.x - width) / 2;
+      const above = bounds.min.y - height - 2;
+      y = above >= 2 ? above : bounds.max.y + 2;
+    }
+  }
+  const fit = (v: number, limit: number) => Math.max(2, Math.min(v, limit - 2));
+  return {
+    at: { x: fit(x, paper.x - width), y: fit(y < 2 ? edge.y + 2 : y, paper.y - height) },
+    width, height, lines, fontSize, step, pad,
+  };
+}
+
 /**
  * Emit `SheetScene` primitives for one sheet markup item.
  * Resolved markups are omitted unless `includeResolved` is true.
  * Addressed markups receive a classic translucent yellow-line under-glow so
  * the human can backcheck completed redlines at a glance.
  */
-export function markupToPrimitives(item: DrawingItem, opts: { readonly includeResolved?: boolean } = {}): Primitive[] {
+export function markupToPrimitives(item: DrawingItem, opts: { readonly includeResolved?: boolean; readonly paper?: Vec2 } = {}): Primitive[] {
   if (item.deleted || item.shape !== "markup" || !item.markup || item.points.length === 0) return [];
   const spec = item.markup;
   if (spec.status === "resolved" && !opts.includeResolved) return [];
@@ -262,6 +337,7 @@ export function markupToPrimitives(item: DrawingItem, opts: { readonly includeRe
     ...(sharp ? { sharp: true } : {}),
     preserveColor: true,
     markupId: item.id,
+    ...(opts.paper && spec.note ? { markupLabel: markupLabel(item, opts.paper) } : {}),
   });
   return out;
 }

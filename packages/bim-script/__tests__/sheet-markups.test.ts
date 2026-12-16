@@ -52,6 +52,8 @@ describe("bim-script markups kit & ctx.render", () => {
     expect(output.renders![0]!.targetId).toBe("sheet-m101");
     expect(output.renders![0]!.monochromeSheet).toBe(true);
     expect(output.renders![0]!.regionMm).toBeDefined();
+    // 320 mm ink edge plus 45 mm crop padding alone misses the label width.
+    expect(output.renders![0]!.regionMm?.max.x).toBeGreaterThan(390);
     const sheetsReport = output.report?.find((r) => r.label === "sheets");
     const sheets = sheetsReport?.value as Array<{ number: string; openCount: number }>;
     expect(sheets).toHaveLength(1);

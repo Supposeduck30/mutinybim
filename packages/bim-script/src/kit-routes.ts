@@ -374,6 +374,9 @@ export const routes = {
    * branch, `angleDeg` selects a 45° lateral or a square takeoff. Pass `fittings`
    * (e.g. `{ branch_rect: { family: "duct.tee.rect_vanes" } }`, `"duct.tee.bullhead"`,
    * `"duct.wye.pants"`, `"duct.tee.rect"`) to pick a specific SMACNA takeoff family.
+   * A branch is on its trunk's system unless an add-on lets the branch's service
+   * leave the trunk's (`SERVICE_BRANCH_POINT`): a vent run may leave a sanitary, grease waste or
+   * indirect waste pipe (an air admittance valve on its trap arm).
    */
   branch(
     ctx: ScriptContext,

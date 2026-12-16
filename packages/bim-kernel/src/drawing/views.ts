@@ -3369,8 +3369,10 @@ export function sheetMarkupPrimitives(
   opts: { readonly includeResolved?: boolean } = {},
 ): Primitive[] {
   const out: Primitive[] = [];
+  const sheet = model.elements[sheetId];
+  const paper = sheet?.kind === "sheet" ? sheetPaper(sheet) : undefined;
   for (const item of documentIndex(model).markupsBySheet.get(sheetId) ?? []) {
-    out.push(...markupToPrimitives(item, { includeResolved: opts.includeResolved }));
+    out.push(...markupToPrimitives(item, { includeResolved: opts.includeResolved, paper }));
   }
   return out;
 }

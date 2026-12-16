@@ -39,6 +39,18 @@ A tank water heater with cold, hot and gas connectors, placed and piped.
 
 Uses: `parts.part`, `PartBuilder.revolve`, `PartBuilder.cylinder`, `PartBuilder.connector`, `equipment.place`, `routes.along`, `routes.branch`
 
+## Add or edit a feeder type in a feeder schedule
+
+Task: electrical
+
+Edit the shared catalog record by mark. Feeder schedules read the type, count its links and leave individual conductor overrides in place.
+
+1. Read ctx.read("electrical.catalog", { kind: "feeder_types" }) for the available marks. Read the original service_catalog entry before changing it.
+2. Use ctx.edit with save_catalog_entry and type "feeder_type" to add a mark or update its entry. Preserve conduitBelowGrade and basis on unrelated edits.
+3. Use documents.formSchedule with kind "feeder" for a new schedule. On a placed schedule, Edit template can show {description} as remarks.
+
+Uses: `ctx.read`, `ctx.edit`, `documents.formSchedule`
+
 ## Electrical panel and panel schedule
 
 Task: electrical
