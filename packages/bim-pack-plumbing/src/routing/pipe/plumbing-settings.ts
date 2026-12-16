@@ -144,6 +144,15 @@ export const drainMinSlopeBandSchema = z
   .strict();
 export type DrainMinSlopeBand = z.infer<typeof drainMinSlopeBandSchema>;
 
+// This replaces the entire table. Every key must resolve to one distinct row
+// when the vent check looks up a trap size in inches.
+const trapLengthTableSchema = z.record(z.string().min(1).max(16), z.number().finite().positive().max(1000))
+  .refine((table) => {
+    const keys = Object.keys(table);
+    return keys.length > 0 && keys.every((key) => /^\d+(?:\.\d+)?$/.test(key) && Number(key) > 0)
+      && new Set(keys.map(Number)).size === keys.length;
+  }, "Enter at least one trap size in decimal inches, such as 1.5. Each size must be positive and listed only once.");
+
 /**
  * Project/firm-configurable plumbing code rule thresholds stored on the
  * `plumbing_settings` catalog entry. Defaults follow IPC 2021 / ASPE, while
@@ -195,7 +204,7 @@ export const plumbingCodeRulesSchema = z
         /** Optional max DFU cap on a stack-vented vertical drain (overrides IPC Table 913.4 by-size table when set). */
         stackVentMaxDfu: z.number().finite().positive().max(10_000).optional(),
         /** Trap to vent (IPC Table 909.1): the most developed length (ft) of a fixture drain from trap weir to vent fitting, by trap size in inches (default {"1.25":5,"1.5":6,"2":8,"3":12,"4":16}). */
-        trapToVentMaxFtByTrapIn: z.record(z.string().min(1).max(16), z.number().finite().positive().max(1000)).optional(),
+        trapToVentMaxFtByTrapIn: trapLengthTableSchema.optional(),
         /** Trap to vent (IPC 909.2): the most a fixture drain may fall between trap weir and vent, in fixture drain diameters (default 1). */
         trapArmMaxFallDiameters: z.number().finite().positive().max(100).optional(),
         /** Fixture outlet to trap weir (IPC 1002.1): the most vertical drop (in.) read as the fixture's tailpiece ahead of its trap (default 24). */

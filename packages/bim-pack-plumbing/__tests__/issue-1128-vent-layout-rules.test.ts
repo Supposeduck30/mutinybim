@@ -12,7 +12,7 @@
  *  - 918.4: an air admittance valve at least 4 in. above the fixture drain it vents.
  *  - Table 906.1, 3 in. stack, 21 DFU row: 1-1/2 in. vent to 32 ft, 2 in. to 110 ft.
  */
-import { type Command, type ModelState } from "@permitzip/bim-kernel";
+import { commandSchema, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine, type Finding } from "@permitzip/bim-lint";
 import { analyzeVentLayout, checkVentLayout, plumbingRules, ventLayoutRules, VENT_LAYOUT_RULES, type VentLayoutFinding, type VentLayoutRule } from "../src";
 import { FT, IN, PVC, SAN, VENT, VentBuilding, aavType, fixtureType } from "./issue-1128-fixtures";
@@ -55,7 +55,8 @@ function lint(model: ModelState): Finding[] {
 }
 
 function configure(b: VentBuilding, venting: Record<string, unknown>): void {
-  b.ok({ type: "save_catalog_entry", entry: { type: "plumbing_settings", name: "Project", sizingMode: "check", codeRules: { venting } } } as Command);
+  // Validate at the same command boundary as the host and Script API.
+  b.ok(commandSchema.parse({ type: "save_catalog_entry", entry: { type: "plumbing_settings", name: "Project", sizingMode: "check", codeRules: { venting } } }) as Command);
 }
 
 describe("the rules as lint sees them", () => {
@@ -137,6 +138,27 @@ describe("trap-arm-length (IPC Table 909.1)", () => {
     const all = checkVentLayout(b.head);
     expect(of(all, "trap-arm-length")).toEqual([]);
     expect(of(all, "trap-arm-fall")).toEqual([]);
+  });
+
+  it.each([
+    {},
+    { "1-1/2": 6 },
+    { "0": 5 },
+    { "-1": 5 },
+    { "1.5": 6, "1.50": 8 },
+    { "1.25": 5, "two": 8 },
+  ])("refuses an unusable replacement trap table %j without losing a finding", (table) => {
+    const b = scene(6.4);
+    const before = b.head;
+    expect(() => configure(b, { trapToVentMaxFtByTrapIn: table })).toThrow(/trap size/i);
+    expect(b.head).toBe(before);
+    expect(codes(b.head, "trap-arm-length")).toEqual(["trap_arm_too_long"]);
+  });
+
+  it("accepts a single decimal trap size and uses its specified length", () => {
+    const b = scene(6.4);
+    configure(b, { trapToVentMaxFtByTrapIn: { "1.50": 7 } });
+    expect(codes(b.head, "trap-arm-length")).toEqual([]);
   });
 
   it("the project's own table decides: 7 ft for a 1-1/2 in. trap passes the 6.4 ft tub", () => {
