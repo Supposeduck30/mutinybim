@@ -166,6 +166,19 @@ function memberSection(name: string, member: "beam" | "column"): MemberSection {
   return found;
 }
 
+/** Avoid storing a second, contradictory section for readers of the member's dimensions. */
+function checkPrecastSize(section: MemberSection | null, spec: { readonly width?: Measure; readonly depth?: Measure; readonly classId?: string }): void {
+  if (!isPrecastSection(section)) return;
+  const expected = `struct.${section.member}_precast`;
+  if (spec.classId !== undefined && spec.classId !== expected) throw new ScriptRunError(`building.${section.member}: ${section.id} needs class ${expected}.`);
+  for (const key of ["width", "depth"] as const) {
+    const input = spec[key];
+    if (input !== undefined && mm(input, key) !== mm(measure("length", qtyIn(section[key], "mm"), "mm"), key)) {
+      throw new ScriptRunError(`building.${section.member}: ${section.id} sets its own ${key}. Omit ${key} or use the catalogue dimension.`);
+    }
+  }
+}
+
 function sizeMm(size: { readonly thickness?: Measure; readonly height?: Measure; readonly width?: Measure; readonly depth?: Measure } | undefined): ElementSize | undefined {
   if (!size) return undefined;
   const out: { thicknessMm?: number; heightMm?: number; widthMm?: number; depthMm?: number } = {};
@@ -1293,6 +1306,7 @@ export const building = {
     },
   ): string {
     const sec = spec.section !== undefined ? memberSection(spec.section, "column") : null;
+    checkPrecastSize(sec, spec);
     const precast = isPrecastSection(sec) ? sec : null;
     const size = sizeMm({
       width: spec.width ?? (precast ? measure("length", qtyIn(precast.width, "mm"), "mm") : undefined),
@@ -1355,6 +1369,7 @@ export const building = {
     },
   ): string {
     const sec = spec.section !== undefined ? memberSection(spec.section, "beam") : null;
+    checkPrecastSize(sec, spec);
     const precast = isPrecastSection(sec) ? sec : null;
     const material = spec.material ?? (precast ? STRUCTURAL_MATERIAL.precastConcrete : undefined);
     const mergedValues =

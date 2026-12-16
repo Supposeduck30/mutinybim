@@ -12,7 +12,7 @@
  *   L32/20  web 640 + one ledge 72 = 712 in².
  *   RB36/24 24 × 36 = 864 in², Ix = 24 × 36³ / 12 = 93,312 in⁴, yb = 18 in.
  */
-import { buildViewScene, evaluateScheduleV2, fieldProviderRegistry, takeoffTotals, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { buildViewScene, evaluateScheduleV2, fieldProviderRegistry, measureElement, takeoffTotals, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { buildRowSet } from "@permitzip/bim-kernel/schedules";
 import { to } from "@permitzip/bim-units";
 import { Log, twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
@@ -156,6 +156,28 @@ describe("the takeoff measures the same outline (concrete volume for pricing)", 
     // A 5 × 6 ft pad footing 24 in. thick: 60 ft³.
     expect(line("struct.footing_pad", "qto.volume") / 0.028316846592).toBeCloseTo(60, 6);
     expect(volumeOf(model, "struct.footing_pad")).toBeGreaterThan(0);
+  });
+
+  it.each([3, -3])("uses true length but plumb section volume with a %i ft rise", (riseFt) => {
+    const { elements } = bay().head;
+    const beam = elements["dt1"];
+    if (beam?.kind !== "beam" || beam.placement?.kind !== "line") throw new Error("Expected a line beam");
+    const sloped = { ...beam, placement: { ...beam.placement, endOffsetMm: riseFt * FT } };
+    const model = { ...elements, [beam.id]: sloped };
+    const shape = PRECAST_BEAM_BODY.solids(sloped, { elements: model, floorMm: 4000 } as Parameters<typeof PRECAST_BEAM_BODY.solids>[1])?.[0]?.shape;
+    if (shape?.form !== "mesh") throw new Error("Expected a tee mesh");
+    const q = measureElement(model, sloped)!.values;
+    const ft3 = 940 / 144 * 60;
+    expect(q["qto.length"]).toBeCloseTo(Math.hypot(60, riseFt) * 0.3048, 8);
+    expect(q["qto.volume"]).toBeCloseTo(meshVolume(shape.positionsMm, shape.indices) / 1e9, 8);
+    expect(q["qto.volume"]).toBeCloseTo(ft3 * 0.028316846592, 8);
+    expect(q["qto.mass"]).toBeCloseTo(ft3 * 150 * 0.45359237, 3);
+    const plain = elements["rb1"];
+    if (plain?.kind !== "beam" || plain.placement?.kind !== "line") throw new Error("Expected a rectangular beam");
+    const tilted = { ...plain, placement: { ...plain.placement, endOffsetMm: riseFt * FT } };
+    const rectangular = measureElement({ ...elements, [plain.id]: tilted }, tilted)!.values;
+    expect(rectangular["qto.length"]).toBeCloseTo(Math.hypot(6, riseFt * 0.3048), 8);
+    expect(rectangular["qto.volume"]).toBeCloseTo(0.3 * 0.6 * 6, 8);
   });
 
   it("moves the volume with an edit to the section", () => {

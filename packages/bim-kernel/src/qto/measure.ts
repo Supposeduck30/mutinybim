@@ -4,7 +4,7 @@ import { elementTypeValue } from "../elements/types";
 import { elementsOfKind } from "../store";
 import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
-import { polygonAreaAndCentroid } from "../placement/geometric-math";
+import { lineLengthsMm, polygonAreaAndCentroid } from "../placement/geometric-math";
 import { columnVerticalSpan } from "../placement/top-tie";
 import { activeClassRegistry } from "../registry";
 import { spaceAreaM2 } from "../spaces/space-geometry";
@@ -233,14 +233,15 @@ const BEAM_RULE: MeasureRuleDef = {
   id: "kernel.beam",
   label: "Beams",
   kinds: ["beam"],
-  measures: [primary(LENGTH), COUNT, { key: "qto.volume", kind: "volume", unit: "m3", from: "width × depth × centreline length (a rectangular section)", label: "Volume" }, MASS_LINEAR],
+  measures: [primary({ ...LENGTH, from: "centreline length, slope included" }), COUNT, { key: "qto.volume", kind: "volume", unit: "m3", from: "width × vertical depth × plan length", label: "Volume" }, MASS_LINEAR],
   measure(el, elements) {
     if (el.kind !== "beam") return {};
-    const length = planLength(el.start, el.end);
+    const { lengthMm, planMm } = lineLengthsMm(el);
+    const length = lengthMm / MM_PER_M;
     const out: Record<string, number> = { "qto.length": length, "qto.count": 1 };
     // The kernel's beam is a rectangle (`beamDimensions`); a pack rule for a sectioned class measures its own section.
     const { widthMm, depthMm } = beamDimensions(elements, el);
-    out["qto.volume"] = (widthMm * depthMm * length) / MM2_PER_M2;
+    out["qto.volume"] = (widthMm * depthMm * planMm) / (MM2_PER_M2 * MM_PER_M);
     withLinearMass(out, elements, el, length);
     return out;
   },

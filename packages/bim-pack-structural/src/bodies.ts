@@ -24,7 +24,11 @@ import { precastSectionById, type PrecastSection, type ProfilePoint } from "./se
 
 type Elements = Readonly<Record<string, BimElement>>;
 
-const DEFAULT_FOOTING_THICKNESS_MM = 18 * 25.4;
+/** Shared by the footing solid, its field and its quantity. */
+export function footingThicknessMm(elements: Elements, el: BimElement): number {
+  const raw = elementTypeValue(elements, el, "struct.footing_thickness_mm");
+  return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : 18 * 25.4;
+}
 
 function rotPoint(c: Vec2, dx: number, dy: number, cos: number, sin: number): Vec2 {
   return { x: c.x + dx * cos - dy * sin, y: c.y + dx * sin + dy * cos };
@@ -147,8 +151,7 @@ export const PAD_FOOTING_BODY: ClassSolidsRow = {
     if (hx <= 0 || hy <= 0) return null;
     const offMm = el.placement?.kind === "point" ? el.placement.offsetMm : 0;
     const topZ = ctx.floorMm + offMm;
-    const rawThick = elementTypeValue(ctx.elements, el, "struct.footing_thickness_mm");
-    const thickMm = typeof rawThick === "number" && Number.isFinite(rawThick) && rawThick > 0 ? rawThick : DEFAULT_FOOTING_THICKNESS_MM;
+    const thickMm = footingThicknessMm(ctx.elements, el);
     return [
       {
         shape: {

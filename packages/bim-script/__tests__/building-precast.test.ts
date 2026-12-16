@@ -67,6 +67,17 @@ describe("building.beam and building.column with a precast section", () => {
     expect(vol("struct.column_precast")).toBeCloseTo(0.6096 * 0.6096 * 11 * FT * 1e-3, 9);
   });
 
+  it("refuses a size or class that would disagree with a precast section", async () => {
+    await expect(run((ctx) => {
+      levels(ctx);
+      building.column(ctx, { level: "L1", at: { x: units.ft(0), y: units.ft(0) }, topLevel: "L2", section: "PC24X24", width: units.in(12) });
+    })).rejects.toThrow(/PC24X24.*width/);
+    await expect(run((ctx) => {
+      levels(ctx);
+      building.beam(ctx, { level: "L2", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) }, section: "12DT30", classId: "struct.beam_steel" });
+    })).rejects.toThrow(/12DT30.*struct.beam_precast/);
+  });
+
   it("still makes a steel beam from a wide-flange section", async () => {
     const model = await run((ctx) => {
       levels(ctx);

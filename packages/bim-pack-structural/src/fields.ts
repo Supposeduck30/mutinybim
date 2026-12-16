@@ -1,6 +1,7 @@
-import { columnVerticalSpan, DEFAULT_SETTINGS, type BimElement, type FieldProvider, type FieldWriter, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { columnVerticalSpan, lineLengthsMm, DEFAULT_SETTINGS, type BimElement, type FieldProvider, type FieldWriter, type ModelState } from "@permitzip/bim-kernel";
 import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { to, type Quantity } from "@permitzip/bim-units";
+import { footingThicknessMm } from "./bodies";
 import { STRUCT_KEYS } from "./frame";
 import { structuralLoadPath, type BeamLoadResult, type ColumnLoadResult, type FootingLoadResult } from "./load-path";
 import { memberSectionById } from "./sections";
@@ -14,11 +15,9 @@ import { memberSectionById } from "./sections";
 type Field = NonNullable<FieldProvider["fields"]>[number];
 type Elements = Readonly<Record<string, BimElement>>;
 
-const DEFAULT_FOOTING_THICKNESS_MM = 18 * 25.4;
 const locked = (reason: string): FieldWriter => ({ kind: "none", reason });
 const finite = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const textOrNull = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
-const dist = (a: Vec2, b: Vec2): number => Math.hypot(b.x - a.x, b.y - a.y);
 const deflectionRatio = (span: Quantity<"length">, deflection: Quantity<"length">): string => {
   const magnitude = Math.abs(deflection);
   if (!(magnitude > 1e-9)) return "—";
@@ -111,7 +110,7 @@ export const STRUCTURAL_FIELD_PROVIDER: FieldProvider = {
   id: "struct.members",
   fields: [
     // Original four fields (paths, labels, and groups preserved)
-    mmLength("length", "Length", ["struct.beam"], (el) => (el.kind === "beam" ? dist(el.start, el.end) : null), locked("Drag the beam's ends.")),
+    mmLength("length", "Length", ["struct.beam"], (el) => (el.kind === "beam" ? lineLengthsMm(el).lengthMm : null), locked("Drag the beam's ends.")),
     mmLength("width", "Width", ["struct.column", "struct.footing"], (el) => (el.kind === "column" || el.kind === "component" ? el.size.x : null)),
     mmLength("depth", "Depth", ["struct.column", "struct.footing"], (el) => (el.kind === "column" || el.kind === "component" ? el.size.y : null)),
     { path: "material", label: "Material", classes: ["struct.column"], valueType: "choice", choices: ["concrete", "steel"], writer: locked("Edit it in the model."), group: "Identity", read: (el) => (el.kind === "column" ? el.material : null) },
@@ -220,11 +219,7 @@ export const STRUCTURAL_FIELD_PROVIDER: FieldProvider = {
       "thickness",
       "Thickness",
       ["struct.footing"],
-      (el, els) => {
-        if (el.kind !== "component") return null;
-        const v = elementTypeValue(els, el, "struct.footing_thickness_mm");
-        return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULT_FOOTING_THICKNESS_MM;
-      },
+      (el, els) => el.kind === "component" ? footingThicknessMm(els, el) : null,
       locked("Set struct.footing_thickness_mm on the footing or its type."),
       READS_TYPE,
     ),

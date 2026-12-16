@@ -1,7 +1,7 @@
-import { columnVerticalSpan, elementsOfKind, QTO_MASS_PER_LENGTH_KEY, QTO_UNIT_MASS_KEY, type BimElement, type MeasureDef, type MeasureRuleDef } from "@permitzip/bim-kernel";
+import { columnVerticalSpan, lineLengthsMm, elementsOfKind, QTO_MASS_PER_LENGTH_KEY, QTO_UNIT_MASS_KEY, type BimElement, type MeasureDef, type MeasureRuleDef } from "@permitzip/bim-kernel";
 import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { to } from "@permitzip/bim-units";
-import { precastSectionOf } from "./bodies";
+import { footingThicknessMm, precastSectionOf } from "./bodies";
 import { STANDARD_GRAVITY, STRUCT_KEYS } from "./frame";
 import { sectionById } from "./sections";
 
@@ -13,7 +13,7 @@ import { sectionById } from "./sections";
  *
  * - Steel beams and columns: volume = AISC area × length, weight = section
  *   weight × length.
- * - Precast beams and columns: volume = catalogue profile area × length (the
+ * - Precast beams and columns: volume = catalogue profile area × plan span or height (the
  *   same outline the 3D body extrudes), weight = volume × the row's unit weight.
  * - Pad footings: volume = width × depth × thickness.
  *
@@ -22,24 +22,15 @@ import { sectionById } from "./sections";
  */
 
 type Elements = Readonly<Record<string, BimElement>>;
-type Beam = Extract<BimElement, { kind: "beam" }>;
 
 const MM_PER_M = 1000;
 const MM2_PER_M2 = 1e6;
-const DEFAULT_FOOTING_THICKNESS_MM = 18 * 25.4;
 
 const COUNT: MeasureDef = { key: "qto.count", kind: "count", unit: "ea", from: "one per element", label: "Count" };
-const VOLUME_SECTION: MeasureDef = { key: "qto.volume", kind: "volume", unit: "m3", from: "section area × centreline length", label: "Volume" };
+const VOLUME_SECTION: MeasureDef = { key: "qto.volume", kind: "volume", unit: "m3", from: "section area × length (plan span for a plumb precast profile)", label: "Volume" };
 const MASS_SECTION: MeasureDef = { key: "qto.mass", kind: "mass", unit: "kg", from: `section weight × length (or the type's ${QTO_MASS_PER_LENGTH_KEY})`, label: "Weight" };
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-
-/** A beam's centreline length, m: its plan length with the rise between its end offsets. */
-function beamLengthM(el: Beam): number {
-  const p = el.placement?.kind === "line" ? el.placement : null;
-  const rise = (p?.endOffsetMm ?? 0) - (p?.startOffsetMm ?? 0);
-  return Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y, rise) / MM_PER_M;
-}
 
 function sectionName(elements: Elements, el: BimElement): string | null {
   const v = elementTypeValue(elements, el, STRUCT_KEYS.section);
@@ -58,10 +49,10 @@ function sectionAreaAndMass(elements: Elements, el: BimElement): { readonly area
   return null;
 }
 
-function withMass(out: Record<string, number>, elements: Elements, el: BimElement, lengthM: number, kgPerM: number | null): void {
+function withMass(out: Record<string, number>, elements: Elements, el: BimElement, lengthM: number, kgPerM: number | null, sweepM = lengthM): void {
   const perLength = num(elementTypeValue(elements, el, QTO_MASS_PER_LENGTH_KEY));
   if (perLength !== null) out["qto.mass"] = perLength * lengthM;
-  else if (kgPerM !== null) out["qto.mass"] = kgPerM * lengthM;
+  else if (kgPerM !== null) out["qto.mass"] = kgPerM * sweepM;
 }
 
 export const SECTIONED_BEAM_MEASURE_RULE: MeasureRuleDef = {
@@ -71,11 +62,15 @@ export const SECTIONED_BEAM_MEASURE_RULE: MeasureRuleDef = {
   measures: [{ key: "qto.length", kind: "length", unit: "m", from: "centreline length", label: "Length", primary: true }, COUNT, VOLUME_SECTION, MASS_SECTION],
   measure(el, elements) {
     if (el.kind !== "beam") return {};
-    const length = beamLengthM(el);
+    const { planMm, lengthMm } = lineLengthsMm(el);
+    const length = lengthMm / MM_PER_M;
     const out: Record<string, number> = { "qto.length": length, "qto.count": 1 };
     const sec = sectionAreaAndMass(elements, el);
-    if (sec) out["qto.volume"] = sec.areaM2 * length;
-    withMass(out, elements, el, length, sec?.kgPerM ?? null);
+    // The tee mesh has plumb ends. Its density applies to its enclosed volume.
+    // A specified mass per metre and rolled steel weights follow the actual line.
+    const sweepM = el.classId === "struct.beam_precast" ? planMm / MM_PER_M : length;
+    if (sec) out["qto.volume"] = sec.areaM2 * sweepM;
+    withMass(out, elements, el, length, sec?.kgPerM ?? null, sweepM);
     return out;
   },
 };
@@ -117,8 +112,7 @@ export const PAD_FOOTING_MEASURE_RULE: MeasureRuleDef = {
   measure(el, elements) {
     if (el.kind !== "component") return {};
     const areaM2 = (Math.abs(el.size.x) * Math.abs(el.size.y)) / MM2_PER_M2;
-    const raw = num(elementTypeValue(elements, el, "struct.footing_thickness_mm"));
-    const thicknessMm = raw !== null && raw > 0 ? raw : DEFAULT_FOOTING_THICKNESS_MM;
+    const thicknessMm = footingThicknessMm(elements, el);
     const out: Record<string, number> = { "qto.count": 1, "qto.area": areaM2, "qto.volume": (areaM2 * thicknessMm) / MM_PER_M };
     const unit = num(elementTypeValue(elements, el, QTO_UNIT_MASS_KEY));
     if (unit !== null) out["qto.mass"] = unit;
