@@ -1,5 +1,5 @@
 import { formatter, PROFILE_METRIC_MM, PROFILE_US_FEET_INCHES } from "@permitzip/bim-units";
-import type { UnitSystem } from "@permitzip/bim-kernel";
+import type { RunPoint, UnitSystem } from "@permitzip/bim-kernel";
 
 /** Share the existing RC calculation and its numerical tolerance with both model checks. */
 export const DEFAULT_LAP_MULTIPLIER = 40;
@@ -20,4 +20,54 @@ const lapLength = {
 
 export function lapText(mm: number, units: UnitSystem): string {
   return lapLength[units](mm / 1000);
+}
+
+/** A continuous straight leg after trimming bends to their tangents. */
+export interface LapRun {
+  readonly start: RunPoint;
+  readonly end: RunPoint;
+  readonly unit: RunPoint;
+  readonly lengthMm: number;
+}
+
+const MAX_SEPARATION_MM = 150;
+
+/** Project only the part of a that stays within the finite cylinder around b. */
+function projectedLapMm(a: LapRun, b: LapRun): number {
+  const dx = a.end.x - a.start.x, dy = a.end.y - a.start.y, dz = a.end.z - a.start.z;
+  const x = a.start.x - b.start.x, y = a.start.y - b.start.y, z = a.start.z - b.start.z;
+  const start = x * b.unit.x + y * b.unit.y + z * b.unit.z;
+  const span = dx * b.unit.x + dy * b.unit.y + dz * b.unit.z;
+  const lo = Math.max(0, Math.min(start, start + span));
+  const hi = Math.min(b.lengthMm, Math.max(start, start + span));
+  if (hi <= lo) return 0;
+
+  // At fraction t of a, squared distance to the axis of b is
+  // |(offset + t * direction) × b|² / |b|². Keep b unnormalised here
+  // so a parallel pair at exactly the limit does not pick up a slope.
+  const bx = b.end.x - b.start.x, by = b.end.y - b.start.y, bz = b.end.z - b.start.z;
+  const ox = y * bz - z * by, oy = z * bx - x * bz, oz = x * by - y * bx;
+  const vx = dy * bz - dz * by, vy = dz * bx - dx * bz, vz = dx * by - dy * bx;
+  const limit = MAX_SEPARATION_MM ** 2 * (bx * bx + by * by + bz * bz);
+  const c = ox * ox + oy * oy + oz * oz - limit;
+  const speed2 = vx * vx + vy * vy + vz * vz;
+  if (speed2 === 0) return c <= 0 ? hi - lo : 0;
+
+  // Solve speed² t² + 2 dot t + c <= 0. A tangent point has zero length.
+  const dot = ox * vx + oy * vy + oz * vz;
+  const discriminant = dot * dot - speed2 * c;
+  if (discriminant <= 0) return 0;
+  // Obtain the second root from the product, avoiding subtraction of near-equals.
+  const q = -dot - (dot < 0 ? -1 : 1) * Math.sqrt(discriminant);
+  const p = start + span * (q / speed2);
+  const r = start + span * (c / q);
+  return Math.max(0, Math.min(hi, Math.max(p, r)) - Math.max(lo, Math.min(p, r)));
+}
+
+/** Either bar can declare the splice. Credit only what both projections support. */
+export function straightLapMm(a: LapRun, b: LapRun): number {
+  const cosine = a.unit.x * b.unit.x + a.unit.y * b.unit.y + a.unit.z * b.unit.z;
+  if (Math.abs(cosine) < 0.9) return 0;
+  const forward = projectedLapMm(a, b);
+  return forward > 0 ? Math.min(forward, projectedLapMm(b, a)) : 0;
 }

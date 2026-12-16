@@ -11,7 +11,7 @@ import {
   rebarSetsInModel,
 } from "./elements";
 import { RC_KIND, RC_LINT, RC_PACK_ID } from "./ids";
-import { lapText, meetsLapLength, requiredLapMm } from "./lap";
+import { lapText, meetsLapLength, requiredLapMm, straightLapMm, type LapRun } from "./lap";
 import { expandRebarSetBars, minMandrelRadiusMm } from "./shapes";
 
 /**
@@ -452,7 +452,7 @@ function lapRuns(path: SweptDiskPath) {
 function polygonalRuns(path: SweptDiskPath) {
   const { verts, closed, filletAt } = sweptDiskBends(path);
   const bends = verts.map((_, i) => filletAt(i));
-  const runs: Array<{ start: RunPoint; end: RunPoint; unit: RunPoint; lengthMm: number }> = [];
+  const runs: LapRun[] = [];
   const edges = closed ? verts.length : verts.length - 1;
   for (let i = 0; i < edges; i++) {
     const j = (i + 1) % verts.length;
@@ -542,15 +542,9 @@ export const RC_LAP_LENGTH_RULE: RuleDef = {
       const receivers = targetSets.flatMap((target) => rebarPathsOf(target).flatMap(lapRuns));
       const bestFor = (path: SweptDiskPath) => {
         let bestOverlapMm = 0;
-        for (const { start: a0, end: a1, unit: au } of lapRuns(path)) {
-          for (const { start: b0, end: b1, unit: bu, lengthMm: bLen } of receivers) {
-            if (Math.abs(au.x * bu.x + au.y * bu.y + au.z * bu.z) < 0.9) continue;
-            if (segmentDistance3dMm(a0, a1, b0, b1).distMm > 150) continue;
-            // Project the participant onto the receiver and clip to its tangent endpoints.
-            const p0 = (a0.x - b0.x) * bu.x + (a0.y - b0.y) * bu.y + (a0.z - b0.z) * bu.z;
-            const p1 = (a1.x - b0.x) * bu.x + (a1.y - b0.y) * bu.y + (a1.z - b0.z) * bu.z;
-            const overlap = Math.min(Math.max(p0, p1), bLen) - Math.max(Math.min(p0, p1), 0);
-            bestOverlapMm = Math.max(bestOverlapMm, overlap);
+        for (const run of lapRuns(path)) {
+          for (const receiver of receivers) {
+            bestOverlapMm = Math.max(bestOverlapMm, straightLapMm(run, receiver));
           }
         }
         return bestOverlapMm;
