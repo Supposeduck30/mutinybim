@@ -186,6 +186,56 @@ export default defineScript({
 });
 ```
 
+## DWV fitting rules
+
+Routes a sloped 3 in. drain with a 45 degree wye branch and a 3 1/2 in. close-nipple stub, then resizes the trunk to 6 in. while its branch fitting slides clear of the elbow. Set slide_hosted off to read the refusal that names the fitting, the direction and the distance.
+
+Run it: `npm run example -- dwv-fitting-rules`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/dwv-fitting-rules.ts`](../../packages/bim-script/examples/dwv-fitting-rules.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Sanitary details that need real fitting rules: a 45° wye branch, a short
+// stub, and a trunk resized while its branch fitting slides clear of the elbow.
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["run_segment", "run_fitting", "mep_system"] },
+  parameters: { slide_hosted: { type: "boolean", label: "Slide the branch fitting when the trunk is resized", default: true } },
+  run(ctx, { slide_hosted }) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    // Outside the building in the Showcase demo, on a separate synthetic system.
+    const X = 210_000;
+    const Y = 210_000;
+    const pt = (x: number, y: number) => ({ x: units.mm(X + x), y: units.mm(Y + y) });
+    const pvc = (inches: number) => routes.pipe(units.in(inches), "pvc");
+    const system = { id: ctx.id("dwv-rules-sanitary"), kind: "sanitary" as const, name: "Fitting rules exercise" };
+    const base = { level, domain: "pipe" as const, system };
+
+    // A 3" drain falling east at 1/4" per ft, turning north at an elbow.
+    const trunk = routes.along(ctx, { ...base, id: "demo-dwv-trunk", size: pvc(3), height: units.mm(1000), slope: { rise: units.in(0.25), per: units.ft(1) },
+      points: [pt(0, 0), pt(3000, 0), pt(3000, 3000)] });
+
+    // 1. A 45° wye: the branch pipe heads back upstream at 45°, so the wye enters the trunk pointing downstream.
+    routes.branch(ctx, { ...base, id: "demo-dwv-wye", trunk: trunk.segment(1), angleDeg: 45, size: pvc(2), points: [pt(1200, 0), pt(200, -1000)] });
+
+    // 2. A short stub that turns down 3 1/2" from its start: 1-1/2" pipe may be
+    //    shorter than the model's shortest straight piece, down to what its elbow leaves.
+    routes.along(ctx, { ...base, id: "demo-dwv-short-stub", size: pvc(1.5), height: units.mm(600),
+      points: [pt(0, -2500), pt(90, -2500), { ...pt(90, -2500), height: units.mm(100) }] });
+
+    // 3. A square branch 450 mm short of the trunk's elbow. At 6" the elbow and the branch fitting are both
+    //    longer and would overlap: slideHosted moves the fitting the least it needs, and its branch follows.
+    //    Without it the edit is refused, naming the fitting, the direction and the distance.
+    routes.branch(ctx, { ...base, id: "demo-dwv-branch", trunk: trunk.segment(1), size: pvc(2), points: [pt(2550, 0), pt(2550, 1500), pt(1000, 1500)] });
+    routes.resize(ctx, { id: "demo-dwv-resize", segments: [trunk.segment(1), trunk.segment(2)], size: pvc(6), slideHosted: slide_hosted });
+
+    ctx.note({ publicNote: "Demonstrate a 45 degree wye, a short pipe stub and a trunk resize that slides its branch fitting, on a synthetic sanitary system." });
+    ctx.label("Sanitary fitting rules: wye, short stub, resize with slide");
+  },
+});
+```
+
 ## Pipe plan offset
 
 Draws a level domestic-water offset with an available 45 degree elbow and an explanatory detail on P-904. Set off_angle to test the refused direct leg first.
@@ -1765,13 +1815,13 @@ export default defineScript({
 
 ## Door schedule handing
 
-A glazed swing door and its editable handing and glazing fields on A-103. Flips the hinge and checks the pane stays on the door, or verifies D102 on the Showcase Door Schedule.
+One glazed swing door with four panes. Flips the hinge, reads the horizontal and vertical dividers and checks the A-103 Door Schedule, or verifies D102 on Showcase.
 
 Run it: `npm run example -- door-schedule-handing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/door-schedule-handing.ts`](../../packages/bim-script/examples/door-schedule-handing.ts).
 
 ```ts
 /**
- * Set a glass pane in a single swing door. Flip its hinge and check that
+ * Divide a glazed leaf into four panes. Flip its hinge and check that
  * the schedule still shows one glazed door with the same mark.
  * Run on an empty model, or set `showcase` to true for A-103's Door Schedule.
  */
@@ -1788,7 +1838,8 @@ export default defineScript({
       const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
       const walls = building.walls(ctx, { level, points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(14), y: units.ft(0) }],
         thickness: units.in(6), height: units.ft(9) });
-      building.door(ctx, { wall: walls.element(1), along: units.ft(6), width: units.in(36), mark, handing: "LHR", glazedLeaf: true });
+      building.door(ctx, { wall: walls.element(1), along: units.ft(6), width: units.in(36), mark, handing: "LHR", glazedLeaf: true,
+        glazingDividers: { horizontal: [0.4], vertical: [0.5] } });
       schedule = documents.schedule(ctx, { name: "Door Schedule", classes: ["arch.door"], columns: ["mark",
         { id: "handing", kind: "field", path: "architecture.door_handing", heading: "HANDING" },
         { id: "leaf", kind: "field", path: "architecture.glazed_leaf", heading: "GLAZED LEAF" }], sort: ["mark"] });
@@ -1798,12 +1849,15 @@ export default defineScript({
     const before = documents.scheduleRows(ctx, schedule).rows.find((row) => row.cells.mark === mark);
     if (!before || typeof before.cells.handing !== "string") throw new Error(`Door ${mark} has no handing in ${schedule}.`);
     building.flipDoor(ctx, before.element, "hinge");
-    const after = documents.scheduleRows(ctx, schedule).rows.find((row) => row.key === before.key);
+    const rows = documents.scheduleRows(ctx, schedule).rows.filter((row) => row.cells.mark === mark);
+    const after = rows.find((row) => row.key === before.key);
+    if (rows.length !== 1) throw new Error(`Expected one Door Schedule row for ${mark}.`);
     if (!after || after.cells.handing === before.cells.handing) throw new Error(`The schedule did not show the new handing for ${mark}.`);
     if (before.cells.leaf !== true || after.cells.leaf !== true) throw new Error(`Check the glazing for ${mark} in the Door Schedule.`);
     if (showcase) ctx.note({ publicNote: "Demonstrate the revised hinge hand on the synthetic A-103 Door Schedule." });
     ctx.label(`Flip ${mark} and verify the Door Schedule handing`);
-    ctx.report("Door handing", { mark, before: before.cells.handing, after: after.cells.handing, glazedLeaf: after.cells.leaf });
+    const glazingDividers = building.glazingDividers(ctx, before.element);
+    ctx.report("Door handing", { mark, before: before.cells.handing, after: after.cells.handing, glazedLeaf: after.cells.leaf, glazingDividers });
   },
 });
 ```
