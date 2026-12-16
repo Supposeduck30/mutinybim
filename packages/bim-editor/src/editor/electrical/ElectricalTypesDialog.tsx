@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react'
 import { CircleAlert, Pencil, Plus, Ruler, Save, SquareStack, Trash2 } from 'lucide-react'
 import { PERMITZIP_DESIGN_CRITERIA, type NecEdition } from '@permitzip/bim-calc'
-import { proposeFeederType, distributionEquipment, distributionOf, loadClassLabel, vaPerAmp, TEMPLATE_DEVICE_FILTERS, electricalCatalogEntrySchema, circuitTemplates, feederRowPoles, feederTypeByMark, feederTypeOf, feederTypeText, feederTypes, type CircuitTemplateEntry, type ElectricalLoadEngine, type FeederTypeEntry, type TemplateDeviceFilter } from '@permitzip/bim-pack-electrical'
+import { electricalLinkDesign, proposeFeederType, distributionEquipment, distributionOf, loadClassLabel, vaPerAmp, TEMPLATE_DEVICE_FILTERS, electricalCatalogEntrySchema, circuitTemplates, feederRowPoles, feederTypeByMark, feederTypeOf, feederTypeText, feederTypes, type CircuitTemplateEntry, type ElectricalLoadEngine, type FeederTypeEntry, type TemplateDeviceFilter } from '@permitzip/bim-pack-electrical'
 import { ELECTRICAL_LOAD_CLASSES, connectionTypeSummary, connectionTypes, type Command, type ConnectionTypeEntry, type ElectricalLoadClass, type ModelState } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../../ui/alert-dialog'
@@ -248,7 +248,7 @@ function formFromLinks(model: ModelState, mark: string): typeof EMPTY_FT {
   const poles = feederRowPoles(model.elements, row)
   return {
     ...EMPTY_FT, mark, ...row.conductors, sets: String(row.conductors?.sets ?? 1),
-    ratingA: String(link.electrical?.ratingA ?? ''), poles: String(poles ?? ''),
+    ratingA: String(electricalLinkDesign(link)?.ratingA ?? ''), poles: String(poles ?? ''),
   }
 }
 

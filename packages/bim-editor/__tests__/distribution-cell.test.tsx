@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom'
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { builtinFormTemplate, evaluateFormSchedule, type FormScheduleDefinition } from '@permitzip/bim-kernel'
+import { builtinFormTemplate, evaluateFormSchedule, withUpgradePolicy, type FormScheduleDefinition } from '@permitzip/bim-kernel'
 import { formScheduleToV2 } from '@permitzip/bim-kernel/schedules'
 import { referenceDistribution } from '../../bim-kernel/__tests__/fixtures/electrical-building'
 import { distributionCell } from '../src/editor/electrical/schedules/distribution-cell'
@@ -92,4 +92,27 @@ test('a V2-only form opens directly in the grid and retains its docked circuit e
   expect(screen.getByTestId('form-schedule-interactive')).toBeVisible()
   fireEvent.click(screen.getByTestId('model-schedule-open-form'))
   expect(open).toHaveBeenCalledWith('switchboard', 'mdp')
+})
+
+test('board edits use the active design and undo reveals the same raw and printed feeder values', () => {
+  const b = referenceDistribution()
+  const legacy = b.el('f-h1')
+  if (legacy.kind !== 'service_link') throw new Error('Missing feeder')
+  const link = { ...legacy, design: { electrical: { feederType: 'FT200', ratingA: 200 } } }
+  b.head = { ...b.head, elements: { ...b.head.elements, [link.id]: link } }
+  const cell = (col: number) => distributionCell(b.head, board, 0, col)
+  const printed = () => evaluateFormSchedule(b.head, board).grid.rows[0]?.[6]
+  expect(cell(5)?.rawValue).toBe('200')
+  expect(cell(6)?.rawValue).toBe('FT200')
+  expect(printed()).toBe('FT200')
+  const cmd = cell(6)?.command('FT250')
+  if (!cmd || typeof cmd === 'string') throw new Error(cmd ?? 'Missing feeder type editor')
+  withUpgradePolicy(() => true, () => {
+    const edit = b.ok(cmd)
+    expect(cell(6)?.rawValue).toBe('FT250')
+    expect(printed()).toBe('FT250')
+    b.ok({ type: 'undo', revision: edit.revision })
+    expect(cell(6)?.rawValue).toBe('FT200')
+    expect(printed()).toBe('FT200')
+  })
 })

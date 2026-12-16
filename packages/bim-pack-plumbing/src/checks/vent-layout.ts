@@ -25,6 +25,7 @@ import {
   fixtureDfu,
   fixtureHasOwnVent,
   isAirAdmittanceValvePart,
+  isDeclaredVentThroughRoof,
   isPlumbingFixturePart,
   partDefOf,
   partVentMethod,
@@ -938,11 +939,7 @@ function ventComponents(net: Dwv): { readonly list: VentComponent[]; readonly of
             if (!comp.fixtureVents.includes(part.id)) comp.fixtureVents.push(part.id);
             comp.anchors.push({ drainSegId: null, at, ventNode: id });
           } else if (!partDefOf(net.els, part)?.connectors.some((c) => c.domain === "pipe" && (c.systemKind === "sanitary" || c.systemKind === "grease_waste" || c.systemKind === "storm"))) {
-            // A vent connector alone does not say whether the accessory opens outdoors.
-            const def = partDefOf(net.els, part);
-            const role = def && readPartParam(def, part, "default_connection_type");
-            const declared = part.planned === undefined && typeof role === "string" && role.trim().toUpperCase() === "VTR";
-            comp.terminals.push({ node: nb, at, unverifiedPart: !declared });
+            comp.terminals.push({ node: nb, at, unverifiedPart: !isDeclaredVentThroughRoof(net.els, part) });
           }
           continue;
         }
