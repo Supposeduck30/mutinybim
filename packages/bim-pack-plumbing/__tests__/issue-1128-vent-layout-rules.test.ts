@@ -430,6 +430,26 @@ describe("air-admittance-valve-check (IPC 918.3.1 / 918.4 / 918.7)", () => {
     expect(found[0]?.message).toContain("IPC 918.3.1");
   });
 
+  it("keeps independent findings and acceptances for two violations on the same valve and fixture", () => {
+    const b = scene({ ...HIGH, valveLevel: "lvl-2" });
+    // This fixture puts the inlet 102 inches above the drain. The synthetic project requires more.
+    configure(b, { aavMinAboveDrainIn: 110 });
+    const rule = "air-admittance-valve-check";
+    expect(codes(b.head, rule).sort()).toEqual(["aav_other_floor", "aav_too_low"]);
+
+    const engine = new LintEngine(ventLayoutRules);
+    engine.build(b.head);
+    const options = { config: DEFAULT_LINT_CONFIG, onlyRules: [rule] };
+    const hits = engine.check(options);
+    expect(hits).toHaveLength(2);
+    expect(hits.map((f) => f.subject).sort()).toEqual(["aav_other_floor", "aav_too_low"]);
+    for (const hit of hits) {
+      expect(hit.elementIds).toEqual(["aav-1", "bs-1"]);
+      const remaining = engine.check({ ...options, accepted: new Set([hit.id]) });
+      expect(remaining).toEqual(hits.filter((other) => other.subject !== hit.subject));
+    }
+  });
+
   it("a 1-1/4 in. vent to the valve off a 3 in. drain is under half the drain: reported; 1-1/2 in. is not (918.4 / 906.2)", () => {
     const found = of(checkVentLayout(scene({ ...HIGH, wasteIn: 3, ventIn: 1.25 }).head), "air-admittance-valve-check");
     expect(found.map((f) => f.code)).toEqual(["aav_vent_undersized"]);
