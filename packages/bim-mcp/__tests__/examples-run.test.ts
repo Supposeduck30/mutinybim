@@ -58,6 +58,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(named.map((l) => l.id)).toEqual(["level-1"]);
   }, 120_000);
 
+  it("insulation-fit measures the same Showcase gap against two expectations without an edit", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["insulation-fit"] ?? "", {
+      repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase",
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([
+      { value: { insulationId: "roof-east-flat", counterpartId: "deck-roof-east", status: "clear", penetrationMm: 0 } },
+      { value: { liningId: "deck-roof-east", status: "fit", expectedGapMm: 102, minGapMm: 102, maxGapMm: 102 } },
+      { value: { liningId: "deck-roof-east", status: "mismatch", expectedGapMm: 0, minGapMm: 102, maxGapMm: 102 } },
+    ]);
+  }, 120_000);
+
   it("draco-coffee-table finds the compressed Showcase asset without editing the model", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["draco-coffee-table"] ?? "", {
       repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase",

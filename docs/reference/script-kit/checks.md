@@ -6,6 +6,8 @@ Checks a script runs on its own output before a person sees it.
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
+- [`checks.insulationPenetration`](#checksinsulationpenetration): Check one selected insulation proxy against one solid of any material.
+- [`checks.insulationFit`](#checksinsulationfit): Check a selected insulation and lining pair over a convex plan outline on the insulation top or underside.
 - [`checks.stairArrival`](#checksstairarrival): Read a native stair by ID.
 - [`checks.clashes`](#checksclashes): Configurable coordination & clash check on the working model and attached linked IFC obstacles (enabled by default; pass includeLinked: false to skip linked models): filter by clash types (hard, self, soft, clearance, dedicated_space, ceiling, placement, connectors, junctions), minSeverity, level, ids, tolerances and maxFindings.
 - [`checks.clashReport`](#checksclashreport): Structured clash and clearance report with severity/rule totals, linked-model coverage (include_linked, linked_models, and finding linked refs; includeLinked: false disables linked IFC checks), and configurable verbosity (detail: 'summary' | 'compact' | 'full').
@@ -17,6 +19,92 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.historyGraph`](#checkshistorygraph): Build a deterministic Git-style branch, commit and saved-version DAG (`lanes`, `nodes`, `edges` including fork and full/partial merge curves, ahead/behind counts) from Main and branch commits.
 - [`checks.collapseHistoryRows`](#checkscollapsehistoryrows): Collapse consecutive repetitive micro-commits on the same lane and actor into expandable groups while preserving branch tips, tags, fork points, and merge endpoints.
 - [`checks.orphanRuns`](#checksorphanruns): Segments and fittings that reach no equipment: by default no part joined to a run of `system`, directly (run_segment.links) or through a fitting port (run_fitting.ports[].link).
+
+## checks.insulationPenetration
+
+Check one selected insulation proxy against one solid of any material. Use convex uncut flat or shed roofs or flat slabs, or a dimensioned rectangular counterpart beam. Use 3 to 64 corners without redundant points. Class-specific beam bodies are unsupported. Include both IDs, levels, referenced beam types and any registered cutter kinds in reads. Reports collision only when the minimum projection overlap across separating axes exceeds tolerance (default 1 mm, plus 0.000001 mm for rounding). Shared faces and overlapping bounds alone are clear. Missing or unsupported geometry returns not_verified. Reports both IDs, penetrationMm and toleranceMm. No edits or automatic selection.
+
+```ts
+insulationPenetration(ctx: ScriptContext, spec: InsulationPenetrationSpec): InsulationPenetrationResult
+```
+
+Topics: insulation penetration, insulation clash, sloped roof overlap, rafter, beam, solid collision
+
+<details><summary>Example script</summary>
+
+```ts
+/** Read only. Run npm run example -- insulation-fit --showcase on the A-201 section. */
+import { checks, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+const insulationId = "roof-east-flat";
+const liningId = "deck-roof-east";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, ids: ["roof-east-flat", "deck-roof-east"] },
+  parameters: {},
+  run(ctx) {
+    // Explicit proxy roles for this exercise only. The deck and roof stay unchanged.
+    const point = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+    const pair = {
+      insulationId, liningId, tolerance: mm(1),
+      interface: {
+        face: "underside" as const,
+        outline: [point(12000, 3000), point(14000, 3000), point(14000, 3600), point(12000, 3600)],
+      },
+    };
+    ctx.report("Solid overlap", checks.insulationPenetration(ctx, { insulationId, counterpartId: liningId }));
+    ctx.report("Designed air gap", checks.insulationFit(ctx, { ...pair, expectedGap: mm(102) }));
+    ctx.report("Contact required", checks.insulationFit(ctx, { ...pair, expectedGap: mm(0) }));
+  },
+});
+```
+
+</details>
+
+## checks.insulationFit
+
+Check a selected insulation and lining pair over a convex plan outline on the insulation top or underside. Use uncut convex flat slabs or flat or shed roof proxies. Use 3 to 64 corners without redundant points per outline. Include IDs, levels and registered cutters in reads. Give expectedGap (zero for contact) and tolerance as lengths. Fit requires full coverage and every signed gap along the outward normal within tolerance. A negative gap places the lining face behind the selected plane. Use checks.insulationPenetration for solid overlap. Reports IDs, fullCoverage, coverage fraction, interfaceAreaM2, coveredAreaM2 and minGapMm/maxGapMm on the common area. Partial coverage is a mismatch. Missing intent returns measurements with status not_verified. Invalid inputs and unsupported geometry also return not_verified.
+
+```ts
+insulationFit(ctx: ScriptContext, spec: InsulationFitSpec): InsulationFitResult
+```
+
+Topics: insulation contact, lining air gap, partial lining contact, insulation fit, continuous contact, gypsum lining
+
+<details><summary>Example script</summary>
+
+```ts
+/** Read only. Run npm run example -- insulation-fit --showcase on the A-201 section. */
+import { checks, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+const insulationId = "roof-east-flat";
+const liningId = "deck-roof-east";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, ids: ["roof-east-flat", "deck-roof-east"] },
+  parameters: {},
+  run(ctx) {
+    // Explicit proxy roles for this exercise only. The deck and roof stay unchanged.
+    const point = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+    const pair = {
+      insulationId, liningId, tolerance: mm(1),
+      interface: {
+        face: "underside" as const,
+        outline: [point(12000, 3000), point(14000, 3000), point(14000, 3600), point(12000, 3600)],
+      },
+    };
+    ctx.report("Solid overlap", checks.insulationPenetration(ctx, { insulationId, counterpartId: liningId }));
+    ctx.report("Designed air gap", checks.insulationFit(ctx, { ...pair, expectedGap: mm(102) }));
+    ctx.report("Contact required", checks.insulationFit(ctx, { ...pair, expectedGap: mm(0) }));
+  },
+});
+```
+
+</details>
 
 ## checks.stairArrival
 

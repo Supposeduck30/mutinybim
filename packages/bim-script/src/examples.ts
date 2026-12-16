@@ -326,6 +326,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall", "wall top", "structure above", "slab underside", "junctions", "clearance", "offset"],
   },
   {
+    name: "insulation-fit",
+    title: "Roof insulation fit and penetration",
+    builds: "Check two explicit Showcase A-201 proxies for solid overlap, an intended air gap and a contact mismatch without changing the model.",
+    fixture: "showcase",
+    topics: ["insulation fit example", "roof insulation example", "insulation", "lining", "air gap", "penetration"],
+  },
+  {
     name: "stair-arrival",
     title: "Check a stair at its upper slab",
     builds: "Binds a stair to its upper slab, extends the opening by 500 mm and restores it. Reports both the arrival status and the junction findings at each step.",

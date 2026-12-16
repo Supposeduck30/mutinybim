@@ -2551,6 +2551,20 @@ export default defineScript({
     topics: ["connector disposition", "connectorDispositions", "open_as_designed", "future port", "free connector", "unconnected port"],
   },
   {
+    name: "checks.insulationPenetration",
+    summary: "Check one selected insulation proxy against one solid of any material. Use convex uncut flat or shed roofs or flat slabs, or a dimensioned rectangular counterpart beam. Use 3 to 64 corners without redundant points. Class-specific beam bodies are unsupported. Include both IDs, levels, referenced beam types and any registered cutter kinds in reads. Reports collision only when the minimum projection overlap across separating axes exceeds tolerance (default 1 mm, plus 0.000001 mm for rounding). Shared faces and overlapping bounds alone are clear. Missing or unsupported geometry returns not_verified. Reports both IDs, penetrationMm and toleranceMm. No edits or automatic selection.",
+    signature: "insulationPenetration(ctx: ScriptContext, spec: InsulationPenetrationSpec): InsulationPenetrationResult",
+    example: KIT_EXAMPLE_SOURCES["insulation-fit"]!,
+    topics: ["insulation penetration", "insulation clash", "sloped roof overlap", "rafter", "beam", "solid collision"],
+  },
+  {
+    name: "checks.insulationFit",
+    summary: "Check a selected insulation and lining pair over a convex plan outline on the insulation top or underside. Use uncut convex flat slabs or flat or shed roof proxies. Use 3 to 64 corners without redundant points per outline. Include IDs, levels and registered cutters in reads. Give expectedGap (zero for contact) and tolerance as lengths. Fit requires full coverage and every signed gap along the outward normal within tolerance. A negative gap places the lining face behind the selected plane. Use checks.insulationPenetration for solid overlap. Reports IDs, fullCoverage, coverage fraction, interfaceAreaM2, coveredAreaM2 and minGapMm/maxGapMm on the common area. Partial coverage is a mismatch. Missing intent returns measurements with status not_verified. Invalid inputs and unsupported geometry also return not_verified.",
+    signature: "insulationFit(ctx: ScriptContext, spec: InsulationFitSpec): InsulationFitResult",
+    example: KIT_EXAMPLE_SOURCES["insulation-fit"]!,
+    topics: ["insulation contact", "lining air gap", "partial lining contact", "insulation fit", "continuous contact", "gypsum lining"],
+  },
+  {
     name: "checks.stairArrival",
     summary: "Read a native stair by ID. Across the full final exit, slab material must begin within tolerance in the direction of travel, excluding authored holes. The floor takes the last rise. The same tolerance (default 12.7 mm) applies to arrivalMm versus slabTopMm. The top is the slab level plus offsetMm plus zero (top), half (center) or all (bottom) of the thickness. A legacy slab without placement tops out at its level. Status is valid, invalid, missing (confirmed absent target), unknown (incomplete data, slope, invalid rings or registered cutter) or unbound. The point in mm marks the exit or a gap, falling back to the foot for unresolved layouts. uncoveredWidthMm totals the missed spans. gapMm measures the gap at the marker if material lies ahead. This check covers neither landing depth, headroom, load capacity nor code compliance.",
     signature: "stairArrival(ctx: ScriptContext, stairId: string, spec?: { readonly tolerance?: Measure }): StairArrivalCheck",

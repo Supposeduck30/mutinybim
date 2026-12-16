@@ -4527,6 +4527,41 @@ export default defineScript({
 });
 ```
 
+## Roof insulation fit and penetration
+
+Check two explicit Showcase A-201 proxies for solid overlap, an intended air gap and a contact mismatch without changing the model.
+
+Run it: `npm run example -- insulation-fit --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/insulation-fit.ts`](../../packages/bim-script/examples/insulation-fit.ts).
+
+```ts
+/** Read only. Run npm run example -- insulation-fit --showcase on the A-201 section. */
+import { checks, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+const insulationId = "roof-east-flat";
+const liningId = "deck-roof-east";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, ids: ["roof-east-flat", "deck-roof-east"] },
+  parameters: {},
+  run(ctx) {
+    // Explicit proxy roles for this exercise only. The deck and roof stay unchanged.
+    const point = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+    const pair = {
+      insulationId, liningId, tolerance: mm(1),
+      interface: {
+        face: "underside" as const,
+        outline: [point(12000, 3000), point(14000, 3000), point(14000, 3600), point(12000, 3600)],
+      },
+    };
+    ctx.report("Solid overlap", checks.insulationPenetration(ctx, { insulationId, counterpartId: liningId }));
+    ctx.report("Designed air gap", checks.insulationFit(ctx, { ...pair, expectedGap: mm(102) }));
+    ctx.report("Contact required", checks.insulationFit(ctx, { ...pair, expectedGap: mm(0) }));
+  },
+});
+```
+
 ## Check a stair at its upper slab
 
 Binds a stair to its upper slab, extends the opening by 500 mm and restores it. Reports both the arrival status and the junction findings at each step.

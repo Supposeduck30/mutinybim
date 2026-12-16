@@ -1,4 +1,8 @@
-import { asStair, checkStairArrival, STAIR_ARRIVAL_RULE, type StairArrivalResult } from "@permitzip/bim-pack-architecture";
+import {
+  asStair, checkInsulationFit, checkInsulationPenetration, checkStairArrival, STAIR_ARRIVAL_RULE,
+  type StairArrivalResult, type InsulationFitResult, type InsulationFitSpec,
+  type InsulationPenetrationResult, type InsulationPenetrationSpec,
+} from "@permitzip/bim-pack-architecture";
 import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
 import { findingOnLevel, LintEngine, activeLintRules, linkedIndexesFromSources, readLintConfig, rulesFor, type Finding, type LinkedRef, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
@@ -48,6 +52,8 @@ import type { ScriptContext } from "./context";
 import { ScriptReadError, sliceHoldsAll, type ModelSlice } from "./slice";
 import { ScriptBuildError, onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf } from "./working";
 import { orphanRuns, type OrphanRunsOptions, type OrphanRunsReport } from "./kit-reachability";
+
+export type { InsulationFitResult, InsulationFitSpec, InsulationPenetrationResult, InsulationPenetrationSpec };
 
 /**
  * `checks`: the coordination check (clashes, clearances, documents) on the
@@ -543,6 +549,18 @@ export interface SetRoutingZoneRulesResult {
 }
 
 export const checks = {
+  /** Check a selected insulation proxy against one solid, without inferring material or intent. */
+  insulationPenetration(ctx: ScriptContext, spec: InsulationPenetrationSpec): InsulationPenetrationResult {
+    const slice = sliceOf(ctx);
+    return onWorking(ctx, "checks.insulationPenetration", model =>
+      checkInsulationPenetration(model.elements, spec, kind => !slice || sliceHoldsAll(slice, kind)));
+  },
+  /** Check an explicit contact or air gap over the requested planar patch. */
+  insulationFit(ctx: ScriptContext, spec: InsulationFitSpec): InsulationFitResult {
+    const slice = sliceOf(ctx);
+    return onWorking(ctx, "checks.insulationFit", model =>
+      checkInsulationFit(model.elements, spec, kind => !slice || sliceHoldsAll(slice, kind)));
+  },
   /**
    * Segments and fittings that reach no equipment: by default no part joined
    * to a run of `system`, directly (`run_segment.links`) or through a fitting

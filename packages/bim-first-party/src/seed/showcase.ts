@@ -3315,6 +3315,9 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "WEST WING — LEVEL 1", bold: true }] },
         { runs: [{ text: "Seat the core wall on the main ground-floor slab." }] },
         { runs: [{ text: "At grid 2, its head meets the underside of the Level 2 slab." }] },
+        { runs: [{ text: "EAST WING — INSULATION FIT EXAMPLE", bold: true }] },
+        { runs: [{ text: "Run insulation-fit with the flat roof and deck as proxies." }] },
+        { runs: [{ text: "Compare the 102 mm gap with required contact." }] },
       ],
     },
 

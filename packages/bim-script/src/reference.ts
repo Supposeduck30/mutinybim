@@ -2414,6 +2414,50 @@ export interface SheetContentLibrarySummary {
   readonly subtitle: string;
   readonly assemblyId?: string;
 }
+export interface InsulationPenetrationSpec {
+  readonly insulationId: string;
+  readonly counterpartId: string;
+  /** Minimum solid overlap to flag. Defaults to 1 mm. */
+  readonly tolerance?: Measure;
+}
+
+export interface InsulationPenetrationResult {
+  readonly insulationId: string;
+  readonly counterpartId: string;
+  readonly status: "clear" | "collision" | "not_verified";
+  readonly penetrationMm?: number;
+  readonly toleranceMm?: number;
+  readonly reason?: string;
+}
+
+export interface InsulationFitSpec {
+  readonly insulationId: string;
+  readonly liningId: string;
+  /** Convex patch in plan on the named insulation face, corners in order. */
+  readonly interface: {
+    readonly face: "underside" | "top";
+    readonly outline: readonly PlanPoint[];
+  };
+  /** Zero requests contact. Omission never implies contact. */
+  readonly expectedGap?: Measure;
+  readonly tolerance: Measure;
+}
+
+export interface InsulationFitResult {
+  readonly fullCoverage?: boolean;
+  readonly interfaceAreaM2?: number;
+  readonly coveredAreaM2?: number;
+  readonly coverage?: number;
+  readonly minGapMm?: number;
+  readonly maxGapMm?: number;
+  readonly insulationId: string;
+  readonly liningId: string;
+  readonly status: "fit" | "mismatch" | "not_verified";
+  readonly expectedGapMm?: number;
+  readonly toleranceMm?: number;
+  readonly reason?: string;
+}
+
 export interface StairArrivalCheck {
   readonly status: "unbound" | "missing" | "unknown" | "invalid" | "valid";
   readonly stairId: string;
