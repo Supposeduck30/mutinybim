@@ -21,7 +21,7 @@ import { ELECTRICAL_LOAD_SECTION } from "./facets";
 import { electricalSourcesFor } from "./connections/sources";
 import { DESIGN_LIMIT_DEFAULT_POINT } from "@permitzip/bim-kernel/policy";
 import { ELECTRICAL_DESIGN_LIMIT_DEFAULTS } from "./design-limits";
-import { electricalEngineFor, DEMAND_RULE_SET_POINT, NODE_DEMAND_PROFILE_KEY, NODE_DEMAND_REASON_KEY } from "./fields/rules-registry";
+import { electricalEngineFor, hasRegisteredElectricalRules, DEMAND_RULE_SET_POINT, NODE_DEMAND_PROFILE_KEY, NODE_DEMAND_REASON_KEY } from "./fields/rules-registry";
 import { NODE_DEMAND_ZONE_KEY } from "./connections/demand-area";
 import { NODE_DEMAND_AREA_KEY, NODE_DEMAND_FACTS_KEY } from "./connections/rules";
 import { DISTRIBUTION_FORM_ROWS } from "./schedules/distribution-forms";
@@ -272,12 +272,16 @@ function distributionDeps(elements: Elements, rootId: ElementId, out: Set<Elemen
 
 const DISTRIBUTION_DEPS: BlockDependencyDef = {
   id: "distribution",
-  collect(elements, id, out) {
+  collect(elements, id, out, opts) {
     const part = partOf(elements, id);
     if (!part || !distributionOf(elements, part)) return false;
     distributionDeps(elements, id, out);
     // A schedule can calculate under a demand profile saved in the project; there are few, so every one is a dependency.
     for (const record of demandProfileEntries({ elements })) out.add(catalogElementId("demand_profile", record.entry.name));
+    // One the node or the block names that isn't saved yet: saving it later (same id as its record) redraws the block.
+    for (const named of [opts?.rules, part.values[NODE_DEMAND_PROFILE_KEY]]) {
+      if (typeof named === "string" && named.trim() !== "" && !hasRegisteredElectricalRules(named)) out.add(catalogElementId("demand_profile", named));
+    }
     return true;
   },
 };

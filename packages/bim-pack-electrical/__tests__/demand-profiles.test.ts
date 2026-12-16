@@ -10,7 +10,7 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { NEC_EDITIONS, NEC_LIGHTING_OCCUPANCIES, evaluateDemandProfile, type DemandRule, necDemandProfile, necDwellingOptionalProfile, necEdition } from "@permitzip/bim-calc";
 import { DEMAND_PROFILE_ROW, demandProfileEntryFromLibrary, type LibraryDemandProfile, ELECTRICAL_LINT_RULES, ELECTRICAL_NODE_DEMAND_PARAMETER_SET, ELECTRICAL_SCRIPT_READS, ElectricalLoadEngine, electricalEngineForNode, electricalNodeDisplayReport, registeredElectricalRules, demandLoad, necElectricalRules, necRuleSets, necRulesFor, profileElectricalRules, resolveModelElectricalRules, type LoadClass } from "@permitzip/bim-pack-electrical";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
-import { asElementId, type BimElement, builtinFormTemplate, catalogElementId, commandSchema, evaluateFormSchedule, fieldText, withUpgradePolicy } from "@permitzip/bim-kernel";
+import { asElementId, type BimElement, builtinFormTemplate, catalogElementId, commandSchema, evaluateFormSchedule, fieldText, renderFieldBlock, withUpgradePolicy } from "@permitzip/bim-kernel";
 import { Building, distributionType, loadType, referenceBuilding, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
 // A class is an open id: the eight the standard method has a row for, or one another add-on registers.
@@ -650,6 +650,14 @@ describe("a panel that names its own demand profile", () => {
     expect(downstream.report?.connectedVa).toBe(ordinary.report?.connectedVa);
     expect(schedule(b).totals.some((row) => row.label === "AVAILABLE CAPACITY")).toBe(false);
     expect(read(b, "electrical.feeder_proposal", { panel: "H1", nec_edition: "2023" })).toMatchObject({ refused: expect.stringContaining("missing.base") });
+  });
+
+  it("redraws a block when a profile it or its node names is saved later (#1098 review)", () => {
+    const b = referenceBuilding();
+    set(b, { "electrical.demand_profile": "project.node-later", "electrical.demand_profile_reason": "Test" });
+    const block = renderFieldBlock(b.head, { template: "{demand_va}", subjectId: asElementId("h1") }, { rules: "project.block-later" });
+    expect(block.dependsOn).toEqual(expect.arrayContaining([catalogElementId("demand_profile", "project.node-later"), catalogElementId("demand_profile", "project.block-later")]));
+    expect(block.dependsOn).not.toContain(catalogElementId("demand_profile", "nec-2023"));
   });
 
   it("says a refusal once, names nodes by their mark, and reuses the refused engine (#1098 review)", () => {

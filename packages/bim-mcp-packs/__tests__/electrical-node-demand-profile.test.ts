@@ -23,8 +23,8 @@ const SAVED = {
 const set = (b: Building, values: Record<string, string | null>) => withUpgradePolicy(() => true, () => b.ok({ type: "set_element_values", elementIds: ["h1"], values } as never));
 type Node = { name: string; demand_va: number; rules?: string; demand_profile?: { profile: string; used: boolean }; demand_refused?: string };
 const h1 = (b: Building) => (describeElectrical(b.head, necElectricalRules("2023"), "NEC 2023", "H1", false) as { nodes: Node[] }).nodes[0]!;
-const form = (b: Building) => ({ kind: "panel" as const, elementId: "h1", template: builtinFormTemplate("panel"), rules: "nec-2023" });
-const printedDemand = (b: Building) => evaluateFormSchedule(b.head, form(b)).totals.find((t) => t.label === "TOTAL DEMAND LOAD")?.value ?? null;
+const form = () => ({ kind: "panel" as const, elementId: "h1", template: builtinFormTemplate("panel"), rules: "nec-2023" });
+const printedDemand = (b: Building) => evaluateFormSchedule(b.head, form()).totals.find((t) => t.label === "TOTAL DEMAND LOAD")?.value ?? null;
 
 describe("legacy electrical tools follow a panel's own demand profile", () => {
   beforeAll(() => installFirstPartyAddOns());
@@ -41,7 +41,7 @@ describe("legacy electrical tools follow a panel's own demand profile", () => {
     expect(own.demand_va).not.toBe(standard.demand_va);
     expect(printedDemand(b)).toContain((own.demand_va / 1000).toFixed(2));
     // The schedule read names the rules its footer printed under.
-    const report = formScheduleReport(b.head, form(b));
+    const report = formScheduleReport(b.head, form());
     expect(report.rules).toBe("H1 lab demand");
     expect(report.footer).toContain("H1 lab demand");
   });
@@ -53,7 +53,7 @@ describe("legacy electrical tools follow a panel's own demand profile", () => {
     const refused = h1(b);
     expect(refused.demand_refused).toContain("missing.base");
     expect(refused.demand_profile).toMatchObject({ used: false });
-    const report = formScheduleReport(b.head, form(b));
+    const report = formScheduleReport(b.head, form());
     expect(report.footer).toContain(report.rules);
     expect(report.rules).toContain("can't be used");
   });
