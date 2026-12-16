@@ -1,6 +1,6 @@
 import { GeometryReader, IDENTITY } from "../src/import/geometry";
 import { readStep } from "../src/read";
-import { MESH_GEOMETRY } from "@permitzip/bim-kernel";
+import { MESH_GEOMETRY, straightSweep } from "@permitzip/bim-kernel";
 import { readIfcSource } from "../src";
 
 const HEADER = `ISO-10303-21;
@@ -65,6 +65,40 @@ END-ISO-10303-21;`;
     expect(Array.from(mesh.positionsMm)).toEqual([0, 0, 0, 2000, 0, 0, 0, 6000, 3000]);
     expect(scaled.geometry.bounds?.max).toEqual({ x: 2000, y: 6000, z: 3000 });
     expect(scaled.placement?.bounds?.max).toEqual(scaled.geometry.bounds?.max);
+  });
+
+  it.each([
+    { factors: "1.,$,$,$", rx: 100, ry: 100, depth: 1000 },
+    { factors: "2.,$,$,$", rx: 200, ry: 200, depth: 2000 },
+    { factors: "2.,$,2.,3.", rx: 200, ry: 200, depth: 3000 },
+    { factors: "1.,$,2.,3.", rx: 100, ry: 200, depth: 3000 },
+  ])("preserves mapped extrusion bounds and only reports round runs for circular sections ($factors)", ({ factors, rx, ry, depth }) => {
+    const step = `${HEADER}
+#70=IFCCIRCLEPROFILEDEF(.AREA.,$,$,0.1);
+#71=IFCDIRECTION((0.,0.,1.));
+#72=IFCEXTRUDEDAREASOLID(#70,#4,#71,1.);
+#73=IFCSHAPEREPRESENTATION(#2,'Body','SweptSolid',(#72));
+#74=IFCREPRESENTATIONMAP(#4,#73);
+#75=IFCCARTESIANTRANSFORMATIONOPERATOR3DNONUNIFORM($,$,#6,${factors});
+#76=IFCMAPPEDITEM(#74,#75);
+#77=IFCSHAPEREPRESENTATION(#2,'Body','MappedRepresentation',(#76));
+#78=IFCPRODUCTDEFINITIONSHAPE($,$,(#77));
+#79=IFCDUCTSEGMENT('0000000000000000000079',$,'Duct',$,$,#8,#78,$,.RIGIDSEGMENT.);
+#80=IFCRELCONTAINEDINSPATIALSTRUCTURE('0000000000000000000080',$,$,$,(#79),#7);
+ENDSEC;
+END-ISO-10303-21;`;
+    const src = readIfcSource(step, { sourceId: "duct", label: "Mapped duct", disciplines: ["mechanical"] });
+    const duct = src.products.find((p) => p.name === "Duct")!;
+    const bounds = { min: { x: -rx, y: -ry, z: 0 }, max: { x: rx, y: ry, z: depth } };
+    expect(duct.geometry.bounds).toEqual(bounds);
+    expect(duct.placement?.bounds).toEqual(bounds);
+    if (rx !== ry) {
+      expect(duct.geometry.unread).toMatch(/ellipse/);
+      expect(duct.geometry.extrusions).toHaveLength(0);
+      expect(straightSweep(duct.geometry)).toBeNull();
+    } else {
+      expect(straightSweep(duct.geometry)).toMatchObject({ section: { shape: "round", diameter: 2 * rx }, end: { z: depth } });
+    }
   });
 
   it("withholds a disk that a nonuniform map would turn into an ellipse", () => {

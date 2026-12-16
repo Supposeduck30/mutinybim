@@ -7,7 +7,7 @@
  * The screen keeps "1⅜""; the PDF prints "1-3/8"" and says it substituted.
  */
 import { PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from "pdf-lib";
-import type { Primitive, SheetScene } from "@permitzip/bim-kernel";
+import { markupToPrimitives, asElementId, type Primitive, type SheetScene } from "@permitzip/bim-kernel";
 import { renderSheetPdfWith } from "../src/pdf-core";
 import { winAnsiText } from "../src/text/win-ansi";
 
@@ -38,6 +38,24 @@ async function pageStrings(bytes: Uint8Array): Promise<string[]> {
 }
 
 describe("standard-font text in a sheet PDF", () => {
+  it("prints the full wrapped review note once for an addressed callout near the page edge (#830)", async () => {
+    const paper = { x: 210, y: 297 };
+    const note = "Verify the existing demand for both services before releasing the main panel";
+    const primitives = markupToPrimitives({
+      id: asElementId("audit"), ownerId: asElementId("sheet"), version: 1, authoredRev: {},
+      kind: "drawing_item", shape: "markup", points: [{ x: 207, y: 3 }, { x: 190, y: 3 }, { x: 165, y: 20 }],
+      markup: { tool: "marker", status: "addressed", widthMm: 1.8, color: "#dc2626", note, markupKind: "callout" },
+    }, { paper });
+    const labels = primitives.flatMap(p => p.kind === "stroke" && p.markupLabel ? [p.markupLabel] : []);
+    expect(labels).toHaveLength(1);
+    const label = labels[0]!;
+    expect(label.lines.length).toBeGreaterThan(1);
+    expect(label.at.x + label.width).toBeLessThan(paper.x);
+    expect(label.at.y).toBeGreaterThan(0);
+    const pdf = await renderSheetPdfWith({ ...scene([]), paper, primitives }, META, null);
+    expect((await pageStrings(pdf.bytes)).join(" ")).toBe(note);
+  });
+
   it("prints a 1⅜\" pipe tag as 1-3/8\" instead of failing the print, and reports the substitution", async () => {
     // Old code: renderSheetPdfWith threw `WinAnsi cannot encode "⅜" (0x215c)`.
     const pdf = await renderSheetPdfWith(scene(['1⅜" CW', '⅜" HW', '¾" CW', "1½\" G", "480V Δ − 208Y/120V"]), META, null);

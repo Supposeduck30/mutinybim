@@ -57,6 +57,7 @@ export * from "./diagrams/controls-diagram";
 export * from "./diagrams/feeder-types";
 export * from "./fields/electrical-resolver";
 export * from "./fields/feeder-types";
+export * from "./fields/feeder-cell";
 export * from "./fields/providers/electrical";
 export * from "./fields/rules-registry";
 export * from "./library/electrical";

@@ -25,6 +25,8 @@ import {
   type PDFFont,
 } from "pdf-lib";
 import {
+  MARKUP_LABEL_COLOR,
+  MARKUP_LABEL_FRAME_MM,
   TONE_GREY,
   collectConnectedSolidLineChain,
   detectCircularFill,
@@ -497,6 +499,17 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
   }
   // Review markup strokes paint after text blocks so masked rich-text notes never obscure review ink.
   for (const s of overlayStrokes) drawStroke(s);
+  for (const { markupLabel: label } of overlayStrokes) {
+    if (!label) continue;
+    const { at, width, height, lines, pad, step, fontSize } = label;
+    const font = await standardFontFor("Courier");
+    page.drawRectangle({ x: x(at.x), y: y(at.y + height), width: width * MM_TO_PT, height: height * MM_TO_PT, color: rgb(1, 1, 1), borderColor: hexColor(MARKUP_LABEL_COLOR), borderWidth: MARKUP_LABEL_FRAME_MM * MM_TO_PT });
+    lines.forEach((line, i) => {
+      const text = winAnsi.text(font, line);
+      const size = Math.min(fontSize, (width - 2 * pad) / font.widthOfTextAtSize(text, 1)) * MM_TO_PT;
+      page.drawText(text, { x: x(at.x + pad), y: y(at.y + pad + fontSize + i * step), font, size, color: hexColor(MARKUP_LABEL_COLOR) });
+    });
+  }
 
   return { bytes: await doc.save({ useObjectStreams: false }), embeddedDetails, substitutedText: winAnsi.substituted };
 }

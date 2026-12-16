@@ -15,10 +15,11 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { danglingReferences, entityCounts, exportIfc, readStep, type StepToken } from "@permitzip/bim-ifc";
-import { fieldText, lengthText, runNeighbours, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { builtinPartType, executeCommand, fieldText, lengthText, runNeighbours, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { evaluateClashReport, KIT_EXAMPLES, KIT_EXAMPLE_SOURCES, sliceModel, type ClashReport } from "@permitzip/bim-script";
 import { OPT_IN_EXAMPLE_SOURCES } from "../../bim-script/src/examples.generated";
-import { runExample, type ExampleRun } from "../src/examples";
+import { runExample, runScriptThroughCoreTools, type ExampleRun } from "../src/examples";
+import { starterModel } from "../src/cli";
 
 const REPO_ROOT = resolve(__dirname, "../../..");
 const DIR = resolve(__dirname, "../../bim-script/examples");
@@ -47,6 +48,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(files.length).toBeGreaterThan(0);
     expect(Object.keys(OPT_IN_EXAMPLE_SOURCES).sort()).toEqual(files);
     for (const f of files) expect(OPT_IN_EXAMPLE_SOURCES[f]).toBe(readFileSync(resolve(optIn, `${f}.ts`), "utf8").replace(/\r\n/g, "\n"));
+  });
+
+  it("aav-trap-arm refuses to overwrite an existing project library type", async () => {
+    const typeId = "example.aav.valve";
+    const existing = builtinPartType("builtin:lavatory-wall@1");
+    if (!existing) throw new Error("Expected a fixture from the plumbing library");
+    const seeded = executeCommand(starterModel("existing-type"), { type: "save_part_types", types: [{ typeId, definition: existing.definition }] });
+    if (!seeded.ok) throw new Error(seeded.error.message);
+    const result = await runScriptThroughCoreTools(seeded.model, KIT_EXAMPLE_SOURCES["aav-trap-arm"] ?? "", { repoRoot: REPO_ROOT, apply: false });
+    expect(result.preview).toMatchObject({ status: "stopped", nothing_changed: true });
+    expect(result.preview?.message).toContain(typeId);
+    expect(result.preview?.apply_with).toBeUndefined();
   });
 
   // A new model starts with "Level 1" (starterModel, as the tool server and the hosted app make it).
@@ -425,6 +438,24 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(fixtures).toHaveLength(8);
     const unvented = fixtures.filter((f) => !runNeighbours(m.elements, `${f.id}#v`).some((nb) => field<string>(m.elements[nb], "systemId") === "vent-1"));
     expect(unvented.map((f) => field<string>(f, "mark"))).toEqual([]);
+  }, 120_000);
+
+  it("plumbing-venting-check: the venting rules run by name; a floor drain 6 ft from its wet vent passes, 10 ft is reported (#1128)", async () => {
+    const value = (r: ExampleRun) => (r.report?.find((x) => x.label === "Venting check")?.value ?? {}) as { rules?: string[]; findings?: number; byRule?: Record<string, number>; messages?: string[]; trapToVentMaxFtByTrapIn?: Record<string, number> };
+    const pass = await run("plumbing-venting-check");
+    expect(pass.label).toBe("Bathroom group on a wet vent: venting rules pass");
+    // checks.rules found the venting rules, the new ones among them, and onlyRules ran those alone.
+    expect(value(pass).rules).toEqual(expect.arrayContaining(["unvented-fixture-trap", "trap-arm-length", "trap-arm-fall", "fixture-drain-vertical-before-vent", "wet-vent-order", "wet-vent-connections", "dry-vent-rise", "vent-drain-back", "air-admittance-valve-check", "vent-header-sizing"]));
+    expect(value(pass)).toMatchObject({ findings: 0, byRule: {}, trapToVentMaxFtByTrapIn: { "1.25": 5, "1.5": 6, "2": 8, "3": 12, "4": 16 } });
+    // The lavatory's vent is joined, and the water closet and floor drain have none of their own: the branch vents them.
+    const joined = (id: string) => runNeighbours(pass.model.elements, `${id}#v`).length > 0;
+    expect([joined("venting-check-lav"), joined("venting-check-wc"), joined("venting-check-fd")]).toEqual([true, false, false]);
+
+    // The same script with the floor drain 10 ft from the branch: a 2 in. trap is allowed 8 ft (IPC Table 909.1), and 10 ft at 1/4 in. per ft falls 2-1/2 in.
+    const far = await runExample((KIT_EXAMPLE_SOURCES["plumbing-venting-check"] ?? "").replace("default: ft(6)", "default: ft(10)"), { repoRoot: REPO_ROOT, modelId: "plumbing-venting-check-far" });
+    expect(far.label).toBe("Bathroom group on a wet vent: 2 venting finding(s)");
+    expect(value(far).byRule).toEqual({ "trap-arm-length": 1, "trap-arm-fall": 1 });
+    expect(value(far).messages?.join(" | ")).toMatch(/VC-FD1 .*2 in\. trap allows 8 ft \(IPC Table 909\.1\)/);
   }, 120_000);
 
   it("electrical-room: receptacles by code spacing, a circuit per room, and the panel schedule on a sheet", async () => {

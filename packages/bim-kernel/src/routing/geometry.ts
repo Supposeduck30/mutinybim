@@ -18,8 +18,11 @@ export function unit3(a: RunPoint): RunPoint {
   return l === 0 ? p3(0, 0, 0) : scale3(a, 1 / l);
 }
 
+/** Stored run coordinates use whole micrometres. */
+export const RUN_POINT_UNITS_PER_MM = 1000;
+
 function r(v: number): number {
-  return Math.round(v * 1000) / 1000;
+  return Math.round(v * RUN_POINT_UNITS_PER_MM) / RUN_POINT_UNITS_PER_MM;
 }
 
 export function round3(a: RunPoint): RunPoint {
