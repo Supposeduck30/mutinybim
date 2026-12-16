@@ -44,7 +44,7 @@ const REQUESTS: Readonly<Record<string, Omit<ServiceLayoutRequest, "levelId">>> 
  */
 function reports(engine: ElectricalLoadEngine, model: Pick<ModelState, "elements">): string {
   const all = engine.distribution(model).map((id) => engine.report(model, id));
-  return JSON.stringify(all.map((r) => ({ ...r, links: r.links.map(({ incomplete: _incomplete, ...link }) => link) })));
+  return JSON.stringify(all.map((r) => (r ? { ...r, links: r.links.map(({ incomplete: _incomplete, ...link }) => link) } : r)));
 }
 
 /**
