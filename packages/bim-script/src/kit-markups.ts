@@ -5,6 +5,7 @@ import {
   DEFAULT_MARKER_WIDTH_MM,
   documentIndex,
   markupBounds,
+  markupLabel,
   markupViewportContext,
   sheetPaperSize,
   type DrawingItem,
@@ -57,7 +58,7 @@ function sheetMarkupsOf(model: ModelState, sheetId: string, status: MarkupStatus
   return items.filter((item) => (item.markup?.status ?? "open") === status);
 }
 
-function unionBounds(items: readonly DrawingItem[]): { readonly min: Vec2; readonly max: Vec2 } | null {
+function unionBounds(items: readonly DrawingItem[], paper?: Vec2): { readonly min: Vec2; readonly max: Vec2 } | null {
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -65,6 +66,14 @@ function unionBounds(items: readonly DrawingItem[]): { readonly min: Vec2; reado
   for (const item of items) {
     const b = markupBounds(item);
     if (!b) continue;
+    // Include labels only for image crops. Keep the physical hit bounds unchanged.
+    const label = paper && markupLabel(item, paper);
+    if (label) {
+      minX = Math.min(minX, label.at.x);
+      minY = Math.min(minY, label.at.y);
+      maxX = Math.max(maxX, label.at.x + label.width);
+      maxY = Math.max(maxY, label.at.y + label.height);
+    }
     if (b.min.x < minX) minX = b.min.x;
     if (b.min.y < minY) minY = b.min.y;
     if (b.max.x > maxX) maxX = b.max.x;
@@ -526,11 +535,11 @@ export const markups = {
       if (!regionMm && opts.focusMarkupIds && opts.focusMarkupIds.length > 0) {
         const wanted = new Set(opts.focusMarkupIds);
         const matched = (documentIndex(model).markupsBySheet.get(sheet.id) ?? []).filter((item) => wanted.has(item.id));
-        const b = unionBounds(matched);
+        const b = unionBounds(matched, paper);
         if (b) regionMm = paddedRegion(b, paper, opts.padMm ?? 45);
       } else if (!regionMm && opts.focusStatus) {
         const matched = sheetMarkupsOf(model, sheet.id, opts.focusStatus);
-        const b = unionBounds(matched);
+        const b = unionBounds(matched, paper);
         if (b) regionMm = paddedRegion(b, paper, opts.padMm ?? 45);
       }
       const label =

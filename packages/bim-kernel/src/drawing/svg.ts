@@ -175,6 +175,13 @@ export function sceneToSvg(scene: SheetScene, opts: { readonly hideNoteIds?: Rea
   }
   // Review markup strokes paint last so opaque text-block masks never hide human redlines.
   for (const s of overlayStrokes) emitStroke(s);
+  for (const { markupLabel: label } of overlayStrokes) {
+    if (!label) continue;
+    const { at, width, height, lines, pad, step, fontSize } = label;
+    parts.push(`<g pointer-events="none" font-family="Courier,monospace" font-size="${fontSize}" fill="#841818" stroke="none"><rect x="${at.x}" y="${at.y}" width="${width}" height="${height}" fill="white"/>`);
+    lines.forEach((line, i) => parts.push(`<text x="${at.x + pad}" y="${at.y + pad + fontSize + i * step}">${esc(line)}</text>`));
+    parts.push("</g>");
+  }
   parts.push("</svg>");
   return parts.join("");
 }
