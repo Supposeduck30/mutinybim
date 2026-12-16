@@ -28,7 +28,7 @@ export const demandProfileItemSchema = z
     /** The profile, whole or derived. A whole profile is checked when the library loads. */
     profile: z.record(z.string(), z.unknown()),
     /** Values for the facts the profile declares, each in its declared unit. */
-    facts: z.record(text(60), z.number().finite()).optional(),
+    facts: z.record(text(60), z.number().finite().nonnegative("a demand fact can't be negative")).optional(),
     source: text(200).optional(),
     tags: z.array(text(60)).max(20).optional(),
   })

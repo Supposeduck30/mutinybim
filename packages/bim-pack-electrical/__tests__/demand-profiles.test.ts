@@ -483,6 +483,15 @@ describe("a demand profile saved in the project", () => {
     expect(form.totals.find((t) => t.label === "TOTAL CONNECTED LOAD")).toEqual(schedule(b, "nec-2023").totals.find((t) => t.label === "TOTAL CONNECTED LOAD"));
   });
 
+  it("refuses a negative demand fact at save, from the command and from a library copy (#1098 review)", () => {
+    const entry = { ...derived(), profile: { ...derived().profile, base: "nec-2023-dwelling-optional", overrides: [] }, facts: { floor_area: -10 } };
+    const parsed = commandSchema.safeParse({ type: "save_catalog_entry", entry });
+    expect(parsed.success).toBe(false);
+    expect(JSON.stringify(parsed.error?.issues)).toContain("a demand fact can't be negative");
+    expect(commandSchema.safeParse({ type: "save_catalog_entry", entry: { ...entry, facts: { floor_area: 0 } } }).success).toBe(true);
+    expect(demandProfileEntryFromLibrary({ id: "firm:x", revision: 1, key: "project.h1", name: "Firm copy", trade: "electrical", edition: "2023", profile: entry.profile, facts: { floor_area: -10 } })).toMatch(/can't be saved: a demand fact can't be negative/);
+  });
+
   it("keeps the refusal visible when a project profile shares the fallback id", () => {
     const b = referenceDistribution();
     const name = "connected-only";

@@ -61,6 +61,9 @@ describe("demand_profile firm-library items", () => {
     expect(issues({ overrides: [{ line: "receptacle", rule: { kind: "full" }, reason: "x".repeat(501) }] })).toMatch(/gives no reason \(at most 500/);
     expect(demandProfileItemIssues(demandProfileItemSchema.parse({ ...derived, profile: { ...derived.profile, overrides: undefined } }))[0]).toMatch(/lists its overrides/);
     expect(demandProfileItemSchema.safeParse({ ...derived, trade: undefined }).success).toBe(false);
+    // A negative fact is refused when the item is read, not later on every schedule that names it (#1098 review).
+    expect(demandProfileItemSchema.safeParse({ ...derived, facts: { floor_area: -1 } }).success).toBe(false);
+    expect(demandProfileItemSchema.safeParse({ ...derived, facts: { floor_area: 0 } }).success).toBe(true);
   });
 
   it("checks a whole profile when the library loads, whatever its trade", () => {

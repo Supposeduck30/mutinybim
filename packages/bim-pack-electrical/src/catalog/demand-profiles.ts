@@ -47,7 +47,7 @@ export const demandProfileEntrySchema = z
     /** The profile: whole (schema 2), or derived (`base`, `overrides` with a reason each). */
     profile: storedProfile,
     /** Values for the facts the profile declares, each in its declared unit (`{ floor_area: 250 }`). */
-    facts: z.record(key(60), z.number().finite()).optional(),
+    facts: z.record(key(60), z.number().finite().nonnegative("a demand fact can't be negative")).optional(),
     /** The firm library item this copy came from, and at which revision. Absent: written for this project. */
     library: z.object({ id: key(200), revision: z.number().int().positive(), contentHash: key(100).optional() }).optional(),
   })
