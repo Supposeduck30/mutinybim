@@ -107,6 +107,15 @@ describe("a mapped item with a different scale on each axis", () => {
     expect(uneven?.geometry.unread).toBe("a circle scaled unevenly (an ellipse)");
     expect(uneven?.geometry.extrusions[0]?.circle).toBeUndefined();
   });
+  it("a square section turned in its own plane, under an uneven map, is a rhombus: it isn't read as a rectangle", () => {
+    const turned = (t: IfcText) => t.rect(300, 300, [0, 0], [Math.SQRT1_2, Math.SQRT1_2]);
+    const [rhombus] = mapped("1.,$,2.,1.", true, turned, true).products;
+    expect(rhombus?.geometry.extrusions[0]?.rectangle).toBeUndefined();
+    expect(ofKind(mapped("1.,$,2.,1.", true, turned).records, "column")).toHaveLength(0);
+    // Unturned, the same map still gives a 300 x 600 rectangle, read from its corners.
+    const [c] = ofKind(mapped("1.,$,2.,1.").records, "column");
+    expect(c).toMatchObject({ size: { x: 300, y: 600 }, height: 1500 });
+  });
 });
 
 describe("a local placement under a grid placement", () => {
@@ -167,7 +176,7 @@ describe("a wall with an opening nothing fills, a recess or a projection", () =>
     t.add("IFCRELVOIDSELEMENT", `${t.guid()},$,$,$,#${wall},#${o}`);
     const plan = importIfc(t.text(), opts);
     expect(ofKind(plan.records, "wall")).toHaveLength(1);
-    expect(plan.report.notes).toContain("W: came in without the file's 1 opening with nothing in it (under 2% of its volume)");
+    expect(plan.report.notes).toContain("W: came in without the file's 1 opening with nothing in it (under 2% of its volume, none larger than 0.1 m²)");
   });
 
   it("an opening whose body can't be measured keeps the wall linked, however small", () => {
@@ -303,5 +312,38 @@ describe("trying to break it", () => {
     const plan = importIfc(t.text(), opts);
     expect(ofKind(plan.records, "column")).toHaveLength(0);
     expect(Object.keys(linked(plan)).join()).toMatch(/placed relative to a grid or alignment/);
+  });
+
+  it("a wall that stays linked for another reason gets no note about leaving out a small opening", () => {
+    const t = IfcText.start();
+    t.storey("Level 1", 0);
+    const wall = t.product("Level 1", "IFCWALL", "L", [0, 0, 0], t.body([t.extrude(t.polygon([[0, 0], [5000, 0], [5000, 200], [200, 200], [200, 3000], [0, 3000]]), 3000)]), ".STANDARD.");
+    const o = t.add("IFCOPENINGELEMENT", `${t.guid()},$,'Duct hole',$,$,#${t.place(t.storeyPlacements.get("Level 1") ?? null, t.axis3([2000, 0, 2400]))},#${t.body([t.extrude(t.rect(150, 200), 150)])},$,.OPENING.`);
+    t.add("IFCRELVOIDSELEMENT", `${t.guid()},$,$,$,#${wall},#${o}`);
+    const plan = importIfc(t.text(), opts);
+    expect(ofKind(plan.records, "wall")).toHaveLength(0);
+    expect(plan.report.notes.filter((n) => n.includes("came in without"))).toEqual([]);
+  });
+
+  it("an empty opening placed under a grid keeps its wall linked: where it cuts can't be told", () => {
+    const t = IfcText.start();
+    t.storey("Level 1", 0);
+    const wall = t.wall("Level 1", "W", [0, 0], 5000, 200, 3000);
+    // Read as if the grid were at the origin, its body would land 3 m off the wall and seem to cut nothing.
+    const grid = t.add("IFCGRIDPLACEMENT", "$,$");
+    const o = t.add("IFCOPENINGELEMENT", `${t.guid()},$,'Opening',$,$,#${t.place(grid, t.axis3([-3000, 0, 0]))},#${t.body([t.extrude(t.rect(1500, 400), 2400)])},$,.OPENING.`);
+    t.add("IFCRELVOIDSELEMENT", `${t.guid()},$,$,$,#${wall},#${o}`);
+    expect(ofKind(importIfc(t.text(), opts).records, "wall")).toHaveLength(0);
+  });
+
+  it("a 1 m x 1 m hatch in a 20 m wall keeps it linked, though it is under 2% of the wall's volume", () => {
+    const t = IfcText.start();
+    t.storey("Level 1", 0);
+    const wall = t.wall("Level 1", "W", [0, 0], 20000, 300, 4000);
+    const o = t.add("IFCOPENINGELEMENT", `${t.guid()},$,'Hatch',$,$,#${t.place(t.storeyPlacements.get("Level 1") ?? null, t.axis3([10000, 0, 1500]))},#${t.body([t.extrude(t.rect(1000, 400), 1000)])},$,.OPENING.`);
+    t.add("IFCRELVOIDSELEMENT", `${t.guid()},$,$,$,#${wall},#${o}`);
+    const plan = importIfc(t.text(), opts);
+    expect(ofKind(plan.records, "wall")).toHaveLength(0);
+    expect(Object.keys(linked(plan)).join()).toMatch(/1 opening with nothing in it/);
   });
 });

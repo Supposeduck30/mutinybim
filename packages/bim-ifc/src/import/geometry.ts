@@ -559,14 +559,15 @@ export class GeometryReader {
         if (profile.holes) out.holed = true;
         const base = profile.points.map((p) => apply(local, { x: p.x, y: p.y, z: 0 }));
         const along = rotate(local, mul(dir, length));
-        // A mapped item can scale the section: by one factor (a circle stays a circle), or by different ones (a
-        // rectangle stays a rectangle only while its sides stay square to each other; a circle becomes an ellipse).
+        // A mapped item can scale the section: by one factor (a circle stays a circle, a rectangle a rectangle), or
+        // by different ones (a circle becomes an ellipse; a rectangle turned in its own plane becomes a rhombus, so its
+        // corners, not the flag, say whether it is still a rectangle).
         const sx = Math.hypot(local.x.x, local.x.y, local.x.z), sy = Math.hypot(local.y.x, local.y.y, local.y.z);
         const square = Math.abs(dot(local.x, local.y)) <= 1e-9 * sx * sy;
         const even = square && Math.abs(sx - sy) <= 1e-9 * Math.max(sx, sy);
         if (profile.circle && !even) out.unread ??= "a circle scaled unevenly (an ellipse)";
         const circle = profile.circle && even ? { centre: apply(local, { x: profile.circle.cx, y: profile.circle.cy, z: 0 }), radius: profile.circle.r * sx } : null;
-        const rectangle = profile.rectangle && square ? { x: profile.rectangle.x * sx, y: profile.rectangle.y * sy } : null;
+        const rectangle = profile.rectangle && even ? { x: profile.rectangle.x * sx, y: profile.rectangle.y * sx } : null;
         const extrusion: ImportExtrusion = {
           base,
           along,

@@ -536,7 +536,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
   // Each with its body's corners and volume: a few small ones can still leave the host within 2% of the file's.
   const featuresIn = new Map<number, ImportFeature[]>();
   const addFeature = (host: number, kind: ImportFeature["kind"], feature: ReadEntity | undefined) => {
-    const frame = feature ? world(feature.args[5]) : null;
+    // Placed on a grid or alignment, or under one, where it cuts can't be told: no points, so its host stays linked.
+    const frame = feature && geo.placementUnread(feature.args[5]) === null ? world(feature.args[5]) : null;
     const points = feature && frame ? geo.readShape(feature.args[6], frame).points : [];
     const volume = feature && frame ? geo.solidVolume(feature.args[6], frame) : null;
     featuresIn.set(host, [...(featuresIn.get(host) ?? []), { kind, points, ...(volume !== null ? { volume } : {}) }]);
