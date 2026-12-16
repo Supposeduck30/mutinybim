@@ -9,6 +9,8 @@
 import { ipcTables } from "@permitzip/bim-calc";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { PackSet, contribute, definePack } from "@permitzip/bim-kernel/packs";
+import { LINT_RULE_POINT } from "@permitzip/bim-lint";
 import { DEFAULT_PLUMBING_CODE_RULES, VENT_LAYOUT_RULES, resolvePlumbingCodeRulesFromEntry } from "@permitzip/bim-pack-plumbing";
 import { checks, defineScript, plumbing, runScript, searchReference, sliceModel, type ScriptDefinition, type ScriptOutput } from "@permitzip/bim-script";
 import { serverProtocol } from "@permitzip/bim-sync";
@@ -77,6 +79,24 @@ describe("checks.rules: the rule ids a script can name", () => {
       expect(r.version).toBe(1);
       expect(r.rulesets).toEqual(["default", "issue"]);
     }
+  });
+
+  it("lists a model add-on's rule only in the script that has it installed", async () => {
+    const id = "scopetest.review";
+    const pack = definePack({ id: "scopetest", name: "Scope test", version: "1.0.0", kernel: "^1.14.0" }, [
+      contribute(LINT_RULE_POINT, [{ id, title: "Review a part", version: 1, pack: "scopetest", severity: "info", scope: "element", kinds: ["part"], run: () => undefined }]),
+    ]);
+    const script = defineScript({
+      kind: "check", parameters: {}, reads: { levels: true },
+      run(ctx) {
+        const ids = checks.rules(ctx).map((r) => r.id);
+        ctx.report("visible", { plumbing: ids.includes("trap-arm-length"), extra: ids.includes(id) });
+      },
+    });
+    const model: ModelState = { modelId: "issue-1128-packs", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    const input = { slice: sliceModel(model, script.manifest.reads, [], serverProtocol().features), values: {}, scriptHash: "sha256:issue-1128" };
+    expect(report(await runScript(script, { ...input, packs: PackSet.create([pack]) }), "visible")).toEqual({ plumbing: true, extra: true });
+    expect(report(await runScript(script, { ...input, packs: PackSet.create([]) }), "visible")).toEqual({ plumbing: true, extra: false });
   });
 
   it("the reference finds it, and the venting example, from the words a person would use", () => {

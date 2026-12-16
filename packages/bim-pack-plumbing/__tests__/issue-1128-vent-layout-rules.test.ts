@@ -12,7 +12,7 @@
  *  - 918.4: an air admittance valve at least 4 in. above the fixture drain it vents.
  *  - Table 906.1, 3 in. stack, 21 DFU row: 1-1/2 in. vent to 32 ft, 2 in. to 110 ft.
  */
-import { type Command, type ModelState } from "@permitzip/bim-kernel";
+import { commandSchema, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine, type Finding } from "@permitzip/bim-lint";
 import { analyzeVentLayout, checkVentLayout, plumbingRules, ventLayoutRules, VENT_LAYOUT_RULES, type VentLayoutFinding, type VentLayoutRule } from "../src";
 import { FT, IN, PVC, SAN, VENT, VentBuilding, aavType, fixtureType } from "./issue-1128-fixtures";
@@ -55,7 +55,8 @@ function lint(model: ModelState): Finding[] {
 }
 
 function configure(b: VentBuilding, venting: Record<string, unknown>): void {
-  b.ok({ type: "save_catalog_entry", entry: { type: "plumbing_settings", name: "Project", sizingMode: "check", codeRules: { venting } } } as Command);
+  // Validate at the same command boundary as the host and Script API.
+  b.ok(commandSchema.parse({ type: "save_catalog_entry", entry: { type: "plumbing_settings", name: "Project", sizingMode: "check", codeRules: { venting } } }) as Command);
 }
 
 describe("the rules as lint sees them", () => {
@@ -137,6 +138,27 @@ describe("trap-arm-length (IPC Table 909.1)", () => {
     const all = checkVentLayout(b.head);
     expect(of(all, "trap-arm-length")).toEqual([]);
     expect(of(all, "trap-arm-fall")).toEqual([]);
+  });
+
+  it.each([
+    {},
+    { "1-1/2": 6 },
+    { "0": 5 },
+    { "-1": 5 },
+    { "1.5": 6, "1.50": 8 },
+    { "1.25": 5, "two": 8 },
+  ])("refuses an unusable replacement trap table %j without losing a finding", (table) => {
+    const b = scene(6.4);
+    const before = b.head;
+    expect(() => configure(b, { trapToVentMaxFtByTrapIn: table })).toThrow(/trap size/i);
+    expect(b.head).toBe(before);
+    expect(codes(b.head, "trap-arm-length")).toEqual(["trap_arm_too_long"]);
+  });
+
+  it("accepts a single decimal trap size and uses its specified length", () => {
+    const b = scene(6.4);
+    configure(b, { trapToVentMaxFtByTrapIn: { "1.50": 7 } });
+    expect(codes(b.head, "trap-arm-length")).toEqual([]);
   });
 
   it("the project's own table decides: 7 ft for a 1-1/2 in. trap passes the 6.4 ft tub", () => {
@@ -402,10 +424,51 @@ describe("air-admittance-valve-check (IPC 918.3.1 / 918.4 / 918.7)", () => {
     expect(codes(relaxed.head, "air-admittance-valve-check")).toEqual([]);
   });
 
+  it.each([
+    { roofBaseFt: 10, shiftFt: 0, blocked: true },
+    { roofBaseFt: 8.5, shiftFt: 0, blocked: true },
+    { roofBaseFt: 8, shiftFt: 0, blocked: false },
+    { roofBaseFt: 10, shiftFt: 5, blocked: false },
+  ])("checks the 9 ft vent end against the local roof top (base $roofBaseFt ft, offset $shiftFt ft)", ({ roofBaseFt, shiftFt, blocked }) => {
+    const b = scene(HIGH);
+    const x = (5 + shiftFt) * FT;
+    const y = -6 * FT;
+    b.ok({
+      type: "create_element", elementId: "roof", kind: "architecture.roof", levelId: "lvl-1",
+      placement: { kind: "area", outline: [
+        { x: x - FT, y: y - FT }, { x: x + FT, y: y - FT }, { x: x + FT, y: y + FT }, { x: x - FT, y: y + FT },
+      ] },
+      size: { thicknessMm: 200 }, values: { "architecture.base_offset_mm": roofBaseFt * FT },
+    });
+    const rule = "air-admittance-valve-check";
+    expect(codes(b.head, rule)).toEqual(blocked ? ["aav_no_open_air_vent"] : []);
+    expect(lint(b.head).filter((f) => f.rule === rule)).toHaveLength(blocked ? 1 : 0);
+  });
+
   it("a valve on the floor above its fixture is reported (918.3.1)", () => {
     const found = of(checkVentLayout(scene({ ...HIGH, valveLevel: "lvl-2" }).head), "air-admittance-valve-check");
     expect(found.map((f) => f.code)).toEqual(["aav_other_floor"]);
     expect(found[0]?.message).toContain("IPC 918.3.1");
+  });
+
+  it("keeps independent findings and acceptances for two violations on the same valve and fixture", () => {
+    const b = scene({ ...HIGH, valveLevel: "lvl-2" });
+    // This fixture puts the inlet 102 inches above the drain. The synthetic project requires more.
+    configure(b, { aavMinAboveDrainIn: 110 });
+    const rule = "air-admittance-valve-check";
+    expect(codes(b.head, rule).sort()).toEqual(["aav_other_floor", "aav_too_low"]);
+
+    const engine = new LintEngine(ventLayoutRules);
+    engine.build(b.head);
+    const options = { config: DEFAULT_LINT_CONFIG, onlyRules: [rule] };
+    const hits = engine.check(options);
+    expect(hits).toHaveLength(2);
+    expect(hits.map((f) => f.subject).sort()).toEqual(["aav_other_floor", "aav_too_low"]);
+    for (const hit of hits) {
+      expect(hit.elementIds).toEqual(["aav-1", "bs-1"]);
+      const remaining = engine.check({ ...options, accepted: new Set([hit.id]) });
+      expect(remaining).toEqual(hits.filter((other) => other.subject !== hit.subject));
+    }
   });
 
   it("a 1-1/4 in. vent to the valve off a 3 in. drain is under half the drain: reported; 1-1/2 in. is not (918.4 / 906.2)", () => {
@@ -413,6 +476,55 @@ describe("air-admittance-valve-check (IPC 918.3.1 / 918.4 / 918.7)", () => {
     expect(found.map((f) => f.code)).toEqual(["aav_vent_undersized"]);
     expect(found[0]?.message).toMatch(/1-1\/2 in\. is the least/);
     expect(codes(scene({ ...HIGH, wasteIn: 3, ventIn: 1.5 }).head, "air-admittance-valve-check")).toEqual([]);
+  });
+});
+
+describe("air admittance valves on a bath group, a standpipe and a kitchen sink, with the soil stack open to the air (IPC 918.3 / 918.7)", () => {
+  /** A fixture 2 ft from the trunk at `x` whose own vent ends in an air admittance valve about 16 in. above its base, on its own floor. */
+  const valveVented = (b: VentBuilding, id: string, typeId: string, type: ReturnType<typeof fixtureType>, x: number, drainIn = 1.5) => {
+    b.place(id, typeId, type, { x, y: -2 * FT }, 2.5 * FT);
+    b.ok({ type: "route_run", idPrefix: `${id}-d`, levelId: "lvl-1", domain: "pipe", size: PVC(drainIn), elevationMm: trunkZ(x) + 0.5 * IN, slopeInPerFt: 0.25, system: SAN, from: { kind: "part", partId: id, connectorId: "waste" }, points: [{ x, y: -2 * FT }, { x, y: 0 }], to: { kind: "run_branch", segmentId: "trunk-s1" } });
+    const runAt = 2.5 * FT + 200;
+    b.place(`${id}-aav`, "pt-aav", aavType(), { x, y: -3 * FT }, runAt + 200);
+    b.ok({ type: "route_run", idPrefix: `${id}-v`, levelId: "lvl-1", domain: "pipe", size: PVC(1.5), elevationMm: runAt, system: VENT, from: { kind: "part", partId: id, connectorId: "v" }, points: [{ x, y: -2 * FT, elevationMm: runAt }, { x, y: -3 * FT, elevationMm: runAt }], to: { kind: "part", partId: `${id}-aav`, connectorId: "vent_in" } });
+  };
+  const STANDPIPE = fixtureType("Laundry Standpipe", { dfu: 2, wasteIn: 2, vent: true, ventZMm: 0, rimMm: 450 });
+
+  /**
+   * Water closet, lavatory, tub in a row on a 3 in. branch: the lavatory's individual vent ends in a valve and
+   * its drain is the horizontal wet vent for the other two. A standpipe and a kitchen sink further down have
+   * their own valves. With `stack`, a 3 in. soil stack joins the branch and goes on up through the roof.
+   */
+  const scene = (stack: boolean) => {
+    const b = new VentBuilding();
+    trunk(b);
+    onTrunk(b, "wc-1", "pt-wc", WC, 5 * FT, 3, { sizeIn: 3 });
+    valveVented(b, "lav-1", "pt-lav", LAV, 6.5 * FT);
+    onTrunk(b, "tub-1", "pt-tub", TUB, 8 * FT, 3);
+    valveVented(b, "sp-1", "pt-standpipe", STANDPIPE, 12 * FT, 2);
+    valveVented(b, "ks-1", "pt-sink", SINK, 15 * FT);
+    if (stack) {
+      const at = 20 * FT;
+      b.ok({ type: "route_run", idPrefix: "stk", levelId: "lvl-1", domain: "pipe", size: PVC(3), elevationMm: 9 * FT, flow: "with_points", system: SAN, points: [{ x: at, y: 4 * FT, elevationMm: 9 * FT }, { x: at, y: 4 * FT, elevationMm: trunkZ(at) }, { x: at, y: 0, elevationMm: trunkZ(at) }], to: { kind: "run_branch", segmentId: "trunk-s1" } });
+      const riser = b.head.elements["stk-s1"];
+      const top = riser?.kind === "run_segment" ? Math.max(riser.start.z, riser.end.z) : 9 * FT;
+      b.ok({ type: "route_run", idPrefix: "sv", levelId: "lvl-1", domain: "pipe", size: PVC(3), elevationMm: top, system: VENT, points: [{ x: at, y: 4 * FT, elevationMm: top }, { x: at, y: 4 * FT, elevationMm: 12 * FT }] });
+    }
+    return b;
+  };
+
+  it("the valve ends the lavatory's individual vent, the lavatory wet-vents the water closet and tub, and the stack to the open air satisfies 918.7: nothing is reported", () => {
+    const analysis = analyzeVentLayout(scene(true).head);
+    expect(analysis.findings.map((f) => `${f.rule}/${f.code}`)).toEqual([]);
+    const by = Object.fromEntries(analysis.fixtures.map((f) => [f.fixtureId, f.ventedBy]));
+    expect(by).toMatchObject({ "lav-1": "own", "wc-1": "wet", "tub-1": "wet", "sp-1": "own", "ks-1": "own" });
+  });
+
+  it("without the stack, the same valves are reported once: no vent reaches the open air (918.7); the wet vent itself is still accepted", () => {
+    const found = checkVentLayout(scene(false).head);
+    expect(found.map((f) => `${f.rule}/${f.code}`)).toEqual(["air-admittance-valve-check/aav_no_open_air_vent"]);
+    expect([...(found[0]?.elementIds ?? [])].sort()).toEqual(["ks-1-aav", "lav-1-aav", "sp-1-aav"]);
+    expect(found[0]?.message).toContain("IPC 918.7");
   });
 });
 

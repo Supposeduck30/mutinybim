@@ -871,6 +871,8 @@ function ventLayoutRule(spec: { readonly id: VentLayoutRule; readonly title: str
         const anchor = els[f.anchorId] ?? el;
         ctx.emit({
           rule: spec.id,
+          // A single valve and fixture can violate several clauses. Accept each diagnosis separately.
+          subject: f.code,
           severity: f.severity,
           elementIds: [...f.elementIds],
           at: { level: ctx.levelNameOf(anchor), x_ft: feet(f.at.x), y_ft: feet(f.at.y), z_ft: feet(f.at.z) },
