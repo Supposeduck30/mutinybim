@@ -12,7 +12,7 @@
  * section name is refused with the list of what the catalogue has.
  *
  * The report gives the concrete volume of each kind of member in cubic yards
- * (true section area x length), its weight in tons, and a price from a
+ * (true section area x length), its weight in tons where known, and a price from a
  * private, synthetic estimator's book: the model holds quantities only.
  *
  * The catalogue's outlines are typical PCI Design Handbook proportions,
@@ -99,7 +99,10 @@ export default defineScript({
     const quantities = ["struct.beam_precast", "struct.column_precast", "struct.footing_pad"].map((classId) => ({
       classId,
       cubicYards: Math.round((sum(classId, "qto.volume") / M3_PER_YD3) * 10) / 10,
-      tons: Math.round((sum(classId, "qto.mass") / 907.18474) * 10) / 10,
+      // A footing without a supplied unit mass has no weight estimate.
+      tons: lines.some((t) => t.classId === classId && t.measure.key === "qto.mass")
+        ? Math.round((sum(classId, "qto.mass") / 907.18474) * 10) / 10
+        : null,
     }));
 
     // Priced in this script's process with the estimator's private book; no money is saved to the model.
