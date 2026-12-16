@@ -109,6 +109,12 @@ export interface ClashCheckSpec {
   readonly maxFindings?: number;
   /** Rules to leave out. */
   readonly skipRules?: readonly string[];
+  /**
+   * Run these rules and no others (their ids, as `checks.rules` lists them). The check then costs
+   * what those rules cost, so a code check on a large model fits inside a script run. With no
+   * `ruleset` given, every rule set is searched ("issue"). A misspelt id is refused.
+   */
+  readonly onlyRules?: readonly string[];
 }
 
 export interface ClashReportSpec extends ClashCheckSpec {
@@ -130,6 +136,30 @@ export interface RawClashReportOptions {
   readonly structureClearanceIn?: number;
   readonly maxFindings?: number;
   readonly skipRules?: readonly string[];
+  readonly onlyRules?: readonly string[];
+}
+
+/** One check rule as `checks.rules` lists it. */
+export interface CheckRuleInfo {
+  /** What `onlyRules` and `skipRules` take, and what a finding's `rule` says. */
+  readonly id: string;
+  /** Plain words: what it flags, with its code clause when it has one. */
+  readonly title: string;
+  readonly severity: Severity;
+  readonly version: number;
+  /** The rule's group ("coordination", "systems", "documents", an add-on's own name, ...). */
+  readonly pack: string;
+  /** What it runs on: each element, each pipe or duct system, each document, or an edit. */
+  readonly scope: "element" | "system" | "document" | "edit";
+  /** The rule sets that run it. */
+  readonly rulesets: readonly Ruleset[];
+}
+
+export interface CheckRulesSpec {
+  /** Only rules whose id or title contains every word given ("vent", "trap arm", "IPC 912"). */
+  readonly search?: string;
+  /** Only rules this rule set runs. */
+  readonly ruleset?: Ruleset;
 }
 
 export interface CompactClashFinding {
@@ -161,6 +191,61 @@ const IN_PER_MM = 1 / 25.4;
 function inches(m: Measure, what: string): number {
   if (m.kind !== "length") throw new Error(`${what} is a length; the value given is a ${m.kind}.`);
   return measureIn(m, "mm") * IN_PER_MM;
+}
+
+const ALL_RULESETS: readonly Ruleset[] = ["default", "coordination", "documents", "issue"];
+
+/** The rule sets that run each rule. */
+function rulesetsByRule(): ReadonlyMap<string, readonly Ruleset[]> {
+  const out = new Map<string, Ruleset[]>();
+  for (const ruleset of ALL_RULESETS) {
+    for (const rule of rulesFor(activeLintRules(), readLintConfig({ ruleset }))) {
+      const list = out.get(rule.id);
+      if (list) list.push(ruleset);
+      else out.set(rule.id, [ruleset]);
+    }
+  }
+  return out;
+}
+
+/** The check rules, with what each flags. */
+export function listCheckRules(spec: CheckRulesSpec = {}): readonly CheckRuleInfo[] {
+  const words = (spec.search ?? "").toLowerCase().split(/\s+/).filter((w) => w.length > 0);
+  const sets = rulesetsByRule();
+  const out: CheckRuleInfo[] = [];
+  for (const rule of activeLintRules()) {
+    const rulesets = sets.get(rule.id) ?? [];
+    if (spec.ruleset && !rulesets.includes(spec.ruleset)) continue;
+    const text = `${rule.id} ${rule.title}`.toLowerCase();
+    if (!words.every((w) => text.includes(w))) continue;
+    out.push({ id: rule.id, title: rule.title, severity: rule.severity, version: rule.version, pack: rule.pack, scope: rule.scope, rulesets });
+  }
+  return out;
+}
+
+/** `onlyRules` as the check takes it: every name a rule this rule set runs, or a refusal that says which name is wrong and what is close. */
+function namedRules(only: readonly string[] | undefined, ruleset: Ruleset, disabled: readonly string[]): readonly string[] | null {
+  if (only === undefined) return null;
+  if (only.length === 0) throw new ScriptBuildError("onlyRules is empty: name at least one rule (checks.rules(ctx) lists them), or leave onlyRules out to run the whole rule set.");
+  const all = activeLintRules();
+  const known = new Set(all.map((r) => r.id));
+  const unknown = only.filter((id) => !known.has(id));
+  if (unknown.length > 0) {
+    const first = unknown[0] as string;
+    const stem = first.toLowerCase().split(/[-_.\s]+/).filter((w) => w.length > 2);
+    const near = all.filter((r) => stem.some((w) => r.id.toLowerCase().includes(w))).map((r) => r.id).slice(0, 6);
+    throw new ScriptBuildError(`No check rule is named "${first}".${near.length > 0 ? ` Close: ${near.join(", ")}.` : ""} checks.rules(ctx, { search }) lists the rule ids.`);
+  }
+  const running = new Set(rulesFor(all, readLintConfig({ ruleset, disabled_rules: [...disabled] })).map((r) => r.id));
+  const off = only.filter((id) => !running.has(id));
+  if (off.length > 0) {
+    throw new ScriptBuildError(
+      disabled.includes(off[0] as string)
+        ? `"${off[0]}" is in both onlyRules and skipRules.`
+        : `The "${ruleset}" rule set doesn't run "${off[0]}". Leave ruleset out (onlyRules then searches every rule set) or use ruleset: "issue".`,
+    );
+  }
+  return [...new Set(only)];
 }
 
 function allowedRules(types: readonly ClashType[] | undefined): ReadonlySet<string> | null {
@@ -206,8 +291,11 @@ export function evaluateClashes(
   const effectiveIncludeLinked = options.includeLinked !== false && resolvedLinked.length > 0;
   const linkedIndexes = effectiveIncludeLinked ? linkedIndexesFromSources(resolvedLinked) : [];
 
+  // Named rules are looked for in every rule set unless the script names one.
+  const ruleset: Ruleset = options.ruleset ?? (options.onlyRules ? "issue" : "coordination");
+  const only = namedRules(options.onlyRules, ruleset, options.skipRules ?? []);
   const config = readLintConfig({
-    ruleset: options.ruleset ?? "coordination",
+    ruleset,
     include_linked: effectiveIncludeLinked,
     ...(options.toleranceIn !== undefined ? { tolerance_in: options.toleranceIn } : {}),
     ...(options.softClearanceIn !== undefined ? { soft_clearance_in: options.softClearanceIn } : {}),
@@ -222,7 +310,12 @@ export function evaluateClashes(
     ? { holdsAll: (kind: string) => sliceHoldsAll(slice, kind) } : null;
   if (partial || touched) {
     for (const rule of rulesFor(activeLintRules(), config)) {
-      if (!rule.coordinationGroup || !rule.kinds || (rules && !rules.has(rule.id))) continue;
+      if ((rules && !rules.has(rule.id)) || (only && !only.includes(rule.id))) continue;
+      if (partial && only) {
+        const issue = rule.partialModelReadIssue?.(model, partial);
+        if (issue) throw new ScriptReadError(issue);
+      }
+      if (!rule.coordinationGroup || !rule.kinds) continue;
       let subjects = recordsOfKinds(model.elements, rule.kinds);
       if (touched && rule.dependencyIds) {
         // The engine rechecks all readers of a changed kind. Keep only the ones
@@ -255,6 +348,7 @@ export function evaluateClashes(
     config,
     ...(slice ? { readIssue: (el: BimElement) => arrivalReadIssue(slice, model, el) } : {}),
     ...(ids && ids.length > 0 ? { ids } : {}),
+    ...(only ? { onlyRules: only } : {}),
   });
 
   const minRank = options.minSeverity ? SEVERITY_RANK[options.minSeverity] : 2;
@@ -355,6 +449,7 @@ function toRawOptions(spec: ClashCheckSpec & { readonly detail?: ClashDetailLeve
     ...(spec.structureClearance ? { structureClearanceIn: inches(spec.structureClearance, "Structure clearance") } : {}),
     ...(spec.maxFindings !== undefined ? { maxFindings: spec.maxFindings } : {}),
     ...(spec.skipRules ? { skipRules: spec.skipRules } : {}),
+    ...(spec.onlyRules ? { onlyRules: spec.onlyRules } : {}),
   };
 }
 
@@ -563,7 +658,15 @@ export const checks = {
       return checkStairArrival(model.elements, stair, toleranceMm, arrivalReadIssue(sliceOf(ctx), model, el));
     });
   },
-  /** Every matching finding (worst first): rule, elements, location and fix hint. Supports filtering by `types`, `minSeverity`, `scope`, tolerances, and `maxFindings`. */
+  /**
+   * The check rules this model's add-ons provide: id, what each flags (with its code clause), severity,
+   * version and the rule sets that run it. Read the ids here, then run a named few with
+   * `checks.clashes(ctx, { onlyRules })`.
+   */
+  rules(ctx: ScriptContext, spec: CheckRulesSpec = {}): readonly CheckRuleInfo[] {
+    return onWorking(ctx, "checks.rules", () => listCheckRules(spec));
+  },
+  /** Every matching finding (worst first): rule, elements, location and fix hint. Supports filtering by `types`, `minSeverity`, `scope`, tolerances, `maxFindings`, and `onlyRules` (run the named rules and no others). */
   clashes(ctx: ScriptContext, spec: ClashCheckSpec = {}): readonly Finding[] {
     const raw = toRawOptions(spec);
     return onWorkingWithTouched(ctx, "checks.clashes", (model, touchedIds) => {
