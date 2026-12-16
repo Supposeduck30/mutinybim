@@ -1,58 +1,12 @@
-import { organizationOf, paramValue, phaseDemolishedOf, resolveConnectors, type BimElement, type PartInstance, type PartTypeElement, connectionTypeOf, partConnectionTypeName, type ServiceLink, type ElectricalLoadClass } from "@permitzip/bim-kernel";
+import { organizationOf, paramValue, phaseDemolishedOf, resolveConnectors, type BimElement, type PartInstance, type PartTypeElement, connectionTypeOf, partConnectionTypeName, type ServiceLink } from "@permitzip/bim-kernel";
 import { electricalFieldsOf } from "../catalog/connection-fields";
+import { loadClassContinuousByDefault, parseLoadClass, type LoadClassId } from "../catalog/load-classes";
 import { electricalConnectorOf } from "./systems";
 import type { ElectricalRules } from "./rules";
 
 type Elements = Readonly<Record<string, BimElement>>;
 
-/** What a served member contributes, as connected (no demand factor yet), by load class (load-classes.ts). */
-
-const LABELS: Readonly<Record<ElectricalLoadClass, string>> = {
-  lighting: "Lighting",
-  receptacle: "Receptacles",
-  kitchen: "Kitchen equipment",
-  motor: "Motors",
-  hvac: "HVAC equipment",
-  heating: "Heating",
-  cooling: "Cooling",
-  other: "Other",
-};
-
-export function loadClassLabel(c: ElectricalLoadClass): string {
-  return LABELS[c];
-}
-
-/** Words people write in a load class field, onto the classes the code packs know. */
-const ALIASES: Readonly<Record<string, ElectricalLoadClass>> = {
-  light: "lighting",
-  lights: "lighting",
-  lighting: "lighting",
-  receptacle: "receptacle",
-  receptacles: "receptacle",
-  outlet: "receptacle",
-  power: "receptacle",
-  kitchen: "kitchen",
-  "220.56": "kitchen",
-  "220.56_kitchen": "kitchen",
-  kitchen_equipment: "kitchen",
-  motor: "motor",
-  motors: "motor",
-  hvac: "hvac",
-  mechanical: "hvac",
-  heating: "heating",
-  heat: "heating",
-  cooling: "cooling",
-  other: "other",
-  continuous: "other",
-  water_heating: "other",
-  water_heater: "other",
-};
-
-/** A load class from what someone typed ("220.56 Kitchen", "HVAC"), or null when it names none. */
-export function parseLoadClass(text: string): ElectricalLoadClass | null {
-  const key = text.trim().toLowerCase().replace(/[\s-]+/g, "_");
-  return ALIASES[key] ?? null;
-}
+/** What a served member contributes, as connected (no demand factor yet), by load class (catalog/load-classes.ts). */
 
 /** One member connector's connected load. */
 export interface MemberLoad {
@@ -60,8 +14,9 @@ export interface MemberLoad {
   readonly connector: string;
   readonly name: string;
   readonly va: number;
-  readonly loadClass: ElectricalLoadClass;
-  /** Runs 3 hours or more: sized at 125%. From the connection type, connector or part when they say; else the rules' default for the class (lighting only without rules). */
+  /** A registered load class id (`loadClasses()`): one of the built-in eight, or one another add-on registers. */
+  readonly loadClass: LoadClassId;
+  /** Runs 3 hours or more: sized at 125%. From the connection type, connector or part when they say; else the rules' default for the class (lighting only without rules), or the class's own row. */
   readonly continuous: boolean;
   /** Where the class came from, for the explanation trail. */
   readonly classFrom: "circuit" | "connection_type" | "connector" | "part" | "category";
@@ -96,7 +51,7 @@ function num(type: PartTypeElement, part: PartInstance, ...names: string[]): num
   return null;
 }
 
-function classFromCategory(type: PartTypeElement, part: PartInstance): ElectricalLoadClass {
+function classFromCategory(type: PartTypeElement, part: PartInstance): LoadClassId {
   const d = type.definition;
   const words = `${d.familyName} ${d.typeName}`;
   switch (d.category) {
@@ -127,7 +82,9 @@ function continuousOf(type: PartTypeElement, part: PartInstance): boolean | null
  * horsepower through the code tables, else MCA (or FLA) x volts (x √3 for
  * three poles) for equipment that gives only its nameplate amps. Class: the
  * circuit's override, else the connection type, else the connector's, else
- * the part's `load_class`, else its category. Continuous likewise.
+ * the part's `load_class`, else its category; each names a registered class
+ * (`parseLoadClass`), and a word that names none is passed over. Continuous
+ * likewise.
  */
 export function electricalLoadOf(elements: Elements, link: Pick<ServiceLink, "electrical">, member: { readonly elementId: string; readonly connector: string }, name: string, rules: Pick<ElectricalRules, "motorLoad" | "continuousByDefault"> = {}): MemberLoad {
   const motorLoad = rules.motorLoad;
@@ -146,7 +103,7 @@ export function electricalLoadOf(elements: Elements, link: Pick<ServiceLink, "el
   const fromPart = typeof own === "string" ? parseLoadClass(own) : null;
   const loadClass = fromLink ?? ef?.loadClass ?? fromConnector ?? fromPart ?? classFromCategory(type, part);
   const classFrom = fromLink ? ("circuit" as const) : ct ? ("connection_type" as const) : fromConnector ? ("connector" as const) : fromPart ? ("part" as const) : ("category" as const);
-  const continuous = ct ? ct.continuous : (connector?.continuous ?? continuousOf(type, part) ?? (rules.continuousByDefault ? rules.continuousByDefault(loadClass) : loadClass === "lighting"));
+  const continuous = ct ? ct.continuous : (connector?.continuous ?? continuousOf(type, part) ?? (rules.continuousByDefault ? rules.continuousByDefault(loadClass) : loadClass === "lighting") || loadClassContinuousByDefault(loadClass));
   const cls = { loadClass, classFrom, continuous, ...(ct ? { connectionType: ct.designator } : {}) };
   // Equipment circuited by its nameplate (no drawn connector) reads its voltage and poles the way circuiting does.
   const equipment = !connector && connectors.length === 0 ? electricalConnectorOf(elements, part, member.connector) : null;

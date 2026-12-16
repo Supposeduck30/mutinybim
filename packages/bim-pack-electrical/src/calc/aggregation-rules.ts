@@ -1,4 +1,4 @@
-import { ELECTRICAL_LOAD_CLASSES, type ConductorSet } from "@permitzip/bim-kernel";
+import type { ConductorSet } from "@permitzip/bim-kernel";
 import { INVENTORY_LARGEST_COUNT } from "../connections/inventory";
 import { type AmpacityAnswer, type DemandInput, type DemandLine, type DemandResult, type ElectricalRules, type MinimumConductors, parseNodeDemandFacts } from "../connections/rules";
 import { NEC_EDITIONS, NEC_LIGHTING_OCCUPANCIES, DemandProfileError, ampsFromVa, assertDemandProfile, createDemandProfileRegistry, demandFormulaNeedsIndividualLoads, demandUnitOf, necDemandProfile, necDemandProfileId, continuousClassRule, evaluateDemandProfile, necDwellingOptionalProfile, necEdition, q, type DemandProfile, type DemandProfileRegistry, type DemandRule, type StoredDemandProfile, type NecEdition, type NecEditionYear, CONDUCTOR_SIZES, parseConductorSize, sizeLabel, type LightingOccupancy } from "@permitzip/bim-calc";
@@ -187,7 +187,8 @@ export function profileElectricalRules(edition: NecEdition | NecEditionYear, pro
   // largest loads of each class and the rest as their average. The evaluator
   // itself applies these rules exactly to individual loads.
   for (const line of profile.lines) {
-    if (!("rule" in line) || !ELECTRICAL_LOAD_CLASSES.some((cls) => line.classes.includes(cls))) continue;
+    // Every rule line: load classes are open, so any line's classes can come up from a panel's inventory.
+    if (!("rule" in line)) continue;
     if (line.minUnitValue !== undefined) {
       throw new DemandProfileError(`${line.key} has a per-unit minimum. Panel inventories average smaller loads. Use evaluateDemandProfile with individual loads.`);
     }

@@ -1,6 +1,7 @@
 import { linkConstruction } from "../catalog/feeder-types";
 import { linkServing, serviceLinkName, type ConductorSet, type ServiceLink, formatParam, paramValue, type BimElement, type ElementId, type ParamValue, type PartInstance, type PartTypeElement, formatFieldTemplateAt, type FieldOptions, type FieldPathInfo, type FieldResolverDef, type FieldScalar, type ResolvedField } from "@permitzip/bim-kernel";
-import { electricalLoadOf, loadClassLabel } from "../connections/loads";
+import { electricalLoadOf } from "../connections/loads";
+import { loadClassLabel } from "../catalog/load-classes";
 import { connectorLoadVa, memberName } from "../connections/panel";
 import {
   distributionOf,

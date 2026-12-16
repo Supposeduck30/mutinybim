@@ -1,6 +1,6 @@
 import { elementValues, type BimElement, type ModelState, type PartInstance, linksFedFrom, type ServiceLink, fieldText, resolveField, roomOf, roomText, type FieldOptions, type FormScheduleDef, formScheduleKindLabel, type FormColumn, type ScheduleSource, type FormNote, type FormScheduleDefinition, type EvaluatedForm, type FormAlign, type FormGrid, formScheduleSupport } from "@permitzip/bim-kernel";
 import type { LinkLoad, NodeLoads } from "../connections/engine";
-import { parseLoadClass } from "../connections/loads";
+import { parseLoadClass } from "../catalog/load-classes";
 import { isCircuitableLoad, memberName, panelSchedule } from "../connections/panel";
 import { distributionOf, hotConductors, PHASE_NAMES, type DistributionInfo } from "../connections/systems";
 import { feederTypeField } from "../fields/electrical-resolver";

@@ -1,4 +1,5 @@
-import type { ConductorSet, ElectricalLoadClass } from "@permitzip/bim-kernel";
+import type { ConductorSet } from "@permitzip/bim-kernel";
+import type { LoadClassId } from "../catalog/load-classes";
 import type { MotorLoad } from "./loads";
 import type { VoltageSystem } from "./systems";
 
@@ -13,7 +14,8 @@ import type { VoltageSystem } from "./systems";
 /** Identical loads below one node: `quantity` units of `va` each. */
 export interface DemandLoad {
   readonly label: string;
-  readonly loadClass: ElectricalLoadClass;
+  /** A registered load class id; rules count a class they have no row for at 100% and say so. */
+  readonly loadClass: LoadClassId;
   /** VA of one unit. */
   readonly va: number;
   readonly quantity: number;
@@ -100,7 +102,7 @@ export interface ElectricalRules {
   /** A motor's VA from its horsepower (the code's full-load current tables), for motors that state no load. Absent: such motors count nothing. */
   readonly motorLoad?: MotorLoad;
   /** Whether a load of this class is continuous (sized at 125%) when nothing on the load says; the NEC pack: lighting, and fixed electric space heating (424.4(B)). Absent: lighting only. */
-  readonly continuousByDefault?: (loadClass: ElectricalLoadClass) => boolean;
+  readonly continuousByDefault?: (loadClass: LoadClassId) => boolean;
   /** The smallest conductors (and equipment ground) a branch circuit or feeder behind a `deviceA` breaker may use; schedules print it where the engineer chose none. */
   conductorsFor?(deviceA: number, material: ConductorSet["material"]): MinimumConductors | null;
 }

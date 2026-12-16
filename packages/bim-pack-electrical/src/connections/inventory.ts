@@ -1,5 +1,6 @@
-import { type Monoid, ELECTRICAL_LOAD_CLASSES, type ElectricalLoadClass } from "@permitzip/bim-kernel";
-import { loadClassLabel, type MemberLoad } from "./loads";
+import type { Monoid } from "@permitzip/bim-kernel";
+import { compareLoadClasses, loadClassLabel, type LoadClassId } from "../catalog/load-classes";
+import type { MemberLoad } from "./loads";
 import type { DemandLoad } from "./rules";
 
 /**
@@ -21,7 +22,7 @@ export interface Largest {
 }
 
 export interface Bucket {
-  readonly loadClass: ElectricalLoadClass;
+  readonly loadClass: LoadClassId;
   readonly continuous: boolean;
   readonly count: number;
   readonly va: number;
@@ -123,10 +124,6 @@ export function acrossFeeder(inv: Inventory, phases: readonly number[]): Invento
   return { ...inv, perPhase };
 }
 
-function classOrder(c: ElectricalLoadClass): number {
-  return ELECTRICAL_LOAD_CLASSES.indexOf(c);
-}
-
 /**
  * The inventory as demand-rule input: the two largest of each bucket as
  * themselves, the rest as identical units of their average VA. The count,
@@ -135,7 +132,7 @@ function classOrder(c: ElectricalLoadClass): number {
  */
 export function demandLoads(inv: Inventory): DemandLoad[] {
   const out: DemandLoad[] = [];
-  const buckets = [...inv.buckets.values()].sort((a, b) => classOrder(a.loadClass) - classOrder(b.loadClass) || Number(b.continuous) - Number(a.continuous));
+  const buckets = [...inv.buckets.values()].sort((a, b) => compareLoadClasses(a.loadClass, b.loadClass) || Number(b.continuous) - Number(a.continuous));
   for (const b of buckets) {
     let restVa = b.va;
     for (const l of b.largest) {

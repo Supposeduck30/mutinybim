@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { ELECTRICAL_LOAD_CLASSES, connectionTypeObjectSchema, type CatalogEntryTypeRow } from "@permitzip/bim-kernel";
+import { connectionTypeObjectSchema, type CatalogEntryTypeRow } from "@permitzip/bim-kernel";
 import { CIRCUIT_TEMPLATE_ROW, circuitTemplateSchema, type CircuitTemplateEntry } from "./circuit-templates";
 import { DEFAULT_LOAD_CLASS, DEFAULT_LOAD_VA, DEFAULT_VOLTAGE, MAX_LOAD_VA, MAX_VOLTAGE } from "./connection-fields";
+import { loadClassSchema } from "./load-classes";
 import { FEEDER_TYPE_ROW, feederTypeSchema, type FeederTypeEntry } from "./feeder-types";
 import { DEMAND_PROFILE_ROW, demandProfileEntrySchema, type DemandProfileEntry } from "./demand-profiles";
 import { DRAFTING_STANDARD_ROW, draftingStandardSchema, type DraftingStandardEntry } from "./drafting-standard";
@@ -9,6 +10,7 @@ import { PHOTOMETRIC_PROFILE_CATALOG_ROW, photometricProfileEntrySchema, type Ph
 
 export * from "./circuit-templates";
 export * from "./connection-fields";
+export * from "./load-classes";
 export * from "./feeder-types";
 export * from "./drafting-standard";
 export * from "./demand-profiles";
@@ -37,7 +39,7 @@ export const CONNECTION_TYPE_POLES = [1, 2, 3] as const;
 const electricalConnectionTypeSchema = connectionTypeObjectSchema.extend({
   loadVa: z.number().min(0).max(MAX_LOAD_VA).default(DEFAULT_LOAD_VA),
   voltage: z.number().positive().max(MAX_VOLTAGE).default(DEFAULT_VOLTAGE),
-  loadClass: z.enum(ELECTRICAL_LOAD_CLASSES).default(DEFAULT_LOAD_CLASS),
+  loadClass: loadClassSchema().default(DEFAULT_LOAD_CLASS),
 });
 
 /** The records the Electrical types dialog and the electrical agent tool edit. */
