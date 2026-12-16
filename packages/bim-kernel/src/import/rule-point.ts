@@ -28,6 +28,8 @@ export interface ImportRuleContext {
   readonly fields: Readonly<Record<string, string | number | boolean>>;
   /** The class's `ifc.import.options`. */
   readonly options: Readonly<Record<string, string | number | boolean>>;
+  /** Ask about a schematic diameter in this proposal. No selection means keep the source linked. */
+  readonly reviewPipeSize?: (id: string, product: string, nominalMm: number, outsideMm: number, drawnMm: number) => boolean;
   /** The element id a product (and an optional suffix for a second record) becomes. Stable for a source. */
   idFor(sourceId: string, suffix?: string): ElementId;
   /** The level the product's storey maps to (the nearest level when it has none). */

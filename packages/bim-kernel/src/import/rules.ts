@@ -816,7 +816,7 @@ const runSegment: ImportRuleDef = {
     if (!sweep) return fail(p.geometry.unread ? `its shape is ${p.geometry.unread}` : "it isn't one straight piece with a constant section");
     if (typeof sweep === "string") return fail(sweep);
     const size: RunSize | string = sweep.section.shape === "round"
-      ? domain === "pipe" ? importedPipeSize(p, sweep.section.diameter) : { shape: "round", diameter: round(sweep.section.diameter) }
+      ? domain === "pipe" ? importedPipeSize(p, sweep.section.diameter, ctx.reviewPipeSize) : { shape: "round", diameter: round(sweep.section.diameter) }
       : { shape: "rect", width: round(sweep.section.width), height: round(sweep.section.height) };
     if (typeof size === "string") return fail(size);
     if (!sizeFitsDomain(size, domain)) return fail("its size needs the add-on that owns these runs' sizes (nominal size and material) to come in");

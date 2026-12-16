@@ -47,6 +47,8 @@ export interface PlanImportOptions {
   readonly sourceKey: string;
   /** Exact source-group GlobalIds whose stated system slope criteria were independently reviewed for this import. */
   readonly reviewedPipeSlopeGroups?: readonly string[];
+  /** Selected catalog groups from a previous review of this exact source. */
+  readonly reviewedPipeSizeGroups?: readonly string[];
   /** Part disciplines that the destination peers cannot store, with the reason to report. */
   readonly blockedPartDisciplines?: ReadonlyMap<string, string>;
   /** Override the classes (tests); default: the model's set's registry. */
@@ -307,6 +309,11 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     return byElevation[Math.max(0, lo - 1)] ?? null;
   };
 
+  const selectedSizes = new Set(opts.reviewedPipeSizeGroups);
+  const sizeGroups = new Map<string, {
+    id: string; product: string; nominalMm: number; outsideMm: number; minDrawnMm: number; maxDrawnMm: number;
+    count: number; planned: number; reviewed: boolean; examples: string[];
+  }>();
   const reviewedPipeSlopeGroups = new Set(opts.reviewedPipeSlopeGroups);
   const slopeReviewGroups: ImportPipeSlopeReviewRow[] = [];
   let slopeGroupCount = 0;
@@ -477,7 +484,23 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
       linkedEvidence(product, blocked);
       continue;
     }
+    let selectedGroup: string | undefined;
     const ctx: ImportRuleContext = {
+      reviewPipeSize: (id, name, nominalMm, outsideMm, drawnMm) => {
+        if (id.length > 512) return false;
+        let row = sizeGroups.get(id);
+        if (!row) {
+          row = { id, product: name, nominalMm, outsideMm, minDrawnMm: drawnMm, maxDrawnMm: drawnMm,
+            count: 0, planned: 0, reviewed: selectedSizes.has(id), examples: [] };
+          sizeGroups.set(id, row);
+        }
+        row.count++;
+        row.minDrawnMm = Math.min(row.minDrawnMm, drawnMm);
+        row.maxDrawnMm = Math.max(row.maxDrawnMm, drawnMm);
+        if (row.examples.length < 3) row.examples.push(product.sourceId);
+        if (row.reviewed) selectedGroup = id;
+        return row.reviewed;
+      },
       cls,
       fields: choice.fields,
       options: choice.options,
@@ -529,6 +552,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     for (const r of made.records) push(r);
     const own = made.records[made.records.length - 1];
     if (own) converted.set(product.sourceId, own.id);
+    if (selectedGroup && own?.kind === "run_segment") sizeGroups.get(selectedGroup)!.planned++;
     if (own?.kind === "run_fitting") {
       if (own.host) hosts.add(own.host.segmentId);
       if (staged && proposal) {
@@ -691,6 +715,10 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     classes,
     notes: [...boxNotes, ...groupNotes, ...valueNotes, ...notes],
     summary,
+    ...(sizeGroups.size ? { pipeSizeReview: {
+      total: sizeGroups.size,
+      groups: [...sizeGroups.values()].sort((a, b) => Number(b.reviewed) - Number(a.reviewed)).slice(0, 32),
+    } } : {}),
     ...(slopeGroupCount > 0 ? {
       pipeSlopeReview: {
         total: slopeGroupCount,

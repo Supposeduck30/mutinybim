@@ -2,6 +2,7 @@ import { activePackSet } from "../packs/scope";
 import { pipeProductTable } from "../registry/pipe-product-point";
 import { PIPE_MATERIAL_POINT, pipeMaterialRow, type PipeMaterialRow } from "../routing/pipe/material-rows";
 import { runSizeSchema, type RunSize } from "../routing/types";
+import type { ImportRuleContext } from "./rule-point";
 import type { ImportProduct } from "./types";
 
 type MaterialMatch = { readonly material: PipeMaterialRow; readonly spec?: string };
@@ -41,7 +42,7 @@ const LABEL_NOMINAL_MM = 0.01;
 const OUTSIDE_MM = 1;
 
 /** A stated nominal diameter wins. Otherwise preserve the drawn outside diameter of a listed size. */
-export function importedPipeSize(p: ImportProduct, outsideMm: number): RunSize | string {
+export function importedPipeSize(p: ImportProduct, outsideMm: number, review?: ImportRuleContext["reviewPipeSize"]): RunSize | string {
   const stated = p.runSizing;
   const exactId = stated?.materialId?.trim() || stated?.material?.trim();
   const name = p.material?.trim();
@@ -55,12 +56,22 @@ export function importedPipeSize(p: ImportProduct, outsideMm: number): RunSize |
   const selection = { material: material.fallback, ...(materialId !== undefined ? { materialId } : {}), ...(spec !== undefined ? { spec } : {}) };
   let nominalMm = stated?.nominalMm;
   if (nominalMm !== undefined && stated?.nominalFromLabel) {
-    // Nominal and outside diameter differ. Never enlarge a body to fit an inferred catalog product.
+    // A label alone never authorizes a change to the drawn body.
     const nominal = nominalMm;
     const product = pipeProductTable().ofSize(selection);
     const listed = product?.sizes.find((size) => Math.abs(size.nominalIn * 25.4 - nominal) < LABEL_NOMINAL_MM);
     if (!listed) return `the size its label gives isn't one this model lists for ${product?.name ?? material.label}`;
-    if (Math.abs(listed.odMm - outsideMm) >= OUTSIDE_MM) return "the size its label gives doesn't match how wide the file draws it";
+    if (!Number.isFinite(outsideMm) || outsideMm <= 0 || Math.abs(listed.odMm - outsideMm) >= OUTSIDE_MM) {
+      const tolerance = product?.nominalBodyReviewToleranceMm;
+      const eligible = product && tolerance !== undefined && Number.isFinite(tolerance) && tolerance >= 0
+        && outsideMm > 0 && Number.isFinite(listed.odMm) && listed.odMm > outsideMm
+        && Math.abs(outsideMm - nominal) <= tolerance + 1e-9;
+      // A changed product, wall or OD invalidates the previous choice even for the same source.
+      if (!eligible || !review?.(JSON.stringify([product.id, product.spec, nominal, listed.odMm, listed.wallMm]),
+        product.name, nominal, listed.odMm, outsideMm)) {
+        return "the size its label gives doesn't match how wide the file draws it";
+      }
+    }
   }
   if (nominalMm === undefined) {
     const product = pipeProductTable().ofSize(selection);

@@ -5,7 +5,9 @@
  * contradicts its listed outside diameter of 15.875 mm. With no label 12.7 mm is the listed OD for ⅜ in.
  */
 import type { RunSegment } from "@permitzip/bim-kernel";
-import { linkedReasons, material, plan, segment, start } from "./revit-mep-fixtures";
+import { importIfc } from "../src";
+import { hostModel } from "./i9-fixtures";
+import { READ, linkedReasons, material, plan, segment, start } from "./revit-mep-fixtures";
 
 const COLD = { "System Classification": "Domestic Cold Water", "System Name": "Domestic Cold Water 1" };
 const nominals = (p: ReturnType<typeof plan>) => p.records.filter((r): r is RunSegment => r.kind === "run_segment").map((r) => (r.size.shape === "pipe" ? r.size.nominalMm : null));
@@ -37,6 +39,39 @@ describe("a pipe's Revit size label", () => {
     const p = plan(t);
     expect(nominals(p)).toEqual([]);
     expect(linkedReasons(p)).toEqual(["the size its label gives doesn't match how wide the file draws it"]);
+  });
+
+  it("only proposes a reviewed catalog size for a nominal body and reports the clearance change", () => {
+    const t = start();
+    const pipe = (y: number, diameter: number, label: string, name = "Copper") => {
+      const a = segment(t, "IFCPIPESEGMENT", "Pipe", [0, y, 3000], [3000, y, 3000], { r: diameter / 2 });
+      t.pset("Dimensions", [a.id], { Size: label });
+      t.pset("Mechanical", [a.id], COLD);
+      material(t, name, [a.id]);
+    };
+    pipe(0, 12.7, "15 mmø");
+    pipe(1000, 12.8, '1/2"');
+    pipe(2000, 12.801, "15 mmø");
+    pipe(3000, 19.05, "20 mmø");
+    pipe(4000, 12.7, "15 mmø", "Plastic");
+    pipe(5000, 12.7, "15 mmø", "PVC");
+    const text = t.text();
+    const run = (reviewedPipeSizeGroups: string[]) => importIfc(text, { model: hostModel(), ...READ, reviewedPipeSizeGroups });
+    const initial = run([]);
+    expect(nominals(initial)).toEqual([]);
+    const review = initial.report.pipeSizeReview!;
+    expect(review.total).toBe(2);
+    const group = review.groups.find((g) => g.nominalMm === 12.7)!;
+    expect(group).toMatchObject({ product: "Copper tube, type L", count: 2, reviewed: false, planned: 0 });
+    expect(group.examples).toHaveLength(2);
+    expect(group.minDrawnMm).toBeCloseTo(12.7, 6);
+    expect(group.maxDrawnMm).toBeCloseTo(12.8, 6);
+    expect((group.outsideMm - group.minDrawnMm) / 2).toBeCloseTo(1.5875, 6);
+    expect(nominals(run([group.id + "changed"]))).toEqual([]);
+    const chosen = run([group.id]);
+    expect(nominals(chosen)).toEqual([12.7, 12.7]);
+    expect(chosen.report.pipeSizeReview?.groups).toContainEqual({ ...group, reviewed: true, planned: 2 });
+    expect(nominals(run([]))).toEqual([]);
   });
 
   it("reads an imperial label with a whole and a fraction, and leaves a fitting's label of several sizes and an unknown DN unread", () => {

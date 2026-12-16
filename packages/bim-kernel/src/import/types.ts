@@ -446,6 +446,21 @@ export interface ImportClassLine {
   readonly linked: readonly { readonly reason: string; readonly count: number }[];
 }
 
+export interface ImportPipeSizeGroup {
+  /** A selection key for this catalog revision and size, never an element id. */
+  readonly id: string;
+  readonly product: string;
+  readonly nominalMm: number;
+  readonly outsideMm: number;
+  readonly minDrawnMm: number;
+  readonly maxDrawnMm: number;
+  readonly count: number;
+  /** Products planned for conversion. A proposal can still be rejected at landing. */
+  readonly planned: number;
+  readonly reviewed: boolean;
+  readonly examples: readonly string[];
+}
+
 export interface IfcImportReport {
   readonly source: { readonly id: string; readonly label: string; readonly disciplines: readonly string[] };
   readonly converted: number;
@@ -459,6 +474,8 @@ export interface IfcImportReport {
   readonly summary: string;
   /** A bounded receipt for a finished proposal. Older reports do not have one. */
   readonly objectEvidence?: ImportObjectEvidence;
+  /** Schematic bodies eligible for an explicit second proposal. Bounded independently of file size. */
+  readonly pipeSizeReview?: { readonly total: number; readonly groups: readonly ImportPipeSizeGroup[] };
   /** Source-declared slope criteria. A planned criterion is not a landed record or engineering approval. */
   readonly pipeSlopeReview?: {
     readonly total: number;

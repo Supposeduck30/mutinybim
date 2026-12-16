@@ -191,6 +191,7 @@ interface StoredSpec {
   readonly standard: string;
   readonly services: readonly string[];
   readonly sizes: readonly PipeProductSize[];
+  readonly nominalBodyReviewToleranceMm?: number;
   readonly roughnessMm: number;
   readonly hazenWilliamsC: number;
   readonly manningN: number;
@@ -218,6 +219,7 @@ function product(s: StoredSpec): PipeProduct {
     standard: s.standard,
     services: s.services,
     sizes: s.sizes,
+    ...(s.nominalBodyReviewToleranceMm === undefined ? {} : { nominalBodyReviewToleranceMm: s.nominalBodyReviewToleranceMm }),
     roughnessMm: s.roughnessMm,
     hazenWilliamsC: s.hazenWilliamsC,
     manningN: s.manningN,
@@ -238,6 +240,8 @@ const STORED_SPECS: readonly StoredSpec[] = [] = [
       standard: "ASTM B88",
       services: ["water"],
       sizes: copperRows(t),
+      // Schematic exporter tolerance, not a manufacturing tolerance or an ASTM requirement.
+      nominalBodyReviewToleranceMm: 0.1,
       roughnessMm: 0.0015,
       hazenWilliamsC: 140,
       manningN: 0.011,
