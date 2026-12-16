@@ -1444,11 +1444,16 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       const vAlign = p?.vertical ?? "top";
       const zShift = vAlign === "bottom" ? depth : vAlign === "center" ? depth / 2 : 0;
       const isSloped = Math.abs(endOff - startOff) > 1e-3;
-      const placement = isSloped
+      // A class whose body is a mesh (a precast tee's or inverted tee's outline swept along the beam) writes that mesh, not the box around it.
+      const meshes = classParts && len > 1e-3 ? classParts.flatMap((part) => (part.shape.form === "mesh" ? [part.shape] : [])) : [];
+      // Its corners are in the storey's frame (plan x, y; z above the storey), so it is placed at the storey's origin.
+      const meshBody = meshes.length > 0 && meshes.length === classParts?.length ? geo.meshes(meshes.map((m) => ({ positions: m.positionsMm, indices: m.indices })), false) : null;
+      const placement = isSloped || meshBody
         ? geo.placement(frame, geo.axis({ x: 0, y: 0, z: 0 }))
         : geo.placement(frame, geo.turned({ x: el.start.x, y: el.start.y, z: startOff + zShift - depth }, (Math.atan2(dy, dx) * 180) / Math.PI));
-      const body =
-        len > 0
+      const body = meshBody
+        ? meshBody
+        : len > 0
           ? isSloped
             ? geo.sweep(
                 { x: el.start.x, y: el.start.y, z: startOff + zShift - depth / 2 },

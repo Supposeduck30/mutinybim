@@ -67,8 +67,10 @@ export default defineScript({
     tee: { type: "text", label: "Double tee section", default: "12DT30", maxLength: 12 },
   },
   run(ctx, v) {
-    const l1 = building.level(ctx, { name: "Level 1", elevation: ft(0) });
-    const l2 = building.level(ctx, { name: "Level 2", elevation: ft(DECK) });
+    // The model's own Level 1 and Level 2 when it has them; otherwise new ones, the deck 11 ft up.
+    const named = (name: string) => ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id;
+    const l1 = named("Level 1") ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const l2 = named("Level 2") ?? building.level(ctx, { name: "Level 2", elevation: ft(DECK) });
 
     // Columns on pad footings; their tops stop under the 42 in. beams.
     for (const [x, y, mark] of [[0, 0, "C1"], [BAY, 0, "C2"], [0, SPAN, "C3"], [BAY, SPAN, "C4"]] as const) {

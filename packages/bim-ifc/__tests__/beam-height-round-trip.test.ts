@@ -160,10 +160,12 @@ describe("a level beam keeps its height through an IFC round trip (#258)", () =>
 
   it("lands every showcase beam with its section, its top and its bottom where they were", () => {
     const showcase = createShowcaseDemoModel("beam-height-showcase");
-    const originals = Object.values(showcase.elements).filter((e): e is Beam => e.kind === "beam");
+    // S-501's 7 precast members (#1209) go out as their real outline, a mesh, and come back linked: #1217.
+    const originals = Object.values(showcase.elements).filter((e): e is Beam => e.kind === "beam" && e.classId !== "struct.beam_precast");
     expect(originals).toHaveLength(72);
     const { back, after, of } = landed(showcase, exported(showcase));
     expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: 72, linked: [] });
+    expect(back.report.classes.find((c) => c.label === "Precast concrete beams")).toMatchObject({ converted: 0, linked: [{ reason: "its shape is a mesh", count: 7 }] });
     for (const before of originals) {
       const got = of(before.id);
       expect(elementTypeValue(after.elements, got, "struct.section")).toBe(elementTypeValue(showcase.elements, before, "struct.section"));

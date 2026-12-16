@@ -87,10 +87,12 @@ describe("exportIfc: a level beam's body runs along the beam (#258 item 11)", ()
 
   it("lands every showcase beam on import (all 72 campus beams convert cleanly)", () => {
     const model = createShowcaseDemoModel("beam-body-showcase");
-    const level = beams(model);
+    // S-501's 7 precast members (#1209) go out as their real outline, a mesh, and come back linked: #1217.
+    const level = beams(model).filter((b) => b.classId !== "struct.beam_precast");
     expect(level).toHaveLength(72);
     const { back, of } = roundTrip(model);
     expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: 72, linked: [] });
+    expect(back.report.classes.find((c) => c.label === "Precast concrete beams")).toMatchObject({ converted: 0, linked: [{ reason: "its shape is a mesh", count: 7 }] });
     for (const el of level) {
       const got = of(el);
       if (got?.kind !== "beam") throw new Error(`${el.id} did not come back as a beam`);

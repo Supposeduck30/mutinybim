@@ -4021,7 +4021,9 @@ export interface CostRateBreakdown {
   readonly subcontract?: Money; readonly indirectPct?: number; readonly markupPct?: number;
 }
 export interface CostRate {
-  readonly classification: { readonly system: string; readonly code: string; readonly label?: string };
+  /** A classification code, or one of the native selectors below (classId, groupKey, typeId, …). */
+  readonly classification?: { readonly system: string; readonly code: string; readonly label?: string };
+  readonly classId?: string; readonly groupKey?: string; readonly sizeGroup?: string; readonly systemId?: string; readonly systemKind?: string;
   readonly stageId?: string; readonly typeId?: string; readonly unitRate: Money;
   readonly breakdown?: CostRateBreakdown; readonly description?: string;
   readonly measure: string; readonly per: string; readonly provenance: CostProvenance;
@@ -4037,10 +4039,14 @@ export interface TakeoffOptions {
   readonly system?: string; readonly stageId?: string;
 }
 export interface TakeoffTotal {
-  readonly key: string; readonly group: { readonly label: string; readonly classification?: { readonly system: string; readonly code: string; readonly label?: string } };
-  readonly stageId: string | null; readonly typeId: string | null;
-  readonly measure: { readonly key: string; readonly unit: string }; readonly quantity: number;
-  readonly elementCount: number; readonly elementIds: readonly string[];
+  readonly key: string; readonly group: { readonly key: string; readonly label: string; readonly classification?: { readonly system: string; readonly code: string; readonly label?: string } };
+  /** The line's class ("struct.beam_precast"), or null when unclassed. */
+  readonly classId: string | null; readonly sizeGroup: string | null;
+  readonly stageId: string | null; readonly typeId: string | null; readonly systemId: string | null; readonly systemKind: string | null;
+  readonly measure: { readonly key: string; readonly kind: string; readonly unit: string; readonly from: string; readonly label?: string };
+  /** SI, in measure.unit (m, m2, m3, kg, ea). */
+  readonly value: number;
+  readonly elementCount: number;
 }
 export interface PriceTakeoffOptions { readonly sources?: ReaderCostSources; }
 export interface PricedBreakdownTotals {
