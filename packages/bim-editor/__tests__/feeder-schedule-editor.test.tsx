@@ -235,3 +235,16 @@ test('a missing type preserves its first linked spelling and shows all equivalen
   expect(feederTypeOf(b.head.elements, 'F 225')?.mark).toBe('f 225')
   expect(row('f 225').getByText('2')).toBeVisible()
 })
+
+test('an uncataloged active mark seeds the dialog and counts the same feeders as the grid', async () => {
+  const b = referenceDistribution()
+  const legacy = b.el('f-h1')
+  if (legacy.kind !== 'service_link') throw new Error('Missing feeder')
+  const link = { ...legacy, design: { electrical: { feederType: 'F100T', ratingA: 100, conductors: override } } }
+  b.head = { ...b.head, elements: { ...b.head.elements, [link.id]: link } }
+  await open(b)
+  fireEvent.click(screen.getByText('Create feeder type F100T'))
+  expect(screen.getByText(/2 feeders use F100T/)).toBeVisible()
+  expect(screen.getByLabelText('Breaker (A)')).toHaveValue('100')
+  expect(screen.getByLabelText('Phase size')).toHaveValue('250')
+})

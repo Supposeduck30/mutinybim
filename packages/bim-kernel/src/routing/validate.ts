@@ -2,7 +2,7 @@ import { fineLengthText, lengthText, unitSystemOf, type UnitSystem } from "../di
 import type { KernelErrorCode } from "../model";
 import { resolveConnectors } from "../parts";
 import type { BimElement, ElementId, ModelSettings, PartInstance } from "../types";
-import { angleBetween, connectorAccepts, dist3, partConnector, segmentLength3 } from "./geometry";
+import { angleBetween, connectorRunFit, dist3, partConnector, segmentLength3 } from "./geometry";
 import { segmentWidthAxis, straightPiece } from "./fittings/geometry";
 import { shortestStraightMm } from "./pipe/geometry";
 import { domainHasFamilies, familyMismatch, fittingFamily, missingFittingFamilyOwnerWords, paramIssue } from "./fittings/library";
@@ -103,8 +103,11 @@ function linkIssues(elements: Elements, el: BimElement, port: string, link: Port
       issues.push({ code: "profile_incompatible", message: `${partName}'s ${conn.label.toLowerCase()} takes ${conn.domain}, not ${domainWord(el.domain)}`, elementIds: [el.id, other.id] });
     } else if (conn.systemKind !== system.systemKind) {
       issues.push({ code: "profile_incompatible", message: `${partName}'s ${conn.label.toLowerCase()} is ${systemRules(conn.systemKind).label.toLowerCase()}; this run is ${system.name}`, elementIds: [el.id, other.id] });
-    } else if (!connectorAccepts(conn, mine)) {
-      issues.push({ code: "profile_incompatible", message: `${partName}'s ${conn.label.toLowerCase()} doesn't fit ${sizeLabel(mine)}; it needs a transition`, elementIds: [el.id, other.id] });
+    } else {
+      const fit = connectorRunFit(conn, mine);
+      if (fit === "direct") return;
+      const message = typeof fit === "object" ? fit.refused : `${partName}'s ${conn.label.toLowerCase()} doesn't fit ${sizeLabel(mine)}; it needs a transition`;
+      issues.push({ code: "profile_incompatible", message, elementIds: [el.id, other.id] });
     }
     return;
   }

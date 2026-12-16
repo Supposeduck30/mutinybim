@@ -43,6 +43,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { FIRST_PARTY_PACK_IDS, PACK_READ_POINT, activePackSet, firstPartyPackName, withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import { scriptSourceIssues, type ScriptKind, type ScriptValue } from "@permitzip/bim-library";
+import { activeLintRules, ruleSettingsEntryProblem } from "@permitzip/bim-lint";
 import { CalcModelKey } from "./calc-model-key";
 import type { ScriptDefinition } from "./define";
 import { deterministicId, seededRandom, type RunSeed } from "./determinism";
@@ -83,7 +84,28 @@ export interface ScriptCalcInfo {
 }
 
 /** One calculation run from a script: the calc and its inputs, and an edition when the job names one. The model is the script's working copy. */
-export type ScriptCalcRequest = Omit<RunRequest, "model" | "modelKey" | "projectAdoption" | "projectAdoptions">;
+export type ScriptCalcRequest = Omit<RunRequest, "model" | "modelKey" | "projectAdoption" | "projectAdoptions"> & CodeEditionFieldNames;
+
+/**
+ * The code-edition fields under the names a calc's own refusal gives
+ * ("give plumbing_edition: \"2021\""): accepted beside `necEdition`,
+ * `plumbingEdition` and `fuelGasEdition`, so the parameter a message asks for
+ * is one that works. The camel-case name wins when both are given.
+ */
+export interface CodeEditionFieldNames {
+  readonly nec_edition?: RunRequest["necEdition"];
+  readonly plumbing_edition?: string;
+  readonly fuel_gas_edition?: string;
+}
+
+/** A calc request with the edition fields under their one registry spelling (`CodeEditionFieldNames` read, then dropped). */
+export function withCodeEditionNames<T extends CodeEditionFieldNames & Pick<RunRequest, "necEdition" | "plumbingEdition" | "fuelGasEdition">>(request: T): Omit<T, keyof CodeEditionFieldNames> {
+  const { nec_edition, plumbing_edition, fuel_gas_edition, ...rest } = request;
+  const nec = rest.necEdition ?? nec_edition;
+  const plumbing = rest.plumbingEdition ?? plumbing_edition;
+  const fuelGas = rest.fuelGasEdition ?? fuel_gas_edition;
+  return { ...rest, ...(nec ? { necEdition: nec } : {}), ...(plumbing ? { plumbingEdition: plumbing } : {}), ...(fuelGas ? { fuelGasEdition: fuelGas } : {}) } as Omit<T, keyof CodeEditionFieldNames>;
+}
 
 /** An add-on's read a script can run (`ctx.reads()`): a panel's loads, a rebalance plan, a duct size, a catalogue. */
 export interface ScriptReadInfo {
@@ -774,7 +796,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     calcs() {
       return withPackSet(input.packs, () => scriptCalcs.list()).map((c) => ({ id: c.id, title: c.title, domain: c.domain, summary: c.summary, readsModel: c.needsModel }));
     },
-    calc(request) {
+    calc(asked) {
+      const request = withCodeEditionNames(asked);
       // A calc that reads the model answers from all of it or not at all: the slice was made for it
       // (reads.calc), or the script reads every kind it declares. Else the run stops, naming what to add.
       const info = withPackSet(input.packs, () => scriptCalcs.get(request.calc))?.info;
@@ -866,6 +889,12 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       if (!parsed.success) throw new ScriptRunError(`Step ${n} (${command.type}) isn't a valid edit: ${commandIssueMessage(parsed.error, one)}${unitWords(command)}${missingTradesWords(input.slice)}`);
       const step = isEditBatchCommand(parsed.data) ? parsed.data.commands[0] : undefined;
       if (!step) throw new ScriptRunError(`Step ${n} (${command.type}) isn't a single edit.`);
+      // Direct catalog edits and checks.configureRules share this step, including edits in ctx.editSteps.
+      if (step.type === "save_catalog_entry" && step.entry.type === "lint_settings") {
+        const entry = step.entry;
+        const problem = withPackSet(input.packs, () => ruleSettingsEntryProblem(working, activeLintRules(), entry));
+        if (problem) throw new ScriptRunError(`Step ${n} (save_catalog_entry): ${problem}`);
+      }
       const authorizedDeterminations = [
         ...supersededInRun.keys(),
         ...supersededInRun.values(),

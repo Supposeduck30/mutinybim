@@ -109,7 +109,7 @@ import {
   solveStormHydraulics,
   stormProfileHydraulicSeries,
 } from "@permitzip/bim-pack-civil";
-import { LIGHTING_FIXTURE_SCHEDULE } from "@permitzip/bim-pack-electrical";
+import { LIGHTING_FIXTURE_SCHEDULE, conduitInternalAreas, conduitOutsideDiameterMm } from "@permitzip/bim-pack-electrical";
 import { convert, parseQuantity, PROFILE_METRIC_MM, to } from "@permitzip/bim-units";
 import { spaceUseCatalog, spaceUseRateTargets, standardNoteParagraphs } from "@permitzip/bim-library";
 import {
@@ -126,6 +126,7 @@ import {
   VENT_LAYOUT_RULES,
   analyzeVentLayout,
   PUMP_SCHEDULE,
+  SANITARY_SIZING_TEMPLATE_ID,
   WATER_HEATER_SCHEDULE,
   WATER_PRESSURE_LOSS_TEMPLATE_ID,
 } from "@permitzip/bim-pack-plumbing";
@@ -198,6 +199,9 @@ import { MOVED_STACK_SYSTEM, showcaseMovedStackBranches, showcaseMovedStackMove,
 
 const FT = 304.8;
 const IN = 25.4;
+const pvc4: RunSize = { shape: "conduit", tradeSizeMm: 4 * IN, conduitType: "pvc" };
+const dbOutsideMm = conduitOutsideDiameterMm(pvc4);
+const dbArea = conduitInternalAreas(pvc4).find((row) => row.type === "pvc40");
 
 const EXT_T = Math.round(10 * IN);
 const CORE_T = Math.round(8 * IN);
@@ -468,6 +472,7 @@ const PLUMB_DWV_HIDE = {
   opening_tags: { visible: false },
   "mep.mechanical_equipment": { visible: false },
   "mep.electrical_equipment": { visible: false },
+  [`service:${UTILITY_SERVICE.water}`]: { visible: false },
   "service:domestic_cold_water": { visible: false },
   "service:domestic_hot_water": { visible: false },
   "service:domestic_hot_water_return": { visible: false },
@@ -525,6 +530,26 @@ const castIron = (inches: number) => ({ shape: "pipe" as const, nominalMm: inche
  * (`BIM_DEV_UNITS=metric npm run demo`): Properties, Selection, the Spaces
  * list and messages read in millimetres and m² (#659).
  */
+/**
+ * The Showcase project's own check rule settings (#1128), saved as its "Project" `lint_settings`
+ * record and printed on G-027. One reviewed detail is kept stale on purpose (P-501): this project
+ * treats that as an error. The drift tolerance shows a declared parameter set for a project.
+ */
+export const SHOWCASE_RULE_SETTINGS = {
+  "linked-detail-stale": { severity: "error" },
+  "equipment-requirements-drift": { params: { numericRelativeTolerance: 0.02 } },
+} as const satisfies Readonly<Record<string, { readonly severity?: "error" | "warning" | "info"; readonly enabled?: boolean; readonly params?: Readonly<Record<string, number | string | boolean>> }>>;
+
+const SHOWCASE_RULE_SETTINGS_NOTE = "Synthetic Showcase standard, for demonstration only";
+
+function showcaseRuleSettingWords(setting: { readonly severity?: string; readonly enabled?: boolean; readonly params?: Readonly<Record<string, number | string | boolean>> }): string {
+  const words: string[] = [];
+  if (setting.enabled !== undefined) words.push(setting.enabled ? "on" : "off");
+  if (setting.severity) words.push(`severity ${setting.severity}`);
+  for (const [name, value] of Object.entries(setting.params ?? {})) words.push(`${name} = ${String(value)}`);
+  return words.join(", ");
+}
+
 export function createShowcaseDemoModel(modelId = "showcase-demo", options: { optIn?: readonly Pack[]; unitSystem?: UnitSystem } = {}): ModelState {
   installFirstPartyAddOns();
   return withUpgradePolicy(
@@ -2220,7 +2245,7 @@ function buildShowcase(modelId: string): ModelState {
         { x: Math.round(2.2 * FT), y: Math.round(Y_SAN), elevationMm: H1 - 350 },
         { x: Math.round(16.0 * FT), y: Math.round(Y_SAN), elevationMm: H1 - 350 },
       ],
-      capEnd: true,
+      // Left open: the typical unit's sanitary load point (lp-typical-unit-201-san, UNIT-1BR) ties in on this end.
     },
   ]);
 
@@ -2830,6 +2855,12 @@ function buildShowcase(modelId: string): ModelState {
       { id: "cut_sheet", kind: "parameter" as const, path: "cut_sheet", heading: "CUT SHEET", hideWhenEmpty: true },
     ],
   };
+
+  // The Level 2 sanitary header's open east end (x = 16 ft), where the typical unit's sanitary load point ties in.
+  const sanL2HeaderEastEnd = findSeg(m, "san-stack", (s) => s.start.z > H1 - 600 && Math.abs(s.end.x - Math.round(16.0 * FT)) < 2 && Math.abs(s.end.x - s.start.x) > 100);
+  const stormLeader = findSeg(m, "storm-rd1", (s) => s.start.z > H1 / 2 && s.end.z < H1 / 2);
+  const kitchenDrain = findSeg(m, "san-ks1", (s) => s.start.z < 0 && Math.abs(s.end.x - s.start.x) > 500);
+  const kitchenDrainTurn = findSeg(m, "san-ks1", (s) => s.start.z < 0 && Math.abs(s.end.y - s.start.y) > 500);
 
   m = runCmds(m, [
     // ---- First-Class View Templates (Kernel Bedrock — live-bound across discipline plans) ----
@@ -3680,10 +3711,11 @@ function buildShowcase(modelId: string): ModelState {
         description: "Reusable multifamily unit load profile (1 WC, 1 LAV, 1 SHW, 1 KS + unit electrical demand)",
         items: [
           { count: 1, label: "Water closet", service: "cold_water", values: { wsfu_cold: 2.2, wsfu_total: 2.2 } },
-          { count: 1, label: "Water closet waste", service: "sanitary", values: { dfu: 3 } },
+          // The unit's bathroom group drains as one (IPC Table 709.1: water closet 1.6 gpf, lavatory and shower, 5 DFU). Its water closet's
+          // 3 in. waste connection travels with the template, so no drain below a typical unit is sized under 3 in. (#1114).
+          { count: 1, label: "Bathroom group waste (water closet 1.6 gpf, lavatory, shower)", service: "sanitary", values: { dfu: 5, sizes: { w: '3"' } } },
           { count: 1, label: "Lavatory", service: "cold_water", values: { wsfu_cold: 0.7, wsfu_total: 1.0 } },
           { count: 1, label: "Lavatory hot", service: "hot_water", values: { wsfu_hot: 0.7 } },
-          { count: 1, label: "Lavatory waste", service: "sanitary", values: { dfu: 1 } },
           { count: 1, label: "Kitchen sink", service: "cold_water", values: { wsfu_cold: 1.5, wsfu_total: 2.0 } },
           { count: 1, label: "Kitchen sink hot", service: "hot_water", values: { wsfu_hot: 1.5 } },
           { count: 1, label: "Kitchen sink waste", service: "sanitary", values: { dfu: 2 } },
@@ -3712,10 +3744,11 @@ function buildShowcase(modelId: string): ModelState {
         },
         {
           id: "lp-typical-unit-201-san",
-          anchor: { kind: "none" },
+          // On the open east end of the Level 2 sanitary header, so the stack and building drain below carry and are sized for it.
+          anchor: { kind: "run_end", hostId: sanL2HeaderEastEnd, port: "end" },
           templateKey: "UNIT-1BR",
           service: "sanitary",
-          mark: "UNIT-201-SAN",
+          mark: "U-201",
           note: "Synced typical 1BR sanitary stack tie-in",
         },
         {
@@ -4178,6 +4211,9 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "DUCT BANK DB-1: 1 x 3 WAYS, 4\" SCH 40 PVC AT 7-1/2\" CENTRES, 2'-0\" MIN COVER", bold: true }] },
         { runs: [{ text: "Each way is a routed conduit run; bends are made at the NEC Chapter 9 Table 2 minimum radius for the trade size (4\": 24\" other bends, 16\" one-shot) and a run may bend at most 360° between pull points." }] },
         { runs: [{ text: "Way 1 ends open under the slab of MEP / Electrical Room 101 for the service stub-up; spare ways are capped. Passes under storm Line B and over the sanitary lateral." }] },
+        { runs: [{ text: dbOutsideMm !== null && dbArea
+          ? `Schedule 40 PVC per way — standard OD ${dbOutsideMm} mm (NEMA TC 2). Total internal area ${dbArea.totalIn2} in² (NEC 2023 Chapter 9, Table 4). Apply fill limits separately.`
+          : "Confirm the Schedule 40 PVC outside diameter and internal area before checking spacing and fill." }] },
         { runs: [{ text: "NOTE: Built-in conduit sizes and bend radii are preliminary and require review by a licensed electrical engineer prior to permit." }] },
       ],
     },
@@ -4413,13 +4449,14 @@ function buildShowcase(modelId: string): ModelState {
       },
     },
 
+    // Stop both Level 1 plans below the Level 2 sanitary header and its U-201 load point.
     {
       type: "create_view",
       viewId: "view-plumb-dwv-l1",
       name: "Level 1 — Overall Sanitary, Vent & Storm Plan",
       viewType: "floor_plan",
       crop: { min: pt(-15 * FT, -2 * FT), max: pt(W_ALL + 2 * FT, D_ALL + 3 * FT) },
-      props: { level: "Level 1", scale: 96, viewBottomMm: Math.round(-6 * FT), viewDepthMm: 0, viewTemplateId: "vt-plumb-dwv" },
+      props: { level: "Level 1", scale: 96, viewTopMm: Math.round(10.5 * FT), viewBottomMm: Math.round(-6 * FT), viewDepthMm: 0, viewTemplateId: "vt-plumb-dwv" },
     },
     {
       type: "create_view",
@@ -4427,7 +4464,31 @@ function buildShowcase(modelId: string): ModelState {
       name: "Enlarged L1 — DWV Core",
       viewType: "floor_plan",
       crop: { min: pt(-1 * FT, 11.5 * FT), max: pt(22 * FT, D_ALL + 1.5 * FT) },
-      props: { level: "Level 1", scale: 48, viewBottomMm: Math.round(-6 * FT), viewDepthMm: 0, viewTemplateId: "vt-plumb-dwv" },
+      props: { level: "Level 1", scale: 48, viewTopMm: Math.round(10.5 * FT), viewBottomMm: Math.round(-6 * FT), viewDepthMm: 0, viewTemplateId: "vt-plumb-dwv" },
+    },
+    // P-102 at 1:96. Keep both fixture marks clear and lead the storm label west of the paired stacks.
+    { type: "add_drawing_item", itemId: "tag-dwv-restroom", ownerId: "view-plumb-dwv-l1", shape: "tag", points: [pt(9.3 * FT, 26.5 * FT)], tag: { elementId: "sp-102", template: "name_number", leader: false } },
+    { type: "add_drawing_item", itemId: "tag-dwv-reception", ownerId: "view-plumb-dwv-l1", shape: "tag", points: [pt(26 * FT, 7 * FT)], tag: { elementId: "sp-103", template: "name_number", leader: false } },
+    {
+      type: "add_drawing_item", itemId: "tag-dwv-storm", ownerId: "view-plumb-dwv-l1", shape: "tag", points: [pt(-6 * FT, 11.5 * FT)],
+      tag: { elementId: stormLeader, template: "pipe_size", leader: true, mask: true },
+    },
+    {
+      type: "add_drawing_item", itemId: "tag-dwv-vent", ownerId: "view-plumb-dwv-l1", shape: "tag", points: [pt(16.5 * FT, 26.5 * FT)],
+      tag: { elementId: ventL1EastSeg, template: "pipe_size", leader: true, mask: true },
+    },
+    // At 1:48 the automatic pipe labels cover the heater clearance and SAN line text.
+    {
+      type: "add_drawing_item", itemId: "tag-dwv-enlarged-storm", ownerId: "view-plumb-dwv-enlarged", shape: "tag", points: [pt(4.7 * FT, 15.7 * FT)],
+      tag: { elementId: stormLeader, template: "pipe_size", leader: true, mask: true },
+    },
+    {
+      type: "add_drawing_item", itemId: "tag-dwv-enlarged-san", ownerId: "view-plumb-dwv-enlarged", shape: "tag", points: [pt(15 * FT, 16.6 * FT)],
+      tag: { elementId: kitchenDrain, template: "pipe_size", leader: true, mask: true },
+    },
+    {
+      type: "add_drawing_item", itemId: "tag-dwv-enlarged-san-turn", ownerId: "view-plumb-dwv-enlarged", shape: "tag", points: [pt(5.5 * FT, 17.75 * FT)],
+      tag: { elementId: kitchenDrainTurn, template: "pipe_size", leader: true, mask: true },
     },
     { type: "add_drawing_item", itemId: "tag-san-outfall", ownerId: "view-plumb-dwv-l1", shape: "tag", points: [pt(-7 * FT, 25 * FT)], tag: { elementId: sanSeg(), template: "fields", fields: ["pipe.flow"], leader: true, anchorT: 0.92, mask: true } },
     // Live callout box on Overall Sanitary & Vent Plan pointing to Enlarged Sanitary & Vent Wet Core
@@ -4458,8 +4519,9 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-dwv-l1", sheetId: "sheet-p102", viewId: "view-plumb-dwv-l1", center: { x: 145, y: 100 } },
     { type: "place_viewport", viewportId: "vp-dwv-enlarged", sheetId: "sheet-p102", viewId: "view-plumb-dwv-enlarged", center: { x: 145, y: 270 } },
     { type: "place_viewport", viewportId: "vp-dwv-l2", sheetId: "sheet-p102", viewId: "view-plumb-dwv-l2", center: { x: 145, y: 450 } },
-    { type: "place_viewport", viewportId: "vp-riser-dwv", sheetId: "sheet-p102", viewId: "view-plumb-riser-dwv", center: { x: 560, y: 145 } },
-    { type: "place_viewport", viewportId: "vp-plumb-iso", sheetId: "sheet-p102", viewId: "view-plumb-iso", center: { x: 530, y: 440 } },
+    // Leave room on the right for the live riser to grow when the typical bath-group example adds a stack.
+    { type: "place_viewport", viewportId: "vp-riser-dwv", sheetId: "sheet-p102", viewId: "view-plumb-riser-dwv", center: { x: 500, y: 145 } },
+    { type: "place_viewport", viewportId: "vp-plumb-iso", sheetId: "sheet-p102", viewId: "view-plumb-iso", center: { x: 530, y: 425 } },
     {
       type: "add_field_block",
       itemId: "calc-outfall-audit",
@@ -4471,6 +4533,24 @@ function buildShowcase(modelId: string): ModelState {
         subjectId: "mh-1",
         title: "GRAVITY OUTFALL & BACKWATER AUDIT",
         calc: { template: OUTFALL_AUDIT_TEMPLATE_ID },
+      },
+    },
+    // Live sanitary sizing (plumbing.size_system) beside the DWV plans: drains laid at the nominal 1/4 in per ft read their
+    // own column of Table 710.1(1), and no drain below a water closet is under 3 in. (#1113, #1114). It counts the typical
+    // 1BR unit piped to the Level 2 header (U-201).
+    {
+      type: "add_field_block",
+      itemId: "calc-sanitary-sizing",
+      sheetId: "sheet-p102",
+      // East of the isometric, clear of the venting check note below the drainage coordination note.
+      at: { x: 660, y: 290 },
+      textSize: 1.85,
+      block: {
+        template: "Sanitary Drain Sizing (IPC 710.1)",
+        subjectId: "sys-san",
+        title: "SANITARY DRAIN SIZING",
+        graphics: { cellPaddingMm: 0.9 },
+        calc: { template: SANITARY_SIZING_TEMPLATE_ID },
       },
     },
 
@@ -5176,7 +5256,6 @@ function buildShowcase(modelId: string): ModelState {
     });
   };
   const sitePowerSys = { id: "sys-site-power", kind: UTILITY_SERVICE.electricSite, name: "Site Power" } as const;
-  const pvc4: RunSize = { shape: "conduit", tradeSizeMm: 4 * IN, conduitType: "pvc" };
   const dbWays = [1, 2, 3].map((col) => ({ row: 1, col, across: (2 - col) * dbSpacing, up: 0 }));
   m = runCmds(m, [
     ...dbWays.map((w): Command => ({
@@ -7399,6 +7478,31 @@ function buildShowcase(modelId: string): ModelState {
       sheetId: "sheet-g026",
       viewId: "sched-mep-systems-summary",
       center: { x: 565, y: 390 },
+    },
+  ]);
+
+  // Sheet G-027 (#1128): the project's own check rule settings, kept in the model as the "Project"
+  // `lint_settings` record, so every check of the Showcase (the Coordination pane, a script, the tool
+  // server) starts from them. The sheet prints the same settings the record holds.
+  m = runCmds(m, [
+    { type: "save_catalog_entry", entry: { type: "lint_settings", name: "Project", note: SHOWCASE_RULE_SETTINGS_NOTE, rules: SHOWCASE_RULE_SETTINGS } },
+    { type: "create_sheet", sheetId: "sheet-g027-rules", number: "G-027", name: "CHECK RULE SETTINGS", discipline: "general", group: "Coordination", sortOrder: 814 },
+    { type: "add_drawing_item", itemId: "g027-frame", ownerId: "sheet-g027-rules", shape: "rect", points: [{ x: 20, y: 20 }, { x: 336, y: 230 }] },
+    { type: "add_drawing_item", itemId: "g027-hdr-rule", ownerId: "sheet-g027-rules", shape: "line", points: [{ x: 20, y: 40 }, { x: 336, y: 40 }] },
+    { type: "create_text_note", itemId: "note-g027-rules", ownerId: "sheet-g027-rules", at: { x: 28, y: 26 }, width: 300, textSize: 3.9,
+      paragraphs: [
+        { runs: [{ text: "PROJECT CHECK RULE SETTINGS  •  KEPT IN THE MODEL", bold: true }] },
+        { runs: [{ text: "" }] },
+        { runs: [{ text: "WHAT THIS PROJECT CHANGED", bold: true }] },
+        ...Object.entries(SHOWCASE_RULE_SETTINGS).map(([ruleId, setting]) => ({ runs: [{ text: `• ${ruleId}: ${showcaseRuleSettingWords(setting)}` }] })),
+        { runs: [{ text: "" }] },
+        { runs: [{ text: "HOW IT WORKS", bold: true }] },
+        { runs: [{ text: "• Settings merge firm, then project, then a session's own. The later one wins rule by rule." }] },
+        { runs: [{ text: "• They are a record in the model: a branch has its own, a change is one undo, and every check starts from them." }] },
+        { runs: [{ text: "• Set them in Manage, Coordination, Rules (open a rule), or from a script with checks.configureRules. List them with checks.rules." }] },
+        { runs: [{ text: "• A script's change is a staged edit: nothing is saved until a person approves the preview." }] },
+        { runs: [{ text: `• Basis: ${SHOWCASE_RULE_SETTINGS_NOTE}` }] },
+      ],
     },
   ]);
 

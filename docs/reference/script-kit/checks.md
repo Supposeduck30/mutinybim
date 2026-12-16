@@ -7,8 +7,9 @@ Checks a script runs on its own output before a person sees it.
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`checks.stairArrival`](#checksstairarrival): Read a native stair by ID.
-- [`checks.rules`](#checksrules): List the check rules this model's add-ons provide: each rule's id (what onlyRules, skipRules and a finding's rule say), what it flags with its code clause, severity, version, group and the rule sets that run it.
+- [`checks.rules`](#checksrules): List the check rules this model's add-ons provide: each rule's id (what onlyRules, skipRules and a finding's rule say), what it flags with its code clause, version, group (pack), source (kernel or add-on) and the rule sets that run it; its shipped severity (defaultSeverity) and the severity in force; whether it runs on this model (enabled); which stored layers changed it (setBy: firm, project); and each declared parameter with its type, default, unit, range, description and the value in force.
 - [`checks.clashes`](#checksclashes): Configurable coordination & clash check on the working model and attached linked IFC obstacles (enabled by default; pass includeLinked: false to skip linked models): filter by clash types (hard, self, soft, clearance, dedicated_space, ceiling, placement, connectors, junctions), minSeverity, level, ids, tolerances and maxFindings.
+- [`checks.configureRules`](#checksconfigurerules): Stage a change to the check (lint) rule settings kept in the model: turn a rule off or on (enabled), set its severity (error, warning, info) and set its declared parameters, for the project (default) or the firm ({ layer: "firm" }).
 - [`checks.clashReport`](#checksclashreport): Structured clash and clearance report with severity/rule totals, linked-model coverage (include_linked, linked_models, and finding linked refs; includeLinked: false disables linked IFC checks), and configurable verbosity (detail: 'summary' | 'compact' | 'full').
 - [`checks.openEnds`](#checksopenends): Unified inventory of open duct/pipe run ends and unconnected placed-part connectors (duct, pipe, electrical), omitting ports marked `open_as_designed` / `capped` / `future` or hooded intakes unless `includeIntentional: true`.
 - [`checks.routingZones`](#checksroutingzones): Evaluates active layered (`addon -> firm -> project`) and ad-hoc spatial containment & routing-zone rules (`wall_cavity`, `ceiling_plenum`, `under_slab`, `shaft`, `service_space`, `disallowedWallTags`, `exemptSpacePatterns`) via an O(N) 2D spatial grid.
@@ -87,13 +88,13 @@ export default defineScript({
 
 ## checks.rules
 
-List the check rules this model's add-ons provide: each rule's id (what onlyRules, skipRules and a finding's rule say), what it flags with its code clause, severity, version, group and the rule sets that run it. Narrow with search (every word must be in the id or title: 'vent', 'trap arm', 'IPC 912') or ruleset. Read-only. Use it to find rule ids, then run a named few with checks.clashes(ctx, { onlyRules }) or checks.clashReport(ctx, { onlyRules }). The plumbing venting rules are trap-arm-length (IPC Table 909.1), trap-arm-fall (909.2), fixture-drain-vertical-before-vent (909.2 / 1002.1), wet-vent-order (912.2.1), wet-vent-connections (912.1), dry-vent-rise (905.4 / 905.5), vent-drain-back (905.2), air-admittance-valve-check (918.3.1 / 918.4 / 918.7), vent-header-sizing (904.5 / Table 906.1), beside unvented-fixture-trap, wet-vent-sizing, circuit-vent-check, island-vent-check and stack-vent-check. Their limits are the project's: plumbing.getCodeRules(ctx).venting and plumbing.configureCodeRules.
+List the check rules this model's add-ons provide: each rule's id (what onlyRules, skipRules and a finding's rule say), what it flags with its code clause, version, group (pack), source (kernel or add-on) and the rule sets that run it; its shipped severity (defaultSeverity) and the severity in force; whether it runs on this model (enabled); which stored layers changed it (setBy: firm, project); and each declared parameter with its type, default, unit, range, description and the value in force. Narrow with search (every word must be in the id or title: 'vent', 'trap arm', 'IPC 912'), ruleset, pack, ids or changedOnly (only rules the model's stored settings change). Read-only. The settings are kept in the model (lint_settings catalog records) and changed with checks.configureRules; to stop one finding rather than a whole rule, accept that finding with a reason. Use it to find rule ids, then run a named few with checks.clashes(ctx, { onlyRules }) or checks.clashReport(ctx, { onlyRules }). The plumbing venting rules are trap-arm-length (IPC Table 909.1), trap-arm-fall (909.2), fixture-drain-vertical-before-vent (909.2 / 1002.1), wet-vent-order (912.2.1), wet-vent-connections (912.1), dry-vent-rise (905.4 / 905.5), vent-drain-back (905.2), air-admittance-valve-check (918.3.1 / 918.4 / 918.7), vent-header-sizing (904.5 / Table 906.1), beside unvented-fixture-trap, wet-vent-sizing, circuit-vent-check, island-vent-check and stack-vent-check. Their limits are the project's: plumbing.getCodeRules(ctx).venting and plumbing.configureCodeRules.
 
 ```ts
 rules(ctx: ScriptContext, spec?: CheckRulesSpec): readonly CheckRuleInfo[]
 ```
 
-Topics: lint, rules, rule list, rule id, named rules, onlyRules, code check, plumbing lint, venting, vent, trap arm, trap to vent, table 909.1, wet vent, dry vent, air admittance valve, aav, vent header, ipc 905, ipc 909, ipc 912, ipc 918, severity, clause
+Topics: lint, rules, rule list, lint rules, list rules, check rules, rule severity, rule parameters, default rule set, rule settings, lint settings, which rules run, disabled rules, firm standard, project standard, rule id, named rules, onlyRules, code check, plumbing lint, venting, vent, trap arm, trap to vent, table 909.1, wet vent, dry vent, air admittance valve, aav, vent header, ipc 905, ipc 909, ipc 912, ipc 918, severity, clause
 
 <details><summary>Example script</summary>
 
@@ -192,6 +193,78 @@ export default defineScript({
 
 </details>
 
+## checks.configureRules
+
+Stage a change to the check (lint) rule settings kept in the model: turn a rule off or on (enabled), set its severity (error, warning, info) and set its declared parameters, for the project (default) or the firm ({ layer: "firm" }). Layers merge firm, then project, then the session's own settings; the later one wins rule by rule and part by part. Pass null for a rule to remove that layer's setting, null for a parameter to fall back to the layer below, and replace: true to make these the layer's only settings. It is one save_catalog_entry edit: nothing is saved until the person approves the bim_run_script preview with bim_apply_output, it is one undo, and a branch keeps its own until it merges. Only a model manager may change them: the model server refuses anyone else, an agent acting for an editor included, even after approval. Refuses a rule this model doesn't run and a parameter the rule doesn't declare. A stored 'on' undoes a lower layer's 'off'; it never adds a rule to a ruleset that leaves it out.
+
+```ts
+configureRules(ctx: ScriptContext, spec: ConfigureRulesSpec): ConfigureRulesResult
+```
+
+Topics: configure rules, lint settings, rule settings, rule severity, disable rule, turn off rule, enable rule, rule parameters, rule overrides, rule_overrides, lint_settings, project standard, firm standard, project lint, stored lint settings, change severity
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Check rule settings kept with the model: list the rules, then set one for the project.
+ * Two rooms print their labels on the same spot, which the documents check reports as a
+ * warning. The project decides that is an error on its sheets, and loosens one tolerance.
+ * The change is one staged edit: nothing is saved until the person approves the preview.
+ */
+import { building, checks, defineScript, documents, units } from "@permitzip/bim-script";
+
+const RULE = "labels-collide-on-sheet";
+
+const square = (x: number, y: number, w: number) => [
+  { x: units.ft(x), y: units.ft(y) }, { x: units.ft(x + w), y: units.ft(y) },
+  { x: units.ft(x + w), y: units.ft(y + w) }, { x: units.ft(x), y: units.ft(y + w) },
+];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Set a check rule's severity and a parameter for this project");
+    ctx.note({ publicNote: "Label collisions become errors on this project, and the equipment drift check allows 2%. Both are kept in the model, so every check of it agrees." });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    // Room numbers of their own, so it also runs on a model that already has rooms (the Showcase).
+    building.space(ctx, { level, number: "R-901", name: "Office", outline: square(2, 2, 12) });
+    building.space(ctx, { level, number: "R-902", name: "Storage", outline: square(6, 6, 4) });
+    const plan = documents.planView(ctx, { level, name: "Level 1 - Rule Settings Plan", scale: 48 });
+    const sheet = documents.sheet(ctx, { number: "G-993", name: "CHECK RULE SETTINGS SAMPLE", discipline: "general" });
+    documents.place(ctx, sheet, plan, { x: units.mm(300), y: units.mm(250) });
+
+    const severities = () => [...new Set(checks.clashes(ctx, { ruleset: "documents", onlyRules: [RULE], maxFindings: 100 }).filter((f) => f.rule === RULE).map((f) => f.severity))];
+    const before = severities();
+
+    const set = checks.configureRules(ctx, {
+      layer: "project",
+      rules: {
+        [RULE]: { severity: "error" },
+        "equipment-requirements-drift": { params: { numericRelativeTolerance: 0.02 } },
+      },
+      note: "Sample project standard",
+    });
+
+    ctx.report("Label collisions before and after the project's setting", { before, after: severities() });
+    ctx.report("Rules the project changed", set.rules.map((r) => ({
+      id: r.id,
+      pack: r.pack,
+      defaultSeverity: r.defaultSeverity,
+      severity: r.severity,
+      setBy: r.setBy,
+      parameters: r.parameters.filter((p) => p.overridden).map((p) => ({ name: p.name, default: p.default, value: p.value, unit: p.unit })),
+    })));
+    ctx.report("Rules with stored settings", checks.rules(ctx, { changedOnly: true }).map((r) => r.id));
+  },
+});
+```
+
+</details>
+
 ## checks.clashReport
 
 Structured clash and clearance report with severity/rule totals, linked-model coverage (include_linked, linked_models, and finding linked refs; includeLinked: false disables linked IFC checks), and configurable verbosity (detail: 'summary' | 'compact' | 'full'). Use types: ['junctions'] and detail: 'full' for stair arrivals and wall junctions with marker coordinates in feet. The architecture.stair_arrival warning names the stair and slab. For bim_run_script previews request clashes: { types: ['junctions'], detail: 'full' } (scope defaults to 'touched'; read-only runs support scope 'all' or 'level'). Unbound stairs emit no warning. Use checks.stairArrival for positive evidence. onlyRules runs the named rules and no others (see checks.clashes and checks.rules): checks.clashReport(ctx, { onlyRules: ['trap-arm-length', 'wet-vent-order'], scope: 'all' }) is a plumbing venting check with counts by rule. From bim_run_script, clashes: { only_rules: [...] } does the same.
@@ -230,7 +303,7 @@ Unified inventory of open duct/pipe run ends and unconnected placed-part connect
 openEnds(ctx: ScriptContext, spec?: OpenEndsSpec): OpenEndsReport
 ```
 
-Topics: open ends, unconnected connectors, free connectors, open ports, open_as_designed, connector dispositions, open-part-connector, open-run-end
+Topics: unconnected fixtures, open ends, unconnected connectors, free connectors, open ports, open_as_designed, connector dispositions, open-part-connector, open-run-end
 
 <details><summary>Example script</summary>
 

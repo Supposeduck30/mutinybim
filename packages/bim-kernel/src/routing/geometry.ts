@@ -18,8 +18,11 @@ export function unit3(a: RunPoint): RunPoint {
   return l === 0 ? p3(0, 0, 0) : scale3(a, 1 / l);
 }
 
+/** Stored run coordinates use whole micrometres. */
+export const RUN_POINT_UNITS_PER_MM = 1000;
+
 function r(v: number): number {
-  return Math.round(v * 1000) / 1000;
+  return Math.round(v * RUN_POINT_UNITS_PER_MM) / RUN_POINT_UNITS_PER_MM;
 }
 
 export function round3(a: RunPoint): RunPoint {
@@ -75,8 +78,27 @@ export function worldConnector(part: PartInstance, c: ResolvedConnector): WorldC
   return { connector: c, position: round3(p3(plan.x, plan.y, part.offsetMm + position[2])), direction: d };
 }
 
-/** Does a part connector take a run of this size? Rectangular connectors take either orientation. */
+/** Optional material restriction on a size-specific port. Unspecified ports keep their existing size rules. */
+export const CONNECTOR_RUN_MATERIAL = "kernel.run_material";
+
+/** Only a dimensional mismatch may be resolved by the router's ordinary transition. */
+export function connectorRunFit(c: ResolvedConnector, size: RunSize): "direct" | "transition" | { refused: string } {
+  const required = c.values?.[CONNECTOR_RUN_MATERIAL];
+  if (required !== undefined) {
+    const actual = size.shape === "pipe" ? size.material : size.shape === "conduit" ? size.conduitType : undefined;
+    if (actual !== required) {
+      return { refused: `${c.label} requires ${String(required).toUpperCase()} and cannot take ${(actual ?? size.shape).toUpperCase()}` };
+    }
+  }
+  return connectorDimensionsFit(c, size) ? "direct" : "transition";
+}
+
 export function connectorAccepts(c: ResolvedConnector, size: RunSize): boolean {
+  return connectorRunFit(c, size) === "direct";
+}
+
+/** Rectangular connectors take either orientation. */
+function connectorDimensionsFit(c: ResolvedConnector, size: RunSize): boolean {
   const close = (a: number | undefined, b: number) => a !== undefined && Math.abs(a - b) < 0.5;
   switch (c.shape) {
     case "none":
