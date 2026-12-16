@@ -540,7 +540,9 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const frame = feature && geo.placementUnread(feature.args[5]) === null ? world(feature.args[5]) : null;
     const points = feature && frame ? geo.readShape(feature.args[6], frame).points : [];
     const volume = feature && frame ? geo.solidVolume(feature.args[6], frame) : null;
-    featuresIn.set(host, [...(featuresIn.get(host) ?? []), { kind, points, ...(volume !== null ? { volume } : {}) }]);
+    const features = featuresIn.get(host) ?? [];
+    features.push({ kind, points, ...(volume !== null ? { volume } : {}) });
+    featuresIn.set(host, features);
   };
   for (const [opening, host] of voidHost) {
     const e = file.entities.get(opening);
@@ -1224,8 +1226,6 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const physical = isPhysicalEntity(entity) && !wholes.has(e.id);
     if (physical && parent.has(e.id)) layers.set(products.length, e.id);
     // A separate IfcRelVoidsElement removes material even when the body alone is rectangular.
-    // A generic model is only its box: measure a proxy's one solid, so the kernel can tell a box drawn as a mesh from anything else.
-    const volume = physical && !openings && (entity === "IfcBuildingElementProxy" || general.includes("IfcBuildingElementProxy")) ? geo.solidVolume(e.args[6], frame) : null;
     const evidence = physical && !openings && geo.readsLocalPlacement(placementRef)
       ? boxEvidence(geo, frame, scale, e.args[6], type?.args[6]) : undefined;
     const partExportClass = evidence && boxSchema && !uncertainType.has(e.id) ? partClassOf(e, entity, type, boxSchema) : undefined;
@@ -1252,7 +1252,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       ...(openings > 0 ? { openings } : {}),
       ...(featuresIn.has(e.id) ? { features: featuresIn.get(e.id) } : {}),
       groupIds: groupsOf.get(e.id) ?? [],
-      geometry: { extrusions: shape.extrusions, bounds: boundsOf(shape.points), unread: shape.unread ?? (shape.topCut ? TOP_CUTS : shape.holed ? OUTLINE_WITH_HOLES : null), ...(evidence ? { boxEvidence: evidence } : {}), ...(volume !== null ? { volume } : {}) },
+      geometry: { extrusions: shape.extrusions, bounds: boundsOf(shape.points), unread: shape.unread ?? (shape.topCut ? TOP_CUTS : shape.holed ? OUTLINE_WITH_HOLES : null), ...(evidence ? { boxEvidence: evidence } : {}) },
       placement: local ? { origin: frame.o, xAxis: frame.x, zAxis: frame.z, bounds: boundsIn(frame, shape.points) } : null,
       ...(lineFace ? { lineFace } : {}),
       ...(entity === "IfcColumn" && typeof topStorey === "string" && topStorey ? { topStoreyId: topStorey } : {}),

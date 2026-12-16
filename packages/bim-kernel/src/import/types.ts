@@ -82,8 +82,6 @@ export interface ImportGeometry {
    * faces (world coordinates, ordered outwards). The kernel still has to match it to the saved box.
    */
   readonly boxEvidence?: "extrusion" | { readonly faces: readonly (readonly ImportPoint[])[] };
-  /** The volume of its shape when that is one closed solid the reader measured, mm³. Absent: not measured. */
-  readonly volume?: number;
 }
 
 /** An opening nothing fills, a recess or a projection the file gives a product (`ImportProduct.features`). */

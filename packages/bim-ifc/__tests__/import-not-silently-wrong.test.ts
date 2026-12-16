@@ -276,12 +276,33 @@ describe("a building element proxy that isn't a box", () => {
     expect(ofKind(plan.records, "part")).toHaveLength(0);
   });
 
-  /** A 600 x 400 x 900 mm box as a face set whose bottom is split into four triangles (more faces than the exact check reads). */
-  const meshBox = (closed: string) => (t: IfcText) => {
+  /** A 600 x 400 x 900 mm box as a face set whose bottom is split into four triangles. */
+  const meshBox = (closed: string, change: (s: string) => string = (s) => s) => (t: IfcText) => {
     const coords = t.add("IFCCARTESIANPOINTLIST3D", "((0.,0.,0.),(600.,0.,0.),(600.,400.,0.),(0.,400.,0.),(0.,0.,900.),(600.,0.,900.),(600.,400.,900.),(0.,400.,900.),(300.,200.,0.))");
     const sides = "(1,9,2),(2,9,3),(3,9,4),(4,9,1),(5,6,7),(5,7,8),(1,2,6),(1,6,5),(2,3,7),(2,7,6),(3,4,8),(3,8,7),(4,1,5),(4,5,8)";
-    return t.body([t.add("IFCTRIANGULATEDFACESET", `#${coords},$,${closed},(${sides}),$`)], "Body", "Tessellation");
+    return t.body([t.add("IFCTRIANGULATEDFACESET", `#${coords},$,${closed},(${change(sides)}),$`)], "Body", "Tessellation");
   };
+
+  it("a box drawn as a closed mesh still comes in", () => {
+    const plan = proxy(meshBox(".T."));
+    // Drawn from its insertion point at one corner, so the box hangs off that point.
+    expect(ofKind(plan.records, "part_type")[0]?.definition.geometry).toEqual([{ kind: "box", center: [300, 200, 450], size: [600, 400, 900] }]);
+  });
+
+  it.each<[string, (s: string) => string]>([
+    ["an omitted bottom triangle", (s) => s.replace("(1,9,2),", "")],
+    ["a duplicate covering a missing triangle", (s) => s.replace("(2,9,3)", "(1,9,2)")],
+    ["an inward triangle", (s) => s.replace("(2,9,3)", "(3,9,2)")],
+  ])("keeps a nominally closed mesh with %s linked even at the full box volume", (_, change) => {
+    expect(ofKind(proxy(meshBox(".T.", change)).records, "part")).toHaveLength(0);
+  });
+
+  it("does not fill a 500 mm deep notch even when the solid fills 99% of its box", () => {
+    const plan = proxy((t) => t.body([t.extrude(t.polygon([
+      [0, 0], [1000, 0], [1000, 1000], [510, 1000], [510, 500], [490, 500], [490, 1000], [0, 1000],
+    ]), 1000)]));
+    expect(ofKind(plan.records, "part")).toHaveLength(0);
+  });
 
   it("does not prove a proxy by its extrusion before a separate through cut", () => {
     const t = IfcText.start();
@@ -297,16 +318,22 @@ describe("a building element proxy that isn't a box", () => {
     expect(Object.keys(linked(plan)).join()).toMatch(/openings or projections/);
   });
 
-  it("a box drawn as a closed mesh still comes in", () => {
-    const plan = proxy(meshBox(".T."));
-    // Drawn from its insertion point at one corner, so the box hangs off that point.
-    expect(ofKind(plan.records, "part_type")[0]?.definition.geometry).toEqual([{ kind: "box", center: [300, 200, 450], size: [600, 400, 900] }]);
-  });
-
   it("the same mesh the file doesn't say is closed stays linked", () => {
     const plan = proxy(meshBox(".F."));
     expect(ofKind(plan.records, "part")).toHaveLength(0);
     expect(Object.keys(linked(plan))).toEqual(["its shape is a mesh, and a generic model here is the box around it"]);
+  });
+
+  it("keeps all three scales on a mapped box, but refuses an invalid axis", () => {
+    const mapped = (z: number) => proxy((t) => {
+      const solid = t.extrude(t.rect(300, 200), 1500);
+      const rep = t.add("IFCSHAPEREPRESENTATION", `#${t.context},'Body','SweptSolid',(#${solid})`);
+      const map = t.add("IFCREPRESENTATIONMAP", `#${t.axis3([0, 0, 0])},#${rep}`);
+      const op = t.add("IFCCARTESIANTRANSFORMATIONOPERATOR3DNONUNIFORM", `$,$,#${t.pt(0, 0, 0)},2.,$,3.,${z}.`);
+      return t.body([t.add("IFCMAPPEDITEM", `#${map},#${op}`)], "Body", "MappedRepresentation");
+    });
+    expect(ofKind(mapped(4).records, "part_type")[0]?.definition.geometry).toEqual([{ kind: "box", center: [0, 0, 3000], size: [600, 600, 6000] }]);
+    expect(ofKind(mapped(-4).records, "part")).toHaveLength(0);
   });
 
   it("a box still comes in, turned as the file turns it", () => {

@@ -169,9 +169,12 @@ function featuresNotHeld(p: ImportProduct, trimmedVolume?: number): { reason: st
     .filter((x): x is string => x !== null);
   const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
   const own = Math.min(trimmedVolume ?? Infinity, p.geometry.extrusions.reduce((sum, x) => sum + extrusionVolume(x), 0));
-  const measured = features.map((f) => featureSize(f, p.placement));
-  const changed = measured.reduce((sum, m) => sum + m.volume, 0);
-  const biggest = Math.max(...measured.map((m, i) => (features[i]?.kind === "projection" ? 0 : m.face)));
+  let changed = 0, biggest = 0;
+  for (const feature of features) {
+    const { volume, face } = featureSize(feature, p.placement);
+    changed += volume;
+    if (feature.kind !== "projection") biggest = Math.max(biggest, face);
+  }
   if (own > 0 && changed <= FEATURES_LEFT_OUT * own && biggest <= BIGGEST_LEFT_OUT) {
     return { note: `${nameOf(p)}: came in without the file's ${list} (under 2% of its volume, none larger than 0.1 m²)` };
   }
@@ -1350,7 +1353,7 @@ const SEAT_REACH_MM = 1;
  * roomed by its point). Otherwise the middle of the world box, not turned,
  * as the box around the product.
  */
-function partSeat(p: ImportProduct, world: { readonly min: ImportPoint; readonly max: ImportPoint }, unclassed = false): PartSeat {
+function partSeat(p: ImportProduct, world: { readonly min: ImportPoint; readonly max: ImportPoint }, mode: "unclassed" | "generic" | "equipment"): PartSeat {
   const boxed = (why: string | null): PartSeat => {
     const origin = { x: (world.min.x + world.max.x) / 2, y: (world.min.y + world.max.y) / 2, z: world.min.z };
     return { origin, rotationDeg: 0, own: false, why, axes: HOST_AXES, box: { min: { x: world.min.x - origin.x, y: world.min.y - origin.y, z: 0 }, max: { x: world.max.x - origin.x, y: world.max.y - origin.y, z: world.max.z - origin.z } } };
@@ -1359,9 +1362,9 @@ function partSeat(p: ImportProduct, world: { readonly min: ImportPoint; readonly
   if (!own?.bounds) return boxed(null);
   if (own.zAxis.z < UPRIGHT_COS) return boxed("it is tilted in the file, so it came in upright, as the box around it");
   const { min, max } = own.bounds;
-  if (!unclassed && (min.x > SEAT_REACH_MM || max.x < -SEAT_REACH_MM || min.y > SEAT_REACH_MM || max.y < -SEAT_REACH_MM)) return boxed("its insertion point is away from its shape in the file, so it sits at the middle of its box, not turned");
+  if (mode !== "unclassed" && (min.x > SEAT_REACH_MM || max.x < -SEAT_REACH_MM || min.y > SEAT_REACH_MM || max.y < -SEAT_REACH_MM)) return boxed("its insertion point is away from its shape in the file, so it sits at the middle of its box, not turned");
   const angle = (Math.atan2(own.xAxis.y, own.xAxis.x) * 180) / Math.PI;
-  const deg = unclassed ? angle : Math.round(angle * 1000) / 1000;
+  const deg = mode === "equipment" ? Math.round(angle * 1000) / 1000 : angle;
   const { xAxis: x, zAxis: z } = own;
   const y = { x: z.y * x.z - z.z * x.y, y: z.z * x.x - z.x * x.z, z: z.x * x.y - z.y * x.x };
   return { origin: own.origin, rotationDeg: ((deg % 360) + 360) % 360, box: own.bounds, own: true, why: null, axes: { x, y, z } };
@@ -1737,22 +1740,25 @@ const part: ImportRuleDef = {
     if (!b) return fail(p.geometry.unread ? `its shape is ${p.geometry.unread}` : SIZE_UNREAD);
     const unclassed = ctx.options[UNCLASSED_OPTION] === true;
     // A box of no class is re-seated at its own middle, so it keeps the file's turn wherever its insertion point is.
-    const seat = unclassed ? boxSeat(partSeat(p, b, true)) : partSeat(p, b);
+    const mode = unclassed ? "unclassed" : category === "generic" ? "generic" : "equipment";
+    const exact = mode !== "equipment";
+    const placed = partSeat(p, b, mode);
+    const seat = unclassed ? boxSeat(placed) : placed;
     // The box is what products of one file type are matched on, so it is rounded steadily: the same box must give the same numbers at any turn.
-    const length = unclassed ? (n: number) => Math.round(n * 1e6) / 1e6 : steady;
+    const length = exact ? (n: number) => Math.round(n * 1e6) / 1e6 : steady;
     const size = { x: length(seat.box.max.x - seat.box.min.x), y: length(seat.box.max.y - seat.box.min.y), z: length(seat.box.max.z - seat.box.min.z) };
     if (size.x < 1 || size.y < 1 || size.z < 1) return fail("it has no size");
-    // The body's box cannot prove the result of a separate cut or addition.
-    if (!unclassed && category === "generic" && ((p.openings ?? 0) > 0 || p.features?.length)) {
-      return fail("it has separate openings or projections a generic box cannot keep");
+    if (exact) {
+      const centred = unclassed ? seat : boxSeat(seat);
+      if (p.openings || p.features?.length) return fail(unclassed ? BOX_UNSURE : "it has separate openings or projections a generic box cannot keep");
+      if ((unclassed && !seat.own) || !matchesPartBox(p.geometry, centred.origin, centred.rotationDeg, size)) {
+        return fail(unclassed ? BOX_UNSURE : p.geometry.unread ? `its shape is ${p.geometry.unread}, and a generic model here is the box around it` : NOT_A_BOX);
+      }
     }
-    if (unclassed && (!seat.own || !matchesPartBox(p.geometry, seat.origin, seat.rotationDeg, size))) return fail(BOX_UNSURE);
-    // A generic model is only its box: one whose shape isn't that box (a round post, a bar on a diagonal, an L) stays linked.
-    if (!unclassed && category === "generic" && !fillsBox(p, seat, size)) return fail(p.geometry.unread ? `its shape is ${p.geometry.unread}, and a generic model here is the box around it` : NOT_A_BOX);
     if (unclassed && (!p.partExportClass || ctx.cls.source !== "builtin" || category !== "generic")) {
       return fail("a generic model cannot preserve its classification on export");
     }
-    const centre = unclassed ? { x: 0, y: 0, z: size.z / 2 } : { x: steady((seat.box.min.x + seat.box.max.x) / 2), y: steady((seat.box.min.y + seat.box.max.y) / 2), z: steady((seat.box.min.z + seat.box.max.z) / 2) };
+    const centre = unclassed ? { x: 0, y: 0, z: size.z / 2 } : { x: length((seat.box.min.x + seat.box.max.x) / 2), y: length((seat.box.min.y + seat.box.max.y) / 2), z: length((seat.box.min.z + seat.box.max.z) / 2) };
     const typeName = typeNameOf(p, nameOf(p));
     // No class is homed on it: it keeps what the file says it is on its type, and its material where this model has it.
     const said = p.predefinedType && !/^(NOTDEFINED|USERDEFINED)?$/i.test(p.predefinedType) ? p.predefinedType.toUpperCase().slice(0, 80) : null;
@@ -1801,8 +1807,8 @@ const part: ImportRuleDef = {
       kind: "part",
       typeId: type.id,
       levelId: level.id,
-      position: unclassed ? { x: seat.origin.x, y: seat.origin.y } : roundPlan(seat.origin),
-      offsetMm: unclassed ? seat.origin.z - level.elevationMm : round(seat.origin.z - level.elevationMm),
+      position: exact ? { x: seat.origin.x, y: seat.origin.y } : roundPlan(seat.origin),
+      offsetMm: exact ? seat.origin.z - level.elevationMm : round(seat.origin.z - level.elevationMm),
       rotationDeg: seat.rotationDeg,
       mark: importedMark(ctx, p),
       values: { ...ctx.values(p), ...instanceValues(p, type.definition.instanceParams), ...(unclassed ? materialValue(p) : {}) },
@@ -1812,29 +1818,7 @@ const part: ImportRuleDef = {
 };
 
 const SIZE_UNREAD = "its size couldn't be read";
-const NOT_A_BOX = "its shape isn't a rectangular solid, and a generic model here is the box around it, so it would come in too big";
-
-/** How much of its box a solid must fill to come in as that box: within 2% of its volume. */
-const BOX_FILL = 0.98;
-
-/**
- * Whether a product's shape is the box a part would store for it, `size` at `seat`: the file's faces are that box
- * exactly, or it is one plain extrusion filling at least 98% of it. A solid always lies inside its own box, so
- * that is within 2% of its volume and its sides are where the box's are.
- */
-function fillsBox(p: ImportProduct, seat: PartSeat, size: ImportPoint): boolean {
-  const centred = boxSeat(seat);
-  if (matchesPartBox(p.geometry, centred.origin, centred.rotationDeg, size)) return true;
-  const g = p.geometry;
-  const box = size.x * size.y * size.z;
-  // No more than its box holds (a mesh wound inconsistently can measure more), and no less than 98% of it.
-  const fills = (volume: number) => box > 0 && volume >= BOX_FILL * box && volume <= box * 1.001;
-  // One closed solid the reader measured: an extrusion, or a box drawn as a mesh.
-  if (g.volume !== undefined && (g.unread === null || g.unread === "a mesh")) return fills(g.volume);
-  const [solid] = g.extrusions;
-  if (g.unread || g.extrusions.length !== 1 || !solid || solid.circle || solid.holes || solid.outerBound || solid.topCuts || solid.base.length < 3) return false;
-  return fills(extrusionVolume(solid));
-}
+const NOT_A_BOX = "its shape isn't a rectangular solid the importer can verify, so it could come in too big";
 
 /** The volume an extrusion sweeps, mm³: its section's area (less any holes) along its direction. */
 function extrusionVolume(x: ImportExtrusion): number {
