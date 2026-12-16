@@ -4,7 +4,7 @@ import { z } from "zod";
 import { BRANCHES_IMPORT_FEATURE, parseBranchModelId, type Actor, type BranchRef, type IfcImportReport, type ImportSource, type ModelState } from "@permitzip/bim-kernel";
 import { BRANCH_NAME_TAKEN, BranchRefusal } from "@permitzip/bim-sync";
 import { ConvertRefusal, type ConvertInput, type RunningConvert } from "./convert";
-import { ImportRefusal, landImportOnBranch, type ImportLandDeps } from "./land";
+import { ImportRefusal, landImportOnBranch, type ImportLandDeps, type ReviewedPipeGroups } from "./land";
 import type { ImportRunRow, ImportRunStore } from "./runs";
 
 /**
@@ -41,6 +41,12 @@ export interface ImportServiceDeps {
   allowedSource(url: string): boolean;
 }
 
+const maxReviewGroups = 32;
+const groupReview = (id: z.ZodString) => z.object({
+  runId: z.string().uuid(),
+  groupIds: z.array(id).min(1).max(maxReviewGroups),
+}).optional();
+
 const startSchema = z.object({
   name: z.string().trim().min(1).max(70),
   personName: z.string().trim().min(1).max(80),
@@ -50,10 +56,8 @@ const startSchema = z.object({
   disciplines: z.array(z.string().min(1).max(100)).max(20),
   sourceUrl: z.string().url(),
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
-  reviewSlopeFromRun: z.object({
-    runId: z.string().uuid(),
-    groupIds: z.array(z.string().regex(/^[0-3][0-9A-Za-z_$]{21}$/)).min(1).max(32),
-  }).optional(),
+  reviewSlopeFromRun: groupReview(z.string().regex(/^[0-3][0-9A-Za-z_$]{21}$/)),
+  reviewPipeSizesFromRun: groupReview(z.string().min(1).max(512)),
   /** The host's own record of this import, kept with the run. */
   hostJobId: z.string().min(1).max(200).optional(),
   /** Earlier name of `hostJobId`, still read while older pages and hosts send it. */
@@ -182,7 +186,8 @@ export class ImportService {
   }
 
   async start(modelId: string, login: ImportLogin, body: ImportStartBody): Promise<string> {
-    const reviewedPipeSlopeGroups = await this.reviewedSlopeGroups(modelId, login, body);
+    const reviewedPipeSlopeGroups = await this.reviewedGroups(modelId, login, body, "slope");
+    const reviewedPipeSizeGroups = await this.reviewedGroups(modelId, login, body, "pipe size");
     const runId = randomUUID();
     const row: ImportRunRow = {
       id: runId,
@@ -203,31 +208,35 @@ export class ImportService {
     const live: Live = { run: row, cancelled: false, convert: null, branch: null, landed: 0, total: 0, status: "converting", report: null, error: null };
     this.live.set(runId, live);
     console.log("[bim-authority/import] started", { runId, modelId, referenceId: body.referenceId, versionId: body.versionId });
-    void this.run(live, modelId, { id: login.userId, name: body.personName, kind: "human" }, body, reviewedPipeSlopeGroups).catch((err: unknown) => {
+    void this.run(live, modelId, { id: login.userId, name: body.personName, kind: "human" }, body, {
+      ...(reviewedPipeSlopeGroups ? { reviewedPipeSlopeGroups } : {}),
+      ...(reviewedPipeSizeGroups ? { reviewedPipeSizeGroups } : {}),
+    }).catch((err: unknown) => {
       console.error("[bim-authority/import] the run failed", { runId, modelId, err });
     });
     return runId;
   }
 
   /** A source label or IFC ID is not a review receipt. Use only a previous report for these exact bytes and this person. */
-  private async reviewedSlopeGroups(modelId: string, login: ImportLogin, body: ImportStartBody): Promise<readonly string[] | undefined> {
-    const request = body.reviewSlopeFromRun;
+  private async reviewedGroups(modelId: string, login: ImportLogin, body: ImportStartBody, kind: "slope" | "pipe size"): Promise<readonly string[] | undefined> {
+    const request = kind === "slope" ? body.reviewSlopeFromRun : body.reviewPipeSizesFromRun;
     if (!request) return undefined;
     const prior = await this.deps.runs.get(request.runId);
-    const candidates = new Set(prior?.report?.pipeSlopeReview?.groups
-      .filter((group) => group.status === "not_reviewed")
-      .map((group) => group.sourceGroupId));
-    if (!prior || prior.createdBy !== login.userId || prior.baseModelId !== modelId
+    const mismatch = `The ${kind} review no longer matches this linked file or its report. Open a new report and review the source criteria again.`;
+    if (!prior?.report || prior.createdBy !== login.userId || prior.baseModelId !== modelId
       || prior.referenceId !== body.referenceId || prior.sourceVersionId !== body.versionId || prior.sourceSha256 !== body.sha256
-      || (prior.status !== "done" && prior.status !== "failed")
-      || request.groupIds.length === 0 || request.groupIds.length > 32
-      || new Set(request.groupIds).size !== request.groupIds.length || !request.groupIds.every((id) => candidates.has(id))) {
-      throw new ImportRefusal("The slope review no longer matches this linked file or its report. Open a new report and review the source criteria again.");
-    }
-    return [...request.groupIds];
+      || (prior.status !== "done" && prior.status !== "failed")) throw new ImportRefusal(mismatch);
+
+    const candidates = new Set(kind === "slope"
+      ? prior.report.pipeSlopeReview?.groups.filter((group) => group.status === "not_reviewed").map((group) => group.sourceGroupId)
+      : prior.report.pipeSizeReview?.groups.filter((group) => group.reviewed === false).map((group) => group.id));
+    const { groupIds } = request;
+    if (!groupIds.length || groupIds.length > maxReviewGroups
+      || new Set(groupIds).size !== groupIds.length || !groupIds.every((id) => candidates.has(id))) throw new ImportRefusal(mismatch);
+    return [...groupIds];
   }
 
-  private async run(live: Live, modelId: string, actor: Actor, body: ImportStartBody, reviewedPipeSlopeGroups?: readonly string[]): Promise<void> {
+  private async run(live: Live, modelId: string, actor: Actor, body: ImportStartBody, reviewed: ReviewedPipeGroups): Promise<void> {
     const finish = async (patch: Partial<Pick<Live, "status" | "report" | "error">>) => {
       Object.assign(live, patch);
       await this.deps.runs.update(live.run.id, { status: live.status, landed: live.landed, total: live.total, ...(live.branch ? { branchModelId: live.branch.modelId } : {}), ...(live.report ? { report: live.report } : {}), ...(live.error ? { error: live.error } : {}) });
@@ -266,7 +275,7 @@ export class ImportService {
         source,
         referenceId: body.referenceId,
         sourceKey: body.versionId.replace(/[^A-Za-z0-9]/g, "").slice(0, 8) || "src",
-        ...(reviewedPipeSlopeGroups ? { reviewedPipeSlopeGroups } : {}),
+        ...reviewed,
         branchName: body.name,
         actor,
         isCancelled: () => live.cancelled,

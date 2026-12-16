@@ -16,11 +16,14 @@ import { InMemoryBranchHost, PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { exportIfc, readIfcSource, readStep } from "@permitzip/bim-ifc";
 import { runScript, sliceModel } from "@permitzip/bim-script";
 import { createHash } from "node:crypto";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { Log, twoLevels } from "../../../../packages/bim-kernel/__tests__/a13a-fixtures";
 import { ofType, ref, refs } from "../../../../packages/bim-ifc/__tests__/a13a-ifc-support";
 import { architectureAndStructure, hostModel, IfcText } from "../../../../packages/bim-ifc/__tests__/i9-fixtures";
+import { material, segment, start } from "../../../../packages/bim-ifc/__tests__/revit-mep-fixtures";
 import commercialKitchen from "../../../../packages/bim-script/examples/commercial-kitchen-dwv-grease";
-import { ImportService, InMemoryImportRuns, landImportOnBranch, proposalOwnerCanWrite, type ImportLandDeps, type RunningConvert } from "../import";
+import { ImportService, InMemoryImportRuns, fetchAndRead, landImportOnBranch, proposalOwnerCanWrite, type ImportLandDeps, type RunningConvert } from "../import";
 
 const rao: Actor = { id: "user-rao", name: "J. Rao", kind: "human" };
 
@@ -347,6 +350,89 @@ describe("i9 import service", () => {
     const elements = Object.values((await branch?.sequencer.head())?.elements ?? {});
     expect(elements.filter((row) => row.kind === "mep_system" && row.design?.pipe?.slopes?.length)).toHaveLength(2);
     expect(await host.main.store.head()).toEqual(before);
+  });
+
+  it("lands only the selected nominal pipe sizes on a proposal for the same person and file", async () => {
+    const t = start();
+    const pipes = [12.7, 12.8, 19.05].map((diameter, i) => {
+      const pipe = segment(t, "IFCPIPESEGMENT", "Pipe", [0, i * 1000, 3000], [3000, i * 1000, 3000], { r: diameter / 2 });
+      t.pset("Dimensions", [pipe.id], { Size: i === 2 ? "20 mmø" : "15 mmø" });
+      return pipe.id;
+    });
+    material(t, "Copper", pipes);
+    t.pset("Mechanical", pipes, { "System Classification": "Domestic Cold Water", "System Name": "Domestic Cold Water 1" });
+    const text = t.text();
+    const body = {
+      name: "Water", personName: rao.name, referenceId: "ref-water", versionId: "ver-water-1",
+      label: "Synthetic water", disciplines: ["plumbing"], sourceUrl: "https://example.invalid/water.ifc",
+      sha256: createHash("sha256").update(text).digest("hex"),
+    };
+    const host = await InMemoryBranchHost.start(main());
+    const before = await host.main.store.head();
+    const runs = new InMemoryImportRuns();
+    const service = new ImportService({
+      runs, verify: async (token) => ({ userId: token }), canRead: async () => true,
+      servedModelId: (m) => m, mainHead: () => host.main.store.head(), landDeps: () => depsFor(host),
+      convert: (input) => ({ result: fetchAndRead(input, async () => new Response(text)), cancel: () => undefined }),
+      allowedSource: (url) => url === body.sourceUrl,
+    });
+    const server = createServer(async (req, res) => {
+      await service.handle(req, res, new URL(req.url ?? "/", "http://localhost"));
+    });
+    await new Promise<void>((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+    const origin = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+    const post = async (values: object, status: number, user = rao.id, model = "site-1") => {
+      const response = await fetch(origin + "/models/" + model + "/import", {
+        method: "POST", headers: { authorization: "Bearer " + user }, body: JSON.stringify({ ...body, ...values }),
+      });
+      const result = await response.json() as { runId: string };
+      expect(response.status).toBe(status);
+      return result.runId;
+    };
+    const finish = async (id: string) => {
+      for (let i = 0; i < 50; i++) {
+        const run = await service.progress(id, { userId: rao.id });
+        if (run?.status === "done" || run?.status === "failed") return run;
+        await settle();
+      }
+      throw new Error("Import did not finish in the test");
+    };
+    try {
+      // A first report can contain candidates even when the file yielded no records.
+      const prior = await finish(await post({}, 202));
+      const groups = prior.report?.pipeSizeReview?.groups;
+      const half = groups?.find((g) => g.nominalMm === 12.7);
+      expect(half).toMatchObject({ count: 2, outsideMm: 15.875, planned: 0, reviewed: false });
+      if (!half) throw new Error("Missing copper group");
+      const request = (groupIds: string[], runId = prior.runId) => ({ reviewPipeSizesFromRun: { runId, groupIds } });
+      const selected = request([half.id]);
+      await post(selected, 409, "other-person");
+      await post(selected, 409, rao.id, "site-2");
+      for (const changed of [{ referenceId: "other" }, { versionId: "new" }, { sha256: "f".repeat(64) }]) {
+        await post({ ...selected, ...changed }, 409);
+      }
+      await post(request([half.id, "unknown"]), 409);
+      await post(request([half.id, half.id]), 409);
+      for (const ids of [[], [""], ["x".repeat(513)], Array<string>(33).fill(half.id)]) await post(request(ids), 400);
+      expect(runs.rows.size).toBe(1);
+
+      const valid = await finish(await post({ ...selected, name: "Reviewed copper" }, 202));
+      expect(valid.status).toBe("done");
+      expect(valid.report?.pipeSizeReview?.groups).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: half.id, reviewed: true, planned: 2 }),
+        expect.objectContaining({ nominalMm: 19.05, reviewed: false, planned: 0 }),
+      ]));
+      const branch = await host.open(valid.branch?.modelId ?? "");
+      const elements = Object.values((await branch?.sequencer.head())?.elements ?? {});
+      const sizes = elements.flatMap((e) => e.kind === "run_segment" && e.size.shape === "pipe" ? [e.size.nominalMm] : []);
+      expect(sizes).toEqual([12.7, 12.7]);
+      await post(request([half.id], valid.runId), 409);
+      expect((await runs.get(prior.runId))?.report?.pipeSizeReview?.groups).toEqual(groups);
+      expect(await host.main.store.head()).toEqual(before);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 
   it("runs a conversion to a branch, reports progress to its starter only, and Cancel during conversion makes no branch", async () => {

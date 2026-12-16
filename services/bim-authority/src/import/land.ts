@@ -23,6 +23,7 @@ import {
   type ImportSetAside,
   type ImportSource,
   type ModelState,
+  type PlanImportOptions,
 } from "@permitzip/bim-kernel";
 import type { Sequencer } from "@permitzip/bim-sync";
 
@@ -47,12 +48,13 @@ export interface ImportLandDeps {
   openBranch(modelId: string): Promise<Pick<Sequencer, "head" | "submit"> & Partial<Pick<Sequencer, "upgradePolicy">>>;
 }
 
-export interface ImportLandInput {
+export type ReviewedPipeGroups = Pick<PlanImportOptions, "reviewedPipeSlopeGroups" | "reviewedPipeSizeGroups">;
+
+export interface ImportLandInput extends ReviewedPipeGroups {
   readonly main: ModelState;
   readonly source: ImportSource;
   readonly referenceId: string;
   readonly sourceKey: string;
-  readonly reviewedPipeSlopeGroups?: readonly string[];
   readonly branchName: string;
   readonly actor: Actor;
   readonly chunkSize?: number;
@@ -76,6 +78,7 @@ export class ImportRefusal extends Error {
 export async function landImportOnBranch(deps: ImportLandDeps, input: ImportLandInput): Promise<ImportLandResult> {
   const options = {
     model: input.main, referenceId: input.referenceId, sourceKey: input.sourceKey,
+    ...(input.reviewedPipeSizeGroups ? { reviewedPipeSizeGroups: input.reviewedPipeSizeGroups } : {}),
     ...(input.reviewedPipeSlopeGroups ? { reviewedPipeSlopeGroups: input.reviewedPipeSlopeGroups } : {}),
   };
   let plan = planIfcImport(input.source, options);
