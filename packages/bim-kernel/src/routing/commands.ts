@@ -421,11 +421,11 @@ function routeNodes(b: RouteBuilder, start: Anchor | null, end: Anchor | null, t
   const nodes: RunPoint[] = [];
   const samePlan = (a: Vec2, q: RunPoint) => Math.hypot(a.x - q.x, a.y - q.y) <= tol;
 
-  // Straight vertical drop or rise directly between a top/bottom trunk takeoff and a vertically aligned facing end.
+  // Straight vertical drop or rise between two vertically aligned ends that face each other: a top/bottom trunk
+  // takeoff, an open run end (the top of a vertical run) or a part connector facing down onto that end.
   if (
     start &&
     end &&
-    (start.kind === "run_branch" || end.kind === "run_branch") &&
     isVertical(start.outward) &&
     isVertical(end.outward) &&
     dot3(start.outward, end.outward) < -0.999 &&
@@ -705,6 +705,10 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
     if (issue) {
       // A leg turning out of an up- or down-facing connector: say how deep the turn needs, not just this leg.
       const at = i === 0 ? start : i + 2 === pts.length ? end : null;
+      // Straight between two vertical ends facing each other: there is no turn to make room for.
+      if (pts.length === 2 && start && end && isVertical(start.outward) && isVertical(end.outward) && isVertical(v)) {
+        refuse(issue.code, `${issue.message}. ${end.label} is ${lengthText(Math.abs(v.z), unitSystemOf(model))} ${v.z > 0 ? "above" : "below"} ${start.label}, so the straight piece joining them is too short: move one of them until the gap is at least the shortest straight piece`);
+      }
       const turn = at && at.kind !== "run_branch" && isVertical(at.outward) ? ` ${at.label} faces ${at.outward.z < 0 ? "down" : "up"}: leave about ${lengthText(turnDepth(at), unitSystemOf(model), { round: "up" })} between it and the level run (a 90° elbow plus the shortest straight piece)` : "";
       refuse(issue.code, turn ? `${issue.message}.${turn}` : issue.message);
     }

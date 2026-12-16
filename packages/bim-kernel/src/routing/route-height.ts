@@ -1,8 +1,9 @@
 import { lengthText, unitSystemOf } from "../display-units";
 import { refuse } from "../command-core";
 import { asElementId, type ModelState, type Vec2 } from "../types";
-import { hostHalfHeight, isVertical } from "./geometry";
+import { hostHalfHeight, isVertical, type PortInfo } from "./geometry";
 import { portInfoIn } from "./levels-across";
+import type { PortRef } from "./types";
 import type { RouteEndpoint } from "./commands";
 import { runLabel } from "./validate";
 
@@ -50,9 +51,35 @@ export function inheritedRouteHeight(model: ModelState, cmd: RouteHeightInput): 
   const info = portInfoIn(model.elements, ref, cmd.levelId ?? null);
   if (!info) refuse("element_not_found", `There is no connector ${ref.port} on ${ref.elementId} to route from`, [ref.elementId]);
   if (isVertical(info.direction)) {
+    // Straight into a connector or open end directly over (under) it that faces back: the run is plumb, so it needs no height.
+    if (facesStraightAcross(model, cmd, info)) return Math.round(info.position.z * 1000) / 1000;
     refuse("invalid_value", `That connector faces ${info.direction.z < 0 ? "down" : "up"} (it is at ${lengthText(info.position.z, unitSystemOf(model))}), so the run's height has to be chosen ${info.direction.z < 0 ? "below" : "above"} it; give the run a height`, [ref.elementId]);
   }
   return Math.round(info.position.z * 1000) / 1000;
+}
+
+/** The port a route endpoint names (a branch has none). */
+function portRefOf(ep: RouteEndpoint): PortRef | null {
+  if (ep.kind === "part") return { elementId: asElementId(ep.partId), port: ep.connectorId };
+  if (ep.kind === "run_branch") return null;
+  return { elementId: asElementId(ep.elementId), port: ep.port };
+}
+
+/**
+ * Whether a route with both ends, and no point off their plan spot, joins a
+ * vertical connector or open end straight to another directly above or below
+ * it that faces back at it: a vertical run's open top into a part connector
+ * facing down onto it. Which one
+ * is higher is checked when the run is built, with the reason.
+ */
+function facesStraightAcross(model: ModelState, cmd: RouteHeightInput, from: PortInfo): boolean {
+  if (!cmd.from || !cmd.to) return false;
+  const ref = portRefOf(cmd.to);
+  const to = ref ? portInfoIn(model.elements, ref, cmd.levelId ?? null) : null;
+  if (!to || !isVertical(to.direction) || Math.sign(to.direction.z) === Math.sign(from.direction.z)) return false;
+  const tol = model.settings.connectorToleranceMm;
+  const over = (p: Vec2) => Math.hypot(p.x - from.position.x, p.y - from.position.y) <= tol;
+  return over(to.position) && cmd.points.every((p) => over(p) && (p as { elevationMm?: number }).elevationMm === undefined);
 }
 
 /** The route with its height filled in: as given, or inherited (see `inheritedRouteHeight`). */
