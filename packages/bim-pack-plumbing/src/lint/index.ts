@@ -1,7 +1,7 @@
 import { withLintRank, type RuleDef } from "@permitzip/bim-lint";
 import { backflowRules } from "./backflow";
 import { drainageRules } from "./drainage";
-import { batch5cPlumbingRules, plumbingCodeRules } from "./plumbing";
+import { batch5cPlumbingRules, plumbingCodeRules, ventLayoutRules } from "./plumbing";
 
 export {
   BACKFLOW_LABELS,
@@ -16,7 +16,18 @@ export {
   type BackflowRequirement,
 } from "./backflow";
 export { drainageRules } from "./drainage";
-export { batch5cPlumbingRules, plumbingCodeRules, plumbingRules } from "./plumbing";
+export { batch5cPlumbingRules, plumbingCodeRules, plumbingRules, ventLayoutRules } from "./plumbing";
+export {
+  VENT_LAYOUT_RULES,
+  analyzeVentLayout,
+  checkVentLayout,
+  type FixtureClass,
+  type FixtureVenting,
+  type VentLayoutAnalysis,
+  type VentLayoutCode,
+  type VentLayoutFinding,
+  type VentLayoutRule,
+} from "../checks/vent-layout";
 export {
   checkAllPlumbingVenting,
   checkCircuitVenting,
@@ -35,5 +46,7 @@ export const PLUMBING_LINT_RULES: readonly RuleDef[] = [
   ...withLintRank(drainageRules.filter((r) => !AFTER_5C.has(r.id)), 800),
   ...withLintRank(batch5cPlumbingRules, 900),
   ...withLintRank([...plumbingCodeRules, ...backflowRules], 910),
+  // The venting layout rules (#1128) run after the code rules they sit beside; no earlier rule moves.
+  ...withLintRank(ventLayoutRules, 915),
   ...withLintRank(drainageRules.filter((r) => AFTER_5C.has(r.id)), 1250),
 ];

@@ -1,5 +1,7 @@
 import {
   headlineKindValue,
+  noteText,
+  blockTableScopeId,
   builtinPartTypes,
   PART_CATEGORY_LABELS,
   ductAirway,
@@ -371,6 +373,26 @@ function factsOf(el: BimElement, model: ModelState): Record<string, string | num
         };
       }
       return { entry_type: el.entry.type };
+    }
+    case "drawing_item": {
+      // Owner coordinates are paper mm on sheets and model mm in views.
+      // Keep the query compact; scripts can read full paragraphs by item id.
+      const anchor = el.points[0];
+      const table = el.block?.table;
+      const scopeId = table && "scope" in table ? blockTableScopeId(table) : null;
+      const text = el.note ? noteText(el.note.paragraphs) : el.text ?? el.block?.template;
+      const preview = text?.slice(0, 160).replace(/[\uD800-\uDBFF]$/, "");
+      return {
+        shape: el.shape,
+        owner_id: el.ownerId,
+        ...(anchor && { anchor_x_mm: anchor.x, anchor_y_mm: anchor.y }),
+        ...(preview !== undefined && { text: preview, text_truncated: preview !== text }),
+        ...(table && { table_kind: table.kind }),
+        ...(table && "scope" in table && { table_scope: table.scope.kind }),
+        ...(scopeId !== null && { table_scope_id: scopeId }),
+        ...(el.fill && { fill_pattern: el.fill.pattern, masking: el.fill.masking === true }),
+        ...(el.tag && { tagged_element_id: el.tag.elementId }),
+      };
     }
     case "sheet":
       return {
