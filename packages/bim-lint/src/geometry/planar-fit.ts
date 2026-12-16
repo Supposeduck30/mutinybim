@@ -60,9 +60,10 @@ export function planarGap(a: PlanarPlate, b: PlanarPlate, face: "top" | "undersi
   if (!(denom > 1e-9) || !Number.isFinite(denom)) return null; // No opposing face.
   const projected = b.outline.map(p => add(p, scale(rise, (bz(p) - az(p)) / (norm * norm))));
   const target = convexBoundary(projected);
-  if (!target) return null;
-  const fullCoverage = patch.every(p => pointInPolygon(p, a.outline, EPS_MM) && pointInPolygon(p, target, EPS_MM));
-  const common = fullCoverage ? patch : clipPolygonToConvex(clipPolygonToConvex(patch, a.outline), target);
+  const source = convexBoundary(a.outline);
+  if (!source || !target) return null;
+  const fullCoverage = patch.every(p => pointInPolygon(p, source, EPS_MM) && pointInPolygon(p, target, EPS_MM));
+  const common = fullCoverage ? patch : clipPolygonToConvex(clipPolygonToConvex(patch, source), target);
   const area = (poly: readonly Vec2[]) => Math.abs(signedPolygonArea(poly.map(p => sub(p, patch[0]!))));
   const interfaceAreaM2 = area(patch) * norm / 1e6;
   const coverage = fullCoverage ? 1 : Math.min(1, area(common) / area(patch));

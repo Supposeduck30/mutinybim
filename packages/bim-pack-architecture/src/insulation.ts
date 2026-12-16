@@ -13,6 +13,7 @@ type HoldsAll = (kind: string) => boolean;
 const EPS_MM = 1e-6; // Projection noise, independent of the requested tolerance.
 // Bound the per-pair edge cross products on an explicit, interactive check.
 const MAX_CORNERS = 64;
+const knownVertical = (value: string) => value === "top" || value === "center" || value === "bottom";
 const positive = (n: number | undefined) => n !== undefined && Number.isFinite(n) && n > 0;
 const mm = (m?: Measure) => m?.kind === "length" && Number.isFinite(m.value) ? measureIn(m, "mm") : NaN;
 
@@ -62,10 +63,12 @@ function uncut(elements: Elements, el: BimElement, holdsAll: HoldsAll): boolean 
 
 /** Only authored, single-plane plates. An assembly's material layers do not supply separate solids. */
 function plate(elements: Elements, el: BimElement, holdsAll: HoldsAll): PlanarPlate | null {
+  if ("typeId" in el && el.typeId && elements[el.typeId]?.kind !== "element_type") return null;
   if (!uncut(elements, el, holdsAll) || classSolidsFace(el, elements, activeClassRegistry())) return null;
   if (el.kind === "slab") {
     const p = el.placement;
-    if (p && (p.kind !== "area" || p.slope || p.holes?.length || elements[p.levelId]?.kind !== "level" || !Number.isFinite(p.offsetMm))) return null;
+    if (!p && !holdsAll("level")) return null;
+    if (p && (p.kind !== "area" || !knownVertical(p.vertical) || p.slope || p.holes?.length || elements[p.levelId]?.kind !== "level" || !Number.isFinite(p.offsetMm))) return null;
     const level = elementLevel(elements, el);
     const outline = el.outline.length <= MAX_CORNERS && convexBoundary(el.outline);
     if (!level || !outline || !positive(el.thickness)) return null;
@@ -96,7 +99,8 @@ function counterpart(elements: Elements, el: BimElement, holdsAll: HoldsAll): re
     return body ? [plateSolid(body)] : null;
   }
   const p = el.placement;
-  if (p && (p.kind !== "line" || p.rollDeg || p.lateral !== "center" || elements[p.levelId]?.kind !== "level"
+  if (!p && !holdsAll("level")) return null;
+  if (p && (p.kind !== "line" || !knownVertical(p.vertical) || p.rollDeg || p.lateral !== "center" || elements[p.levelId]?.kind !== "level"
     || !Number.isFinite(p.startOffsetMm) || !Number.isFinite(p.endOffsetMm))) return null;
   const level = elementLevel(elements, el);
   if (!level || !Number.isFinite(level.elevationMm) || !uncut(elements, el, holdsAll) || classSolidsFace(el, elements, activeClassRegistry())) return null;

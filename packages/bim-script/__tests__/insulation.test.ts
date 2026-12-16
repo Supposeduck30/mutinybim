@@ -1,6 +1,8 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { canonicalJson } from "@permitzip/bim-kernel";
+import { asElementId, canonicalJson, HOST_VOID_POINT, type BimElement } from "@permitzip/bim-kernel";
+import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
+import { ARCHITECTURE_PACK } from "@permitzip/bim-pack-architecture";
 import { twoLevels, type Log } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { checks, defineScript, runScript, sliceModel, units, type ScriptContext } from "../src";
 
@@ -33,10 +35,10 @@ function layers(gap: number, shift = 0) {
   return m;
 }
 
-async function inspect(m: Log, read: (ctx: ScriptContext) => unknown) {
+async function inspect(m: Log, read: (ctx: ScriptContext) => unknown, reads: Parameters<typeof sliceModel>[1] = { all: true }) {
   const before = canonicalJson(m.head);
   const script = defineScript({
-    kind: "layout", reads: { all: true }, parameters: {},
+    kind: "layout", reads, parameters: {},
     run(ctx) { ctx.report("Inspection", read(ctx)); },
   });
   const slice = sliceModel(m.head, script.manifest.reads);
@@ -172,4 +174,57 @@ it("does not certify a fallback section or malformed roof", async () => {
   Object.assign(malformed, { slope: { rise: 0.4 } });
   m.head = { ...m.head, elements: { ...m.head.elements, member: beam, layer: malformed } };
   expect(await inspect(m, ctx => checks.insulationPenetration(ctx, ids))).toMatchObject({ status: "not_verified" });
+});
+
+it("resolves an exact legacy level ahead of ambiguous normalized names", async () => {
+  const m = member("steel");
+  m.ok({ type: "create_level", levelId: "L3", name: "Level 02", elevationMm: 7000 });
+  const beam = m.head.elements.member;
+  if (beam?.kind !== "beam" || !beam.partition) throw new Error("Missing beam partition");
+  const read = (ctx: ScriptContext) => checks.insulationPenetration(ctx, { ...pair, counterpartId: "member" });
+  for (const [level, status] of [["Level 2", "collision"], ["level-2", "not_verified"], ["L2", "collision"], ["Level 02", "clear"]] as const) {
+    const legacy = { ...beam, placement: undefined, partition: { ...beam.partition, level } };
+    m.head = { ...m.head, elements: { ...m.head.elements, member: legacy } };
+    expect(await inspect(m, read)).toMatchObject({ status });
+    expect(await inspect(m, read, { ids: ["member", "layer", "L2"] })).toMatchObject({ status: "not_verified" });
+  }
+});
+
+it.each(["lining", "member"])("refuses an unknown vertical placement on %s", async id => {
+  const m = id === "lining" ? layers(0) : member("steel");
+  const el = m.head.elements[id];
+  if (!el || (el.kind !== "slab" && el.kind !== "beam") || !el.placement) throw new Error("Missing placement");
+  const unknown = { ...el, placement: { ...el.placement, vertical: "future" } } as unknown as BimElement;
+  m.head = { ...m.head, elements: { ...m.head.elements, [id]: unknown } };
+  expect(await inspect(m, ctx => checks.insulationPenetration(ctx, { ...pair, counterpartId: id })))
+    .toMatchObject({ status: "not_verified" });
+});
+
+it("requires the referenced slab type before certifying its face", async () => {
+  const m = layers(0);
+  const lining = m.head.elements.lining;
+  if (lining?.kind !== "slab") throw new Error("Missing slab");
+  m.head = { ...m.head, elements: { ...m.head.elements, lining: { ...lining, typeId: asElementId("missing") } } };
+  expect(await inspect(m, ctx => checks.insulationFit(ctx, { ...fit, expectedGap: mm(0) })))
+    .toMatchObject({ status: "not_verified" });
+});
+
+it("does not certify an uncut roof from a partial read naming the cutter kind", async () => {
+  const m = layers(0);
+  const pack = definePack({ id: "zz", name: "Shaft", version: "1.0.0", kernel: "^" + PACK_CONTRACT_VERSION }, [
+    contribute(HOST_VOID_POINT, [{ kind: "zz.shaft", label: "Shaft", hostKinds: ["architecture.roof"], voidOf: () => null }]),
+  ]);
+  const packs = PackSet.create([ARCHITECTURE_PACK, pack]);
+  const read = (ctx: ScriptContext) => withPackSet(packs, () => [
+    checks.insulationPenetration(ctx, pair), checks.insulationFit(ctx, { ...fit, expectedGap: mm(0) }),
+  ]);
+  expect(await inspect(m, read)).toMatchObject([{ status: "clear" }, { status: "fit" }]);
+  const uncut = m.head;
+  const shaft = { kind: "zz.shaft", id: "shaft", version: 1, authoredRev: {}, hostId: "layer" } as unknown as BimElement;
+  m.head = { ...m.head, elements: { ...m.head.elements, shaft } };
+  expect(await inspect(m, read)).toMatchObject([{ status: "not_verified" }, { status: "not_verified" }]);
+  // A scoped host can omit an off-area cutter even when all local records are requested.
+  m.head = uncut;
+  expect(await inspect(m, read, { ids: ["layer", "lining", "L2"], kinds: ["zz.shaft"] }))
+    .toMatchObject([{ status: "not_verified" }, { status: "not_verified" }]);
 });

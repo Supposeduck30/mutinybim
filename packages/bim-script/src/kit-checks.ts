@@ -548,18 +548,24 @@ export interface SetRoutingZoneRulesResult {
   readonly ruleIds: readonly string[];
 }
 
+// A zone can include every local cutter of a kind while missing a cutter
+// hosted from another zone. Only the global level catalogue is safe by kind.
+function insulationScope(slice: ModelSlice | undefined, kind: string): boolean {
+  return !slice || !!slice.complete || (kind === "level" && sliceHoldsAll(slice, kind));
+}
+
 export const checks = {
   /** Check a selected insulation proxy against one solid, without inferring material or intent. */
   insulationPenetration(ctx: ScriptContext, spec: InsulationPenetrationSpec): InsulationPenetrationResult {
     const slice = sliceOf(ctx);
     return onWorking(ctx, "checks.insulationPenetration", model =>
-      checkInsulationPenetration(model.elements, spec, kind => !slice || sliceHoldsAll(slice, kind)));
+      checkInsulationPenetration(model.elements, spec, kind => insulationScope(slice, kind)));
   },
   /** Check an explicit contact or air gap over the requested planar patch. */
   insulationFit(ctx: ScriptContext, spec: InsulationFitSpec): InsulationFitResult {
     const slice = sliceOf(ctx);
     return onWorking(ctx, "checks.insulationFit", model =>
-      checkInsulationFit(model.elements, spec, kind => !slice || sliceHoldsAll(slice, kind)));
+      checkInsulationFit(model.elements, spec, kind => insulationScope(slice, kind)));
   },
   /**
    * Segments and fittings that reach no equipment: by default no part joined

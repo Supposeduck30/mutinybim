@@ -260,6 +260,9 @@ export function clipPolygonToConvex(subject: readonly Vec2[], clip: readonly Vec
       const db = cross2(e0, e1, b);
       if (da >= -EPS) next.push(a);
       if ((da >= -EPS) !== (db >= -EPS)) {
+        // A point just outside can count as inside by tolerance. Do not
+        // extrapolate past that endpoint when both lie outside the line.
+        if (da < 0 && db < 0) continue;
         const denom = da - db;
         if (Math.abs(denom) > 1e-12) {
           const t = da / denom;

@@ -50,6 +50,18 @@ function unit(a: P3): P3 | null {
   return l > 1e-9 ? scale(a, 1 / l) : null;
 }
 
+/** Sum the cap fan for exact plates. The first three points alone can be nearly collinear. */
+function capNormal(ring: readonly P3[], preserve = false): P3 | null {
+  const origin = ring[0]!;
+  let normal = cross(sub(ring[1]!, origin), sub(ring[2]!, origin));
+  if (preserve || len(normal) <= 1e-9) {
+    for (let i = 3; i < ring.length; i++) {
+      normal = add(normal, cross(sub(ring[i - 1]!, origin), sub(ring[i]!, origin)));
+    }
+  }
+  return unit(normal);
+}
+
 /** Adds a direction unless it (or its opposite) is already there. */
 function addDirection(list: P3[], d: P3 | null): void {
   if (!d) return;
@@ -70,8 +82,8 @@ export function loftConvex(r0: readonly P3[], r1: readonly P3[], options?: { pre
   const normals: P3[] = [];
   const edges: P3[] = [];
   if (n >= 3) {
-    include(normals, unit(cross(sub(r0[1] as P3, r0[0] as P3), sub(r0[2] as P3, r0[0] as P3))));
-    include(normals, unit(cross(sub(r1[1] as P3, r1[0] as P3), sub(r1[2] as P3, r1[0] as P3))));
+    include(normals, capNormal(r0, options?.preserveDirections));
+    include(normals, capNormal(r1, options?.preserveDirections));
   }
   for (let i = 0; i < n; i++) {
     const a0 = r0[i] as P3;

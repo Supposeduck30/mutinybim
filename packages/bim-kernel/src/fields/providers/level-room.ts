@@ -1,5 +1,5 @@
 import { pushTo } from "../../collections";
-import { normalizeLevelName } from "../../levels";
+import { normalizeLevelName, resolveLevelRef } from "../../levels";
 import { loadPointPosition } from "../../load-points/model";
 import { pointInOutline } from "../../propose/perimeter";
 import { partToWorld } from "../../parts";
@@ -14,20 +14,28 @@ import { DEFAULT_PARTITION, type BimElement, type Level, type Room, type Vec2 } 
 
 type Elements = Readonly<Record<string, BimElement>>;
 
-const levelsByName = new WeakMap<Elements, ReadonlyMap<string, Level>>();
+const levelsByName = new WeakMap<Elements, ReadonlyMap<string, readonly Level[]>>();
 
 function levelNamed(elements: Elements, name: string): Level | null {
+  const wanted = name.trim();
+  const direct = elements[wanted];
+  if (direct?.kind === "level") return direct;
   let index = levelsByName.get(elements);
   if (!index) {
-    const map = new Map<string, Level>();
-    for (const l of elementsOfKind(elements, "level")) {
-      map.set(normalizeLevelName(l.name), l);
-      map.set(l.id, l);
+    const map = new Map<string, Level[]>();
+    for (const level of elementsOfKind(elements, "level")) {
+      pushTo(map, normalizeLevelName(level.name), level);
     }
     index = map;
     levelsByName.set(elements, index);
   }
-  return index.get(normalizeLevelName(name)) ?? index.get(name) ?? null;
+  // Keep exact-name precedence and ambiguity handling without scanning all levels per element.
+  const key = normalizeLevelName(wanted);
+  const matches = index.get(key);
+  if (!matches) return null;
+  if (key && matches.length === 1) return matches[0]!;
+  const found = resolveLevelRef(matches, wanted);
+  return found.ok ? found.level : null;
 }
 
 /** Its own level id, else its geometric placement's (a wall, slab or column placed on a level). */
