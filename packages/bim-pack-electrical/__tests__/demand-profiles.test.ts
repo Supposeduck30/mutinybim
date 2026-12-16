@@ -764,6 +764,56 @@ describe("a panel that names its own demand profile", () => {
     expect(read(b, "electrical.loads", { panel: "H1", nec_edition: "2023" }).rules.id).toBe("nec-2023");
   });
 
+  it("keeps the upstream board's spare capacity its own under a heavy override, and one figure for the node everywhere (#1098 review)", () => {
+    const b = referenceBuilding();
+    // Made up for the test: a firm's allowance, not a code value. It makes H1's demand far heavier than the standard method's.
+    const cite = [{ source: "design_criteria", code: "Test criteria", edition: null, clause: "made-up figure", detail: "test allowance" }];
+    const heavy = {
+      schema: 2,
+      id: "project.h1-heavy",
+      label: "H1 with a test allowance",
+      version: "1",
+      verification: { status: "firm", note: "Made up for the test. Not a code value." },
+      loadUnit: { kind: "power_apparent", unit: "VA" },
+      continuous: { factor: 1, classes: [] },
+      fixedLoads: [{ key: "allowance", class: "other", label: "Test allowance", value: 150_000, cite }],
+      lines: [{ key: "all", label: "All loads", classes: ["lighting", "receptacle", "kitchen", "motor", "hvac", "heating", "cooling", "other"], rule: { kind: "full" }, cite }],
+      unlisted: { rule: "full", key: "unlisted", label: "Unlisted", cite },
+    };
+    b.ok({ type: "save_catalog_entry", entry: { type: "demand_profile", name: heavy.id, description: "", edition: "2023", profile: heavy } } as never);
+    const upstreamLimit = (id: string) => electricalNodeDisplayReport(b.head, id, "nec-2023").report!.capacity.limits.find((l) => l.kind === "upstream");
+    const mdpBefore = electricalNodeDisplayReport(b.head, "mdp", "nec-2023").report!;
+    const siblingBefore = upstreamLimit("t1");
+    expect(siblingBefore).toBeDefined();
+    const standardH1 = read(b, "electrical.loads", { panel: "H1", nec_edition: "2023" }).demand.demandVa;
+
+    set(b, { "electrical.demand_profile": heavy.id, "electrical.demand_profile_reason": "Test allowance for a future tenant" });
+    const h1 = electricalNodeDisplayReport(b.head, "h1", "nec-2023");
+    expect(h1.override?.used).toBe(true);
+    expect(h1.report!.demand.demandVa).toBeGreaterThan(standardH1 + 100_000);
+
+    // The board upstream is worked under its own rules: its independent report, the sibling's view of it and H1's view of it agree.
+    const mdp = electricalNodeDisplayReport(b.head, "mdp", "nec-2023").report!;
+    expect(mdp.rules.id).toBe("nec-2023");
+    expect(mdp.demand.sizingVa).toBeCloseTo(mdpBefore.demand.sizingVa, 6);
+    expect(mdp.capacity.limitA).toBe(mdpBefore.capacity.limitA);
+    const spareText = upstreamLimit("t1")!.description;
+    expect(spareText).toBe(siblingBefore!.description);
+    expect(upstreamLimit("h1")!.description).toBe(spareText);
+    const upPer = mdp.connectedVa / mdp.connectedA;
+    const leftVa = mdp.capacity.limitA! * upPer - mdp.demand.sizingVa;
+    expect(upstreamLimit("h1")!.amps).toBeCloseTo((h1.report!.demand.sizingVa + leftVa) / (h1.report!.connectedVa / h1.report!.connectedA), 6);
+
+    // H1 itself: the editor's helper, the printed schedule and the script read give the same figures.
+    const loads = read(b, "electrical.loads", { panel: "H1", nec_edition: "2023" }) as Out & { capacity: { limitedBy: { amps: number } | null } };
+    expect(loads.rules.id).toBe(heavy.id);
+    expect(loads.demand.demandVa).toBeCloseTo(h1.report!.demand.demandVa, 6);
+    expect(loads.capacity.limitedBy?.amps).toBeCloseTo(h1.report!.capacity.limitedBy!.amps, 6);
+    const totals = schedule(b).totals;
+    expect(totals.find((row) => row.label === "TOTAL DEMAND LOAD")!.value).toContain(`${(h1.report!.demand.demandVa / 1000).toFixed(2)} kVA`);
+    expect(totals.find((row) => row.label === "AVAILABLE CAPACITY")!.value).toContain(h1.report!.capacity.limitedBy!.description);
+  });
+
   it("is the panel's alone: the board upstream keeps its own rules", () => {
     const b = referenceBuilding();
     b.ok({ type: "save_catalog_entry", entry: saved } as never);
