@@ -2,7 +2,7 @@
 
 # Check rules
 
-The default rule set: every check (lint) rule MutinyBIM and the first-party add-ons run, as shipped: 137 rules in 10 packs, 1 with parameters. Read from the rules themselves, so a new rule or a changed default appears here in the same commit.
+The default rule set: every check (lint) rule MutinyBIM and the first-party add-ons run, as shipped: 138 rules in 10 packs, 2 with parameters. Read from the rules themselves, so a new rule or a changed default appears here in the same commit.
 
 ## Rulesets
 
@@ -122,7 +122,7 @@ A stored `enabled: true` undoes a lower layer's `enabled: false`. It never adds 
 
 ## electrical
 
-12 rules, from an add-on.
+13 rules, from an add-on.
 
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
@@ -135,6 +135,7 @@ A stored `enabled: true` undoes a lower layer's `enabled: false`. It never adds 
 | `conduit-bend-radius` | error | 1 | `default`, `issue` | none | Conduit or SE cable bend radius below minimum or unverifiable |
 | `conduit-size-unlisted` | warning | 1 | `default`, `issue` | none | Conduit or SE cable segment uses an unlisted trade size |
 | `load-voltage-mismatch` | warning | 1 | `default`, `issue` | none | A power load whose panel can't serve its voltage or poles |
+| `feeder-raceway` | warning | 1 | `default`, `issue` | [`minimumTradeSizeIn`](#feeder-raceway) | Feeder raceway missing, inconsistent with the schedule or unverified |
 | `photometrics-normal-illuminance` | warning | 1 | `default`, `issue` | none | Space normal illuminance or LPD fails IES / ASHRAE 90.1 target |
 | `photometrics-egress-compliance` | error | 1 | `default`, `issue` | none | Egress path fails NFPA 101 §7.9.2.1 / IBC §1008.3.5 emergency lighting criteria |
 | `electrical.site_spill_light` | warning | 1 | `default`, `issue` | none | Exterior site lighting exceeds property-line spill light limit (IES/IDA MLO) |
@@ -237,6 +238,14 @@ A stored `enabled: true` undoes a lower layer's `enabled: false`. It never adds 
 ## Parameters
 
 The parameters each rule declares, with the value it uses when nobody has set one.
+
+### feeder-raceway
+
+Feeder raceway missing, inconsistent with the schedule or unverified. Pack `electrical`, warning.
+
+| Parameter | Type | Default | Unit | Range | What it changes |
+| --- | --- | --- | --- | --- | --- |
+| `minimumTradeSizeIn` | number | `0` | in | 0 to … | Require a linked raceway at or above this nominal trade size. Zero turns off the project modeling requirement. Linked segments are still checked. |
 
 ### equipment-requirements-drift
 
