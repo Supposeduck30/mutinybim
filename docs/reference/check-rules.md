@@ -2,7 +2,7 @@
 
 # Check rules
 
-The default rule set: every check (lint) rule MutinyBIM and the first-party add-ons run, as shipped: 139 rules in 10 packs, 2 with parameters. Read from the rules themselves, so a new rule or a changed default appears here in the same commit.
+The default rule set: every check (lint) rule MutinyBIM and the first-party add-ons run, as shipped: 140 rules in 10 packs, 2 with parameters. Read from the rules themselves, so a new rule or a changed default appears here in the same commit.
 
 ## Rulesets
 
