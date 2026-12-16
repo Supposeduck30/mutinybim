@@ -10,7 +10,7 @@
  *
  * Fails on main: every such wall stayed linked as "its shape is cut by another shape".
  */
-import { OPENING_SILL_KEY, type Wall } from "@permitzip/bim-kernel";
+import { measuredValue, OPENING_SILL_KEY, type Wall } from "@permitzip/bim-kernel";
 import { importIfc } from "../src";
 import { hostModel, IfcText } from "./i9-fixtures";
 
@@ -144,6 +144,9 @@ describe("a wall whose foot is cut", () => {
     expect(wall).toMatchObject({ thickness: 200, height: 3000 });
     expect(profile(wall)).toEqual([[0, 1500, 3000], [2500, 0, 3000], [6000, 0, 3000]]);
     expect(offsets(wall)).toEqual([1500, 0]);
+    // 18 m² less a 2.5 × 1.5 m triangular cut at the foot, 200 mm thick.
+    if (!wall) throw new Error("Expected a native wall");
+    expect(measuredValue({ [wall.id]: wall }, wall.id, "qto.volume")).toBeCloseTo(3.225, 6);
   });
 
   it("a foot stepped up under part of it, and a top sloping along it, are both kept", () => {
