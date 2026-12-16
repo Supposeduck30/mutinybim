@@ -2167,6 +2167,8 @@ Run it: `npm run example -- demand-profile`, or paste it to an assistant connect
  * is what the schedule stores, and a read can ask for it by that name.
  * Last, the panel itself names the saved profile with a reason, so every
  * schedule, tag and read of that panel uses it and prints the reason.
+ * It also lists the load classes a profile line can name (an open list:
+ * add-ons register more).
  *
  * The figures in the two project profiles are made up for the example.
  * They are firm decisions, not code values, and each says so in its
@@ -2259,8 +2261,13 @@ export default defineScript({
     electrical.setDemandProfile(ctx, panel, { profile: LAB_BENCHES.id, reason: "Bench circuits are metered together" });
     const onPanel = ctx.read<Loads>("electrical.loads", { panel: "LP-1", nec_edition: NEC });
 
+    // The load classes a profile line can name: the eight the standard method has a row for, and any an add-on
+    // registers (a range, a dryer, EV charging). The standard method counts a class it has no row for at 100% on
+    // its "unlisted" line and says so in the notes; a reduced factor for it is a line in a profile like the two above.
+    const classes = ctx.read<{ load_classes: readonly { id: string; label: string }[] }>("electrical.catalog", { kind: "load_classes" }).load_classes;
+
     const row = (r: Loads) => ({ rules: r.rules.label, connectedVa: Math.round(r.connectedVa), demandVa: Math.round(r.demand.demandVa), lines: r.demand.lines.map((l) => `${l.key}: ${Math.round(l.demandVa)} VA (${l.basis}) [${l.cite[0] ?? "no citation"}]`), notes: r.demand.notes });
-    ctx.report("Panel LP-1 under three demand profiles", { standard: row(standard), derived: row(derived), byArea: row(byArea), savedByName: row(saved), setOnPanel: row(onPanel) });
+    ctx.report("Panel LP-1 under three demand profiles", { standard: row(standard), derived: row(derived), byArea: row(byArea), savedByName: row(saved), setOnPanel: row(onPanel), loadClasses: classes.map((c) => `${c.id}: ${c.label}`) });
     ctx.label(`LP-1 ${Math.round(standard.connectedVa)} VA connected: ${Math.round(standard.demand.demandVa)} VA standard, ${Math.round(derived.demand.demandVa)} VA lab benches, ${Math.round(byArea.demand.demandVa)} VA by area`);
   },
 });
