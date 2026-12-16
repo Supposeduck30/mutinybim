@@ -10,6 +10,7 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { NEC_EDITIONS, NEC_LIGHTING_OCCUPANCIES, evaluateDemandProfile, type DemandRule, necDemandProfile, necDwellingOptionalProfile, necEdition } from "@permitzip/bim-calc";
 import { DEMAND_PROFILE_ROW, demandProfileEntryFromLibrary, type LibraryDemandProfile, ELECTRICAL_LINT_RULES, ELECTRICAL_NODE_DEMAND_PARAMETER_SET, ELECTRICAL_SCRIPT_READS, ElectricalLoadEngine, electricalEngineForNode, electricalNodeDisplayReport, registeredElectricalRules, demandLoad, necElectricalRules, necRuleSets, necRulesFor, profileElectricalRules, resolveModelElectricalRules, type LoadClass } from "@permitzip/bim-pack-electrical";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
+import { electrical } from "@permitzip/bim-script";
 import { asElementId, type BimElement, builtinFormTemplate, catalogElementId, commandSchema, evaluateFormSchedule, fieldText, renderFieldBlock, withUpgradePolicy } from "@permitzip/bim-kernel";
 import { Building, distributionType, loadType, referenceBuilding, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
@@ -539,6 +540,16 @@ describe("a demand profile saved in the project", () => {
     expect(read(b, "electrical.loads", { panel: "H1", nec_edition: "2023", profile: "NEC-2023" })).toMatchObject({ refused: expect.stringContaining("registered") });
     const catalog = ELECTRICAL_SCRIPT_READS.find((r) => r.id === "electrical.catalog")!.run(b.head, { kind: "demand_profiles" }) as { demand_profiles: { name: string; rules: string }[] };
     expect(catalog.demand_profiles.find((p) => p.name === "NEC-2023")?.rules).toContain("registered rule set");
+  });
+
+  it("saves the same record from the kit as the add-on's library copy (#1098 review)", () => {
+    const item = { id: "firm:demand:benches", revision: 3, contentHash: "sha256:" + "0".repeat(64), key: "firm.benches", name: "Firm benches", description: "Bench receptacles (made-up firm decision)", trade: "electrical", edition: "2023", profile: { ...derived().profile, id: "firm.benches" }, facts: { floor_area: 10 } };
+    const sent: Array<{ type: string; entry?: unknown }> = [];
+    const ctx = { edit: (c: { type: string; entry?: unknown }) => void sent.push(c) } as unknown as Parameters<typeof electrical.applyLibraryDemandProfile>[0];
+    expect(electrical.applyLibraryDemandProfile(ctx, item as never)).toBe("firm.benches");
+    const fromKit = commandSchema.safeParse(sent[0]);
+    expect(fromKit.success).toBe(true);
+    expect((fromKit.data as { entry: unknown }).entry).toEqual(demandProfileEntryFromLibrary(item));
   });
 
   it("refuses an inline profile under a registered id (#1098 review)", () => {
