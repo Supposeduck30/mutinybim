@@ -8,7 +8,7 @@
  */
 import { ipcTables } from "@permitzip/bim-calc";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, catalogElementId, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { PackSet, contribute, definePack } from "@permitzip/bim-kernel/packs";
 import { LINT_RULE_POINT } from "@permitzip/bim-lint";
 import { DEFAULT_PLUMBING_CODE_RULES, VENT_LAYOUT_RULES, resolvePlumbingCodeRulesFromEntry } from "@permitzip/bim-pack-plumbing";
@@ -176,6 +176,34 @@ describe("the venting limits a script sets are the limits the rules read", () =>
     expect(resolved.codeBasis).toBe("Sample County Plumbing Code");
     expect(resolved.venting.trapToVentMaxFtByTrapIn).toEqual({ "1.25": 5, "1.5": 6, "2": 12 });
     expect(resolved.venting.wetVentMaxUpstreamFixtures).toBe(2);
+  });
+
+  it.each(["read", "edit"])("refuses to %s project limits omitted by a partial script", async (action) => {
+    const codeRules = { codeBasis: "Sample County Plumbing Code", venting: { trapToVentMaxFtByTrapIn: { "2": 12 } } };
+    const model = runCmds(await longTrapArmModel(), [
+      { type: "save_catalog_entry", entry: { type: "plumbing_settings", name: "Project", sizingMode: "auto", codeRules } },
+    ]);
+    const read = defineScript({
+      kind: "check", parameters: {}, reads: { levels: true },
+      run(ctx) { ctx.report("limits", plumbing.getCodeRules(ctx)); },
+    });
+    const edit = (reads: { levels: true } | { ids: string[] }) => defineScript({
+      kind: "layout", parameters: {}, reads,
+      run(ctx) { plumbing.configureCodeRules(ctx, { cleanouts: { maxSpacingFt: 75 } }); },
+    });
+    if (action === "read") {
+      await expect(exec(model, read)).rejects.toThrow(/service_catalog.*reads.kinds/);
+      return;
+    }
+    await expect(exec(model, edit({ levels: true }))).rejects.toThrow(/service_catalog.*reads.kinds/);
+
+    // Reading the project record by id suffices to preserve the rest of its settings.
+    const id = catalogElementId("plumbing_settings", "Project");
+    const saved = await exec(model, edit({ ids: [id] }));
+    const fresh = sliceModel(saved.model, { kinds: ["service_catalog"] });
+    expect(fresh.elements[id]).toMatchObject({
+      entry: { sizingMode: "auto", codeRules: { ...codeRules, cleanouts: { maxSpacingFt: 75 } } },
+    });
   });
 
   it("the kit's default limits are the add-on's, key for key", async () => {
