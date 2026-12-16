@@ -1,6 +1,6 @@
 import { GeometryReader, IDENTITY } from "../src/import/geometry";
 import { readStep } from "../src/read";
-import { MESH_GEOMETRY, straightSweep } from "@permitzip/bim-kernel";
+import { MESH_GEOMETRY, lyingSweep, straightSweep, verticalPrism } from "@permitzip/bim-kernel";
 import { readIfcSource } from "../src";
 
 const HEADER = `ISO-10303-21;
@@ -410,4 +410,26 @@ it.each([
 #83=${item.replace("(1,2,4)", "(1,2," + last + ")")};`)();
   expect(read(4).meshes).toHaveLength(0);
   expect(read(3).meshes).toHaveLength(1);
+});
+
+it.each(["1.", "1.008"])("respects a known profile angle inside the inferred rectangle tolerance (Y scale %s)", (yScale) => {
+  const shape = shapeReader(`#67=IFCCARTESIANPOINT((0.,0.));
+#68=IFCDIRECTION((1.,1.));
+#69=IFCAXIS2PLACEMENT2D(#67,#68);
+#70=IFCRECTANGLEPROFILEDEF(.AREA.,$,#69,4000.,400.);
+#71=IFCDIRECTION((0.,0.,1.));
+#72=IFCEXTRUDEDAREASOLID(#70,#4,#71,300.);
+#73=IFCSHAPEREPRESENTATION(#2,'Body','SweptSolid',(#72));
+#74=IFCREPRESENTATIONMAP(#4,#73);
+#75=IFCCARTESIANTRANSFORMATIONOPERATOR3DNONUNIFORM($,$,#6,1.,$,${yScale},1.);
+#83=IFCMAPPEDITEM(#74,#75);`)();
+  const geometry = { extrusions: shape.extrusions, bounds: null, unread: shape.unread };
+  expect(verticalPrism(geometry)?.outline).toHaveLength(4);
+  if (yScale === "1.") {
+    expect(straightSweep(geometry)?.section.shape).toBe("rect");
+    expect(lyingSweep(geometry)?.section.shape).toBe("rect");
+  } else {
+    expect(straightSweep(geometry)).toBeNull();
+    expect(lyingSweep(geometry)).toBeNull();
+  }
 });
