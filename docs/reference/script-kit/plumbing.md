@@ -49,13 +49,13 @@ export default defineScript({
 
 ## plumbing.sizeSystem
 
-Runs `plumbing.gas_system` (for fuel gas) or `plumbing.size_system` (for water, sanitary, vent, storm, DHWR), optionally applies `set_pipe_sizes` (`apply: true`, `allowSmaller`), and returns structured before/after pipe size changes and findings.
+Runs `plumbing.gas_system` (for fuel gas) or `plumbing.size_system` (for water, sanitary, vent, storm, DHWR), optionally applies `set_pipe_sizes` (`apply: true`, `allowSmaller`), and returns structured before/after pipe size changes and findings. Name the code with `plumbingEdition` / `fuelGasEdition` (`plumbing_edition` / `fuel_gas_edition`, the names a refusal gives, work too) or `state`. Sanitary: a drain laid at a nominal slope (1/8, 1/4 in per ft) is read at that slope's column of Table 710.1(1); no drain is proposed smaller than 3 in. below a water closet, whether a drawn fixture or a typical load point whose `building.loadTemplate` has one, nor smaller than the waste connection a typical load point writes (`sizes.w`); a pipe nothing drains through is left as drawn. See the `typical-bath-group-stack` example.
 
 ```ts
 sizeSystem(ctx: ScriptContext, spec: PlumbingSizeSystemSpec): PlumbingSizeSystemResult
 ```
 
-Topics: plumbing, size pipes, pipe sizing, gas sizing, water sizing, drain sizing, set_pipe_sizes, ifgc, ipc
+Topics: fixture units, plumbing, size pipes, pipe sizing, gas sizing, water sizing, drain sizing, sanitary sizing, soil stack, water closet minimum, typical load point, plumbing_edition, set_pipe_sizes, ifgc, ipc
 
 <details><summary>Example script</summary>
 

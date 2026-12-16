@@ -217,6 +217,13 @@ export function isPlumbingFixturePart(els: Elements, part: PartInstance): boolea
   );
 }
 
+/** A roof outlet must be declared by the placed part. A vent connector or a mark alone is insufficient. */
+export function isDeclaredVentThroughRoof(els: Elements, part: PartInstance): boolean {
+  const def = partDefOf(els, part);
+  const role = def && readPartParam(def, part, "default_connection_type");
+  return part.planned === undefined && typeof role === "string" && role.trim().toUpperCase() === "VTR";
+}
+
 /** A placed air admittance valve, told by its starter type or its family and type names. A mark such as "AAV-1" alone is insufficient. */
 export function isAirAdmittanceValvePart(els: Elements, valve: BimElement | undefined): valve is PartInstance {
   if (valve?.kind !== "part" || valve.planned !== undefined) return false;
