@@ -1044,7 +1044,7 @@ export function overrideDemandProfile(base: DemandProfile, change: DemandProfile
   const lines = base.lines.map((line): DemandLine => {
     const o = byLine.get(line.key);
     if (!o || line.kind === "noncoincident") return line;
-    const decided: DemandProfileCite[] = [{ source: "design_criteria", code: change.label, edition: change.version, clause: `override of ${base.label}`, detail: `${o.reason.trim()}${o.by ? ` (${o.by.trim()})` : ""}` }];
+    const decided: DemandProfileCite[] = [{ source: "design_criteria", code: change.label, edition: null, clause: `version ${change.version}, override of ${base.label}`, detail: `${o.reason.trim()}${o.by ? ` (${o.by.trim()})` : ""}` }];
     if (line.kind === "largest_adder") return { ...line, factor: o.factor!, cite: decided };
     const { basis: _generated, ...rest } = line;
     return { ...rest, rule: o.rule!, cite: decided };

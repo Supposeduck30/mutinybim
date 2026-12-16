@@ -280,6 +280,8 @@ describe("generic rules, refusals and overrides", () => {
     const r = evaluateDemandProfile(project, { loads });
     expect(rowOf(r, "receptacle")!.demand).toBe(30_000);
     expect(rowOf(r, "receptacle")!.cite[0]).toMatchObject({ source: "design_criteria", detail: "Bench receptacles run together during tests (A. Engineer, PE)" });
+    // The profile's version reads as a version, never as a code edition (#1098 QC).
+    expect(rowOf(r, "receptacle")!.cite[0]).toMatchObject({ code: "Lab wing demand", edition: null, text: `Lab wing demand version 1, override of ${standard.label}, Bench receptacles run together during tests (A. Engineer, PE)` });
     expect(rowOf(r, "lighting")!.cite[0]!.source).toBe("code");
     expect(project.verification.status).toBe("firm");
     expect(standard.lines.find((l) => l.key === "receptacle")).toMatchObject({ rule: { kind: "stepped" } });
