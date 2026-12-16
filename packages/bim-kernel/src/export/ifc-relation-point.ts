@@ -28,6 +28,13 @@ export interface IfcSyntheticObject {
   readonly placement?: { readonly positionMm: { readonly x: number; readonly y: number; readonly z: number }; readonly rotationDeg?: number };
   /** Numeric attributes of the entity by schema name (`NumberOfRisers`, `RiserHeight` in mm); others are written empty. */
   readonly attributes?: Readonly<Record<string, number>>;
+  /**
+   * Contract 1.14.0 (additive): `"owner"` moves the owner's body onto this part. The owner is written without one, as
+   * IFC asks of a whole that is decomposed into parts (an `IfcRoof` and its `ROOF` slab). It needs no `placement`: the
+   * part is then placed at its owner's origin, where that body is measured. A peer that ignores it keeps the body on
+   * the owner.
+   */
+  readonly body?: "owner";
 }
 
 /** A string keeps legacy record-first lookup. Contract 1.14.0: a tagged key names only a synthetic object, even when a record has the same id. */

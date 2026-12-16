@@ -189,6 +189,17 @@ function coveringHosts(step: StepFile, elementIds: ReadonlyMap<string, string>):
   return hostByCovering;
 }
 
+/** Wholes whose every part has a body: IFC draws a decomposed roof by its parts, so the whole carries none of its own. */
+function drawnByParts(step: StepFile): ReadonlySet<number> {
+  const out = new Set<number>();
+  for (const rel of step.entities.values()) {
+    if (rel.type !== "IFCRELAGGREGATES" || rel.args[4]?.kind !== "ref") continue;
+    const parts = refIds(rel.args[5]);
+    if (parts.length > 0 && parts.every((id) => step.entities.get(id)?.args[6]?.kind === "ref")) out.add(rel.args[4].id);
+  }
+  return out;
+}
+
 /** Export `model` to IFC, audit STEP products and round-trip it through MutinyBIM's importer. */
 export function scoreIfcExport(model: ModelState, opts: ScoreIfcExportOptions): IfcExportScore {
   const exported = exportIfc({
@@ -204,6 +215,7 @@ export function scoreIfcExport(model: ModelState, opts: ScoreIfcExportOptions): 
 
   const warnings = warningsBySource(exported.report);
   const hostByCovering = coveringHosts(step, guidToElementId);
+  const wholes = drawnByParts(step);
   const findings: IfcScoreFinding[] = [];
   const bodilessSilentByEntity: Record<string, number> = {};
   let bodilessSilent = 0;
@@ -234,7 +246,7 @@ export function scoreIfcExport(model: ModelState, opts: ScoreIfcExportOptions): 
       });
     }
 
-    if (e.args[6]?.kind !== "ref") {
+    if (e.args[6]?.kind !== "ref" && !wholes.has(e.id)) {
       const warned = elementId !== undefined && (insulation
         ? (srcEl?.kind === "run_segment" && warnings.runInsulation.has(elementId)) ||
           (srcEl?.kind === "run_fitting" && warnings.fittingInsulation)

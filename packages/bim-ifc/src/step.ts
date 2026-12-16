@@ -89,6 +89,14 @@ export class StepGraph {
     this.entities[handle.ref - 1] = { type, attrs };
   }
 
+  /** Replace one attribute of an entity already in the graph (put a body back on a record whose part was taken back). */
+  patch(handle: StepRef, index: number, value: StepValue): void {
+    const e = this.entities[handle.ref - 1];
+    if (!e || e.type === "") throw new Error(`STEP handle #${handle.ref} is not written`);
+    if (index < 0 || index >= e.attrs.length) throw new Error(`STEP entity #${handle.ref} has no attribute ${index}`);
+    this.entities[handle.ref - 1] = { type: e.type, attrs: e.attrs.map((a, i) => (i === index ? value : a)) };
+  }
+
   /** How many handles have been given out. Read before a record is written, it is the mark `dropFrom` takes. */
   get size(): number {
     return this.entities.length;
