@@ -1,3 +1,4 @@
+import { hasIncompleteLoad } from "../connections/engine";
 import { electricalLinkDesign, linkConstruction } from "../catalog/feeder-types";
 import { linkServing, serviceLinkName, type ConductorSet, type ServiceLink, formatParam, paramValue, type BimElement, type ElementId, type ParamValue, type PartInstance, type PartTypeElement, formatFieldTemplateAt, type FieldOptions, type FieldPathInfo, type FieldResolverDef, type FieldScalar, type ResolvedField } from "@permitzip/bim-kernel";
 import { circuitLoadClassOverride, electricalLoadOf } from "../connections/loads";
@@ -575,11 +576,11 @@ function computedDistributionField(elements: Elements, part: PartInstance, info:
   const { report, refused } = electricalNodeDisplayReport({ elements }, part.id, opts.rules);
   if (!report) return null;
   const calculated = field.startsWith("demand_") || field === "capacity" || field === "capacity_a";
-  if (calculated && (refused || report.links.some((link) => link.incomplete))) return EMPTY;
-  // An empty circuit changes the connected inventory by zero. A device
-  // without a rating makes even that inventory a subtotal.
-  if ((field.startsWith("connected_") || field.startsWith("kva_") || field.startsWith("amps_")) &&
-      report.links.some((link) => link.missingLoad)) return EMPTY;
+  if (refused && calculated) return EMPTY;
+  // A bare tag has no schedule footer to identify a subtotal. Suppress both
+  // feeder load fields so the one-line cannot fall back to a partial connected load.
+  const subtotal = field.startsWith("connected_") || field.startsWith("kva_") || field.startsWith("amps_");
+  if ((calculated || subtotal) && hasIncompleteLoad(report)) return EMPTY;
   switch (field) {
     case "connected_va":
       return numbered(n0(report.connectedVa), report.connectedVa);

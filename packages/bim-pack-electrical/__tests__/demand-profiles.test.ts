@@ -1103,6 +1103,53 @@ describe("a firm library's demand profile copied into a project", () => {
 describe("load evidence in printed demand schedules", () => {
   beforeAll(() => { installFirstPartyAddOns(); });
 
+  function loadWarnings(b: Building) {
+    const lint = new LintEngine(ELECTRICAL_LINT_RULES.filter((r) => r.id === "electrical.load_evidence"));
+    lint.build(b.head, []);
+    return lint.check({ config: DEFAULT_LINT_CONFIG });
+  }
+
+  it("counts an unused breaker as zero until a device with no VA is attached", () => {
+    const b = referenceBuilding();
+    const report = () => electricalNodeDisplayReport(b.head, "mdp", "nec-2023").report!;
+    const before = report();
+    b.ok({ type: "create_service_link", linkId: "spare", sourceId: "l1", positions: [17], members: [], electrical: { ratingA: 20 } });
+    expect(report().connectedVa).toBe(before.connectedVa);
+    expect(report().capacity).toEqual(before.capacity);
+    expect(loadWarnings(b)).toHaveLength(0);
+    b.place("unknown", "receptacle", { voltage: 120 });
+    b.ok({ type: "add_link_members", linkId: "spare", members: [{ elementId: "unknown" }] });
+    expect(report().capacity.headroomA).toBeNull();
+    const warnings = loadWarnings(b);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatchObject({ severity: "warning", elementIds: expect.arrayContaining(["unknown", "spare"]), message: expect.stringContaining("before issue") });
+    b.ok({ type: "set_parameters", id: "unknown", scope: "instance", values: { load_va: 0 } });
+    expect(report().capacity).toEqual(before.capacity);
+    expect(loadWarnings(b)).toHaveLength(0);
+  });
+
+  it("distinguishes a retired empty feeder destination from an active one", () => {
+    const b = referenceDistribution();
+    const missing = () => loadWarnings(b).filter((w) => w.elementIds.includes("f-l1"));
+    b.ok({ type: "set_element_phases", ids: ["l1"], phaseCreated: "phase-existing" });
+    expect(missing()).toHaveLength(1);
+    b.ok({ type: "demolish_elements", ids: ["l1"], phaseId: "phase-new" });
+    expect(missing()).toHaveLength(0);
+    b.ok({ type: "undemolish_elements", ids: ["l1"] });
+    expect(missing()).toHaveLength(1);
+  });
+
+  it("withholds spare capacity while a feeder has no load evidence", () => {
+    const b = referenceDistribution();
+    const report = (id: string) => electricalNodeDisplayReport(b.head, id, "nec-2023").report!;
+    for (const id of ["mdp", "t1", "l1"]) expect(report(id).capacity.headroomA).toBeNull();
+    expect(fieldText(b.head.elements, "l1", "demand_kva", { rules: "nec-2023" })).toBe("");
+    expect(loadWarnings(b).filter((w) => w.elementIds.includes("f-l1"))).toHaveLength(1);
+    for (const panel of ["l1", "h1"]) b.ok({ type: "create_load", loads: [{ id: `direct-${panel}`, service: "power", servedBy: panel, values: { va: 1200 } }] });
+    expect(report("mdp").capacity.headroomA).not.toBeNull();
+    expect(loadWarnings(b)).toHaveLength(0);
+  });
+
   it("withholds feeder proposals on incomplete branches and restores them after a recorded zero", () => {
     const b = referenceBuilding();
     const read = (id: string, panel: string) => ELECTRICAL_SCRIPT_READS.find((r) => r.id === id)!.run(b.head, { panel, nec_edition: "2023" });
@@ -1121,31 +1168,23 @@ describe("load evidence in printed demand schedules", () => {
     expect(propose("mdp")).toHaveProperty("entry");
   });
 
-  it("counts an empty circuit as a 0 VA spare, and withholds totals only for a device without a rating", () => {
+  it("allows a spare beside verified loads but refuses sizing when a different device lacks VA", () => {
     const b = referenceBuilding();
     const connected = () => fieldText(b.head.elements, "mdp", "connected_kva", { rules: "nec-2023" });
-    const demand = () => fieldText(b.head.elements, "l1", "demand_kva", { rules: "nec-2023" });
     const propose = () => ELECTRICAL_SCRIPT_READS.find((r) => r.id === "electrical.feeder_proposal")!.run(b.head, { panel: "mdp", nec_edition: "2023" });
     const before = connected();
-    const demandBefore = demand();
-    const proposalBefore = propose();
     expect(before).not.toBe("");
-    expect(demandBefore).not.toBe("");
-    expect(proposalBefore).not.toHaveProperty("refused");
     b.ok({ type: "create_service_link", linkId: "empty", sourceId: "l1", positions: [17], members: [], electrical: { ratingA: 20 } });
     expect(connected()).toBe(before);
-    expect(demand()).toBe(demandBefore);
-    expect(propose()).toEqual(proposalBefore);
+    expect(propose()).toHaveProperty("entry");
     b.place("unknown", "receptacle", { voltage: 120 });
     b.ok({ type: "create_service_link", linkId: "extra", sourceId: "l1", positions: [19], members: [{ elementId: "unknown" }] });
     expect(connected()).toBe("");
-    expect(demand()).toBe("");
-    expect(electricalNodeDisplayReport(b.head, "h1", "nec-2023").report!.capacity.headroomA).toBeNull();
     expect(propose()).toEqual({ refused: expect.stringContaining("incomplete loads") });
+    expect(electricalNodeDisplayReport(b.head, "h1", "nec-2023").report!.capacity.headroomA).toBeNull();
     b.ok({ type: "set_parameters", id: "unknown", scope: "instance", values: { load_va: 0 } });
     expect(connected()).toBe(before);
-    expect(demand()).toBe(demandBefore);
-    expect(propose()).not.toHaveProperty("refused");
+    expect(propose()).toHaveProperty("entry");
   });
 
   it("withholds upstream spare amps without hiding a sibling's own demand", () => {
@@ -1215,17 +1254,15 @@ describe("load evidence in printed demand schedules", () => {
     }
   });
 
-  it("accepts assigned VA on an empty panel, counts a spare circuit as 0 VA, and does not let the VA fill a device without a rating", () => {
+  it("accepts assigned VA on an empty panel but does not use it to fill a scheduled branch", () => {
     const b = referenceDistribution();
     const engine = new ElectricalLoadEngine(necElectricalRules("2023"));
     const feeder = () => engine.report(b.head, "t1")!.links.find((l) => l.linkId === "f-l1")!;
     expect(feeder().incomplete).toBe(true);
     b.ok({ type: "create_load", loads: [{ id: "direct", service: "power", servedBy: "l1", values: { va: 1200 } }] });
     expect(feeder().incomplete).toBeUndefined();
-    b.ok({ type: "create_service_link", linkId: "spare", sourceId: "l1", positions: [1], members: [], electrical: { ratingA: 20 } });
-    expect(feeder().incomplete).toBeUndefined();
-    b.place("unknown", "receptacle", { voltage: 120 });
-    b.ok({ type: "create_service_link", linkId: "c-unknown", sourceId: "l1", positions: [3], members: [{ elementId: "unknown" }], electrical: { ratingA: 20 } });
-    expect(feeder()).toMatchObject({ incomplete: true, missingLoad: true });
+    b.place("unrated", "receptacle", { voltage: 120 });
+    b.ok({ type: "create_service_link", linkId: "unknown", sourceId: "l1", positions: [1], members: [{ elementId: "unrated" }], electrical: { ratingA: 20 } });
+    expect(feeder().incomplete).toBe(true);
   });
 });

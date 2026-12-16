@@ -1,4 +1,4 @@
-import { ElectricalLoadEngine, type ElectricalNodeReport } from "../connections/engine";
+import { ElectricalLoadEngine, hasIncompleteLoad, type ElectricalNodeReport } from "../connections/engine";
 import { distributionOf } from "../connections/systems";
 import { CONNECTED_LOAD_ONLY, type ElectricalRules } from "../connections/rules";
 import type { ModelState } from "@permitzip/bim-kernel";
@@ -233,6 +233,6 @@ export function electricalNodeDisplayReport(model: Model, nodeId: string, id?: s
 export function electricalNodeSizingReport(...args: Parameters<typeof electricalNodeDisplayReport>) {
   const result = electricalNodeDisplayReport(...args);
   const { report, refused } = result;
-  if (refused || !report || !report.links.some((link) => link.incomplete)) return result;
+  if (refused || !report || !hasIncompleteLoad(report)) return result;
   return { ...result, refused: `${report.name} has incomplete loads. Check its circuits and downstream feeders before sizing.` };
 }
