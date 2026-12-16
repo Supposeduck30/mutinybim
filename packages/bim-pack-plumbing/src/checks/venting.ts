@@ -62,8 +62,7 @@ export type VentingFindingCode =
   | "stack_vent_undersized"
   | "stack_vent_over_dfu"
   | "unvented_fixture_trap"
-  | "vent_takeoff_below_centerline"
-  | "aav_installation_not_verified";
+  | "vent_takeoff_below_centerline";
 
 export interface VentingFinding {
   readonly kind: VentingCheckKind;
@@ -1074,6 +1073,9 @@ export function checkTrapVenting(model: Pick<ModelState, "elements">, rulesOverr
         }
       } else if (el.kind !== "run_fitting") {
         continue;
+      } else if (isVentTakeoffBelowCenterline(els, el)) {
+        // A vent taken off the side or bottom of a horizontal drain doesn't protect the trap (IPC 905.3).
+        continue;
       }
       for (const nb of runNeighbours(els, node)) {
         if (seen.has(nb)) continue;
@@ -1131,18 +1133,17 @@ export function checkTrapVenting(model: Pick<ModelState, "elements">, rulesOverr
  *    meet IPC 918. Unknown is reported, not passed.
  */
 export function checkVentConnections(model: Pick<ModelState, "elements">, rulesOverride?: ResolvedPlumbingCodeRules): readonly VentingFinding[] {
-  // One scan per model state: the lint rules ask once per vent system and per rule.
-  if (rulesOverride === undefined) {
-    const cached = VENT_CONNECTIONS.get(model.elements);
-    if (cached) return cached;
-    const found = scanVentConnections(model.elements, undefined);
-    VENT_CONNECTIONS.set(model.elements, found);
-    return found;
-  }
   return scanVentConnections(model.elements, rulesOverride);
 }
 
-const VENT_CONNECTIONS = new WeakMap<Elements, readonly VentingFinding[]>();
+/** A vent takeoff hosted on the side or bottom of a horizontal drain, not above its centreline (IPC 905.3). Takeoffs on upright stacks are not judged. */
+export function isVentTakeoffBelowCenterline(els: Elements, fitting: BimElement | undefined): boolean {
+  if (fitting?.kind !== "run_fitting" || !fitting.host || fitting.host.face === "top") return false;
+  const ventSystem = els[fitting.systemId];
+  if (ventSystem?.kind !== "mep_system" || serviceOf(ventSystem.systemKind) !== "vent") return false;
+  const host = els[fitting.host.segmentId];
+  return isVentedDrain(els, host) && !isVertical(host);
+}
 
 /** A drain a vent may be taken off: one whose service counts in drainage fixture units (sanitary, grease waste, indirect waste). */
 function isVentedDrain(els: Elements, el: BimElement | undefined): el is RunSegment {
@@ -1155,10 +1156,8 @@ function scanVentConnections(els: Elements, rulesOverride: ResolvedPlumbingCodeR
   const code = codeRulesFor(els, rulesOverride).codeBasis;
   const findings: VentingFinding[] = [];
   for (const fitting of elementsOfKind(els, "run_fitting")) {
-    const host = fitting.host ? els[fitting.host.segmentId] : undefined;
-    const ventSystem = els[fitting.systemId];
-    if (!fitting.host || ventSystem?.kind !== "mep_system" || serviceOf(ventSystem.systemKind) !== "vent") continue;
-    if (!isVentedDrain(els, host) || isVertical(host) || fitting.host.face === "top") continue;
+    if (!isVentTakeoffBelowCenterline(els, fitting) || !fitting.host) continue;
+    const host = els[fitting.host.segmentId] as RunSegment;
     const where = fitting.host.face === "bottom" ? "bottom" : "side";
     findings.push({
       kind: "vent_connection",
@@ -1168,23 +1167,7 @@ function scanVentConnections(els: Elements, rulesOverride: ResolvedPlumbingCodeR
       anchorId: fitting.id,
       message: `The vent leaves ${runLabel(els, host)} from its ${where}. A dry vent joins a horizontal drain above the drain's centreline (${code} / IPC 905.3)`,
       cite: `${code} / IPC 905.3`,
-      fixHint: "take the vent off the top of the drain (a branch with face: top), then turn it where it needs to go",
-    });
-  }
-  for (const part of elementsOfKind(els, "part")) {
-    if (part.planned !== undefined || !part.links) continue;
-    const port = Object.keys(part.links).sort().find((id) => isAirAdmittanceVent(els, `${part.id}#${id}`, part.levelId));
-    if (port === undefined) continue;
-    const name = part.mark.trim() || "An air admittance valve";
-    findings.push({
-      kind: "vent_connection",
-      code: "aav_installation_not_verified",
-      severity: "info",
-      elementIds: [part.id],
-      anchorId: part.id,
-      message: `${name} is an air admittance valve. The model shows it is connected, not that it is installed to code: its listing, its height above the drain it vents, an accessible and ventilated location, and a vent to the outdoors elsewhere on the system are not checked (${code} / IPC 918)`,
-      cite: `${code} / IPC 918`,
-      fixHint: "check the valve against the listed conditions and record the result; keep at least one vent to the open air on the drainage system",
+      fixHint: "take the vent off the top of the drain with routes.branch({ face: \"top\" }), then turn it where it needs to go",
     });
   }
   return findings;
