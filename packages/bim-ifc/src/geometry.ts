@@ -297,8 +297,8 @@ export class GeometryWriter {
           const iMid = addPt(mid);
           // Tangent bends can consume the entire closing edge. Reuse the
           // first station rather than appending a zero-length closing line.
-          const first = closed && i === n - 1 ? coords[firstIdx - 1] : undefined;
-          const iOut = first && Math.hypot(tOut.x - first.x, tOut.y - first.y, tOut.z - first.z) <= 1e-3
+          const first: Vec3 | undefined = closed && i === n - 1 ? coords[firstIdx - 1] : undefined;
+          const iOut: number = first && Math.hypot(tOut.x - first.x, tOut.y - first.y, tOut.z - first.z) <= 1e-3
             ? firstIdx : addPt(tOut);
           segments.push(typed("IFCARCINDEX", list([int(iIn), int(iMid), int(iOut)])));
           prevIdx = iOut;
