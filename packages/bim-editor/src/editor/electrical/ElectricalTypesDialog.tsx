@@ -517,7 +517,7 @@ function DemandProfilesTab({ model, canEdit, editBlocked, submit, edition }: Com
                       disabled={blocked !== null}
                       title={blocked ?? undefined}
                       onClick={() => {
-                        const d = draftOf(model, e)
+                        const d = draftOf(model, e, setError)
                         if (!d) return
                         setEditing(e.name)
                         setError(null)

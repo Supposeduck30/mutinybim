@@ -1,4 +1,4 @@
-import { commandSchema, builtinFormTemplate, evaluateFormSchedule } from '@permitzip/bim-kernel'
+import { commandSchema, builtinFormTemplate, evaluateFormSchedule, withUpgradePolicy } from '@permitzip/bim-kernel'
 import { installFirstPartyAddOns } from '@permitzip/bim-first-party'
 import { demandProfileEntryOf } from '@permitzip/bim-pack-electrical'
 import { referenceBuilding, referenceDistribution } from '../../bim-kernel/__tests__/fixtures/electrical-building'
@@ -74,12 +74,15 @@ test('editing a label retains the saved dwelling facts, library source and sched
   const b = referenceDistribution()
   const name = 'firm.dwelling'
   const library = { id: 'firm:demand:dwelling', revision: 3, contentHash: `sha256:${'a'.repeat(64)}` }
-  const facts = { floor_area: 200 }
+  const facts = { floor_area: 180, small_appliance_circuits: 3 }
   b.ok({ type: 'save_catalog_entry', entry: { type: 'demand_profile', name, description: '', edition: '2023', library, facts, profile: { id: name, label: 'Original', version: '3', base: 'nec-2023-dwelling-optional', overrides: [] } } })
   const schedule = () => evaluateFormSchedule(b.head, { kind: 'panel', elementId: 'h1', template: builtinFormTemplate('panel'), rules: name })
+  // The copy retains the library's defaults. The dwelling still needs a panel-specific area.
+  expect(schedule().footer).toContain('saved profile default')
+  withUpgradePolicy(() => true, () => b.ok({ type: 'set_element_values', elementIds: ['h1'], values: { 'electrical.demand_floor_area_m2': 200 } } as never))
   const before = schedule()
-  // 200 m² at 33 VA/m² plus three fixed allowances of 1,500 VA.
-  expect(before.totals).toContainEqual({ label: 'PROFILE BASIS', value: '11.10 kVA' })
+  // 200 m² at 33 VA/m² plus the three saved small-appliance circuits and one laundry circuit.
+  expect(before.totals).toContainEqual({ label: 'PROFILE BASIS', value: '12.60 kVA' })
   const draft = draftOf(b.head, demandProfileEntryOf(b.head.elements, name)!)!
   const entry = entryOfDraft(b.head, { ...draft, label: 'Revised label' }, name)
   if (typeof entry === 'string') throw new Error(entry)
@@ -94,7 +97,7 @@ test('editing one decision preserves the other authors and exact factors', () =>
   const b = referenceBuilding()
   const name = 'project.decisions'
   const overrides = [
-    { line: 'lighting', rule: { kind: 'factor', factor: 0.123456789 }, reason: 'Lighting test', by: 'Tester A' },
+    { line: 'lighting', rule: { kind: 'factor' as const, factor: 0.123456789 }, reason: 'Lighting test', by: 'Tester A' },
     { line: 'largest_motor', factor: 0.234567891, reason: 'Motor test', by: 'Tester B' },
   ]
   b.ok({ type: 'save_catalog_entry', entry: { type: 'demand_profile', name, description: '', edition: '2023', profile: { id: name, label: 'Original', version: '1', base: 'nec-2023', overrides } } })
@@ -105,4 +108,17 @@ test('editing one decision preserves the other authors and exact factors', () =>
   const adjusted = entryOfDraft(b.head, { ...draft, lines }, name)
   expect(adjusted).toMatchObject({ profile: { overrides: [{ rule: { factor: 0.75 }, by: 'Tester A' }, overrides[1]] } })
   expect(entryOfDraft(b.head, rebase(b.head, draft, { base: 'nec-2023-dwelling-optional' }, name), name)).toMatch(/override/)
+})
+
+test('an imported invalid override refuses Edit without changing the saved record', () => {
+  const b = referenceBuilding()
+  const name = 'project.imported'
+  for (const override of [null, { line: 'lighting', reason: 'Test', by: 2, rule: { kind: 'full' } }]) {
+    b.ok({ type: 'save_catalog_entry', entry: { type: 'demand_profile', name, description: '', edition: '2023', profile: { id: name, label: 'Imported', version: '1', base: 'nec-2023', overrides: [override] } } } as never)
+    const prior = b.head
+    const refusal = jest.fn()
+    expect(draftOf(b.head, demandProfileEntryOf(b.head.elements, name)!, refusal)).toBeNull()
+    expect(refusal).toHaveBeenCalledWith(expect.stringMatching(/override/i))
+    expect(b.head).toBe(prior)
+  }
 })

@@ -113,10 +113,19 @@ export function rebase(model: Model, draft: ProfileDraft, patch: { edition?: Nec
   }
 }
 
-/** The form for a saved record, or null when the record is a whole profile (a script wrote it; the form can't show it). */
-export function draftOf(model: Model, entry: DemandProfileEntry): ProfileDraft | null {
+/** The form for a saved record, or null for whole profiles and invalid imported changes. */
+export function draftOf(model: Model, entry: DemandProfileEntry, onInvalid?: (message: string) => void): ProfileDraft | null {
   if (!isDerivedDemandProfile(entry.profile)) return null
   const p = entry.profile
+  // Imported catalogue records can contain unresolved or malformed overrides.
+  // Ask the same resolver used for calculation before reading any author or line.
+  try {
+    electricalRulesForProfile(entry.edition, p, { project: projectProfiles(model, entry.name).map((e) => e.profile) })
+  } catch (error) {
+    if (!(error instanceof DemandProfileError)) throw error
+    onInvalid?.(error.message)
+    return null
+  }
   const first = p.overrides[0]?.by ?? ''
   const by = p.overrides.every((o) => (o.by ?? '') === first) ? first : ''
   const lines = lineDrafts(model, entry.edition, p.base, p.overrides, entry.name)
