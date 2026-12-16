@@ -1690,6 +1690,89 @@ export interface CostReport {
   readonly scope: CostReportScope; readonly lines: readonly CostReportLine[];
 }
 export interface PinnedCostReport { readonly report: CostReport; readonly digest: string }
+export interface FundingSourceRow { readonly id: string; readonly revision: string; readonly digest: string; readonly sourceLine: string }
+export interface FundingAssignment {
+  readonly sourceLine: string; readonly workBreakdown: readonly string[]; readonly fundingScope: string | null;
+  readonly eligibility: "declared_eligible" | "declared_ineligible" | "unreviewed"; readonly evidence: FundingSourceRow | null;
+  readonly basis: { readonly kind: "model"; readonly key: string; readonly objects: readonly { readonly id: string; readonly version: number }[] }
+    | { readonly kind: "procurement"; readonly itemKey: string };
+  readonly boundary?: { readonly id: string; readonly source: FundingSourceRow; readonly axis: "x" | "y"; readonly coordinateMm: number };
+}
+export interface FundingMap {
+  readonly format: "mutiny-funding-map/v1"; readonly estimateDigest: string;
+  /** Match the system used by cost.takeoff. Omit for each object's first classification. */
+  readonly classificationSystem?: string;
+  readonly model: { readonly id: string; readonly revision: number }; readonly assignments: readonly FundingAssignment[];
+}
+export interface PinnedFundingMap { readonly map: FundingMap; readonly digest: string }
+export type FundingReviewRow = Pick<CostReportLine, "sourceLine" | "category" | "line" | "amount"> & (
+  | { readonly mode: "unclassified"; readonly declared: null; readonly quantity: null; readonly boundary: null }
+  | { readonly mode: "procurement"; readonly itemKey: string; readonly declared: Omit<FundingAssignment, "basis" | "boundary">;
+      readonly quantity: null; readonly boundary: null }
+  | { readonly mode: "model"; readonly declared: Omit<FundingAssignment, "basis" | "boundary">;
+      readonly quantity: { readonly key: string; readonly kind: string; readonly unit: string; readonly value: number;
+        readonly contributors: readonly { readonly id: string; readonly version: number; readonly value: number }[] } | null;
+      readonly boundary: (NonNullable<FundingAssignment["boundary"]> & {
+        readonly status: "split_review" | "unavailable" | "no_crossing_in_bounds";
+        readonly crossingObjects: readonly string[]; readonly unavailableObjects: readonly string[];
+        readonly lowerObjects: readonly string[]; readonly upperObjects: readonly string[];
+      }) | null }
+);
+export interface FundingReview {
+  readonly format: "mutiny-funding-review/v1"; readonly receiptId: string;
+  readonly model: FundingMap["model"]; readonly classificationSystem?: string; readonly fundingMapDigest: string;
+  readonly estimate: SourceDocumentPin & { readonly scope: CostReportScope };
+  readonly rows: readonly FundingReviewRow[];
+  readonly counts: { readonly unclassified: number; readonly procurementOnly: number; readonly splitReview: number };
+  readonly declaredEstimateTotals: Readonly<Record<"declared_eligible" | "declared_ineligible" | "unreviewed" | "unclassified", MoneyAmount>>;
+  readonly budgetComparison: null | {
+    readonly budget: { readonly id: string; readonly revision: string; readonly digest: string };
+    readonly overall: CostRollup;
+    readonly lines: readonly { readonly category: string; readonly line: string; readonly status: CostLineComparison["status"];
+      readonly budget: CostReportLine | null; readonly detailedAmount: MoneyAmount | null; readonly difference: MoneyAmount | null;
+      readonly detailRows: readonly { readonly sourceLine: string; readonly classification: keyof FundingReview["declaredEstimateTotals"] }[];
+      readonly classifications: readonly (keyof FundingReview["declaredEstimateTotals"])[] }[];
+  };
+  readonly limitations: readonly string[];
+}
+export interface ProcurementSourceRow { readonly id: string; readonly revision: string; readonly digest: string; readonly sourceLine: string }
+export type ProcurementDate = { readonly timing: "planned"; readonly date: string }
+  | { readonly timing: "estimated_window"; readonly earliest: string; readonly latest: string } | { readonly timing: "not_scheduled" };
+export interface ProcuredQuantity { readonly value: number; readonly unit: "each" | "assembly" | "lot" | "m" | "m2" | "m3" | "kg"; readonly source: ProcurementSourceRow }
+export interface ProcurementPhase { readonly id: string; readonly firstDate: string; readonly lastDate: string; readonly source: ProcurementSourceRow }
+export type ProcurementPhaseStanding = "no_phase" | "no_dated_event" | "inside_phase" | "outside_phase" | "crosses_phase_boundary";
+export interface ProcurementEntry {
+  readonly itemKey: string; readonly name: string; readonly category: string; readonly budgetLine: string; readonly estimateLine: string;
+  readonly source: ProcurementSourceRow; readonly exclusionReason: string; readonly quantity?: ProcuredQuantity; readonly phaseId?: string;
+  readonly plannedEvent: { readonly eventId: string; readonly sourceLine: string; readonly description: string; readonly date: ProcurementDate };
+}
+export interface ProcurementPlan {
+  readonly format: "mutiny-procurement-plan/v1"; readonly id: string; readonly revision: string; readonly priorReceiptId: string | null;
+  readonly budgetDigest: string; readonly estimateDigest: string; readonly schedule: Omit<ProcurementSourceRow, "sourceLine">;
+  readonly entries: readonly ProcurementEntry[]; readonly phases?: readonly ProcurementPhase[];
+}
+export interface PinnedProcurementPlan { readonly plan: ProcurementPlan; readonly digest: string }
+export interface ProcurementLedger {
+  readonly format: "mutiny-procurement-ledger/v1"; readonly receiptId: string; readonly priorReceiptId: string | null;
+  readonly scope: CostReportScope; readonly plan: SourceDocumentPin; readonly schedule: SourceDocumentPin;
+  readonly sources: { readonly budget: SourceDocumentPin; readonly estimate: SourceDocumentPin };
+  readonly identity: readonly { readonly itemKey: string; readonly category: string; readonly budgetLine: string;
+    readonly eventId: string; readonly phaseId?: string; readonly omitted: boolean }[];
+  readonly rows: readonly { readonly itemKey: string; readonly name: string; readonly scope: { readonly geometry: false; readonly design: false; readonly sheets: false; readonly reason: string };
+    readonly source: ProcurementSourceRow; readonly budget: Pick<CostReportLine, "category" | "line" | "sourceLine" | "amount">;
+    readonly estimate: Pick<CostReportLine, "sourceLine" | "amount">;
+    readonly event: ProcurementEntry["plannedEvent"]; readonly purchasedQuantity: ProcuredQuantity | null;
+    readonly phase: ProcurementPhase | null; readonly phaseStanding: ProcurementPhaseStanding; readonly standing: "new" | "retained" | "restored" }[];
+  readonly omitted: readonly string[]; readonly limits: readonly string[];
+}
+export interface ProcurementScopeSet {
+  readonly format: "mutiny-procurement-scope-set/v1"; readonly receiptId: string;
+  readonly limits: readonly string[];
+  readonly partitions: readonly { readonly partition: string; readonly receiptId: string; readonly scope: CostReportScope;
+    readonly items: readonly { readonly identity: { readonly projectId: string; readonly scopeId: string; readonly itemKey: string };
+      readonly eventId: string; readonly exclusion: ProcurementLedger["rows"][number]["scope"];
+      readonly purchasedQuantity: ProcuredQuantity | null; readonly phaseStanding: ProcurementPhaseStanding }[] }[];
+}
 export type CostComparisonStatus = "match" | "within_rounding" | "material_difference";
 export interface CostLineComparison {
   readonly category: string; readonly line: string; readonly status: CostComparisonStatus | "missing_budget" | "missing_estimate";
@@ -2045,12 +2128,26 @@ export interface ScheduleBaselinePin { readonly id: string; readonly revision: s
 export type ScheduleCalendarWindow = { readonly kind: "dated"; readonly start: string; readonly endExclusive: string } | { readonly kind: "unresolved"; readonly reason: "lane_anchor_outside_calendar" | "start_outside_calendar" | "end_outside_calendar" };
 export interface ScheduleRelativeBand { readonly id: string; readonly label: string; readonly phase: "pre_implementation" | "implementation"; readonly start: number; readonly endExclusive: number }
 export type ScheduleRebaseBand = ScheduleRelativeBand & { readonly window: ScheduleCalendarWindow };
-export type ScheduleRebaseChange = ScheduleRelativeBand & { readonly before: ScheduleCalendarWindow; readonly after: ScheduleCalendarWindow; readonly effect: "preserved_pre_implementation" | "unchanged_implementation" | "shifted_implementation" | "unresolved"; readonly overlappingPreparationId?: string };
+export type ScheduleRebaseChange = ScheduleRelativeBand & { readonly before: ScheduleCalendarWindow; readonly after: ScheduleCalendarWindow; readonly effect: "preserved_pre_implementation" | "unchanged_implementation" | "shifted_implementation" | "unresolved"; readonly overlappingPreparationId?: string; readonly dependencyDelayPeriods?: number };
 export interface ScheduleRebaseLane<R> { readonly id: string; readonly label: string; readonly parentId?: string; readonly unit: "week" | "month"; readonly offset: number; readonly origin: string | null; readonly bands: readonly R[] }
 export interface ScheduleRebasePreview {
   readonly format: "mutiny-schedule-rebase-preview-v1"; readonly status: "preview_only" | "review_required";
+  readonly logic?: { readonly digest: string; readonly blockers: readonly {
+    readonly kind: "unmapped_activity" | "cycle_or_depends_on_cycle" | "unsupported_calendar" |
+      "unresolved_activity_window" | "unresolved_dependency" | "fixed_preparation" | "dependency_outside_calendar";
+    readonly activity?: { readonly laneId: string; readonly bandId: string }; readonly dependencyId?: string;
+  }[] };
   readonly approved: { readonly pin: ScheduleBaselinePin; readonly anchor: { readonly id: string; readonly date: string }; readonly lanes: readonly ScheduleRebaseLane<ScheduleRebaseBand>[] };
   readonly proposed: { readonly pin: ScheduleBaselinePin; readonly basedOn: ScheduleBaselinePin; readonly anchor: { readonly id: string; readonly date: string }; readonly requestedAnchor: string; readonly lanes: readonly (ScheduleRebaseLane<ScheduleRebaseChange> & { readonly rebasedOrigin: string | null })[] };
+}
+export interface NativeStageDateRebaseReview {
+  readonly format: "mutiny-native-stage-date-rebase/v1"; readonly status: "ready" | "blocked" | "no_changes";
+  readonly modelId: string; readonly mappingSource: SourceDocumentPin; readonly approved: ScheduleBaselinePin; readonly proposed: ScheduleBaselinePin;
+  readonly targetAnchor: string; readonly logic?: ScheduleRebasePreview["logic"]; readonly digest: string;
+  readonly stages: readonly { readonly stageId: string; readonly laneId: string; readonly bandId: string; readonly recordVersion: number; readonly recordDigest: string;
+    readonly before: { readonly plannedStart: string; readonly plannedFinish: string }; readonly after: { readonly plannedStart: string; readonly plannedFinish: string } }[];
+  readonly nativeGraphPins: readonly { readonly id: string; readonly digest: string }[];
+  readonly blockers: readonly { readonly kind: string; readonly stageId?: string; readonly relatedStageId?: string }[];
 }
 export type GanttCellFill = { readonly kind: "solid"; readonly rgb: string; readonly argb: string; readonly style: number } | { readonly kind: "unfilled" } | { readonly kind: "unsupported" | "inherited" | "conditional" | "merged"; readonly style?: number };
 export type GanttPeriod = { readonly status: "known"; readonly header: string; readonly start: string; readonly endExclusive: string; readonly reviewRef?: string } | { readonly status: "unknown"; readonly header: string; readonly reason: "missing_date" | "unsupported_date" | "conflicting_date" };

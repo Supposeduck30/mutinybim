@@ -114,6 +114,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sheets", "external plot", "PDF", "scale", "title block", "receipt"],
   },
   {
+    name: "procurement-only-ledger",
+    title: "Procurement-only work and exclusions",
+    builds: "Keeps a non-model workshop line in exact budget and date evidence, excluded from design and sheet scope. Reports evidence without creating any model records.",
+    topics: ["procurement", "exclusions", "budget", "schedule", "review", "scope"],
+  },
+  {
     name: "component-ratings",
     title: "Component ratings",
     builds: "Compares tested output and nameplate input from one exact synthetic variant. Reports exact measured conditions, uncertainty and tested extent, without interpolating or promoting a nameplate line into design performance.",
@@ -154,6 +160,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Map planned activities to construction stages",
     builds: "A synthetic plan declares primary and reference use of a shared native quantity and keeps payment, procurement and two milestones independent of geometry. Previews a synthetic notes sheet by default. Set preview_sample_sheet to false for just the report.",
     topics: ["construction stage", "schedule", "activity", "quantity", "takeoff", "procurement", "payment", "milestone", "source receipt"],
+  },
+  {
+    name: "funding-scope",
+    title: "Funding scope and procurement-only evidence",
+    builds: "Reviews a synthetic procurement-only estimate row beside an unmatched row and the exact approved budget. Reports declared estimate subtotals without allocating approved amounts or editing the model.",
+    topics: ["funding", "eligibility", "quantity", "procurement", "report", "cost"],
   },
   {
     name: "sized-delta-pricing",
