@@ -11,6 +11,7 @@ import {
 } from "@permitzip/bim-kernel";
 import {
   isSolidSweptDisk,
+  MESH_GEOMETRY,
   sweepSectionAlongAlignment,
   sweptDiskArcs,
   sweptDiskPathLengthMm,
@@ -707,6 +708,10 @@ function makeTrackImportRule(classId: string, label: string): ImportRuleDef {
     label,
     forKinds: [RAIL_KIND.trackCorridor],
     convert(product: ImportProduct, ctx: ImportRuleContext) {
+      const { unread, sweptDisks, extrusions } = product.geometry;
+      if ((unread && unread !== MESH_GEOMETRY) || sweptDisks?.length || extrusions.length || product.openings) {
+        return { ok: false, reason: "the track mesh does not describe the complete body" };
+      }
       const box = boundsCenterAndSize(product);
       const mesh = mergeImportMeshes(product.geometry.meshes);
       if (!box && !mesh) return { ok: false, reason: "it has no readable track geometry or placement" };

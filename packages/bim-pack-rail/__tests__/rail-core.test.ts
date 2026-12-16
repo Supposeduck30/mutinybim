@@ -562,6 +562,15 @@ describe("Rail geometry, quantities and placement", () => {
       }
       expect(sides).toEqual(new Set([-1, 1]));
       expect(low).toBeCloseTo(-480, 2);
+      // The surviving mesh and complete schedule cannot account for a missing sibling.
+      for (const list of ["#999999,$1", "$1,#999999"]) {
+        const partial = text.replace(/'Tessellation',\(([^)]+)\)/g, `'Tessellation',(${list})`);
+        const body = readIfcSource(partial, opts).products.find(p => p.entity === "IfcRail")!.geometry;
+        expect(body.meshes?.length).toBeGreaterThan(0);
+        expect(body.unread).toMatch(/incomplete/);
+        expect(convert(partial)).toBeUndefined();
+        expect(convert(partial.replace("IFCRAIL(", "IFCTRACKELEMENT("))).toBeUndefined();
+      }
       expect(convert(text.replace("rail.track_form", "unknown"))).toBeUndefined();
     });
   });
