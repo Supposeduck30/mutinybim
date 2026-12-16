@@ -19,6 +19,7 @@ import {
   type RunSegment,
   type UnitSystem,
 } from "@permitzip/bim-kernel";
+import { ventByTable } from "../calc/plumbing/vent-table";
 import { projectPlumbingSettings } from "../routing/pipe/plumbing-catalog";
 import { resolvePlumbingCodeRulesFromEntry, type ResolvedPlumbingCodeRules } from "../routing/pipe/plumbing-settings";
 import {
@@ -39,7 +40,8 @@ import {
  *
  *  - **Trap to vent (IPC 909.1, Table 909.1; 909.2).** The developed length of a
  *    fixture drain from its trap weir to its vent, by trap size, and its total fall
- *    against its own diameter. Water closets (self-siphoning) are not limited.
+ *    against its own diameter. The self_siphoning fixture flag
+ *    takes precedence over the water closet classification for the exception.
  *  - **A fixture drain that drops before it is vented (IPC 909.2, 1002.1).** A
  *    vertical leg between the trap and the vent makes an S trap.
  *  - **Horizontal wet vents (IPC 912.1, 912.2.1).** At most one wet-vented fixture
@@ -57,12 +59,15 @@ import {
  *  - **Vent headers (IPC 904.5, Table 906.1).** Sized on the fixture units of every
  *    stack joined to it and the longest developed length.
  *
- * Every limit is read from `plumbing_settings.codeRules.venting`. The trap of a
+ * Project limits come from `plumbing_settings.codeRules.venting`. The codeBasis
+ * label identifies the adopted basis; changing it alone does not load amendments.
+ * Check the supplied IPC 2021 Table 909.1 defaults and VPC 2021 Table 906.1
+ * against the locally adopted code before relying on them. The trap of a
  * fixture is taken at its drain connector, or at the foot of the tailpiece when
  * the drain leaves straight down (IPC 1002.1 allows 24 in. from outlet to trap
  * weir). A fixture vented at its own vent connector has no trap arm drawn on its
  * drain: the level piece from that connector to where the vent turns up stands
- * for it, and is what Table 909.1 is read against.
+ * for it. A long lead calls for verification of the actual weir, not an automatic resize.
  *
  * One call walks every fixture once. Costs are linear in the drainage and vent
  * piping; nothing here scans the model per fixture.
@@ -94,6 +99,7 @@ export const VENT_LAYOUT_RULES: readonly VentLayoutRule[] = [
 ];
 
 export type VentLayoutCode =
+  | "trap_arm_limit_unknown"
   | "trap_arm_too_long"
   | "trap_arm_fall"
   | "drain_vertical_before_vent"
@@ -108,7 +114,9 @@ export type VentLayoutCode =
   | "aav_not_on_branch"
   | "aav_too_low"
   | "aav_vent_undersized"
+  | "aav_open_air_unverified"
   | "aav_no_open_air_vent"
+  | "vent_header_limit_unknown"
   | "vent_header_undersized";
 
 export interface VentLayoutFinding {
@@ -138,7 +146,7 @@ export interface FixtureVenting {
   readonly trapArmMm: number;
   readonly fallMm: number;
   readonly verticalDropMm: number;
-  /** The Table 909.1 limit for this trap size, mm; null when not limited (water closets) or the table has no row. */
+  /** The project limit for this trap size, mm. Null for self-siphoning fixtures or missing rows (reported for vented traps). */
   readonly limitMm: number | null;
 }
 
@@ -584,12 +592,13 @@ class Dwv {
         const height = readPartParam(def, part, "height");
         const base = this.worldZ(part.levelId, part.offsetMm);
         const cls = fixtureClassOf(this.els, part);
+        const selfSiphoning = readPartParam(def, part, "self_siphoning");
         const words = readPartText(def, part);
         const f: Fixture = {
           part,
           name: part.mark.trim() || part.id,
           cls,
-          selfSiphoning: cls === "water_closet" || readPartParam(def, part, "self_siphoning") === true,
+          selfSiphoning: typeof selfSiphoning === "boolean" ? selfSiphoning : cls === "water_closet",
           island: partVentMethod(this.els, part) === "island" || /\bisland[- ]?(sink|fixture|vent|lav)/i.test(words),
           drainNode: node,
           drainAt,
@@ -1221,6 +1230,7 @@ function checkAirAdmittanceValves(net: Dwv, comps: readonly VentComponent[], of:
     else drySide.set(comp.id, [f]);
   }
   const openAirDrains = new Set<number>();
+  const unverifiedDrains = new Set<number>();
   const valveDrains = new Map<number, PartInstance[]>();
   const drainComponentsOf = (comp: VentComponent, served: readonly Fixture[]): Set<number> => {
     const set = new Set<number>();
@@ -1237,13 +1247,17 @@ function checkAirAdmittanceValves(net: Dwv, comps: readonly VentComponent[], of:
   for (const comp of comps) {
     const served: Fixture[] = [...comp.fixtureVents.map((id) => net.fixtureById.get(id)).filter((f): f is Fixture => f !== undefined), ...(drySide.get(comp.id) ?? [])];
     const drains = drainComponentsOf(comp, served);
-    // A free end below or inside a modeled roof cannot establish an outdoor vent.
-    // Without roof geometry at that point, retain the piping-only terminal convention.
-    if (vr.aavRequireOpenAirVent && comp.anchors.length > 0 && comp.terminals.some(({ at }) => {
-      const top = highestRoofTopAt({ elements: net.els }, at);
-      return top === null || at.z > top;
-    })) {
-      for (const c of drains) openAirDrains.add(c);
+    // A terminal above a known roof is evidence of an outdoor path. A gap in
+    // the roof model (including a possible sidewall termination) needs review.
+    // This is a location check only, not a roof clearance calculation.
+    if (vr.aavRequireOpenAirVent && comp.anchors.length > 0) {
+      for (const { at } of comp.terminals) {
+        const top = highestRoofTopAt({ elements: net.els }, at);
+        if (top !== null && at.z <= top) continue;
+        const target = top === null ? unverifiedDrains : openAirDrains;
+        for (const c of drains) target.add(c);
+        if (top !== null) break;
+      }
     }
     if (comp.aavs.length === 0) continue;
     for (const c of drains) {
@@ -1354,20 +1368,25 @@ function checkAirAdmittanceValves(net: Dwv, comps: readonly VentComponent[], of:
   if (!vr.aavRequireOpenAirVent) return;
   for (const [drain, valves] of [...valveDrains].sort((a, b) => a[0] - b[0])) {
     if (openAirDrains.has(drain)) continue;
+    const unverified = unverifiedDrains.has(drain);
     const distinct = [...new Map(valves.map((v) => [v.id, v])).values()].sort((a, b) => (a.id < b.id ? -1 : 1));
     const first = distinct[0] as PartInstance;
     const comp = comps.find((c) => c.aavs.includes(first));
     out.push({
       rule: "air-admittance-valve-check",
-      code: "aav_no_open_air_vent",
-      severity: "error",
+      code: unverified ? "aav_open_air_unverified" : "aav_no_open_air_vent",
+      severity: unverified ? "warning" : "error",
       elementIds: distinct.slice(0, LIST_CAP).map((v) => v.id),
       anchorId: first.id,
       systemId: comp?.systemId ?? null,
       at: { x: first.position.x, y: first.position.y, z: net.worldZ(first.levelId, first.offsetMm) },
-      message: `The drainage system serving ${listed(distinct.map((v) => v.mark.trim() || v.id))} lacks an outdoor vent. At least one stack vent or vent stack must extend to the open air (IPC 918.7)`,
+      message: unverified
+        ? "Outdoor vent unverified. No roof is modeled at a possible outlet. Confirm the termination against the adopted code (IPC 918.7)"
+        : `The drainage system serving ${listed(distinct.map((v) => v.mark.trim() || v.id))} lacks an outdoor vent. At least one stack vent or vent stack must extend to the open air (IPC 918.7)`,
       cite: `${net.rules.codeBasis} / IPC 918.7`,
-      fixHint: "extend one stack vent or vent stack through the roof to the open air",
+      fixHint: unverified
+        ? "check the outlet in section and document its outdoor path or model the roof at that point"
+        : "extend one stack vent or vent stack through the roof to the open air",
     });
   }
 }
@@ -1459,17 +1478,6 @@ function checkDryVentRise(net: Dwv, of: ReadonlyMap<string, VentComponent>, out:
   }
 }
 
-/** Table 906.1: the least vent for these fixture units and this developed length, from the first row that covers both. */
-function headerSizeIn(stackIn: number, dfu: number, developedFt: number): number | null {
-  for (const row of ipcTables.TABLE_906_1) {
-    if (row.stackIn < stackIn - 1e-9 || row.dfu < dfu - 1e-9) continue;
-    const i = row.maxFt.findIndex((ft) => ft !== null && ft >= developedFt - 1e-9);
-    const size = i >= 0 ? LISTED_VENT_IN[i] : undefined;
-    if (size !== undefined) return size;
-  }
-  return null;
-}
-
 function checkVentHeaders(net: Dwv, comps: readonly VentComponent[], out: VentLayoutFinding[]): void {
   for (const comp of comps) {
     if (comp.terminals.length !== 1 || comp.anchors.length < 2) continue;
@@ -1550,9 +1558,24 @@ function checkVentHeaders(net: Dwv, comps: readonly VentComponent[], out: VentLa
     dfu = Math.max(dfu, stacks.reduce((sum, s) => sum + s.dfu, 0) > dfu && fixtures.size >= FIXTURE_CAP ? stacks.reduce((sum, s) => sum + s.dfu, 0) : dfu);
     const developedFt = Math.max(...stacks.map((s) => rootLen + (d.get(s.node) ?? 0) + s.baseMm)) / MM_PER_FT;
     const stackIn = Math.max(...stacks.map((s) => s.stackIn));
-    const table = headerSizeIn(stackIn, dfu, developedFt);
-    if (table === null) continue;
-    const requiredIn = Math.max(table, ipcTables.VENT_MIN_IN, LISTED_VENT_IN.find((s) => s >= stackIn / 2 - 1e-9) ?? stackIn / 2);
+    const table = ventByTable(stackIn, dfu, developedFt);
+    if ("reason" in table) {
+      const first = headers[0] as SegInfo;
+      out.push({
+        rule: "vent-header-sizing",
+        code: "vent_header_limit_unknown",
+        severity: "warning",
+        elementIds: headers.slice(0, LIST_CAP).map((s) => s.seg.id),
+        anchorId: first.seg.id,
+        systemId: comp.systemId,
+        at: first.a,
+        message: `Review header sizing: ${table.reason} (VPC 2021 Table 906.1)`,
+        cite: `${net.rules.codeBasis} / reference: VPC 2021 Table 906.1`,
+        fixHint: "verify stack size, connected fixture units and developed length against the adopted vent sizing provisions",
+      });
+      continue;
+    }
+    const requiredIn = Math.max(table.inches, ipcTables.VENT_MIN_IN, LISTED_VENT_IN.find((s) => s >= stackIn / 2 - 1e-9) ?? stackIn / 2);
     const small = headers.filter((h) => h.nominalIn + 1e-6 < requiredIn).sort((a, b) => (a.seg.id < b.seg.id ? -1 : 1));
     if (small.length === 0) continue;
     const first = small[0] as SegInfo;
@@ -1565,18 +1588,25 @@ function checkVentHeaders(net: Dwv, comps: readonly VentComponent[], out: VentLa
       systemId: comp.systemId,
       at: first.a,
       message: `Vent header (${inchText(first.nominalIn)}) joins ${stacks.length} stacks carrying ${Math.round(dfu * 10) / 10} DFU over ${Math.round(developedFt * 10) / 10} ft of developed length; it needs ${inchText(requiredIn)} (IPC 904.5 / Table 906.1)`,
-      cite: `${net.rules.codeBasis} / IPC 904.5`,
+      cite: `${net.rules.codeBasis} / IPC 904.5 / reference: VPC 2021 Table 906.1`,
       fixHint: `make the header and its extension to the open air ${inchText(requiredIn)}`,
     });
   }
 }
 
-function checkTrapArms(net: Dwv, out: VentLayoutFinding[]): void {
+/** A replacement table lists the project's own sizes. Do not infer a limit
+ * from an adjacent row, or report a different limit in the fixture summary. */
+function trapLimits(rules: ResolvedPlumbingCodeRules): ReadonlyMap<number, number> {
+  const limits = new Map<number, number>();
+  for (const [size, ft] of Object.entries(rules.venting.trapToVentMaxFtByTrapIn)) {
+    const inches = Number(size);
+    if (Number.isFinite(inches) && inches > 0 && Number.isFinite(ft) && ft > 0) limits.set(inches, ft);
+  }
+  return limits;
+}
+
+function checkTrapArms(net: Dwv, limits: ReadonlyMap<number, number>, out: VentLayoutFinding[]): void {
   const vr = net.rules.venting;
-  const rows = Object.entries(vr.trapToVentMaxFtByTrapIn)
-    .map(([k, v]) => ({ trapIn: Number(k), maxFt: v }))
-    .filter((r) => Number.isFinite(r.trapIn) && r.trapIn > 0 && Number.isFinite(r.maxFt) && r.maxFt > 0)
-    .sort((a, b) => a.trapIn - b.trapIn);
   for (const f of net.fixtures) {
     if (f.selfSiphoning || !f.vent) continue;
     const own = f.vent.kind === "own";
@@ -1596,32 +1626,45 @@ function checkTrapArms(net: Dwv, out: VentLayoutFinding[]): void {
       });
       continue;
     }
-    // The row for this trap size; a size the table doesn't list takes the next smaller row.
-    const row = [...rows].reverse().find((r) => r.trapIn <= f.trapIn + 1e-6);
-    if (row && f.armMm > row.maxFt * MM_PER_FT + 1) {
-      const exact = Math.abs(row.trapIn - f.trapIn) < 1e-6;
-      const next = rows.find((r) => r.trapIn > f.trapIn + 1e-6 && f.armMm <= r.maxFt * MM_PER_FT + 1);
+    const maxFt = limits.get(f.trapIn);
+    if (maxFt === undefined) {
+      out.push({
+        ...base,
+        rule: "trap-arm-length",
+        code: "trap_arm_limit_unknown",
+        severity: "warning",
+        elementIds: [f.part.id, ...f.armIds.slice(0, LIST_CAP)],
+        message: `Review trap arm length. No ${inchText(f.trapIn)} row in the project trap-to-vent table for ${f.name}.`,
+        cite: `${net.rules.codeBasis} / project trap-to-vent table`,
+        fixHint: "verify the trap size and add the adopted limit to the project table, keeping its other rows",
+      });
+    } else if (f.armMm > maxFt * MM_PER_FT + 1) {
+      const standard = net.rules.codeBasis === "IPC 2021" && ipcTables.TABLE_909_1.some((row) => row.trapIn === f.trapIn && row.maxFt === maxFt);
+      const source = standard ? "IPC Table 909.1" : "project trap-to-vent table";
       out.push({
         ...base,
         rule: "trap-arm-length",
         code: "trap_arm_too_long",
-        severity: "error",
+        severity: own ? "warning" : "error",
         elementIds: [f.part.id, ...f.armIds.slice(0, LIST_CAP)],
-        message: `${what} is ${net.len(f.armMm)} from its vent; a ${inchText(row.trapIn)} trap allows ${row.maxFt} ft${exact ? "" : ` (the table's next smaller size)`} (IPC Table 909.1)`,
-        cite: `${net.rules.codeBasis} / IPC Table 909.1`,
-        fixHint: next ? `move the vent within ${row.maxFt} ft of the trap, or make the trap and fixture drain ${inchText(next.trapIn)} (${next.maxFt} ft)` : `move the vent within ${row.maxFt} ft of the trap`,
+        message: own
+          ? `Estimated trap arm from the vent connector is ${net.len(f.armMm)} at ${f.name}, above ${maxFt} ft. Verify the trap weir location (${source})`
+          : `${what} is ${net.len(f.armMm)} from its vent; a ${inchText(f.trapIn)} trap allows ${maxFt} ft (${source})`,
+        cite: `${net.rules.codeBasis} / ${source}`,
+        fixHint: own ? "verify the developed length from the trap weir to the vent fitting" : `move the vent within ${maxFt} ft of the trap`,
       });
     }
     const allowed = f.trapIn * MM_PER_IN * vr.trapArmMaxFallDiameters;
     if (!own && f.trapIn > 0 && f.fallMm > allowed + 2) {
+      const source = net.rules.codeBasis === "IPC 2021" && vr.trapArmMaxFallDiameters === 1 ? "IPC 909.2" : "project fall limit";
       out.push({
         ...base,
         rule: "trap-arm-fall",
         code: "trap_arm_fall",
         severity: "error",
         elementIds: [f.part.id, ...f.armIds.slice(0, LIST_CAP)],
-        message: `${what} drain falls ${net.len(f.fallMm)} from trap to vent; no more than its own ${inchText(f.trapIn)} diameter is allowed (IPC 909.2)`,
-        cite: `${net.rules.codeBasis} / IPC 909.2`,
+        message: `${what} drain falls ${net.len(f.fallMm)} from trap to vent, above ${vr.trapArmMaxFallDiameters} times its diameter (${source})`,
+        cite: `${net.rules.codeBasis} / ${source}`,
         fixHint: "bring the vent closer to the trap, or flatten the fixture drain to its minimum slope",
       });
     }
@@ -1737,7 +1780,7 @@ const MESSAGE_MAX = 160;
 /** A sentence too long to show whole loses words from its middle, never the code clause it ends with. */
 function keepClause(message: string): string {
   if (message.length <= MESSAGE_MAX) return message;
-  const m = /^(.*) (\((?:IPC|[A-Z])[^()]*\))$/.exec(message);
+  const m = /^(.*) (\((?:project|[A-Z])[^()]*\))$/.exec(message);
   if (!m) return message;
   const clause = m[2] as string;
   return `${(m[1] as string).slice(0, MESSAGE_MAX - clause.length - 2).trimEnd()}… ${clause}`;
@@ -1766,20 +1809,16 @@ export function analyzeVentLayout(model: Pick<ModelState, "elements"> & { readon
   }
 
   const { list: comps, of } = ventComponents(net);
-  checkTrapArms(net, findings);
+  const limits = trapLimits(rules);
+  checkTrapArms(net, limits, findings);
   checkWetVents(net, findings);
   checkDryVentRise(net, of, findings);
   checkVentDrainBack(net, comps, findings);
   checkAirAdmittanceValves(net, comps, of, findings);
   checkVentHeaders(net, comps, findings);
 
-  const vr = rules.venting;
-  const rows = Object.entries(vr.trapToVentMaxFtByTrapIn)
-    .map(([k, v]) => ({ trapIn: Number(k), maxFt: v }))
-    .filter((r) => Number.isFinite(r.trapIn) && Number.isFinite(r.maxFt))
-    .sort((a, b) => a.trapIn - b.trapIn);
   const fixtures: FixtureVenting[] = net.fixtures.map((f) => {
-    const row = [...rows].reverse().find((r) => r.trapIn <= f.trapIn + 1e-6);
+    const maxFt = limits.get(f.trapIn);
     return {
       fixtureId: f.part.id,
       mark: f.name,
@@ -1789,7 +1828,7 @@ export function analyzeVentLayout(model: Pick<ModelState, "elements"> & { readon
       trapArmMm: Math.round(f.armMm),
       fallMm: Math.round(f.fallMm),
       verticalDropMm: Math.round(f.verticalDropMm),
-      limitMm: f.selfSiphoning || !row ? null : Math.round(row.maxFt * MM_PER_FT),
+      limitMm: f.selfSiphoning || maxFt === undefined ? null : Math.round(maxFt * MM_PER_FT),
     };
   });
 

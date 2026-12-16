@@ -355,7 +355,12 @@ export function evaluateClashes(
     ? { holdsAll: (kind: string) => sliceHoldsAll(slice, kind) } : null;
   if (partial || touched) {
     for (const rule of rulesFor(activeLintRules(), effectiveLintConfig(model, config))) {
-      if (!rule.coordinationGroup || !rule.kinds || (rules && !rules.has(rule.id)) || (only && !only.includes(rule.id))) continue;
+      if ((rules && !rules.has(rule.id)) || (only && !only.includes(rule.id))) continue;
+      if (partial && only) {
+        const issue = rule.partialModelReadIssue?.(model, partial);
+        if (issue) throw new ScriptReadError(issue);
+      }
+      if (!rule.coordinationGroup || !rule.kinds) continue;
       let subjects = recordsOfKinds(model.elements, rule.kinds);
       if (touched && rule.dependencyIds) {
         // The engine rechecks all readers of a changed kind. Keep only the ones

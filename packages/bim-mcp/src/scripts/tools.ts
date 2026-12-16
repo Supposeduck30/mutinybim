@@ -1689,9 +1689,9 @@ const referenceIndex = (keepsScripts: boolean, reads = scriptAddOnReads()) => ({
   ...(reads.length ? { addon_reads: reads } : optInHint()),
   tasks: Object.fromEntries(allKitRecipes().map((r) => [r.task, r.name])),
   rules: {
-    levels: "Level IDs: ctx.model.levels()",
-    parts: "Define: parts.part + ctx.parts.define; place: equipment.place",
-    reads: "reads: walls for spaces; segments/fittings/systems for routes",
+    levels: "ctx.model.levels()",
+    parts: "parts.part + ctx.parts.define -> equipment.place",
+    reads: "walls for spaces, segments/fittings/systems for routes",
     provenance: "strictProvenance; blocking_decisions: ctx.decisions.supersede",
     native_first: "documents.diagram/schedule/formSchedule/placeLegend, cost.takeoff, not hand-drawn schematics/tables",
     see_values: "ctx.report:50/16KB; await",

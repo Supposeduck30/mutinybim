@@ -2096,6 +2096,15 @@ export interface TrimExtendRunsOptions {
   readonly keepSide?: "auto" | "start" | "end";
   readonly id?: string;
 }
+export interface ResizeRunsOptions {
+  readonly segments: readonly string[];
+  readonly size: RunSize;
+  readonly from?: Measure;
+  readonly to?: Measure;
+  readonly transition?: Extract<EditCommand, { type: "resize_stretch" }>["transition"];
+  readonly slideHosted?: boolean;
+  readonly id?: string;
+}
 export interface AlignElementsOptions {
   readonly referenceId: string;
   readonly elementIds: readonly string[];
