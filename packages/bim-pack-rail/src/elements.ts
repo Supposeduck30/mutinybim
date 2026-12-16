@@ -759,6 +759,7 @@ function makeSignalingImportRule(fallback: SignalingAssetCategory): ImportRuleDe
     label: classId,
     forKinds: [RAIL_KIND.signalingAsset],
     convert(product: ImportProduct, ctx: ImportRuleContext) {
+      if (product.ambiguousPredefinedType) return { ok: false, reason: "its signaling classification is ambiguous" };
       const box = boundsCenterAndSize(product);
       if (!box) return { ok: false, reason: "it has no readable placement or bounds" };
       const level = ctx.level(product);
