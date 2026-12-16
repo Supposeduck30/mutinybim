@@ -108,6 +108,8 @@ export function cappedPrism(geo: GeometryReader, shellRef: StepToken | undefined
     if (pts.length < 3 || pts.some((p) => !p)) return null;
     faces.push((pts as ImportPoint[]).map((p) => apply(frame, p)));
   }
+  // Every face there: read from the lying faces alone, a shell missing an upright face would pass for a prism.
+  if (!closesRound(faces)) return null;
   const zMin = Math.min(...faces.flat().map((p) => p.z));
   const zMax = Math.max(...faces.flat().map((p) => p.z));
   if (!(zMax - zMin > 1)) return null;
@@ -118,7 +120,8 @@ export function cappedPrism(geo: GeometryReader, shellRef: StepToken | undefined
       const q = pts[(i + 1) % pts.length] as ImportPoint;
       return { x: s.x + (p.y - q.y) * (p.z + q.z), y: s.y + (p.z - q.z) * (p.x + q.x), z: s.z + (p.x - q.x) * (p.y + q.y) };
     }, { x: 0, y: 0, z: 0 });
-    if (!(Math.hypot(sum.x, sum.y, sum.z) > 0)) return null;
+    // A face with no area (an edge written there and back) covers nothing: neither upright nor lying.
+    if (!(Math.hypot(sum.x, sum.y, sum.z) > 0)) continue;
     // Which way a face's loop runs isn't trusted: a face is told by where it is, and its normal taken upward.
     const turned = unit(sum);
     if (Math.abs(turned.z) <= UPRIGHT) continue;
@@ -197,6 +200,49 @@ export function cappedPrism(geo: GeometryReader, shellRef: StepToken | undefined
   // A bottom face above the lowest corner cuts away what is under it: its normal pointing down, into that part.
   const footCuts: ImportTopCut[] = raised.map(({ pts, n }) => ({ point: pts[0] as ImportPoint, normal: { x: -n.x, y: -n.y, z: -n.z }, within: pts.map((p) => ({ x: p.x, y: p.y })) }));
   return { base, along: { x: 0, y: 0, z: zMax - zMin }, topCuts, ...(footCuts.length > 0 ? { footCuts } : {}) };
+}
+
+/** Corners this close are one corner, and a corner this near an edge lies on it, mm. */
+const JOIN_MM = 0.05;
+
+/**
+ * Whether faces close round a solid: every edge of every face, split where another face's corner lies on it (a
+ * T-junction, where a writer splits one face and not its neighbour), shared by exactly two faces.
+ */
+function closesRound(faces: readonly (readonly ImportPoint[])[]): boolean {
+  const key = (p: ImportPoint): string => `${Math.round(p.x / JOIN_MM)},${Math.round(p.y / JOIN_MM)},${Math.round(p.z / JOIN_MM)}`;
+  const corners = new Map<string, ImportPoint>();
+  for (const p of faces.flat()) if (!corners.has(key(p))) corners.set(key(p), p);
+  const all = [...corners.values()];
+  const counts = new Map<string, number>();
+  for (const loop of faces) {
+    // A face with no area (an edge written there and back) closes nothing and opens nothing.
+    const newell = loop.reduce((n, p, i) => {
+      const q = loop[(i + 1) % loop.length] as ImportPoint;
+      return { x: n.x + (p.y - q.y) * (p.z + q.z), y: n.y + (p.z - q.z) * (p.x + q.x), z: n.z + (p.x - q.x) * (p.y + q.y) };
+    }, { x: 0, y: 0, z: 0 });
+    const span = Math.max(...loop.map((p) => Math.hypot(p.x - (loop[0] as ImportPoint).x, p.y - (loop[0] as ImportPoint).y, p.z - (loop[0] as ImportPoint).z)));
+    if (Math.hypot(newell.x, newell.y, newell.z) / 2 <= JOIN_MM * span) continue;
+    for (const [i, a] of loop.entries()) {
+      const b = loop[(i + 1) % loop.length] as ImportPoint;
+      const d = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z };
+      const l2 = dot(d, d);
+      if (key(a) === key(b) || !(l2 > 0)) continue;
+      // The corners on this edge, in order along it.
+      const on = all
+        .map((p) => ({ p, t: dot({ x: p.x - a.x, y: p.y - a.y, z: p.z - a.z }, d) / l2 }))
+        .filter(({ p, t }) => t > 0 && t < 1 && key(p) !== key(a) && key(p) !== key(b) && Math.hypot(a.x + d.x * t - p.x, a.y + d.y * t - p.y, a.z + d.z * t - p.z) <= JOIN_MM)
+        .sort((m, n) => m.t - n.t)
+        .map(({ p }) => p);
+      const run = [a, ...on, b];
+      for (let j = 0; j + 1 < run.length; j++) {
+        const [u, w] = [key(run[j] as ImportPoint), key(run[j + 1] as ImportPoint)];
+        const edge = u < w ? `${u}|${w}` : `${w}|${u}`;
+        counts.set(edge, (counts.get(edge) ?? 0) + 1);
+      }
+    }
+  }
+  return counts.size > 0 && [...counts.values()].every((n) => n === 2);
 }
 
 /** A loop seen from above without the corners that lie on the straight line between their neighbours. */

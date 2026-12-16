@@ -277,11 +277,12 @@ function openingSpan(geometry: ImportProduct["geometry"], start: Vec2, ux: numbe
 }
 
 /** Why a wall whose foot steps up where a door or window is in it stays linked. */
-export const FOOT_STEPS_AT_OPENING = "its foot steps up where a door or window is in it (the file cuts the opening out from below)";
+export const FOOT_STEPS_AT_OPENING = "its foot steps up under a door or window in it";
 
 /**
- * Whether the foot is at its lowest all along each opening in the wall: a foot stepped up over a door is the door's
- * opening cut out of the wall's body, and the wall record cuts the door's own opening as well, from its foot. An
+ * Whether the foot is at its lowest all along each opening in the wall. A foot stepped up under a door is often the
+ * door's opening cut out of the wall's body, and the wall record cuts the door's own opening as well, from its foot:
+ * which it is can't be told from the wall alone, so any raised foot under an opening keeps the wall linked. An
  * opening whose extent along the wall can't be read counts as over a raised foot.
  */
 function footLevelUnderOpenings(axis: { readonly start: Vec2; readonly end: Vec2 }, body: readonly { readonly atMm: number; readonly base: number }[], openings: readonly ImportProduct[]): boolean {

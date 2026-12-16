@@ -133,6 +133,52 @@ describe("a wall whose foot steps up over part of its length", () => {
     expect(profile(wall)).toEqual([[0, 0, 1968], [1081, 0, 1968], [1081, 500, 1968], [1108, 500, 1968]]);
   });
 
+  it("a brep whose stepped foot is missing the face up its step stays linked as a mesh", () => {
+    const f = IfcText.start();
+    f.storey("Level 1", 0);
+    // The faces of a wall raised 500 over its first 1000, the upright face of the step left out: no solid.
+    const faces = elevationFaces([[0, 500], [1000, 500], [1000, 0], [3000, 0], [3000, 3000], [0, 3000]], 200);
+    f.product("Level 1", "IFCWALL", "Open", [0, 0, 0], f.body([brep(f, faces.filter((_, i) => i !== 3))], "Body", "Brep"), ".STANDARD.", { axis: [1, 0, 0] });
+    const plan = importIfc(f.text(), opts);
+    expect(wallsOf(plan)).toEqual([]);
+    expect(classOf(plan, "arch.wall")).toMatchObject({ converted: 0, linked: [{ reason: "its shape is a mesh", count: 1 }] });
+  });
+
+  it("a face with no area in the shell (an edge written there and back) doesn't keep a stepped wall linked", () => {
+    const f = IfcText.start();
+    f.storey("Level 1", 0);
+    const faces = elevationFaces([[0, 500], [1000, 500], [1000, 0], [3000, 0], [3000, 3000], [0, 3000]], 200);
+    const sliver: P3[] = [[0, -100, 2000], [0, 100, 2000], [0, 100, 2000], [0, -100, 2000]];
+    f.product("Level 1", "IFCWALL", "Stepped", [0, 0, 0], f.body([brep(f, [...faces, sliver])], "Body", "Brep"), ".STANDARD.", { axis: [1, 0, 0] });
+    const plan = importIfc(f.text(), opts);
+    expect(classOf(plan, "arch.wall")).toMatchObject({ converted: 1, linked: [] });
+    expect(profile(wallsOf(plan)[0])).toEqual([[0, 500, 3000], [1000, 500, 3000], [1000, 0, 3000], [3000, 0, 3000]]);
+  });
+
+  it("a groove along its foot, inside its thickness, stays linked and says why", () => {
+    const f = IfcText.start();
+    f.storey("Level 1", 0);
+    // 300 thick, 2800 high; a groove 100 high under y 50..120 along its whole length.
+    const [l, h, g] = [3000, 2800, 100];
+    const [a, b, c, d] = [-150, 50, 120, 150];
+    const faces: P3[][] = [
+      [[0, a, 0], [l, a, 0], [l, a, h], [0, a, h]],
+      [[0, d, 0], [0, d, h], [l, d, h], [l, d, 0]],
+      [[0, a, h], [l, a, h], [l, d, h], [0, d, h]],
+      [[0, a, 0], [0, b, 0], [l, b, 0], [l, a, 0]],
+      [[0, c, 0], [0, d, 0], [l, d, 0], [l, c, 0]],
+      [[0, b, g], [0, c, g], [l, c, g], [l, b, g]],
+      [[0, b, 0], [0, b, g], [l, b, g], [l, b, 0]],
+      [[0, c, 0], [l, c, 0], [l, c, g], [0, c, g]],
+      [[0, a, 0], [0, a, h], [0, d, h], [0, d, 0], [0, c, 0], [0, c, g], [0, b, g], [0, b, 0]],
+      [[l, a, 0], [l, b, 0], [l, b, g], [l, c, g], [l, c, 0], [l, d, 0], [l, d, h], [l, a, h]],
+    ];
+    f.product("Level 1", "IFCWALL", "Grooved", [0, 0, 0], f.body([brep(f, faces)], "Body", "Brep"), ".STANDARD.", { axis: [1, 0, 0] });
+    const plan = importIfc(f.text(), opts);
+    expect(wallsOf(plan)).toEqual([]);
+    expect(classOf(plan, "arch.wall")).toMatchObject({ converted: 0, linked: [{ reason: "its foot isn't the same across its thickness (sloped across it, or cut under part of it)", count: 1 }] });
+  });
+
   it("a foot stepped under only part of its thickness stays linked and says why", () => {
     const f = IfcText.start();
     f.storey("Level 1", 0);
@@ -155,6 +201,17 @@ describe("a wall whose foot steps up over part of its length", () => {
     expect(classOf(plan, "arch.wall")).toMatchObject({ converted: 0, linked: [{ reason: "its foot isn't the same across its thickness (sloped across it, or cut under part of it)", count: 1 }] });
   });
 
+  it("a door beside the raised stretch, not under it, leaves the wall converting", () => {
+    const f = IfcText.start();
+    f.storey("Level 1", 0);
+    const id = f.product("Level 1", "IFCWALL", "Stepped", [0, 0, 0], f.body([brep(f, elevationFaces([[0, 600], [1500, 600], [1500, 0], [5000, 0], [5000, 3000], [0, 3000]], 200))], "Body", "Brep"), ".STANDARD.", { axis: [1, 0, 0] });
+    f.door("Level 1", id, [0, 0], 2500, 900, 2100, "D1");
+    const plan = importIfc(f.text(), opts);
+    expect(classOf(plan, "arch.wall")).toMatchObject({ converted: 1, linked: [] });
+    expect(classOf(plan, "arch.door")).toMatchObject({ converted: 1, linked: [] });
+    expect(profile(wallsOf(plan)[0])).toEqual([[0, 600, 3000], [1500, 600, 3000], [1500, 0, 3000], [5000, 0, 3000]]);
+  });
+
   it("a foot stepped up over a door in the wall stays linked, and so does the door", () => {
     const f = IfcText.start();
     f.storey("Level 1", 0);
@@ -162,7 +219,7 @@ describe("a wall whose foot steps up over part of its length", () => {
     const id = surfaceWall(f, "Over a door", elevationFaces([[0, 0], [1000, 0], [1000, 2100], [1900, 2100], [1900, 0], [3000, 0], [3000, 3000], [0, 3000]], 150));
     f.door("Level 1", id, [0, 0], 1450, 900, 2100, "D1");
     const plan = importIfc(f.text(), opts);
-    expect(classOf(plan, "arch.wall")).toMatchObject({ converted: 0, linked: [{ reason: "its foot steps up where a door or window is in it (the file cuts the opening out from below)", count: 1 }] });
+    expect(classOf(plan, "arch.wall")).toMatchObject({ converted: 0, linked: [{ reason: "its foot steps up under a door or window in it", count: 1 }] });
   });
 });
 

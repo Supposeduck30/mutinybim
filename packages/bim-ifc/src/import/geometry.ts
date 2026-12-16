@@ -505,6 +505,7 @@ export class GeometryReader {
           out.extrusions.push(prism);
           if (prism.holes) out.holed = true;
           if (prism.topCuts) out.topCut = true;
+          if (prism.footCuts) out.footCut = true;
           for (const p of prism.base) out.points.push(p, add(p, prism.along));
           return;
         }
@@ -523,6 +524,7 @@ export class GeometryReader {
           out.extrusions.push(prism);
           if (prism.holes) out.holed = true;
           if (prism.topCuts) out.topCut = true;
+          if (prism.footCuts) out.footCut = true;
           for (const p of prism.base) out.points.push(p, add(p, prism.along));
           return;
         }

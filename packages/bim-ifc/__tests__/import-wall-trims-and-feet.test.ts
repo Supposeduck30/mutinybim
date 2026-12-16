@@ -135,6 +135,30 @@ describe("a wall whose foot is cut", () => {
     expect(wall?.height).toBe(3600);
   });
 
+  it("a foot cut bounded to a strip inside its thickness stays linked, though no probe across it lies in the strip", () => {
+    // 300 thick; raised 300 over y 50..120 only, between the lines the foot is read along.
+    const { plan, wall } = one([{ at: [0, 0, 300], n: [0, 0, -1], bound: inPlan([[500, 50], [3500, 50], [3500, 120], [500, 120]]) }], [4000, 300, 3000]);
+    expect(wall).toBeUndefined();
+    expect(wallClass(plan)?.linked).toEqual([expect.objectContaining({ reason: "its foot isn't the same across its thickness (sloped across it, or cut under part of it)" })]);
+  });
+
+  it("a thin middle layer lower than the layers cut to the roof beside it stays linked", () => {
+    // Three layer solids; the outer two cut by a sloping plane, the middle 40 mm one stopping at 2000.
+    const t = IfcText.start();
+    t.storey("Level 1", 0);
+    const layer = (y0: number, y1: number, h: number, cut: boolean) => {
+      const solid = t.extrude(t.rect(4000, y1 - y0, [2000, (y0 + y1) / 2]), h);
+      if (!cut) return solid;
+      const plane = t.add("IFCPLANE", `#${t.axis3([0, 0, 2800], [0.1, 0, 0.995])}`);
+      return t.add("IFCBOOLEANCLIPPINGRESULT", `.DIFFERENCE.,#${solid},#${t.add("IFCHALFSPACESOLID", `#${plane},.F.`)}`);
+    };
+    const body = t.body([layer(-150, -20, 3000, true), layer(-20, 20, 2000, false), layer(20, 150, 3000, true)], "Body", "Clipping");
+    t.product("Level 1", "IFCWALL", "Layers", [0, 0, 0], body, ".STANDARD.", { axis: [1, 0, 0] });
+    const plan = importIfc(t.text(), opts);
+    expect(wallsOf(plan)).toEqual([]);
+    expect(wallClass(plan)?.linked).toEqual([expect.objectContaining({ reason: "its top isn't the same across its thickness (sloped across it, or cut over part of it)" })]);
+  });
+
   it("a foot sloping across its thickness stays linked and says why", () => {
     const l = Math.hypot(0.5, 1);
     const { plan, wall } = one([{ at: [0, 0, 100], n: [0, -0.5 / l, -1 / l] }]);

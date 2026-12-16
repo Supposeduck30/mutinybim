@@ -95,10 +95,35 @@ export function cutTop(axis: PlanAxis, bottom: number, top: number, cuts: readon
   const stops = breaks.filter((s) => s >= 0 && s <= length).sort((a, b) => a - b).filter((s, i, all) => i === 0 || s - (all[i - 1] as number) > SAME_AT_MM);
   if ((stops[stops.length - 1] as number) < length) stops.push(length);
 
+  // A cut bounded to a strip between two probe lines (a groove, or a thin layer's own top) lowers the top where no
+  // probe looks: across the wall at `s`, each stretch inside a cut's boundary that lowers the top must hold a probe.
+  const half = axis.thickness / 2;
+  const unseen = (s: number): boolean => cuts.some((c) => {
+    const within = c.within;
+    if (!within) return false;
+    const ds = [-half, half];
+    for (const [i, p] of within.entries()) {
+      const q = within[(i + 1) % within.length] as Vec2;
+      const sp = along(p) - s;
+      const sq = along(q) - s;
+      if (sp * sq < 0) ds.push(across(p) + ((across(q) - across(p)) * sp) / (sp - sq));
+    }
+    const cut = ds.filter((d) => d >= -half && d <= half).sort((a, b) => a - b);
+    for (let i = 0; i + 1 < cut.length; i++) {
+      const [d0, d1] = [cut[i] as number, cut[i + 1] as number];
+      if (d1 - d0 <= SAME_MM || offsets.some((d) => d >= d0 && d <= d1)) continue;
+      const m = at(s, (d0 + d1) / 2);
+      if (!inside(m, within)) continue;
+      const others = cuts.reduce((z, o) => (o === c || (o.within && !inside(m, o.within)) ? z : Math.min(z, planeAt(o, m.x, m.y))), top);
+      if (planeAt(c, m.x, m.y) < others - SAME_MM) return true;
+    }
+    return false;
+  });
+
   // Between two breaks the top is one straight line, the same all across.
   const probe = (s: number): number | string => {
     const zs = offsets.map((d) => heightAt(at(s, d)));
-    if (Math.max(...zs) - Math.min(...zs) > SAME_MM) return TOP_NOT_SAME_ACROSS;
+    if (Math.max(...zs) - Math.min(...zs) > SAME_MM || unseen(s)) return TOP_NOT_SAME_ACROSS;
     return zs.reduce((sum, z) => sum + z, 0) / zs.length;
   };
   const stations: { atMm: number; z: number }[] = [];
