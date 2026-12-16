@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { canonicalJson, HOST_VOID_POINT, sliceModel as sliceArea, type BimElement } from "@permitzip/bim-kernel";
+import { asElementId, canonicalJson, HOST_VOID_POINT, sliceModel as sliceArea, type BimElement } from "@permitzip/bim-kernel";
 import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet } from "@permitzip/bim-kernel/packs";
 import type { ScriptReads } from "@permitzip/bim-library";
 import { ARCHITECTURE_PACK } from "@permitzip/bim-pack-architecture";
@@ -231,7 +231,7 @@ it("does not certify a scoped roof when a registered hatch can be outside the re
   const pack = definePack({ id: "zz", name: "Hatch", version: "1.0.0", kernel: "^" + PACK_CONTRACT_VERSION }, [
     contribute(HOST_VOID_POINT, [{
       kind: "zz.hatch", label: "Hatch", hostKinds: ["architecture.roof"],
-      voidOf: (el, host) => ({ elementId: el.id, hostId: host.id, role: "open", profile }),
+      voidOf: (el, host) => el.id === "mount" ? null : ({ elementId: el.id, hostId: host.id, role: "open", profile }),
     }]),
   ]);
   const packs = PackSet.create([ARCHITECTURE_PACK, pack]);
@@ -241,6 +241,10 @@ it("does not certify a scoped roof when a registered hatch can be outside the re
     id: "hatch", kind: "zz.hatch", version: 1, authoredRev: {}, hostId: "layer",
     partition: { level: "Level 1", discipline: "architecture", zone: "Z1" },
   } as unknown as BimElement;
+  // One registered kind can either cut a hole or sit on the surface.
+  const mount = { ...hatch, id: asElementId("mount") };
+  m.head = { ...m.head, elements: { ...m.head.elements, mount } };
+  expect(await inspect(m, plateChecks, all, { packs })).toMatchObject(contact);
   m.head = { ...m.head, elements: { ...m.head.elements, hatch } };
   expect(await inspect(m, plateChecks, all, { packs })).toMatchObject([unverified, unverified]);
   m.head = sliceArea(m.head, { areas: [{ level: "Level 2" }] });
@@ -265,4 +269,28 @@ it("does not certify a fallback section or malformed roof", async () => {
   Object.assign(malformed, { slope: { rise: 0.4 } });
   m.head = { ...m.head, elements: { ...m.head.elements, member: beam, layer: malformed } };
   expect(await inspect(m, beamCheck)).toMatchObject(unverified);
+});
+
+it("does not silently trim a legacy level ID into another storey", async () => {
+  const m = member("steel");
+  m.ok({ type: "create_level", levelId: "L2 ", name: "Upper", elevationMm: 7000 });
+  atPartition(m, "member", "L2 ");
+  expect(await inspect(m, beamCheck)).toMatchObject(unverified);
+  atPartition(m, "member", "L2");
+  expect(await inspect(m, beamCheck)).toMatchObject(collision);
+});
+
+it.each(["roof", "slab"])("does not coerce an invalid %s storey elevation to zero", async kind => {
+  const m = layers(0);
+  const { L1, L2, layer, lining } = m.head.elements;
+  if (L1?.kind !== "level" || L2?.kind !== "level" || !layer || lining?.kind !== "slab" || !lining.placement) {
+    throw new Error("Missing plate fixture");
+  }
+  // A host can send a malformed record. The other face is genuinely at zero.
+  const invalid = { ...L2, elevationMm: null } as unknown as BimElement;
+  const elements = { ...m.head.elements, L2: invalid };
+  m.head = { ...m.head, elements: kind === "roof"
+    ? { ...elements, lining: { ...lining, placement: { ...lining.placement, levelId: L1.id } } }
+    : { ...elements, layer: { ...layer, levelId: L1.id } as BimElement } };
+  expect(await inspect(m, plateChecks)).toMatchObject([unverified, unverified]);
 });

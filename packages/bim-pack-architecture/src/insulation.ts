@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  activeClassRegistry, classSolidsFace, elementsOfKind, flatSlabTopOffsetMm, hostedIds, HOST_VOID_POINT,
+  activeClassRegistry, classSolidsFace, elementsOfKind, flatSlabTopOffsetMm, hostVoidsOf, HOST_VOID_POINT,
   isLiveElement, kindRowOf, normalizeLevelName, resolveLevelRef, tiltedZ,
   type Beam, type BimElement, type Level, type ModelState, type Slab,
 } from "@permitzip/bim-kernel";
@@ -69,25 +69,33 @@ function readIssue(elements: Elements, el: BimElement | undefined, holdsAll: Hol
       return `The vertical placement of ${el.id} is unsupported.`;
     }
   }
-  for (const row of activePackSet().items(HOST_VOID_POINT)) {
-    if (!row.hostKinds.includes(el.kind)) continue;
-    if (!holdsAll(row.kind)) return `Read the complete model to check ${el.id} for ${row.kind} cutters.`;
-    if (hostedIds(elements, el.id).some(id => elements[id]?.kind === row.kind)) return `Select an uncut solid in place of ${el.id}.`;
-  }
+  const cutters = activePackSet().items(HOST_VOID_POINT).filter(row => row.hostKinds.includes(el.kind));
+  const missing = cutters.find(row => !holdsAll(row.kind));
+  if (missing) return `Read the complete model to check ${el.id} for ${missing.kind} cutters.`;
+  // A registered cutter can also sit on the surface without opening the host.
+  if (cutters.length && hostVoidsOf(elements, el.id).length) return `Select an uncut solid in place of ${el.id}.`;
   return null;
+}
+
+function hasElevation(level: BimElement | undefined): level is Level {
+  return isLiveElement(level) && level.kind === "level" && Number.isFinite(level.elevationMm);
 }
 
 /** An explicit placement is authoritative. An old partition may store a name or an ID. */
 function verifiedLevel(elements: Elements, el: Beam | Slab): Level | null {
   if (el.placement) {
     const level = elements[el.placement.levelId];
-    return isLiveElement(level) && level.kind === "level" ? level : null;
+    return hasElevation(level) ? level : null;
   }
-  const ref = el.partition?.level?.trim();
+  const raw = el.partition?.level;
+  if (typeof raw !== "string") return null;
+  const ref = raw.trim();
   if (!ref) return null;
   const levels = elementsOfKind(elements, "level").filter(isLiveElement);
   const resolved = resolveLevelRef(levels, ref);
-  if (!resolved.ok) return null;
+  if (!resolved.ok || !hasElevation(resolved.level)) return null;
+  // IDs are opaque. Whitespace in an actual ID must not redirect it to another level.
+  if (raw !== ref && levels.some(l => l.id === raw && l.id !== resolved.level.id)) return null;
   // Generic resolution prefers an ID. A legacy partition can instead name
   // another storey, including by a normalized spelling of its name.
   if (resolved.level.id === ref) {
@@ -118,7 +126,7 @@ function plate(elements: Elements, el: BimElement): PlanarPlate | null {
     || ("baseOffsetMm" in el && el.baseOffsetMm !== undefined && !Number.isFinite(el.baseOffsetMm))) return null;
   const level = elements[roof.levelId];
   const outline = roof.outline.length <= MAX_CORNERS && convexBoundary(roof.outline);
-  if (!isLiveElement(level) || level.kind !== "level" || !outline) return null;
+  if (!hasElevation(level) || !outline) return null;
   const plane = roofPlane(roof);
   const tilt = plane ? { at: plane.low, rise: plane.rise } : undefined;
   const z0 = level.elevationMm + roof.baseOffsetMm;
@@ -136,7 +144,7 @@ function counterpart(elements: Elements, el: BimElement): readonly Convex[] | nu
   if (p && (p.kind !== "line" || p.rollDeg || p.lateral !== "center"
     || !Number.isFinite(p.startOffsetMm) || !Number.isFinite(p.endOffsetMm))) return null;
   const level = verifiedLevel(elements, el);
-  if (!level || !Number.isFinite(level.elevationMm) || classSolidsFace(el, elements, activeClassRegistry())) return null;
+  if (!level || classSolidsFace(el, elements, activeClassRegistry())) return null;
   const type = el.typeId ? elements[el.typeId] : undefined;
   const size = type?.kind === "element_type" ? type.size : undefined;
   // Class bodies can substitute a default section. Only use a dimensioned

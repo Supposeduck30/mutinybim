@@ -212,7 +212,9 @@ export function penetration(a: Convex, b: Convex): number {
       const cy = ea.z * eb.x - ea.x * eb.z;
       const cz = ea.x * eb.y - ea.y * eb.x;
       const l = Math.hypot(cx, cy, cz);
-      if (!(l > 1e-9)) continue;
+      // These edges are unit directions. Even a very small angle can
+      // separate long solids, so discard only numerically parallel pairs.
+      if (!(l > Number.EPSILON)) continue;
       const k = 1 / l;
       const overlap = axisOverlap(ap, bp, cx * k, cy * k, cz * k);
       if (overlap < least) least = overlap;

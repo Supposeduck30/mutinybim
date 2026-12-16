@@ -52,3 +52,16 @@ it("measures gap extrema only within the patch at a nearly coincident edge", () 
       .toMatchObject({ fullCoverage: false, coveredAreaM2: expect.closeTo(0.8), minGapMm: 110, maxGapMm: 190 });
   }
 });
+
+it("distinguishes contact from overlap across nearly parallel long edges", () => {
+  const run = 100000, other = 99995, slope = 1 / run, steeper = 1 / other;
+  const a = plate([[-run, -1001], [run, -999], [run, 1], [-run, -1]]);
+  const b = plate([[-other, -1], [other, 1], [other, 1001], [-other, 999]]);
+  const tilt = { at: { x: 0, y: 0 }, rise: { x: slope - steeper / 2, y: -0.5 } };
+  const lower = plateSolid({ ...a, z0: -100, z1: 0 });
+  const depth = (z0: number) => penetration(lower, plateSolid({ ...b, tilt, z0, z1: z0 + 100 }));
+  // On A, y - slope * x + z <= 0. On B the same expression is at least z0.
+  expect(depth(0)).toBeCloseTo(0, 8);
+  expect(depth(1e-5)).toBeLessThan(0);
+  expect(depth(-1e-5)).toBeGreaterThan(1e-6);
+});
