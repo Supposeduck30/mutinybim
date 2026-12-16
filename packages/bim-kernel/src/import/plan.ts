@@ -431,10 +431,13 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     const sameId = sharedIds.has(product.sourceId) ? sameIdReason(product.sourceId)
       : product.storeyId && sharedStoreys.has(product.storeyId) ? `the storey it is on has the same GlobalId (${product.storeyId}) as another storey, so which one it is on can't be told`
       : null;
-    if (sameId) {
+    // A reader may recover a shape in a substitute frame. Even rules that only need
+    // its bounds must not use those coordinates as the product's world position.
+    const blocked = sameId ?? (product.placement === null ? product.geometry.unread ?? "its placement couldn't be read" : null);
+    if (blocked) {
       const cls = answer.ok ? answer.choice.cls : answer.cls;
-      stay(cls?.id ?? product.entity, cls?.id ?? null, cls?.label ?? entityWords(product.entity), sameId);
-      linkedEvidence(product, sameId);
+      stay(cls?.id ?? product.entity, cls?.id ?? null, cls?.label ?? entityWords(product.entity), blocked);
+      linkedEvidence(product, blocked);
       continue;
     }
     if (answer.ok) {

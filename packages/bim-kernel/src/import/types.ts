@@ -238,7 +238,7 @@ export interface ImportProduct {
   /** Groups it is assigned to (distribution systems), by `sourceId`. */
   readonly groupIds: readonly string[];
   readonly geometry: ImportGeometry;
-  /** Its own placement. Absent or null: the reader can't say (placed on a grid or an alignment). */
+  /** Its own placement. Absent if not supplied. Null if unreadable, so even its world bounds can't be trusted. */
   readonly placement?: ImportPlacement | null;
   /**
    * Which face of its section a member's line is (top, centre or bottom), when the file says so (a file this

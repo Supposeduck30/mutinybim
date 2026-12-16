@@ -119,6 +119,23 @@ describe("a mapped item with a different scale on each axis", () => {
 });
 
 describe("a local placement under a grid placement", () => {
+  it.each([
+    ["IFCFURNISHINGELEMENT", ""],
+    ["IFCFOOTING", ",.PAD_FOOTING."],
+  ])("does not place a %s from its bounds when the grid origin is unknown", (entity, suffix) => {
+    const t = IfcText.start();
+    t.storey("Level 1", 0);
+    const grid = t.add("IFCGRIDPLACEMENT", "$,$");
+    const p = t.place(grid, t.axis3([5000, 0, 0]));
+    const body = t.body([t.extrude(t.rect(1200, 800), 500)]);
+    const id = t.add(entity, `${t.guid()},$,'Unknown',$,$,#${p},#${body},$${suffix}`);
+    t.contained.set(t.storeys.get("Level 1") as number, [id]);
+    t.product("Level 1", "IFCFURNISHINGELEMENT", "Control", [1000, 2000, 0], body, "");
+    const plan = importIfc(t.text(), opts);
+    expect(ofKind(plan.records, "component").map((c) => c.position)).toEqual([{ x: 1000, y: 2000 }]);
+    expect(Object.keys(linked(plan)).join()).toMatch(/placed relative to a grid or alignment/);
+  });
+
   it("stays linked with the reason, rather than coming in at the origin", () => {
     const t = IfcText.start();
     t.storey("Level 1", 0);

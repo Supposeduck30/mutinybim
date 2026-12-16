@@ -1162,7 +1162,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     // Its own placement, and every one it is placed relative to, must be local, or it would come in at the wrong place.
     const placementUnread = geo.placementUnread(placementRef);
     const local = placementUnread === null;
-    if (placementUnread) shape.unread ??= placementUnread;
+    if (placementUnread) shape.unread = placementUnread;
     const hasShape = shape.extrusions.length > 0 || shape.points.length > 0;
     // A roof with no shape of its own is made of its parts (its slabs), and a stair of its flights and landings: the rule reads them.
     const made = !hasShape && (e.type === "IFCROOF" || (e.type === "IFCSTAIR" && stairsOfFlights.has(e.id))) ? madeParts.get(e.id) : undefined;
