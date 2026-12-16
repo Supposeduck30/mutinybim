@@ -302,7 +302,8 @@ export class ElectricalLoadEngine {
       parts.push(typical.spec !== null && rotatesPhases(typical.spec, false) ? onRotatedPhases(typical.count, hotConductors(info.system), (step) => memberInventory(load, rotated(phases, step, hotConductors(info.system)))) : scaleInventory(memberInventory(load, phases), typical.count));
     }
     const missingLoad = memberLoads.length !== link.members.length || memberLoads.some((m) => !m.demolished && m.from === "none");
-    const incomplete = !link.members.length || missingLoad;
+    // A circuit with no members is a spare: a known 0 VA, not missing evidence (owner decision, #1100).
+    const incomplete = missingLoad;
     return { ...base, ...(incomplete ? { incomplete: true } : {}), ...(missingLoad ? { missingLoad: true } : {}), phases, inventory: combineNode(undefined, parts, inventoryMonoid), members: memberLoads, feeds: null, refusals, ...(typicalMax > 1 ? { typicalCount: typicalMax } : {}) };
   }
 
