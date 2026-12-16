@@ -668,6 +668,30 @@ it.each([
   }
 });
 
+it.each([
+  ["point in place of an operator", "#1", false],
+  ["missing operator origin", "#34", false],
+  ["valid translation", "#35", true],
+] as const)("validates the mapping target before measuring disks (%s)", (_, target, valid) => {
+  const mapped = [
+    "#20=IFCPOLYLINE((#1,#2,#3));",
+    `#30=IFCMAPPEDITEM(#31,${target});`,
+    "#31=IFCREPRESENTATIONMAP(#33,#32);",
+    "#32=IFCSHAPEREPRESENTATION($,'Body','AdvancedSweptSolid',(#6));",
+    "#33=IFCAXIS2PLACEMENT3D(#1,$,$);",
+    "#34=IFCCARTESIANTRANSFORMATIONOPERATOR3D($,$,#404,1.,$);",
+    "#35=IFCCARTESIANTRANSFORMATIONOPERATOR3D($,$,#3,1.,$);",
+  ].join("\n");
+  for (const items of ["#30,#7", "#7,#30"]) {
+    const shape = diskPair(mapped, items);
+    expect(shape.sweptDisks).toHaveLength(valid ? 2 : 0);
+    if (valid) {
+      expect(shape.unread).toBeNull();
+      expect(shape.sweptDisks.find((p) => p.pointsMm.length === 3)?.pointsMm[0]).toEqual({ x: 2000, y: 1000, z: 0 });
+    } else expect(shape.unread).toMatch(/incomplete/i);
+  }
+});
+
 const joinedSegments = [
   "#10=IFCPOLYLINE((#2,#3));",
   "#11=IFCCOMPOSITECURVESEGMENT(.CONTINUOUS.,.T.,#4);",

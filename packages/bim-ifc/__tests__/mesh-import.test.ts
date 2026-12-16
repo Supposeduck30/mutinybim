@@ -241,6 +241,13 @@ const opening = [
   ].join("\n"),
 ];
 
+it.each(["#75,#404", "#404,#75"])("rejects a surface model whose shell list is incomplete (%s)", (shells) => {
+  const partial = opening[1]!.replace("((#75))", `((${shells}))`);
+  const shape = shapeReader(partial)();
+  expect(shape.meshes).toHaveLength(0);
+  expect(shape.unread).toMatch(/incomplete/i);
+});
+
 it.each(opening)("leaves the middle of a polygonal face open (case %#)", (source) => {
   const hole = shapeReader(source)().meshes[0]!;
   const { indices, positionsMm } = hole;
