@@ -46,6 +46,7 @@ const MIN_ROUND_TRIP: Readonly<Record<string, number>> = {
   ceiling: 3,
   room: 2,
   slab: 24,
+  // Every Showcase roof, the P-001 detail's included (#1112), comes back from its ROOF slab part.
   "architecture.roof": 4,
   mep_system: 18,
   part: 351,
