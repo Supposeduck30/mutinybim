@@ -28,7 +28,7 @@ interface Harness {
   readonly commit: (command: Command) => string | null
 }
 
-function Mounted({ start, harness, config = DEFAULT_LINT_CONFIG, canEdit = true, onConfigChange = () => {} }: { start: ModelState; harness: { current: Harness | null }; config?: LintConfig; canEdit?: boolean; onConfigChange?: (next: LintConfig) => void }) {
+function Mounted({ start, harness, config = DEFAULT_LINT_CONFIG, canEdit = true, manageBlocked = null, onConfigChange = () => {} }: { start: ModelState; harness: { current: Harness | null }; config?: LintConfig; canEdit?: boolean; manageBlocked?: string | null; onConfigChange?: (next: LintConfig) => void }) {
   const [model, setModel] = useState(start)
   const [state] = useState(() => ({ submitted: [] as Command[], labels: [] as string[], log: [] as Changeset[], seq: 0 }))
   const commit = (command: Command): string | null => {
@@ -50,6 +50,7 @@ function Mounted({ start, harness, config = DEFAULT_LINT_CONFIG, canEdit = true,
       model={model}
       canEdit={canEdit}
       blockedReason={canEdit ? undefined : 'You can view this model but not change it'}
+      manageBlocked={manageBlocked}
       submit={(command, label) => {
         state.submitted.push(command)
         state.labels.push(label)
@@ -242,5 +243,28 @@ describe('LintRulesPanel: project rule settings (#1128)', () => {
     expect(projectRules(now().model())).toEqual({ [CLAUSE]: { severity: 'warning', note: 'Memo 14, revised' } })
     fireEvent.change(screen.getByTestId(`lint-rule-severity-${CLAUSE}`), { target: { value: '' } })
     expect(projectRules(now().model())).toEqual({})
+  })
+
+  it('is read-only for an editor who is not a model manager, says so, and leaves the session switch working', () => {
+    const NOT_MANAGER = "Only a model manager can change the project's check rule settings. You can read them; ask a manager of this model to change them."
+    const onConfigChange = jest.fn()
+    const now = mount({ manageBlocked: NOT_MANAGER, onConfigChange })
+    expect(screen.getByTestId('lint-rules-manager-only')).toHaveTextContent(NOT_MANAGER)
+    fireEvent.click(screen.getByTestId(`lint-rule-edit-${DRIFT}`))
+    for (const id of [`lint-rule-severity-${DRIFT}`, `lint-rule-enabled-${DRIFT}`, `lint-rule-note-${DRIFT}`, `lint-rule-param-input-${DRIFT}-numericRelativeTolerance`, `lint-rule-reset-${DRIFT}`]) {
+      expect(screen.getByTestId(id)).toBeDisabled()
+    }
+    expect(screen.getByTestId(`lint-rule-severity-${DRIFT}`)).toHaveAttribute('title', NOT_MANAGER)
+    expect(now().submitted).toEqual([])
+    // The session's own skip is the person's, not the project's: it still works.
+    fireEvent.click(screen.getByTestId(`lint-rule-switch-${STALE}`))
+    expect(onConfigChange).toHaveBeenCalledWith(expect.objectContaining({ disabled_rules: [STALE] }))
+  })
+
+  it('a manager sees no manager-only note', () => {
+    mount({ manageBlocked: null })
+    expect(screen.queryByTestId('lint-rules-manager-only')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId(`lint-rule-edit-${DRIFT}`))
+    expect(screen.getByTestId(`lint-rule-severity-${DRIFT}`)).not.toBeDisabled()
   })
 })

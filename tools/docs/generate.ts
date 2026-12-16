@@ -250,7 +250,7 @@ function checkRulesPage(): string {
     "2. **Project**: the model's `lint_settings` record named `Project`.",
     "3. **Session**: `rule_overrides` in the settings a host keeps for a thread or a person.",
     "",
-    "The first two are part of the model: a branch has its own, a change is one undo, and every check of the model starts from them. Set them in the editor (Manage › Coordination › Rules, open a rule) or from a script with [`checks.configureRules`](script-kit/checks.md#" + slug("checks.configureRules") + "); list what is in force with [`checks.rules`](script-kit/checks.md#" + slug("checks.rules") + "). A script's change is a staged edit like any other: nothing is saved until a person approves the preview. Whoever may edit the model may change them.",
+    "The first two are part of the model: a branch has its own, a change is one undo, and every check of the model starts from them. Set them in the editor (Manage › Coordination › Rules, open a rule) or from a script with [`checks.configureRules`](script-kit/checks.md#" + slug("checks.configureRules") + "); list what is in force with [`checks.rules`](script-kit/checks.md#" + slug("checks.rules") + "). A script's change is a staged edit like any other: nothing is saved until a person approves the preview. Only a model manager may change them; the model server refuses an editor, a viewer and an agent acting for an editor, and the editor shows the settings read-only to them.",
     "",
     "A stored `enabled: true` undoes a lower layer's `enabled: false`. It never adds a rule to a ruleset that leaves it out. To stop one finding rather than a whole rule, accept that finding with a reason.",
     "",

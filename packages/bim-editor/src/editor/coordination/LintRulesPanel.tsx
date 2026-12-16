@@ -56,6 +56,12 @@ export interface LintRulesPanelProps {
   readonly submit?: (command: Command, undoLabel: string) => string | null
   readonly canEdit?: boolean
   readonly blockedReason?: string
+  /**
+   * Why this person can't change the project's rule settings: only a model
+   * manager may. The rules stay readable and the session's own switch still
+   * works; the project fields are read-only with this note.
+   */
+  readonly manageBlocked?: string | null
 }
 
 function valueText(value: RuleParamValue): string {
@@ -327,6 +333,7 @@ export function LintRulesPanel({
   submit,
   canEdit = true,
   blockedReason,
+  manageBlocked = null,
 }: LintRulesPanelProps) {
   const [query, setQuery] = useState('')
   const [localStrict, setLocalStrict] = useState<boolean | null>(null)
@@ -355,8 +362,8 @@ export function LintRulesPanel({
     const rule = rules.find((r) => r.id === openRule)
     return rule ? resolveRuleConfig(rule, effectiveLintConfig(model, DEFAULT_LINT_CONFIG)) : null
   }, [model, openRule, rules])
-  const canSetProject = canEdit && submit !== undefined && model !== null
-  const projectBlocked = !canEdit ? blockedReason : submit === undefined || model === null ? 'Open a model you can edit to set rules for the project' : undefined
+  const canSetProject = canEdit && manageBlocked === null && submit !== undefined && model !== null
+  const projectBlocked = !canEdit ? blockedReason : manageBlocked !== null ? manageBlocked : submit === undefined || model === null ? 'Open a model you can edit to set rules for the project' : undefined
 
   const saveProjectRule = (ruleId: string, patch: RuleSettingPatch | null, undoLabel: string): string | null => {
     if (!model || !submit) return 'Open a model you can edit to set rules for the project'
@@ -451,6 +458,11 @@ export function LintRulesPanel({
         />
       </div>
 
+      {manageBlocked !== null ? (
+        <p className="rounded-(--mutiny-radius) border border-(--mutiny-border) bg-(--mutiny-subtle) p-2 text-xs text-(--mutiny-text)" role="note" data-testid="lint-rules-manager-only">
+          {manageBlocked}
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center gap-1.5 text-xs" data-testid="lint-rules-summary">
         <Badge variant="secondary">
           {activeCount} / {entries.length} active

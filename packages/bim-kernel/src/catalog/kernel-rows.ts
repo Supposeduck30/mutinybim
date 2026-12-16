@@ -105,6 +105,8 @@ export const KERNEL_CATALOG_ROWS: readonly CatalogEntryTypeRow[] = [
     type: "lint_settings",
     idPrefix: "lint",
     label: "Check rule settings",
+    // The firm's and the project's standard: a model manager's to change.
+    managedOnly: true,
     schema: lintSettingsEntrySchema,
     nameOf: (entry) => field(entry, "name"),
     summary: (entry) => {
