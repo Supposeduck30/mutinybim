@@ -22,7 +22,7 @@ What the add-ons let a script read with `ctx.read("<id>", input)`: 25 reads. A r
 | `electrical.catalog` | Connection types, feeder types and room templates |
 | `electrical.check` | The electrical design check |
 | `electrical.circuit_template_plan` | A room template's circuits for the units given |
-| `electrical.conduit_products` | Conduit types, trade sizes, outside diameters and bend radii |
+| `electrical.conduit_products` | Conduit types, trade sizes, outside diameters, internal areas and bend radii |
 | `electrical.element_row_facts` | A circuit's panel, slots and load; the circuit a device is on |
 | `electrical.export_radiance` | Export LBNL Radiance .rad, .ies, and .pts scene files from the model |
 | `electrical.feeder_proposal` | The feeder a panel's demand load needs |

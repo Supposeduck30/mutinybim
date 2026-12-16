@@ -449,20 +449,13 @@ export class GeometryReader {
         if (profile.holes) out.holed = true;
         const base = profile.points.map((p) => apply(local, { x: p.x, y: p.y, z: 0 }));
         const along = rotate(local, mul(dir, length));
-        const extrusion: ImportExtrusion = {
-          base,
-          along,
-          ...(profile.circle ? { circle: { centre: apply(local, { x: profile.circle.cx, y: profile.circle.cy, z: 0 }), radius: profile.circle.r } } : {}),
-          ...(profile.rectangle ? { rectangle: profile.rectangle } : {}),
-          ...(profile.holes ? { holes: profile.holes.map((hole) => hole.map((p) => apply(local, { x: p.x, y: p.y, z: 0 }))) } : {}),
-          ...(profile.outerBound ? { outerBound: true as const } : {}),
-        };
-        out.extrusions.push(extrusion);
+        const centre = profile.circle ? apply(local, { x: profile.circle.cx, y: profile.circle.cy, z: 0 }) : undefined;
         for (const p of base) out.points.push(p, add(p, along));
         // A sampled circle can miss its extrema. Project each bounds axis onto the two
         // transformed section axes to find the actual support points, including for mapped items.
-        if (extrusion.circle && opts.boundsFrame) {
-          const { centre, radius } = extrusion.circle;
+        if (profile.circle && centre && opts.boundsFrame) {
+          // Both axes already include the map scale. Use the original radius here.
+          const radius = profile.circle.r;
           const f = opts.boundsFrame;
           for (const axis of [IDENTITY.x, IDENTITY.y, IDENTITY.z, f.x, f.y, f.z]) {
             const x = dot(axis, local.x), y = dot(axis, local.y);
@@ -473,6 +466,26 @@ export class GeometryReader {
             out.points.push(high, low, add(high, along), add(low, along));
           }
         }
+        let circle: ImportExtrusion["circle"];
+        if (profile.circle && centre) {
+          // Only the section plane must preserve circles. The extrusion depth may scale independently.
+          const xx = dot(local.x, local.x);
+          const tolerance = xx * 1e-9;
+          if (!(xx > 0 && Number.isFinite(xx) && Math.abs(dot(local.y, local.y) - xx) <= tolerance && Math.abs(dot(local.x, local.y)) <= tolerance)) {
+            out.unread ??= "a circular profile mapped to an ellipse or degenerate section";
+            return;
+          }
+          circle = { centre, radius: profile.circle.r * Math.sqrt(xx) };
+        }
+        const extrusion: ImportExtrusion = {
+          base,
+          along,
+          ...(circle ? { circle } : {}),
+          ...(profile.rectangle ? { rectangle: profile.rectangle } : {}),
+          ...(profile.holes ? { holes: profile.holes.map((hole) => hole.map((p) => apply(local, { x: p.x, y: p.y, z: 0 }))) } : {}),
+          ...(profile.outerBound ? { outerBound: true as const } : {}),
+        };
+        out.extrusions.push(extrusion);
         return;
       }
       case "IFCSWEPTDISKSOLID":

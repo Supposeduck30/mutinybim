@@ -10,7 +10,7 @@ import { LINKS_DESIGN_FEATURE } from "../services/types";
 import { DEFAULT_SETTINGS, asElementId, asRevision, type BimElement, type ElementId, type ModelState, type PartInstance } from "../types";
 import type { MemberCandidate, TradeAdapter } from "./adapter";
 import { linkServing, occupiedPositions, serviceFingerprint, serviceLinkName, sourceTradeOf } from "./model";
-import { CONDUCTOR_MATERIALS, SERVICE_TRADES, isKnownServiceTrade, type ElectricalLinkDesign, type ServiceEnd, type ServiceLink, type ServiceRole, type ServiceTrade } from "./types";
+import { CONDUCTOR_MATERIALS, SERVICE_TRADES, isKnownServiceTrade, linkAdapterId, type ServiceEnd, type ServiceLink, type ServiceRole, type ServiceTrade } from "./types";
 
 /**
  * How a source's numbered positions are chosen (v1), per link trade: the free
@@ -285,30 +285,32 @@ function withFeeds(part: PartInstance, linkId: ElementId, on: boolean): PartInst
   return feeds.length > 0 ? { ...rest, feeds } : rest;
 }
 
-type ElectricalEdit = z.infer<typeof electricalEditSchema>;
+/** A field patch is sparse. Preserve fields from newer peers and remove only explicit nulls. */
+function mergeDesign<T extends object>(base: T | undefined, edit: { [K in keyof T]?: T[K] | null }): Partial<T> | undefined {
+  const values = new Map<string, unknown>(Object.entries(base ?? {}));
+  for (const [key, value] of Object.entries(edit)) {
+    if (value === null) values.delete(key);
+    else if (value !== undefined) values.set(key, value);
+  }
+  return values.size ? Object.fromEntries(values) as Partial<T> : undefined;
+}
 
-/** `base` with `edit` applied: a value sets a field, null clears it, absent keeps it. Undefined when nothing is left. */
-function mergeElectrical(base: ElectricalLinkDesign | undefined, edit: ElectricalEdit): ElectricalLinkDesign | undefined {
-  const pick = <K extends keyof ElectricalEdit & keyof ElectricalLinkDesign>(k: K): ElectricalLinkDesign[K] | undefined => {
-    const v = edit[k];
-    if (v === null) return undefined;
-    return (v ?? base?.[k]) as ElectricalLinkDesign[K] | undefined;
-  };
-  const ratingA = pick("ratingA");
-  const frameA = pick("frameA");
-  const loadClass = pick("loadClass");
-  const conductors = pick("conductors");
-  const lengthFt = pick("lengthFt");
-  const feederType = pick("feederType");
-  const out: ElectricalLinkDesign = {
-    ...(ratingA !== undefined ? { ratingA } : {}),
-    ...(frameA !== undefined ? { frameA } : {}),
-    ...(loadClass !== undefined ? { loadClass } : {}),
-    ...(conductors !== undefined ? { conductors } : {}),
-    ...(lengthFt !== undefined ? { lengthFt } : {}),
-    ...(feederType !== undefined ? { feederType } : {}),
-  };
-  return Object.keys(out).length > 0 ? out : undefined;
+/** A field edit must reach the same record as linkDesign. Do not resurface stale legacy data on clear. */
+function editLinkDesign(link: ServiceLink, command: Extract<ServiceLinkCommand, { type: "edit_service_link" }>): ServiceLink {
+  const next = command.design ? { ...link, design: { ...link.design, ...command.design } } : link;
+  const patch = command.electrical;
+  if (!patch) return next;
+  const key = "electrical";
+  if (linkAdapterId(link) !== key) refuse("invalid_value", "This link uses another service adapter. Edit its own design.", [link.id]);
+  if (command.design?.[key] !== undefined) refuse("invalid_value", "Specify this link's design in one place, either a field edit or a replacement.", [link.id]);
+  const active = link.design?.[key];
+  if (active !== undefined) {
+    if (!active || typeof active !== "object" || Array.isArray(active)) refuse("invalid_value", "This link's design cannot be read. Check it before editing individual fields.", [link.id]);
+    return { ...next, design: { ...next.design, [key]: mergeDesign(active, patch) ?? {} } };
+  }
+  const { electrical, ...rest } = next;
+  const updated = mergeDesign(electrical, patch);
+  return updated ? { ...rest, electrical: updated } : rest;
 }
 
 function linkIntent(link: ServiceLink): () => IntentPredicate[] {
@@ -384,7 +386,7 @@ function newLink(reader: TrackedReader, command: CreateLinkCommand): { readonly 
   const positions = choosePositions(reader, ctx, command.positions, members, role, command.linkId);
   checkMembers(reader, ctx, positions, members, role);
   const defaults = ctx.adapter.defaultDesign?.(model.elements, members, role, positions) ?? {};
-  const electrical = ctx.adapter.trade === "electrical" ? mergeElectrical(defaults.electrical, command.electrical ?? {}) : undefined;
+  const electrical = ctx.adapter.trade === "electrical" ? mergeDesign(defaults.electrical, command.electrical ?? {}) : undefined;
   const link: ServiceLink = {
     id: linkId,
     kind: "service_link",
@@ -456,16 +458,14 @@ function editLink(model: ModelState, command: Extract<ServiceLinkCommand, { type
         refuse("invalid_value", "Logical service links can't be updated yet: the model server this model is open on is an older version. Try again once the server is updated", []);
       }
       const nextSource = requirePart(reader, command.sourceId ?? link.source.elementId, "What a link is fed from");
-      const nextDesign = command.design ? { ...(link.design ?? {}), ...command.design } : link.design;
       const next: ServiceLink = {
-        ...link,
+        ...editLinkDesign(link, command),
         source: {
           elementId: nextSource.id,
           port: command.sourcePort ?? link.source.port,
           positions: command.positions ? [...command.positions] : [...link.source.positions],
         },
         ...(command.description !== undefined ? { description: command.description } : {}),
-        ...(nextDesign ? { design: nextDesign } : {}),
       };
       const working = draftElements(model.elements);
       working[link.id] = next;
@@ -492,15 +492,10 @@ function editLink(model: ModelState, command: Extract<ServiceLinkCommand, { type
   }
   const positions = repositions ? choosePositions(reader, ctx, command.positions, members, link.role, link.id) : [...link.source.positions];
   if (repositions) checkMembers(reader, ctx, positions, members, link.role);
-  const electrical = command.electrical ? mergeElectrical(link.electrical, command.electrical) : link.electrical;
-  const nextDesign = command.design ? { ...(link.design ?? {}), ...command.design } : link.design;
-  const { electrical: _old, ...rest } = link;
   const next: ServiceLink = {
-    ...rest,
+    ...editLinkDesign(link, command),
     source: { elementId: ctx.part.id, port: command.sourcePort ?? ctx.info.port, positions },
     ...(command.description !== undefined ? { description: command.description } : {}),
-    ...(electrical ? { electrical } : {}),
-    ...(nextDesign ? { design: nextDesign } : {}),
   };
   const working = draftElements(model.elements);
   working[link.id] = next;

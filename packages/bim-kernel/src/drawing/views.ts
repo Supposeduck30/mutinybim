@@ -41,7 +41,7 @@ import { levelOf } from "../fields/providers/level-room";
 import { anchorOf } from "../model";
 import { noteDrawing, type TextBlock } from "../annotation/text-note";
 import { figureFrame, figurePrimitives, type SheetImage } from "../annotation/figures";
-import { markupBounds, markupToPrimitives } from "../annotation/markups";
+import { layoutMarkupLabels, markupBounds, markupToPrimitives, type MarkupLabel } from "../annotation/markups";
 import { forEachPartitionMember, partitionMembers } from "../partition";
 import { displayContextOf, displayResolver, resolveTextStyle, type DisplayResolver } from "../organization/model";
 import { clipSegment } from "../reference";
@@ -3369,8 +3369,19 @@ export function sheetMarkupPrimitives(
   opts: { readonly includeResolved?: boolean } = {},
 ): Primitive[] {
   const out: Primitive[] = [];
-  for (const item of documentIndex(model).markupsBySheet.get(sheetId) ?? []) {
-    out.push(...markupToPrimitives(item, { includeResolved: opts.includeResolved }));
+  const items = documentIndex(model).markupsBySheet.get(sheetId) ?? [];
+  if (items.length === 0) return out;
+  const sheet = model.elements[sheetId];
+  // One label layout for the whole sheet, so every writer of this scene prints the same note in the same place.
+  const labelByItem = new Map<string, MarkupLabel>();
+  if (sheet?.kind === "sheet") {
+    for (const label of layoutMarkupLabels(items, sheetPaper(sheet), { includeResolved: opts.includeResolved })) {
+      const anchor = label.markupIds?.[0];
+      if (anchor) labelByItem.set(anchor, label);
+    }
+  }
+  for (const item of items) {
+    out.push(...markupToPrimitives(item, { includeResolved: opts.includeResolved, label: labelByItem.get(item.id) }));
   }
   return out;
 }
