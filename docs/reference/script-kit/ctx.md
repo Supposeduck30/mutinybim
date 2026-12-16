@@ -596,13 +596,13 @@ export default defineScript({
 
 ## ctx.read
 
-Runs one add-on read on the model as the script has it so far and returns its answer (plain data; type it with read<T>). For `electrical.loads`, `electrical.check`, and `electrical.feeder_proposal`, omit `nec_edition` to follow the model's active `code_of_record.electrical` (or `jurisdiction` adoption, else connected-load-only fallback); passing an explicit `nec_edition` that differs from the model's recorded code appends a concise override note. A plan's command is sent with ctx.editSteps when the script keeps it. A refusal fails the run with the add-on's words.
+Runs one add-on read on the model as the script has it so far and returns its answer (plain data; type it with read<T>). For `electrical.loads`, `electrical.check`, and `electrical.feeder_proposal`, omit `nec_edition` to follow the model's active `code_of_record.electrical` (or `jurisdiction` adoption, else connected-load-only fallback); passing an explicit `nec_edition` that differs from the model's recorded code appends a concise override note. Check modeled EMT conduit fill with `ctx.read("electrical.conduit_fill", { segmentId })`. Read complete run_segment, service_link, service_catalog and determination kinds. The check needs recorded NEC, assigned individual conductors and licensed review. An unverified result gives the missing evidence. A plan's command is sent with ctx.editSteps when the script keeps it. A refusal fails the run with the add-on's words.
 
 ```ts
 read<T = unknown>(id: string, input?: unknown): T
 ```
 
-Topics: duct size, suggest duct size, panel loads, phase totals, read, computed, catalogue, feeder size, electrical.loads, electrical.check, electrical.feeder_proposal, code_of_record, nec_edition
+Topics: duct size, suggest duct size, panel loads, phase totals, read, computed, catalogue, feeder size, electrical.loads, electrical.check, electrical.feeder_proposal, code_of_record, nec_edition, conduit fill, raceway fill, installed conduit, electrical.conduit_fill, conductor area, shared raceway, NEC Chapter 9, EMT fill
 
 <details><summary>Example script</summary>
 

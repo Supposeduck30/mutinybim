@@ -2665,6 +2665,7 @@ export interface ScriptRenderRequest {
   readonly targetId: string;
   readonly label: string;
   readonly regionMm?: { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number } };
+  readonly markupCrop?: { readonly ids: readonly string[]; readonly padMm: number };
   readonly includeMarkups?: boolean;
   readonly includeResolvedMarkups?: boolean;
   readonly monochromeSheet?: boolean;
