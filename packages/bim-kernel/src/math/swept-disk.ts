@@ -200,37 +200,28 @@ interface CornerFillet {
   readonly vVec: RunPoint;
 }
 
+function cornerAngle(prev: RunPoint, curr: RunPoint, next: RunPoint): number {
+  const dIn = unit(sub(curr, prev));
+  const dOut = unit(sub(next, curr));
+  if (!dIn || !dOut) return 0;
+  const cosTurn = dot(dIn, dOut);
+  // Nearly straight or 180° hairpin reversal cannot take a regular circular fillet.
+  return cosTurn > 1 - 1e-5 || cosTurn < -1 + 1e-5 ? 0 : Math.acos(cosTurn);
+}
+
 function computeCornerFillet(
   prev: RunPoint,
   curr: RunPoint,
   next: RunPoint,
-  requestedRadius: number,
-  maxTrimIn: number,
-  maxTrimOut: number,
+  theta: number,
+  trim: number,
 ): CornerFillet | null {
-  if (!(requestedRadius > EPS)) return null;
-  const vIn = sub(curr, prev);
-  const vOut = sub(next, curr);
-  const lenIn = len(vIn);
-  const lenOut = len(vOut);
-  if (lenIn <= DEDUP_MM || lenOut <= DEDUP_MM) return null;
-  const dIn = scale(vIn, 1 / lenIn);
-  const dOut = scale(vOut, 1 / lenOut);
-  const cosTurn = Math.max(-1, Math.min(1, dot(dIn, dOut)));
-  // Nearly straight or 180° hairpin reversal cannot take a regular circular fillet.
-  if (cosTurn > 1 - 1e-5 || cosTurn < -1 + 1e-5) return null;
-
-  // Interior deflection angle theta in (0, pi).
-  const theta = Math.acos(cosTurn);
-  const tanHalf = Math.tan(theta / 2);
-  if (!(tanHalf > EPS)) return null;
-
-  const maxTrim = Math.min(maxTrimIn, maxTrimOut);
-  if (!(maxTrim > DEDUP_MM)) return null;
-  const rawTrim = requestedRadius * tanHalf;
-  const trim = Math.min(rawTrim, maxTrim);
-  const effRadius = trim / tanHalf;
+  if (!(theta > 0 && trim > 0)) return null;
+  const effRadius = trim / Math.tan(theta / 2);
   if (!(effRadius > DEDUP_MM)) return null;
+  const dIn = unit(sub(curr, prev));
+  const dOut = unit(sub(next, curr));
+  if (!dIn || !dOut) return null;
 
   const tIn = add(curr, scale(dIn, -trim));
   const tOut = add(curr, scale(dOut, trim));
@@ -261,15 +252,28 @@ export function sweptDiskBends(path: SweptDiskPath) {
   const n = verts.length;
   const radius = path.filletRadiusMm;
   const filleted = n >= 3 && radius !== undefined && Number.isFinite(radius) && radius > EPS;
-  const segLen = (i: number): number => dist(verts[i]!, verts[(i + 1) % n]!);
+  if (!filleted) return { verts, closed, filleted, filletAt: (_i: number) => null };
+  // One turn may legitimately consume more than half a segment when its
+  // neighbour turns less. Reserve both actual tangent lengths before clamping.
+  const angles = new Array<number>(n).fill(0);
+  const trims = new Array<number>(n).fill(0);
+  for (let i = closed ? 0 : 1; i < (closed ? n : n - 1); i++) {
+    const angle = cornerAngle(verts[(i - 1 + n) % n]!, verts[i]!, verts[(i + 1) % n]!);
+    angles[i] = angle;
+    trims[i] = radius * Math.tan(angle / 2);
+  }
+  const available = (i: number, j: number): number => {
+    const length = dist(verts[i]!, verts[j]!);
+    if (trims[i]! + trims[j]! <= length + EPS) return trims[i]!;
+    // Retain a small straight piece for oversized native paths.
+    return length * (trims[j] ? 0.49 : 0.98);
+  };
   const filletAt = (i: number): CornerFillet | null => {
-    if (!filleted || (!closed && (i === 0 || i === n - 1))) return null;
+    if (!angles[i]) return null;
     const prev = (i - 1 + n) % n;
     const next = (i + 1) % n;
-    // Two adjacent trims may each use at most 49% of their shared segment.
-    const maxIn = segLen(prev) * (closed || prev > 0 ? 0.49 : 0.98);
-    const maxOut = segLen(i) * (closed || next < n - 1 ? 0.49 : 0.98);
-    return computeCornerFillet(verts[prev]!, verts[i]!, verts[next]!, radius, maxIn, maxOut);
+    const trim = Math.min(trims[i]!, available(i, prev), available(i, next));
+    return computeCornerFillet(verts[prev]!, verts[i]!, verts[next]!, angles[i]!, trim);
   };
   return { verts, closed, filleted, filletAt };
 }
@@ -289,7 +293,7 @@ export function sampleSweptDiskCenterline(path: SweptDiskPath, arcSegmentsPerQua
   return sampleCenterline(path, arcSegmentsPerQuarter, arcSplitLimit(path.pointsMm.length));
 }
 
-function sampleCenterline(path: SweptDiskPath, arcSegmentsPerQuarter: number, splitLimit: number): readonly RunPoint[] {
+function sampleCenterline(path: SweptDiskPath, arcSegmentsPerQuarter: number, splitLimit: number, tangents?: RunPoint[]): readonly RunPoint[] {
   const arcs = sweptDiskArcs(path);
   if (arcs.length) {
     // Refine only annotated circles. Preserve the original stations (including very
@@ -344,6 +348,12 @@ function sampleCenterline(path: SweptDiskPath, arcSegmentsPerQuarter: number, sp
       const a = (fillet.sweepRad * s) / steps;
       const pt = add(fillet.center, add(scale(fillet.uVec, Math.cos(a) * fillet.effRadius), scale(fillet.vVec, Math.sin(a) * fillet.effRadius)));
       push(pt);
+      // When a bend uses the full lead or tail, the tangent of the end cap
+      // is still the original straight direction, not the last sampled chord.
+      if (tangents && (s === 0 || s === steps)) {
+        tangents[out.length - 1] = s === 0 ? fillet.vVec
+          : add(scale(fillet.uVec, -Math.sin(a)), scale(fillet.vVec, Math.cos(a)));
+      }
     }
   }
   if (closed && out.length >= 2) {
@@ -506,7 +516,8 @@ export function tessellateSweptDisk(paths: readonly SweptDiskPath[], options: Sw
 
   for (const path of paths) {
     if (!(Number.isFinite(path.radiusMm) && path.radiusMm > EPS)) continue;
-    const pts = sampleCenterline(path, arcPerQ, splitLimit);
+    const tangents: RunPoint[] = [];
+    const pts = sampleCenterline(path, arcPerQ, splitLimit, tangents);
     if (pts.length < 2) continue;
 
     const r = path.radiusMm;
@@ -515,8 +526,8 @@ export function tessellateSweptDisk(paths: readonly SweptDiskPath[], options: Sw
     if (ringCount < 2) continue;
 
     // Compute per-station unit tangents (averaged at interior corners for miter-free smooth rings).
-    const tangents: RunPoint[] = [];
     for (let i = 0; i < ringCount; i++) {
+      if (tangents[i]) continue;
       let t: RunPoint | null = null;
       if (closed) {
         const prev = pts[(i - 1 + ringCount) % ringCount]!;
@@ -534,7 +545,7 @@ export function tessellateSweptDisk(paths: readonly SweptDiskPath[], options: Sw
         const t2 = unit(sub(pts[i + 1]!, pts[i]!));
         t = t1 && t2 ? (unit(add(t1, t2)) ?? t2) : (t2 ?? t1);
       }
-      tangents.push(t ?? { x: 1, y: 0, z: 0 });
+      tangents[i] = t ?? { x: 1, y: 0, z: 0 };
     }
 
     const ringBaseIndices: number[] = [];

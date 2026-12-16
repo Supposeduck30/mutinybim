@@ -1,4 +1,4 @@
-import { MESH_GEOMETRY, OUTLINE_WITH_HOLES, polygonAreaAndCentroid, sweptDiskArcs, sweptDiskBoundsMm, type ImportExtrusion, type ImportMesh, type ImportPoint, type ImportSweptDisk, type SweptDiskArc } from "@permitzip/bim-kernel";
+import { MESH_GEOMETRY, OUTLINE_WITH_HOLES, polygonAreaAndCentroid, sweptDiskArcs, sweptDiskBends, sweptDiskBoundsMm, type ImportExtrusion, type ImportMesh, type ImportPoint, type ImportSweptDisk, type SweptDiskArc } from "@permitzip/bim-kernel";
 import type { ReadEntity, StepFile, StepToken } from "../read";
 import { notchedPrismFromFaces, type NotchedPrismFace } from "./notched-prism";
 import { cappedPrism, clipTopCut, withTopCut } from "./top-cuts";
@@ -531,8 +531,14 @@ export class GeometryReader {
         const radiusMm = rawRadius !== null && rawRadius > 0 ? rawRadius * this.scale * frameScale : 0;
         const rawInner = this.num(e.args[2]);
         const innerRadiusMm = rawInner !== null && rawInner > 0 ? rawInner * this.scale * frameScale : undefined;
-        const rawFillet = e.type === "IFCSWEPTDISKSOLIDPOLYGONAL" ? this.num(e.args[5]) : null;
+        const fillet = e.type === "IFCSWEPTDISKSOLIDPOLYGONAL" ? e.args[5] : undefined;
+        const rawFillet = this.num(fillet);
         const filletRadiusMm = rawFillet !== null && rawFillet > 0 ? rawFillet * this.scale * frameScale : undefined;
+        if (fillet && fillet.kind !== "null" && !(filletRadiusMm !== undefined && filletRadiusMm > 0 && Number.isFinite(filletRadiusMm))) {
+          out.incompleteDisks = true;
+          out.unread ??= "a swept disk whose fillet radius couldn't be read";
+          return;
+        }
         const start = e.args[3];
         const end = e.args[4];
         const ranged = (start && start.kind !== "null") || (end && end.kind !== "null");
@@ -563,6 +569,19 @@ export class GeometryReader {
           out.incompleteDisks = true;
           out.unread ??= "a swept disk whose circular directrix couldn't be verified";
           return;
+        }
+        if (filletRadiusMm !== undefined) {
+          // Native previews can clamp oversized bends, but importing the result
+          // as the stated IFC radius would change both geometry and quantity.
+          const { verts, closed, filletAt } = sweptDiskBends(disk);
+          for (let i = closed ? 0 : 1; i < (closed ? verts.length : verts.length - 1); i++) {
+            const bend = filletAt(i);
+            if (!bend || Math.abs(bend.effRadius - filletRadiusMm) > 1e-6) {
+              out.incompleteDisks = true;
+              out.unread ??= "a swept disk whose fillet radius does not fit its path";
+              return;
+            }
+          }
         }
         out.sweptDisks.push(disk);
         return;

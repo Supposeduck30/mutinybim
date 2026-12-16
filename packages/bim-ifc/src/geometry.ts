@@ -237,7 +237,9 @@ export class GeometryWriter {
       // Span indices refer to the original stations, before polygonal cleanup.
       const bends = arcs.length ? null : sweptDiskBends(path);
       const clean = bends?.verts ?? path.pointsMm;
-      const r = arcs.length ? real : rounded;
+      // Millimetre coordinates rounded to hundredths distort a shallow arc
+      // reconstructed from three control points. Keep its tangent positions.
+      const r = arcs.length ? real : bends?.filleted ? (v: number) => real(Math.round(v * 1e7) / 1e7) : rounded;
       if (clean.length < 2) continue;
       const closed = Boolean(path.closed) && clean.length >= 3;
 
@@ -315,7 +317,11 @@ export class GeometryWriter {
           if (prevIdx !== null && prevIdx !== iIn) segments.push(typed("IFCLINEINDEX", list([int(prevIdx), int(iIn)])));
           if (firstIdx === null) firstIdx = iIn;
           const iMid = addPt(mid);
-          const iOut = addPt(tOut);
+          // Tangent bends can consume the entire closing edge. Reuse the
+          // first station rather than appending a zero-length closing line.
+          const first: Vec3 | undefined = closed && i === n - 1 ? coords[firstIdx - 1] : undefined;
+          const iOut: number = first && Math.hypot(tOut.x - first.x, tOut.y - first.y, tOut.z - first.z) <= 1e-3
+            ? firstIdx : addPt(tOut);
           segments.push(typed("IFCARCINDEX", list([int(iIn), int(iMid), int(iOut)])));
           prevIdx = iOut;
         }

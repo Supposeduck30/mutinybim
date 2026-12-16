@@ -50,23 +50,15 @@ function assertWatertightManifold(positions: Float64Array, indices: Uint32Array)
   const vertexCount = positions.length / 3;
   expect(vertexCount).toBeGreaterThanOrEqual(6);
   expect(indices.length % 3).toBe(0);
-  for (let i = 0; i < positions.length; i++) {
-    expect(Number.isFinite(positions[i])).toBe(true);
-  }
+  // Check every entry without constructing millions of Jest matchers in the fuzz cases.
+  expect(positions.every(Number.isFinite)).toBe(true);
+  expect(indices.every((index) => index >= 0 && index < vertexCount)).toBe(true);
   const directed = new Map<string, number>();
   for (let i = 0; i + 2 < indices.length; i += 3) {
     const a = indices[i]!;
     const b = indices[i + 1]!;
     const c = indices[i + 2]!;
-    expect(a).toBeGreaterThanOrEqual(0);
-    expect(a).toBeLessThan(vertexCount);
-    expect(b).toBeGreaterThanOrEqual(0);
-    expect(b).toBeLessThan(vertexCount);
-    expect(c).toBeGreaterThanOrEqual(0);
-    expect(c).toBeLessThan(vertexCount);
-    expect(a).not.toBe(b);
-    expect(b).not.toBe(c);
-    expect(c).not.toBe(a);
+    if (a === b || b === c || c === a) throw new Error(`Repeated vertex in triangle ${i / 3}: ${a}, ${b}, ${c}`);
     for (const [u, v] of [
       [a, b],
       [b, c],
@@ -77,9 +69,8 @@ function assertWatertightManifold(positions: Float64Array, indices: Uint32Array)
     }
   }
   for (const [key, count] of directed) {
-    expect(count).toBe(1);
     const [u, v] = key.split(":");
-    expect(directed.get(`${v}:${u}`)).toBe(1);
+    if (count !== 1 || directed.get(`${v}:${u}`) !== 1) throw new Error(`Unpaired or repeated mesh edge ${key}`);
   }
 }
 
@@ -306,4 +297,30 @@ describe("swept-disk kernel primitive", () => {
       unbindModelPacks(model.modelId);
     }
   });
+});
+
+it("lets unequal adjacent turns share their straight piece in either direction", () => {
+  const points = [
+    { x: 0, y: 0, z: 0 },
+    { x: 1000, y: 0, z: 0 },
+    { x: 1000, y: 120, z: 0 },
+    { x: 1500, y: 120 + 500 * Math.sqrt(3), z: 0 },
+  ];
+  // A 90° turn trims 80 mm, a 30° turn trims 21.44 mm. Both fit the same 120 mm piece.
+  const length = 2120 + 80 * (Math.PI * 2 / 3 - 2 * (1 + Math.tan(Math.PI / 12)));
+  for (const pointsMm of [points, [...points].reverse()]) {
+    const path = { pointsMm, radiusMm: 8, filletRadiusMm: 80 };
+    expect(sweptDiskPathLengthMm(path)).toBeCloseTo(length, 8);
+    expect(sampleSweptDiskCenterline(path)).toContainEqual({ x: expect.closeTo(920, 8), y: expect.closeTo(0, 8), z: expect.closeTo(0, 8) });
+    const mesh = tessellateSweptDisk([path]);
+    assertWatertightManifold(mesh.positionsMm, mesh.indices);
+  }
+});
+
+it("keeps the cap perpendicular to the straight direction when a bend reaches the endpoint", () => {
+  const points = [{ x: 0, y: 0, z: 0 }, { x: 200, y: 0, z: 0 }, { x: 200, y: 100, z: 0 }];
+  for (const pointsMm of [points, [...points].reverse()]) {
+    const mesh = tessellateSweptDisk([{ pointsMm, radiusMm: 8, filletRadiusMm: 100 }]);
+    expect(mesh.boundsMm!.max.y).toBeCloseTo(100, 8);
+  }
 });
