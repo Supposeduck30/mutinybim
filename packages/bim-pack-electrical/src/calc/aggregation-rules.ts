@@ -222,7 +222,7 @@ function areaFor(input: DemandInput, read: number | undefined, panel: number | u
   if (!Number.isFinite(areaM2) || areaM2 <= 0) throw new DemandProfileError(`${input.node} needs a positive floor_area in m².`);
   const zone = source === "zone" ? link : undefined;
   const uncategorized = zone?.spaces.filter((s) => !s.category).length;
-  const origin = zone ? `selected spaces in ${zone.zoneId}` : { read: "this read", manual: "manual entry", panel: "panel facts", profile: "saved profile", zone: "zone" }[source];
+  const origin = zone ? `selected spaces in ${zone.zoneId}` : { read: "this read (what-if only)", manual: "manual entry", panel: "panel facts", profile: "saved profile (default only, verify on this panel)", zone: "zone" }[source];
   const review = `${areaM2} m² from ${origin}. ${uncategorized ? `${uncategorized} ${uncategorized === 1 ? "space lacks" : "spaces lack"} a use category. ` : ""}Verify gross vs net area and exclusions before issue.`;
   return { areaM2, source, review, ...(zone ? { zoneId: zone.zoneId, spaces: zone.spaces } : {}) };
 }
@@ -241,6 +241,9 @@ function profileDemand(nec: NecEdition, profile: DemandProfile, input: DemandInp
     }
   }
   const areaBasis = usesArea ? areaFor(input, options.facts?.floor_area, ownFacts.floor_area, options.savedFacts?.floor_area, own?.problems ?? []) : undefined;
+  if (areaBasis?.source === "profile" && profile.factLoads?.some((load) => load.fact === "floor_area" && load.requiredPositive)) {
+    throw new DemandProfileError(`${input.node} needs a positive floor_area for the space served. Set a panel area or link selected spaces. A saved profile default cannot establish that area.`);
+  }
   const merged = { ...options.savedFacts, ...ownFacts, ...options.facts, ...(areaBasis ? { floor_area: areaBasis.areaM2 } : {}) };
   const facts = Object.keys(merged).length > 0 ? merged : undefined;
   const fromNode = new Set(Object.keys(ownFacts).filter((name) => !(options.facts && name in options.facts)));

@@ -423,7 +423,15 @@ describe("a demand profile saved in the project", () => {
     expect(form.totals).toEqual(schedule(b, "").totals.filter((row) => row.label !== "TOTAL DEMAND LOAD" && row.label !== "AVAILABLE CAPACITY"));
     expect(form.summary).toBeNull();
     save(b, { ...entry, facts: { floor_area: 100, laundry_circuits: 1 } });
+    const defaultOnly = schedule(b, entry.name);
+    expect(defaultOnly.footer).toContain("saved profile default");
+    expect(defaultOnly.totals.some((row) => row.label === "TOTAL DEMAND LOAD")).toBe(false);
+    expect(read(b, "electrical.feeder_proposal", { panel: "H1", profile: entry.name })).toMatchObject({ refused: expect.stringContaining("saved profile default") });
+    expect(read(b, "electrical.loads", { panel: "H1", profile: entry.name, facts: { floor_area: 70 } })).toMatchObject({ demand: { areaBasis: { source: "read", review: expect.stringContaining("what-if only") } } });
+    expect(schedule(b, entry.name).footer).toContain("saved profile default");
+    withUpgradePolicy(() => true, () => b.ok({ type: "set_element_values", elementIds: ["h1"], values: { "electrical.demand_floor_area_m2": 80 } } as never));
     expect(schedule(b, entry.name).footer).toContain("UNVERIFIED");
+    expect(schedule(b, entry.name).footer).toContain("80 m² from manual entry");
   });
 
   it.each([
@@ -695,6 +703,8 @@ describe("a panel that gives its own demand facts", () => {
     b.ok({ type: "save_catalog_entry", entry: BY_AREA } as never);
     const saved = read(b, { panel: "H1", profile: "project.by-area" });
     expect(saved.demand.demandVa).toBeCloseTo(1000, 6);
+    expect(saved.demand).toMatchObject({ areaBasis: { source: "profile", review: expect.stringContaining("default only") } });
+    expect(evaluateFormSchedule(b.head, { kind: "panel", elementId: "h1", template: builtinFormTemplate("panel"), rules: "project.by-area" }).footer).toContain("saved profile (default only");
 
     set(b, { "electrical.demand_facts": "floor_area = 250" });
     const own = read(b, { panel: "H1", profile: "project.by-area" });
@@ -708,6 +718,7 @@ describe("a panel that gives its own demand facts", () => {
     // The schedule, through the same engine, follows the panel's facts too.
     const printed = evaluateFormSchedule(b.head, { kind: "panel", elementId: "h1", template: builtinFormTemplate("panel"), rules: "project.by-area" });
     expect(printed.totals.find((t) => t.label === "TOTAL DEMAND LOAD")!.value).toContain("2.50 kVA");
+    expect(printed.footer).toContain("250 m² from panel facts");
   });
 
   it("says what it can't read, and what the profile doesn't read, and uses neither", () => {

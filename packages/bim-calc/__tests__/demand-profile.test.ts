@@ -120,6 +120,16 @@ describe("optional dwelling method (unverified)", () => {
     load("heating", 9_600, 1, "Supplemental heat"),
   ];
 
+  it("requires area and licensed eligibility review in each edition's guidance", () => {
+    for (const year of ["2020", "2023"] as const) {
+      const { note, status } = necDwellingOptionalProfile(necEdition(year)).verification;
+      expect(status).toBe("unverified");
+      expect(note).toContain("Without it the optional calculation is unavailable");
+      expect(note).toContain("220.82(A)");
+      expect(note).not.toContain("firm code library");
+    }
+  });
+
   it("works an all-electric house from its floor area", () => {
     const r = evaluateDemandProfile(necDwellingOptionalProfile(nec), { loads: house, facts: { floor_area: 250 } });
     // General: 250 m2 x 33 VA + 34.9 kVA of appliances + 2 small-appliance + 1 laundry circuit at 1.5 kVA.
