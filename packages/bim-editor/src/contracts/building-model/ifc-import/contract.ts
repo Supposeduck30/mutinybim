@@ -24,9 +24,16 @@ export const proposeStateSchema = z.object({
 })
 export type ProposeState = z.infer<typeof proposeStateSchema>
 
+// The report issues opaque keys. Only the import service resolves them against the original run.
+const sizeGroupId = z.string().min(1).max(512)
+const MAX_PIPE_SIZE_GROUPS = 32
 export const proposeStartBodySchema = z.object({
   agreementVersion: z.string().min(1).max(40),
   name: z.string().trim().min(1).max(70),
+  reviewPipeSizesFromRun: z.object({
+    runId: z.string().uuid(),
+    groupIds: z.array(sizeGroupId).min(1).max(MAX_PIPE_SIZE_GROUPS).refine(ids => new Set(ids).size === ids.length),
+  }).optional(),
 })
 export type ProposeStartBody = z.infer<typeof proposeStartBodySchema>
 
@@ -83,6 +90,21 @@ export const importReportSchema = z.object({
     total: z.number(), rows: z.array(objectEvidenceRowSchema),
     landing: z.object({ modelId: z.string(), revision: z.number().int().nonnegative() }).optional(),
   }).optional(),
+  pipeSizeReview: z.object({
+    total: z.number().int().nonnegative(),
+    groups: z.array(z.object({
+      id: sizeGroupId,
+      product: z.string().min(1),
+      nominalMm: z.number().positive(),
+      outsideMm: z.number().positive(),
+      minDrawnMm: z.number().positive(),
+      maxDrawnMm: z.number().positive(),
+      count: z.number().int().positive(),
+      planned: z.number().int().nonnegative(),
+      reviewed: z.boolean(),
+      examples: z.array(z.string()).max(3),
+    }).refine(g => g.minDrawnMm <= g.maxDrawnMm && g.maxDrawnMm < g.outsideMm && g.planned <= g.count)).max(MAX_PIPE_SIZE_GROUPS),
+  }).refine(r => r.total >= r.groups.length && new Set(r.groups.map(g => g.id)).size === r.groups.length).optional(),
   pipeSlopeReview: z.object({
     total: z.number().int().nonnegative(),
     groups: z.array(z.object({

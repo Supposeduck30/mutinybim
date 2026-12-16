@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
 import { useEditorNavigation } from '@permitzip/bim-editor/host'
 import { GitBranch, RefreshCw } from 'lucide-react'
 import type { PackSet } from '@permitzip/bim-kernel/packs'
@@ -120,16 +120,22 @@ function ProposeFlow({ projectId, reference, set, onClose, onInspectObject }: { 
     }
   }, [ifcImport, live, tick, projectId, reference.id, runId, jobId])
 
-  async function start(state: ProposeState) {
+  async function start(state: ProposeState, retry?: { name: string; groupIds: string[] }) {
+    if (retry && !running) return
     setStartError(null)
     setPhase({ kind: 'starting', state })
     try {
-      const started = await startProposalFrom(ifcImport, projectId, reference.id, { agreementVersion: state.agreement.version, name: name.trim() })
+      const started = await startProposalFrom(ifcImport, projectId, reference.id, {
+        agreementVersion: state.agreement.version,
+        name: retry?.name ?? name.trim(),
+        ...(retry && running ? { reviewPipeSizesFromRun: { runId: running.runId, groupIds: retry.groupIds } } : {}),
+      })
+      if (retry) setName(retry.name)
       setPhase({ kind: 'running', state, runId: started.runId, jobId: started.jobId, progress: null, stopping: false })
     } catch (err) {
       console.error('[ProposeChangesDialog] starting failed', err)
       setStartError(err instanceof Error ? err.message : "The proposal couldn't be started.")
-      setPhase({ kind: 'ready', state })
+      setPhase(retry && running ? running : { kind: 'ready', state })
     }
   }
 
@@ -199,6 +205,7 @@ function ProposeFlow({ projectId, reference, set, onClose, onInspectObject }: { 
 
   if (phase.kind === 'running') {
     return <RunningView label={state.reference.label} describe={describe} phase={phase} pollError={pollError} onStop={() => void stop()} onOpen={openBranch} onClose={onClose} onAgain={() => void start(state)}
+      onRetrySizes={(retry) => void start(state, retry)} startError={startError} branchName={name.trim()}
       onInspectObject={onInspectObject ? (target) => { onClose(); onInspectObject(target) } : undefined} />
   }
 
@@ -268,6 +275,9 @@ function RunningView({
   onOpen,
   onClose,
   onAgain,
+  onRetrySizes,
+  startError,
+  branchName,
   onInspectObject,
 }: {
   readonly label: string
@@ -278,6 +288,9 @@ function RunningView({
   readonly onOpen: (branchId: string) => void
   readonly onClose: () => void
   readonly onAgain: () => void
+  readonly onRetrySizes: RetrySizes
+  readonly startError: string | null
+  readonly branchName: string
   readonly onInspectObject?: (target: ProposalObjectFocus) => void
 }) {
   const p = phase.progress
@@ -310,7 +323,9 @@ function RunningView({
           <AlertDescription>{p?.error ?? 'Main didn\u2019t change.'}</AlertDescription>
         </Alert>
       )}
-      {p?.report && <ImportReport report={p.report} focus={status === 'done' && p.branchId && onInspectObject ? { branchId: p.branchId, inspect: onInspectObject } : undefined} />}
+      {p?.report && <ImportReport report={p.report}
+        retrySizes={status === 'done' || status === 'failed' ? { runId: phase.runId, branchName, onRetry: onRetrySizes, error: startError } : undefined}
+        focus={status === 'done' && p.branchId && onInspectObject ? { branchId: p.branchId, inspect: onInspectObject } : undefined} />}
       <DialogFooter>
         {inFlight ? (
           <>
@@ -339,7 +354,7 @@ function RunningView({
             </Button>
             <Button onClick={onAgain}>
               <RefreshCw data-icon="inline-start" />
-              Try again
+              {p?.report?.pipeSizeReview?.total ? 'Retry without size changes' : 'Try again'}
             </Button>
           </>
         )}
@@ -349,7 +364,7 @@ function RunningView({
 }
 
 /** What converted and what stays as the linked model, by kind, with the reasons. */
-export function ImportReport({ report, focus }: { readonly report: ImportReportView; readonly focus?: {
+export function ImportReport({ report, focus, retrySizes }: { readonly report: ImportReportView; readonly retrySizes?: PipeSizeRetry; readonly focus?: {
   readonly branchId: string; readonly inspect: (target: ProposalObjectFocus) => void
 } }) {
   const left = report.classes.filter((c) => c.linked.length > 0)
@@ -370,6 +385,9 @@ export function ImportReport({ report, focus }: { readonly report: ImportReportV
         </ScrollArea>
       )}
       {report.notes.length > 0 && <p className="text-muted-foreground text-xs">{report.notes.slice(0, 5).join('. ')}{report.notes.length > 5 ? ` (and ${report.notes.length - 5} more)` : ''}.</p>}
+      {report.pipeSizeReview && report.pipeSizeReview.total > 0 && (
+        <PipeSizeReview key={retrySizes?.runId} review={report.pipeSizeReview} retry={retrySizes} />
+      )}
       {report.pipeSlopeReview && (
         <section aria-label="Source pipe slope criteria" className="flex flex-col gap-1">
           <p className="font-medium">Source pipe slope criteria</p>
@@ -394,5 +412,75 @@ export function ImportReport({ report, focus }: { readonly report: ImportReportV
       )}
       {report.objectEvidence && <ImportObjectEvidence evidence={report.objectEvidence} focus={focus ? { ...focus, sourceVersion: report.source.id } : undefined} />}
     </div>
+  )
+}
+
+type RetrySizes = (selection: { name: string; groupIds: string[] }) => void
+type PipeSizeRetry = { runId: string; branchName: string; onRetry: RetrySizes; error: string | null }
+
+function mmRange(min: number, max: number) {
+  const mm = (n: number) => Number(n.toPrecision(10))
+  return min === max ? `${mm(min)} mm` : `${mm(min)}–${mm(max)} mm`
+}
+
+function PipeSizeReview({ review, retry }: { review: NonNullable<ImportReportView['pipeSizeReview']>; retry?: PipeSizeRetry }) {
+  const id = useId()
+  const [selected, setSelected] = useState<string[]>([])
+  const [name, setName] = useState(() => {
+    if (!retry) return ''
+    const suffix = ` · Pipe review ${retry.runId.slice(0, 8)}`
+    return retry.branchName.slice(0, 70 - suffix.length).trimEnd() + suffix
+  })
+  const canRetry = retry && review.groups.some(g => !g.reviewed)
+  const validName = name.trim().length > 0 && name.trim() !== retry?.branchName
+
+  return (
+    <section aria-label="Pipe size review" className="flex flex-col gap-2">
+      <p className="font-medium">Pipe size review</p>
+      <p className="text-muted-foreground text-xs">
+        Unselected pipes stay linked. A larger outside diameter reduces clearance around the centerline.
+        Check the fit at supports, openings and nearby services before selecting a group.
+      </p>
+      <ul className="max-h-64 overflow-y-auto rounded-md border divide-y">
+        {review.groups.map((g, index) => {
+          const title = `${g.product} · ${g.nominalMm} mm nominal · ${g.count} ${g.count === 1 ? 'pipe' : 'pipes'}`
+          const field = `${id}-group-${index}`
+          return (
+            <li key={g.id} className="flex flex-col gap-1 p-3 text-xs">
+              {retry && !g.reviewed ? (
+                <Field orientation="horizontal">
+                  <Checkbox id={field} checked={selected.includes(g.id)} aria-describedby={`${field}-details`}
+                    onCheckedChange={v => setSelected(ids => v === true ? [...ids, g.id] : ids.filter(key => key !== g.id))} />
+                  <FieldLabel className="wrap-anywhere" htmlFor={field}>{title}</FieldLabel>
+                </Field>
+              ) : <p className="font-medium wrap-anywhere">{title}</p>}
+              <div id={`${field}-details`}>
+                <p>Drawn diameter {mmRange(g.minDrawnMm, g.maxDrawnMm)}. Proposed outside diameter {g.outsideMm} mm.</p>
+                <p>Radius increases by {mmRange((g.outsideMm - g.maxDrawnMm) / 2, (g.outsideMm - g.minDrawnMm) / 2)}.</p>
+                {g.reviewed && <p>Selected for this proposal. {g.planned} of {g.count} planned.</p>}
+                {g.examples.length > 0 && <p className="text-muted-foreground wrap-anywhere">IFC GlobalId examples: {g.examples.join(', ')}</p>}
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+      {review.total > review.groups.length && <p className="text-muted-foreground text-xs">Showing {review.groups.length} of {review.total} groups.</p>}
+      {canRetry && (
+        <>
+          <Field>
+            <FieldLabel htmlFor={`${id}-name`}>New proposal branch name</FieldLabel>
+            <Input id={`${id}-name`} maxLength={70} value={name} onChange={e => setName(e.target.value)} />
+            <FieldDescription>
+              Only checked groups will be considered for resizing on the new branch. Previous choices do not carry over.
+              This is a proposal only. Main stays unchanged.
+            </FieldDescription>
+          </Field>
+          {retry.error && <Alert variant="destructive"><AlertTitle>Couldn&apos;t start the proposal</AlertTitle><AlertDescription>{retry.error}</AlertDescription></Alert>}
+          <Button variant="outline" disabled={!selected.length || !validName} onClick={() => retry.onRetry({ name: name.trim(), groupIds: selected })}>
+            Propose selected sizes
+          </Button>
+        </>
+      )}
+    </section>
   )
 }
