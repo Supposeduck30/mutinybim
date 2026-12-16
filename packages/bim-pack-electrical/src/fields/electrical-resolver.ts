@@ -624,15 +624,33 @@ function loadField(elements: Elements, part: PartInstance, field: string): Field
   }
 }
 
-function ftypeField(r: FeederTypeRow, field: string): FieldValue {
+/** A mark can be assigned before it has a catalog record. Count only
+ * the feeders on this row, and never guess three poles for a mixed mark. */
+export function feederRowPoles(elements: Elements, row: FeederTypeRow): number | null {
+  if (row.poles !== undefined) return row.poles;
+  let poles: number | null = null;
+  for (const id of row.feederIds) {
+    const link = elements[id];
+    if (link?.kind !== "service_link") return null;
+    const count = linkPoles(elements, link);
+    if (count < 1 || count > 3 || (poles !== null && poles !== count)) return null;
+    poles = count;
+  }
+  return poles;
+}
+
+function ftypeField(elements: Elements, r: FeederTypeRow, field: string): FieldValue {
   switch (field) {
     case "mark":
     case "name":
       return { text: r.mark };
     case "description":
       return { text: r.description ?? "" };
-    case "conductors":
-      return r.conductors ? { text: scheduleConductorText(r.conductors, 3, Boolean(r.conductors.neutralSize)) } : EMPTY;
+    case "conductors": {
+      if (!r.conductors) return EMPTY;
+      const poles = feederRowPoles(elements, r);
+      return { text: poles === null ? "Check feeder poles" : scheduleConductorText(r.conductors, poles, Boolean(r.conductors.neutralSize)) };
+    }
     case "material":
       return r.conductors ? { text: r.conductors.material.toUpperCase() } : EMPTY;
     case "sets":
@@ -642,6 +660,7 @@ function ftypeField(r: FeederTypeRow, field: string): FieldValue {
     case "conduit_below_grade":
       return { text: r.conduitBelowGrade ?? "" };
     case "conduit_above_grade":
+      return { text: r.conduitAboveGrade ?? "" };
     case "conduit":
       return { text: r.conduitAboveGrade ?? r.conduitBelowGrade ?? "" };
     case "feeders":
@@ -655,7 +674,7 @@ const fromScalar = (path: string, v: FieldValue): ResolvedField => ({ path, valu
 
 function terminal(elements: Elements, node: Node, path: string, field: string, opts: FieldOptions, depth: number): ResolvedField {
   if (node.k === "link") return fromScalar(path, linkField(elements, node.link, field, opts));
-  if (node.k === "ftype") return fromScalar(path, ftypeField(node.row, field));
+  if (node.k === "ftype") return fromScalar(path, ftypeField(elements, node.row, field));
   const part = node.part;
   const own = ownField(elements, part, field);
   if (own) return { ...own, path };
@@ -723,7 +742,7 @@ function resolveDepth(elements: Elements, elementId: string, path: string, opts:
 /** A field of a feeder type by mark (the feeder schedule's rows): mark, conductors, material, ground, conduit_below_grade, conduit_above_grade, feeders. */
 export function feederTypeField(elements: Elements, mark: string, field: string): ResolvedField {
   const row = feederTypeByMark(elements, mark);
-  return row ? fromScalar(field, ftypeField(row, field)) : none(field);
+  return row ? fromScalar(field, ftypeField(elements, row, field)) : none(field);
 }
 
 /** The hot conductors of what a part supplies (the poles its feeder breaker needs), or null. */

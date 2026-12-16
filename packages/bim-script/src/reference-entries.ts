@@ -3800,6 +3800,20 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     topics: ["water heater", "tank", "domestic hot water"],
   },
   {
+    name: "Add or edit a feeder type in a feeder schedule",
+    task: "electrical",
+    summary: "Edit the shared catalog record by mark. Feeder schedules read the type, count its links and leave individual conductor overrides in place.",
+    steps: [
+      'Read ctx.read("electrical.catalog", { kind: "feeder_types" }) for the available marks. Read the original service_catalog entry before changing it.',
+      'Use ctx.edit with save_catalog_entry and type "feeder_type" to add a mark or update its entry. Preserve conduitBelowGrade and basis on unrelated edits.',
+      'Use documents.formSchedule with kind "feeder" for a new schedule. On a placed schedule, Edit template can show {description} as remarks.',
+    ],
+    uses: ["ctx.read", "ctx.edit", "documents.formSchedule"],
+    topics: ["feeder schedule", "feeder type", "add feeder type", "edit feeder type", "save_catalog_entry", "electrical catalog", "feeder remarks"],
+    example: KIT_EXAMPLE_SOURCES["feeder-schedule"]!,
+    needsModelContent: true,
+  },
+  {
     name: "Electrical panel and panel schedule",
     task: "electrical",
     example: layout(`${CIRCUITED}\n    const loads = ctx.read<{ connectedVa: number; perPhase: readonly { phase: string; va: number }[] }>("electrical.loads", { panel: "LP-1", nec_edition: "2023" });\n    ctx.label(\`LP-1: \${Math.round(loads.connectedVa)} VA (\${loads.perPhase.map((p) => \`\${p.phase} \${Math.round(p.va)}\`).join(", ")})\`);`),
