@@ -13,6 +13,7 @@ import { ELECTRICAL_COMPONENTS, ELECTRICAL_PLAN_SYMBOLS } from "./annotation/ele
 import { TAG_STYLE_PRESET_POINT, BLOCK_DEPENDENCY_POINT, BLOCK_HOP_POINT, SERVICE_HOP, type BlockDependencyDef, type BlockHopDef, catalogElementId, linkServing, loadAnchorOf, loadIndexOf, FORM_SCHEDULE_POINT, type BimElement, type ElementId, type PartInstance, SYMBOL_POINT, symbolOfComponent, COMMAND_POINT, type PackCommandDef, refuse, POSITION_POLICY_POINT, NETWORK_ADAPTER_POINT, CATALOG_ENTRY_POINT, CONNECTION_FIELD_POINT, DIAGRAM_LAYOUT_POINT, VIEW_GRAPHICS_POINT, LOAD_SECTION_POINT, type NetworkAdapterItem, DIAGRAM_GRAPH_POINT, type DiagramGraphDef, FIELD_PROVIDER_POINT, type FieldProviderRow, FIELD_RESOLVER_POINT, DEDICATED_SPACE_RULE, DERIVED_ZONE_RULE_POINT, type DerivedZoneRuleDef, BUILTIN_LIBRARY_VERSION, PART_TYPE_POINT, type BuiltinPartTypeRow } from "@permitzip/bim-kernel";
 import { distributionOf, electricalConnectorIds } from "./connections/systems";
 import { ELECTRICAL_CATALOG_ROWS, ELECTRICAL_CONNECTION_FIELDS, demandProfileEntries, feederTypeScheduleRecords } from "./catalog";
+import { LOAD_CLASS_POINT, loadClassRowProblems } from "./catalog/load-classes";
 import { ONE_LINE_LAYOUT_ROW } from "./diagrams/one-line-layout";
 import { CONTROLS_DIAGRAM_GRAPH, CONTROLS_DIAGRAM_LAYOUT_ROW } from "./diagrams/controls-diagram";
 import { CIRCUIT_GRAPHICS_ROW } from "./annotation/circuit-graphics";
@@ -325,8 +326,10 @@ export const ELECTRICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
 
 export const ELECTRICAL_PACK: Pack = definePack(ELECTRICAL_MANIFEST, ELECTRICAL_CONTRIBUTIONS);
 
-/** The points Electrical declares for other packs (a firm's demand rules, a link-type catalog); pass to `runPackConformance` as `points`. */
+/** The points Electrical declares for other packs (a firm's demand rules, a link-type catalog, load classes); pass to `runPackConformance` as `points`. */
 export const ELECTRICAL_POINTS: readonly KnownPoint[] = [
   declaredPoint(DEMAND_RULE_SET_POINT, (items) => items.flatMap((r) => (typeof r.demand === "function" ? [] : [`demand rule set ${r.id} has no demand`]))),
   declaredPoint(LINK_TYPE_CATALOG_POINT, (items) => items.flatMap((r) => (typeof r.read === "function" ? [] : [`link-type catalog ${r.id} has no read`]))),
+  // Load classes beyond the built-in eight (a range, a dryer, EV charging): another add-on's rows.
+  declaredPoint(LOAD_CLASS_POINT, loadClassRowProblems),
 ];

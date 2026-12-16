@@ -12,8 +12,9 @@ import { DEMAND_PROFILE_ROW, demandProfileEntryFromLibrary, type LibraryDemandPr
 import { builtinFormTemplate, commandSchema, evaluateFormSchedule, fieldText, withUpgradePolicy } from "@permitzip/bim-kernel";
 import { Building, distributionType, loadType, referenceBuilding, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
-type Load = { class: LoadClass; va: number; quantity: number; label: string; continuous?: boolean };
-const load = (cls: LoadClass, va: number, quantity = 1, continuous?: boolean): Load => ({ class: cls, va, quantity, label: `${cls} ${va}`, ...(continuous === undefined ? {} : { continuous }) });
+// A class is an open id: the eight the standard method has a row for, or one another add-on registers.
+type Load = { class: LoadClass | "ev_charging" | "range"; va: number; quantity: number; label: string; continuous?: boolean };
+const load = (cls: Load["class"], va: number, quantity = 1, continuous?: boolean): Load => ({ class: cls, va, quantity, label: `${cls} ${va}`, ...(continuous === undefined ? {} : { continuous }) });
 
 const INVENTORIES: ReadonlyArray<readonly Load[]> = [
   [load("lighting", 2_500)],
@@ -26,6 +27,9 @@ const INVENTORIES: ReadonlyArray<readonly Load[]> = [
   [load("heating", 12_000)],
   [load("cooling", 12_000), load("hvac", 24_000), load("hvac", 15_000), load("motor", 600)],
   [load("lighting", 20_000), load("receptacle", 30_000), load("kitchen", 12_000), load("kitchen", 8_000), load("kitchen", 5_000, 2), load("heating", 15_000), load("cooling", 10_000), load("motor", 5_000), load("hvac", 7_460), load("other", 2_000)],
+  // Classes the standard method has no rule for: both paths count them at 100% on one "unlisted" line, never drop them.
+  [load("ev_charging", 7_200, 2)],
+  [load("lighting", 2_500), load("range", 12_000), load("ev_charging", 7_200, 3, true), load("other", 1_000), load("motor", 2_000)],
 ];
 
 describe("the NEC profile and demandLoad agree", () => {
@@ -46,6 +50,19 @@ describe("the NEC profile and demandLoad agree", () => {
       expect(profile.demand).toBeCloseTo(calc.demandVa, 6);
       expect(profile.sizing).toBeCloseTo(calc.sizingVa, 6);
       expect(profile.omitted).toEqual(calc.omittedNoncoincident ? [calc.omittedNoncoincident] : []);
+      // Nothing is lost: every load's VA is in the connected total (less the smaller of heating and cooling, which both leave out).
+      const all = loads.reduce((a, l) => a + l.va * l.quantity, 0);
+      const omitted = calc.omittedNoncoincident ? loads.filter((l) => l.class === calc.omittedNoncoincident).reduce((a, l) => a + l.va * l.quantity, 0) : 0;
+      expect(calc.rows.reduce((a, r) => a + r.connectedVa, 0)).toBeCloseTo(all - omitted, 6);
+      const extra = [...new Set(loads.map((l) => l.class).filter((c) => c === "ev_charging" || c === "range"))].sort();
+      if (extra.length > 0) {
+        const row = calc.rows.find((r) => r.key === "unlisted")!;
+        expect(row).toMatchObject({ label: profile.rows.find((r) => r.key === "unlisted")!.label, factor: 1, basis: "100%" });
+        // The same words from both paths say which classes had no rule.
+        const says = `${necDemandProfile(nec, occupancy).label} has no rule for ${extra.join(", ")}; counted at 100%.`;
+        expect(profile.notes).toContain(says);
+        expect(demandLoad(nec, { occupancy, voltage_v: 208, phases: 3, loads: [...loads] }).issues.map((i) => i.message)).toContain(says);
+      }
     }
   });
 });
