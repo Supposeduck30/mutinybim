@@ -83,6 +83,8 @@ test('editing a label retains the saved dwelling facts, library source and sched
   expect(schedule().footer).toContain('saved profile default')
   withUpgradePolicy(() => true, () => b.ok({ type: 'set_element_values', elementIds: ['h1'], values: { 'electrical.demand_floor_area_m2': 200 } } as never))
   // A fed panel with no circuits has no load evidence. A spare records its known 0 VA.
+  expect(schedule().footer).toContain('INCOMPLETE LOADS')
+  expect(schedule().totals.some((row) => row.label === 'PROFILE BASIS')).toBe(false)
   b.ok({ type: 'create_service_link', linkId: 'h1-spare', sourceId: 'h1', positions: [1], members: [], electrical: { ratingA: 20 } })
   const before = schedule()
   // 200 m² at 33 VA/m² plus the three saved small-appliance circuits and one laundry circuit.

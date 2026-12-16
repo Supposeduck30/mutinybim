@@ -9,7 +9,7 @@ import { loadClasses } from "./catalog/load-classes";
 import { NEC_DEMAND_METHODS, demandChoiceProblem, electricalRulesForProfile, necElectricalRules, necRulesFor, profileElectricalRules, type NecDemandMethod } from "./calc/aggregation-rules";
 import { proposeFeederType } from "./calc/feeder-type";
 import { electricalCheck } from "./connections/check";
-import { ElectricalLoadEngine, type ElectricalNodeReport, vaPerAmp } from "./connections/engine";
+import { ElectricalLoadEngine, hasIncompleteLoad, type ElectricalNodeReport, vaPerAmp } from "./connections/engine";
 import { distributionEquipment } from "./connections/panel";
 import { planRebalance } from "./connections/rebalance";
 import { CONNECTED_LOAD_ONLY } from "./connections/rules";
@@ -303,10 +303,16 @@ function loadsRead(model: ModelState, input: unknown) {
   const { report, refused, override: own } = electricalNodeDisplayReport(model, panelId, new ElectricalLoadEngine(r.rules), followNodes(parsed.data));
   if (refused) return { refused };
   if (!report) return { refused: `${parsed.data.panel} has no load report.` };
-  const notes = [...(own ? [own.says] : []), ...(r.note ? [r.note] : [])];
+  // Retain the recorded breakdown for diagnosis, but never present it as a usable total.
+  // Shared upstream capacity can be unknown even when this panel's own demand is complete.
+  const partial = hasIncompleteLoad(report)
+    ? `Recorded loads only. ${report.name} has incomplete loads. Check its circuits and downstream feeders before sizing.`
+    : null;
+  const notes = [...(partial ? [partial] : []), ...(own ? [own.says] : []), ...(r.note ? [r.note] : [])];
   if (notes.length === 0) return report;
   return {
     ...report,
+    ...(partial ? { incomplete: true, refused: partial } : {}),
     demand: { ...report.demand, notes: [...report.demand.notes, ...notes] },
     ...(own ? { override: { profile: own.profile, reason: own.reason, used: own.used } } : {}),
     ...(r.note ? { codeNote: r.note } : {}),

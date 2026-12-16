@@ -1150,6 +1150,21 @@ describe("load evidence in printed demand schedules", () => {
     expect(loadWarnings(b)).toHaveLength(0);
   });
 
+  it("identifies recorded-only script totals on an unpopulated feeder without rejecting real zeros", () => {
+    const b = referenceDistribution();
+    const loads = () => ELECTRICAL_SCRIPT_READS.find((r) => r.id === "electrical.loads")!.run(b.head, { panel: "L1", nec_edition: "2023" });
+    expect(loads()).toMatchObject({ incomplete: true, refused: expect.stringContaining("incomplete loads"), links: [] });
+    b.ok({ type: "create_service_link", linkId: "spare", sourceId: "l1", positions: [17], members: [], electrical: { ratingA: 20 } });
+    expect(loads()).not.toHaveProperty("refused");
+    expect(loads()).toMatchObject({ connectedVa: 0, demand: { demandVa: 0 } });
+    b.place("unknown", "receptacle", { voltage: 120 });
+    b.ok({ type: "add_link_members", linkId: "spare", members: [{ elementId: "unknown" }] });
+    expect(loads()).toMatchObject({ incomplete: true, demand: { notes: expect.arrayContaining([expect.stringContaining("Recorded loads only")]) } });
+    b.ok({ type: "set_parameters", id: "unknown", scope: "instance", values: { load_va: 0 } });
+    expect(loads()).not.toHaveProperty("incomplete");
+    expect(loads()).not.toHaveProperty("refused");
+  });
+
   it("withholds feeder proposals on incomplete branches and restores them after a recorded zero", () => {
     const b = referenceBuilding();
     const read = (id: string, panel: string) => ELECTRICAL_SCRIPT_READS.find((r) => r.id === id)!.run(b.head, { panel, nec_edition: "2023" });

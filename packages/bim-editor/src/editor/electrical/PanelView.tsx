@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react'
 import { CircleAlert, CircleDot, Info, Pencil, Plus, Scale, TriangleAlert, Unplug, X } from 'lucide-react'
 import { type ModelState } from '@permitzip/bim-kernel'
-import { countEstimatesAtCommand, electricalNodeDisplayReport, distributionEquipment, hasPositions, panelSchedule, spareCapacityReading, unassignedElectricalEstimates, type PanelCircuit, type PanelSlot } from '@permitzip/bim-pack-electrical'
+import { countEstimatesAtCommand, electricalNodeDisplayReport, distributionEquipment, hasIncompleteLoad, hasPositions, panelSchedule, spareCapacityReading, unassignedElectricalEstimates, type PanelCircuit, type PanelSlot } from '@permitzip/bim-pack-electrical'
 import { Alert, AlertDescription } from '../../ui/alert'
 import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
@@ -382,7 +382,7 @@ const SEVERITY_ICON = { error: CircleAlert, warning: TriangleAlert, info: Info }
 function PanelTotals({ panel, nec, targets, canEdit }: { readonly panel: ReturnType<typeof electricalNodeDisplayReport>; readonly nec: NecRules; readonly targets: CapacityTargets | undefined; readonly canEdit: boolean }) {
   const { report, override, refused } = panel
   if (!report) return null
-  const incomplete = report.links.some((l) => l.incomplete)
+  const incomplete = hasIncompleteLoad(report)
   const showDemand = !refused && !incomplete
   const d = report.demand
   return (
