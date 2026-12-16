@@ -245,9 +245,9 @@ export interface KindCreateFace {
 }
 
 /** Problems with the faces on one row (pack conformance), in words. */
-export function kindRowFaceProblems(kind: string, row: { readonly symbol?: unknown; readonly tagText?: unknown; readonly pickShape?: unknown; readonly planGraphics?: unknown; readonly sectionGraphics?: unknown; readonly solid?: unknown; readonly surfaceQuery?: unknown; readonly ifcPredefinedType?: unknown; readonly create?: unknown }): string[] {
+export function kindRowFaceProblems(kind: string, row: { readonly symbol?: unknown; readonly tagText?: unknown; readonly pickShape?: unknown; readonly planGraphics?: unknown; readonly sectionGraphics?: unknown; readonly solid?: unknown; readonly surfaceQuery?: unknown; readonly ifcPredefinedType?: unknown; readonly ifcParameters?: unknown; readonly create?: unknown }): string[] {
   const out: string[] = [];
-  for (const face of ["symbol", "tagText", "pickShape", "planGraphics", "sectionGraphics", "solid", "surfaceQuery", "ifcPredefinedType"] as const) {
+  for (const face of ["symbol", "tagText", "pickShape", "planGraphics", "sectionGraphics", "solid", "surfaceQuery", "ifcPredefinedType", "ifcParameters"] as const) {
     if (row[face] !== undefined && typeof row[face] !== "function") out.push(`element kind ${kind}: ${face} must be a function`);
   }
   if (row.create !== undefined) out.push(...createFaceProblems(kind, row.create));

@@ -208,6 +208,12 @@ export interface ElementKindItem {
    * Null or absent: keep the class hint. Names are IFC schema identifiers.
    */
   ifcPredefinedType?(el: BimElement, cls: ObjectClass): { readonly entity: string; readonly predefinedType: string } | null;
+  /**
+   * IFC occurrence parameters derived from a kind's own record. Use the
+   * ordinary parameter keys and stored units. Derived values win on matching
+   * keys without changing the model. Null or absent keeps the stored values.
+   */
+  ifcParameters?(el: BimElement): Readonly<Record<string, ParamValue>> | null;
   /** Contract 1.11.0: how `create_element` draws one record (registry/kind-row-faces.ts). Absent: it isn't drawn by command. */
   readonly create?: KindCreateFace;
   /** Contract 1.11.0: the view category its records draw under (Visibility/Graphics, line looks). Absent: none. */

@@ -889,7 +889,12 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
   const attachSets = (objectRef: StepRef, objectGuid: string, key: string, bag: PropertyBag, entity?: string) => {
     const element = els[key];
     // Parts and load points have their own value schemas and exporters.
-    if (element && element.kind !== "part" && element.kind !== "load_point" && "values" in element && element.values) parameterValues(bag, element.values, undefined, entity);
+    if (element && element.kind !== "part" && element.kind !== "load_point") {
+      const stored = "values" in element ? element.values : undefined;
+      const derived = kindRowOf(element.kind)?.ifcParameters?.(element);
+      const values = derived ? { ...stored, ...derived } : stored;
+      if (values) parameterValues(bag, values, undefined, entity);
+    }
     // An explicit host side overrides handing and swing. It has no registered IFC
     // home of its own, so preserve the divided leaf's face via the native swing field.
     if (element?.kind === "opening" && element.openingType === "door"
