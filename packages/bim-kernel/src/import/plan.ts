@@ -532,7 +532,7 @@ function planInScope(file: ImportSource, opts: PlanImportOptions): IfcImportPlan
   // Runs drawn a hair off plumb or off a 45° heading, set square once joined (`square-runs.ts`).
   const fileJoins = runEndsJoinedInFile(source.products, converted);
   const square = squareNearRuns(records, replace, opts.model.settings.connectorToleranceMm, fileJoins);
-  if (square.count > 0) note(`${square.count === 1 ? "1 run the file draws" : `${square.count} runs the file draws`} within ${SQUARE_DEG}° of straight up and down, or of a 45° heading in plan, ${square.count === 1 ? "was" : "were"} set square; no end moved more than ${lengthText(square.movedMm)}`);
+  if (square.count > 0) note(`${square.count === 1 ? "1 run the file draws" : `${square.count} runs the file draws`} within ${SQUARE_DEG}° of straight up and down, or of a 45° heading in plan, ${square.count === 1 ? "was" : "were"} set square, each end moved less than the model's connector tolerance`);
 
   // A wall's end cut at an angle isn't kept on the wall: the model draws it again where the wall meets its neighbour.
   // Once every wall is planned, say so for each such wall that won't be drawn as the file has it.

@@ -32,8 +32,8 @@ describe("a pipe's material from its Revit properties", () => {
       expect.objectContaining({ shape: "pipe", material: "steel", nominalMm: 38.1 }),
     ]);
     expect(p.report.notes).toEqual(expect.arrayContaining([
-      expect.stringMatching(/^Pipes the file says are "Plastic" came in as Pvc; check their material$/),
-      expect.stringMatching(/^Pipes the file says are "Carbon Steel" came in as Steel; check their material$/),
+      expect.stringMatching(/^Pipes the file says are "Plastic" came in as PVC DWV, schedule 40; check their material$/),
+      expect.stringMatching(/^Pipes the file says are "Carbon Steel" came in as Steel pipe, schedule 40; check their material$/),
     ]));
   });
 

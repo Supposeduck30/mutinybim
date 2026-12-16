@@ -34,6 +34,7 @@ import { elementClass } from "../categories/element";
 import { KERNEL_LINK_IMPORT_RULES } from "./links";
 import { importedPipeSize } from "./pipe-size";
 import { pipeMaterialRow } from "../routing/pipe/material-rows";
+import { pipeProductTable } from "../registry/pipe-product-point";
 import { instanceParameters, instanceValues, libraryParameters, readParameters, valuesLeftNote } from "./values";
 import { matchesPartBox } from "./box-evidence";
 import { LINKED_HOST, NO_HOST_IN_FILE } from "./host-from-shape";
@@ -821,7 +822,7 @@ const runSegment: ImportRuleDef = {
     if (size.shape === "pipe" && p.runSizing?.nominalMm === undefined && sweep.section.shape === "round" && Math.abs(sweep.section.diameter - size.nominalMm) < 0.1 && Math.abs(drawnWidth(size) - size.nominalMm) >= 1) {
       ctx.note("Pipes drawn at their nominal size, not their outside diameter, came in at that nominal size");
     }
-    if (words && size.shape === "pipe") ctx.note(`Pipes the file says are "${words}" came in as ${pipeMaterialRow(size.materialId ?? size.material)?.label ?? size.material}; check their material`);
+    if (words && size.shape === "pipe") ctx.note(`Pipes the file says are "${words}" came in as ${pipeProductTable().ofSize(size)?.name ?? pipeMaterialRow(size.materialId ?? size.material)?.label ?? size.material}; check their material`);
     const z = level.elevationMm;
     // Keep the slope of a short run near its required pitch; rounding both ends to tenths can change it.
     const coordinate = size.shape === "pipe" ? unitPart : round;
