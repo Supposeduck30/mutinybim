@@ -14,7 +14,7 @@ import { draftElements, elementsOfKind } from "../store";
 import { asElementId, type BimElement, type ElementId, type Level, type ModelState, type Partition, type Vec2 } from "../types";
 import {
   angleBetween,
-  connectorAccepts,
+  connectorRunFit,
   connectorSize,
   dir3,
   dot3,
@@ -251,7 +251,9 @@ class RouteBuilder {
         if (conn.systemKind !== system.systemKind) {
           refuse("profile_incompatible", `${cname} is ${systemRules(conn.systemKind).label.toLowerCase()}; this run is ${system.name}`, [part.id]);
         }
-        const own = connectorAccepts(conn, size) ? null : connectorSize(conn, size);
+        const fit = connectorRunFit(conn, size);
+        if (typeof fit === "object") refuse("profile_incompatible", fit.refused, [part.id]);
+        const own = fit === "direct" ? null : connectorSize(conn, size);
         return { kind: "part", ref: { elementId: part.id, port: ep.connectorId }, position: w.position, outward: w.direction, size: own, label: cname, ...(part.partition ? { zone: part.partition.zone } : {}) };
       }
       case "run_end": {
