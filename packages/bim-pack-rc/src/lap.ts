@@ -51,7 +51,10 @@ function projectedLapMm(a: LapRun, b: LapRun): number {
   const limit = MAX_SEPARATION_MM ** 2 * (bx * bx + by * by + bz * bz);
   const c = ox * ox + oy * oy + oz * oz - limit;
   const speed2 = vx * vx + vy * vy + vz * vz;
-  if (speed2 === 0) return c <= 0 ? hi - lo : 0;
+  // Subtracting translated decimal coordinates and squaring the cross product
+  // can leave a few units of roundoff at equality. Keep this relative to the
+  // squared limit and confined to the parallel case, away from tangent roots.
+  if (speed2 === 0) return c <= 8 * Number.EPSILON * limit ? hi - lo : 0;
 
   // Solve speed² t² + 2 dot t + c <= 0. A tangent point has zero length.
   const dot = ox * vx + oy * vy + oz * vz;
