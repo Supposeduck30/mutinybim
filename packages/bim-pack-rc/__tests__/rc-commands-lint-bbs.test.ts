@@ -723,6 +723,16 @@ describe("Reinforcement edit and geometry invariants", () => {
     expect(check(lower, upper)).toHaveLength(0);
     expect(check([...upper].reverse(), lower)).toHaveLength(0);
     expect(check(lower, [pt(0, 4150.10000001), pt(1000, 4150.10000001)])).toHaveLength(1);
+    // Both diagonals have direction (600, 800) and normal offset (-120, 90).
+    const diagonal = [pt(4096.1, 4096.1), pt(4696.1, 4896.1)];
+    const parallel = [pt(3976.1, 4186.1), pt(4576.1, 4986.1)];
+    for (const a of [diagonal, [...diagonal].reverse()]) {
+      for (const b of [parallel, [...parallel].reverse()]) {
+        expect(check(a, b)).toHaveLength(0);
+        expect(check(b, a)).toHaveLength(0);
+        expect(check(a, b.map(p => ({ ...p, y: p.y + 1e-8 })))).toHaveLength(1);
+      }
+    }
     // A large common offset along the bar must not relax a transverse limit.
     expect(check([pt(1e8), pt(1e8 + 1000)], [pt(1e8, 150.00000001), pt(1e8 + 1000, 150.00000001)])).toHaveLength(1);
     const cases = [
