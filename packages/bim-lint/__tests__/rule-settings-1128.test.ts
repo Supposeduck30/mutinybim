@@ -425,6 +425,26 @@ describe("a departure from the shipped rule is visible (#1128 licensed review)",
     expect(plan({ [RULE]: { enabled: false } })).toMatchObject({ ok: true });
   });
 
+  it("checks trimmed reasons against the stored limit before staging an edit", () => {
+    const m = new Model();
+    const reason = "a".repeat(240);
+    const plan = (note: string) => planRuleSettings(m.head, CLAUSE_RULES, { layer: "Project", rules: { [clauseRule.id]: { enabled: false, note } } });
+    expect(plan(` ${reason} `)).toMatchObject({ ok: true, entry: { rules: { [clauseRule.id]: { note: reason } } } });
+    expect(plan(reason + "x")).toMatchObject({ ok: false, problem: expect.stringContaining("240") });
+    expect(planRuleSettings(m.head, CLAUSE_RULES, { layer: "Project", rules: {}, note: reason + "x" })).toMatchObject({ ok: false, problem: expect.stringContaining("240") });
+  });
+
+  it("keeps the saved reason on an identical override, but asks again for a new departure", () => {
+    const m = new Model();
+    m.settings("Project", { [clauseRule.id]: { enabled: false, severity: "warning", note: "Variance A" } });
+    const plan = (patch: { enabled?: boolean; severity?: "warning" | "info"; note?: null }) =>
+      planRuleSettings(m.head, CLAUSE_RULES, { layer: "Project", rules: { [clauseRule.id]: patch } });
+    expect(plan({ enabled: false })).toEqual({ ok: true, entry: null, changed: [] });
+    expect(plan({ severity: "warning" })).toEqual({ ok: true, entry: null, changed: [] });
+    expect(plan({ severity: "info" })).toMatchObject({ ok: false });
+    expect(plan({ enabled: false, note: null })).toMatchObject({ ok: false });
+  });
+
   it("a note never outlives the setting it explained", () => {
     const m = new Model();
     const save = (rules: Record<string, unknown>) => {

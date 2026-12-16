@@ -120,6 +120,9 @@ export type RuleSettingsPlan =
   | { readonly ok: false; readonly problem: string };
 
 const isSettingsMap = (value: unknown): boolean => Object.prototype.toString.call(value) === "[object Object]";
+// Both the layer note and the per-rule reason use the catalog's trimmed note limit.
+const noteTooLong = (value: string | null | undefined): boolean =>
+  typeof value === "string" && !lintSettingsEntrySchema.shape.note.safeParse(value).success;
 const SEVERITIES: ReadonlySet<string> = new Set(["error", "warning", "info"]);
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -132,7 +135,7 @@ function patched(prior: RuleOverride | undefined, patch: RuleSettingPatch): Rule
   const enabled = patch.enabled === null ? undefined : (patch.enabled ?? prior?.enabled);
   const severity = patch.severity === null ? undefined : (patch.severity ?? prior?.severity);
   // A changed departure needs its own reason: the earlier note goes unless this patch gives one.
-  const departureChanged = patch.enabled !== undefined || patch.severity !== undefined;
+  const departureChanged = enabled !== prior?.enabled || severity !== prior?.severity;
   const given = typeof patch.note === "string" ? patch.note.trim() : undefined;
   const note = patch.note === null ? undefined : given ? given : departureChanged ? undefined : prior?.note;
   const next: RuleOverride = {
@@ -156,6 +159,7 @@ export function planRuleSettings(model: { readonly elements: Elements }, rules: 
   if (change.replace !== undefined && typeof change.replace !== "boolean") return { ok: false, problem: "replace must be true or false" };
   if (!isSettingsMap(change.rules)) return { ok: false, problem: "rules must be an object keyed by rule id" };
   if (change.note !== undefined && typeof change.note !== "string") return { ok: false, problem: "note must be text" };
+  if (noteTooLong(change.note)) return { ok: false, problem: "The settings note can have at most 240 characters" };
   const known = new Map(rules.map((r) => [r.id, r] as const));
   const record = model.elements[lintSettingsElementId(change.layer)];
   // A tolerant read may omit a newer setting. Saving that partial view would erase it.
@@ -178,6 +182,7 @@ export function planRuleSettings(model: { readonly elements: Elements }, rules: 
     const unknown = Object.keys(patch).find((key) => key !== "enabled" && key !== "severity" && key !== "params" && key !== "note");
     if (unknown !== undefined) return { ok: false, problem: `${ruleId} has no setting "${unknown}" (use enabled, severity, params or note)` };
     if (patch.note !== undefined && patch.note !== null && typeof patch.note !== "string") return { ok: false, problem: `${ruleId} note must be text` };
+    if (noteTooLong(patch.note)) return { ok: false, problem: `${ruleId} note can have at most 240 characters` };
     if (patch.params !== undefined && !isSettingsMap(patch.params)) return { ok: false, problem: `${ruleId} params must be an object keyed by parameter name` };
     if (patch.severity !== undefined && patch.severity !== null && !SEVERITIES.has(patch.severity)) return { ok: false, problem: `${ruleId} severity is "error", "warning" or "info"; "${String(patch.severity)}" was given` };
     if (patch.enabled !== undefined && patch.enabled !== null && typeof patch.enabled !== "boolean") return { ok: false, problem: `${ruleId} enabled is true or false` };
@@ -215,6 +220,25 @@ export function planRuleSettings(model: { readonly elements: Elements }, rules: 
     };
   }
   return { ok: true, entry: { type: "lint_settings", name: change.layer, rules: rulesOut, ...(note ? { note } : {}) }, changed };
+}
+
+/**
+ * Validate a full catalog write with the same rules as the settings planner.
+ * A replacement cannot borrow an omitted reason from the previous record.
+ * Leave unchanged rows and parameters alone, including ones from newer add-ons.
+ * The caller saves the original record, never this validation subset.
+ */
+export function ruleSettingsEntryProblem(model: { readonly elements: Elements }, rules: readonly RuleDef[], entry: LintSettingsEntry): string | null {
+  const stored = storedCheckRuleOverrides(model.elements, entry.name);
+  const changed: Record<string, RuleSettingPatch> = Object.create(null);
+  for (const [id, setting] of Object.entries(entry.rules)) {
+    const before = stored[id];
+    if (sameJson(before, setting)) continue;
+    const params = Object.fromEntries(Object.entries(setting.params ?? {}).filter(([key, value]) => !sameJson(before?.params?.[key], value)));
+    changed[id] = { ...setting, params };
+  }
+  const plan = planRuleSettings(model, rules, { layer: entry.name, replace: true, rules: changed });
+  return plan.ok ? null : plan.problem;
 }
 
 /** A rule the model's stored settings turned off, though the ruleset runs it. */
