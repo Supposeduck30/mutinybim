@@ -2,7 +2,7 @@
 
 # Check rules
 
-The default rule set: every check (lint) rule MutinyBIM and the first-party add-ons run, as shipped: 135 rules in 10 packs, 1 with parameters. Read from the rules themselves, so a new rule or a changed default appears here in the same commit.
+The default rule set: every check (lint) rule MutinyBIM and the first-party add-ons run, as shipped: 137 rules in 10 packs, 1 with parameters. Read from the rules themselves, so a new rule or a changed default appears here in the same commit.
 
 ## Rulesets
 
@@ -170,7 +170,7 @@ A stored `enabled: true` undoes a lower layer's `enabled: false`. It never adds 
 
 ## systems
 
-57 rules, built in.
+59 rules, built in.
 
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
@@ -209,6 +209,8 @@ A stored `enabled: true` undoes a lower layer's `enabled: false`. It never adds 
 | `island-vent-check` | error | 1 | `default`, `issue` | none | Island fixture vent serves prohibited fixture, lacks return/foot vent above flood rim, or misses cleanout access (IPC 916) |
 | `stack-vent-check` | error | 1 | `default`, `issue` | none | Stack-vented vertical drain exceeds story/DFU limits or narrows the stack vent continuation (IPC 910 / 913) |
 | `unvented-fixture-trap` | error | 1 | `default`, `issue` | none | Connected sanitary/waste plumbing fixture trap has no individual, wet, circuit, or stack vent (IPC 901.2 / 909.1) |
+| `vent-takeoff-below-centerline` | warning | 1 | `default`, `issue` | none | Dry vent leaves a horizontal drain from its side or bottom, not above the centreline (IPC 905.3) |
+| `aav-installation-not-verified` | info | 1 | `default`, `issue` | none | Air admittance valve is connected but its installation is not verified (IPC 918) |
 | `backflow-protection-missing` | error | 1 | `default`, `issue` | none | Potable water connected to non-potable, hydronic or hazard-bearing equipment without an upstream backflow preventer |
 | `backflow-protection-insufficient` | error | 1 | `default`, `issue` | none | Upstream backflow preventer does not meet the required IPC/ASPE protection level |
 | `trap-arm-length` | error | 1 | `default`, `issue` | none | Fixture drain longer from trap weir to vent than its trap size allows (IPC 909.1 / Table 909.1) |

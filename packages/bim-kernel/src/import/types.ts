@@ -238,6 +238,10 @@ export interface ImportProduct {
   readonly properties: Readonly<Record<string, Readonly<Record<string, ParamValue>>>>;
   /** Effective IFC enum attributes, separate from property sets. The reader resolves precedence between an occurrence and its type. */
   readonly enumAttributes?: Readonly<Record<string, { readonly value: string; readonly userDefined?: string }>>;
+  /** Measured occurrence attributes, by schema name and in canonical SI. Separate from property sets. */
+  readonly measuredAttributes?: Readonly<Record<string, Measure>>;
+  /** Other complete readings of the same source attributes, also in canonical SI. Compare each as a unit. */
+  readonly measuredAttributeAlternatives?: readonly Readonly<Record<string, Measure>>[];
   /** Length properties whose units the reader settled, by set and property name. */
   readonly lengths?: Readonly<Record<string, Readonly<Record<string, Quantity<"length">>>>>;
   /** Unitless ratios the reader could establish, by set and property name. */
@@ -265,8 +269,8 @@ export interface ImportProduct {
   };
   readonly ports: readonly ImportPort[];
   /**
-   * The products the file makes it of (`IfcRelAggregates`), by `sourceId`, in the file's order: a roof's slabs.
-   * Set only on a roof that has no shape of its own. Absent: none.
+   * The products the file makes it of (`IfcRelAggregates`), by `sourceId`, in the file's order: a roof's slabs, a
+   * stair's flights and landings. Set only on a roof or a stair that has no shape of its own. Absent: none.
    */
   readonly parts?: readonly string[];
   /**

@@ -12,7 +12,7 @@
  * - Renders all 12 Arch D construction sheets cleanly via `buildSheetSceneFor`
  * - Leaves the legacy `createDemoModel("f-a-demo")` mechanical fixture untouched
  */
-import { buildSheetSceneFor, hostedPipeLayout, hostedSlidePlan, straightPiece, projectIssueVariant, sheetProof, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { decodeFeatureLineRecord } from "@permitzip/bim-pack-civil";
@@ -170,6 +170,50 @@ describe("createShowcaseDemoModel", () => {
     const group = model.elements["group-p001-dwv-rules"];
     expect(group?.kind === "organization" && group.entry.type === "group" && group.entry.defaultVisibility).toBe("hide");
     for (const el of [trunk, arm, wye]) expect(el && "groupId" in el && el.groupId).toBe("group-p001-dwv-rules");
+  });
+
+  it("shows on P-001 an air admittance valve joined to the sanitary trap arm it vents (#1112)", () => {
+    const arm = model.elements["p001-aav-arm-s2"];
+    const takeoff = model.elements["p001-aav-vent-f1"];
+    const riserPipe = model.elements["p001-aav-vent-s1"];
+    const valve = model.elements["p001-aav-valve"];
+    if (arm?.kind !== "run_segment" || takeoff?.kind !== "run_fitting" || riserPipe?.kind !== "run_segment" || valve?.kind !== "part") throw new Error("the P-001 air admittance valve detail was not seeded");
+    // A vent takeoff hosted on the top of the sanitary trap arm; the riser above it ends on the valve's inlet.
+    expect(arm.systemId).toBe("sys-p001-aav-sanitary");
+    expect(arm.branches).toEqual([takeoff.id]);
+    expect(takeoff).toMatchObject({ systemId: "sys-p001-aav-vent", host: { segmentId: arm.id, face: "top" } });
+    expect(riserPipe).toMatchObject({ systemId: "sys-p001-aav-vent", links: { start: { elementId: takeoff.id, port: "branch" }, end: { elementId: valve.id, port: "vent_in" } } });
+    expect(valve.links?.vent_in).toEqual({ elementId: riserPipe.id, port: "end" });
+    expect(openEndsOf(model.elements, { ids: [valve.id] })).toEqual([]);
+
+    for (const [viewportId, viewId] of [["vp-p001-aav", "view-p001-aav"], ["vp-p001-aav-riser", "view-p001-aav-riser"]] as const) {
+      const viewport = model.elements[viewportId];
+      expect(viewport?.kind === "viewport" && viewport.sheetId).toBe("sheet-p001");
+      expect(viewport?.kind === "viewport" && viewport.viewId).toBe(viewId);
+    }
+    // The vent riser starts at the valve and ends on the drain; it no longer reads as a vent with no source.
+    const words = (buildViewScene(model, "view-p001-aav-riser").scene.textBlocks ?? []).map((b) => b.layout.lines.map((l) => l.pieces.map((piece) => piece.text).join("").trim()).join(" "));
+    expect(words).toEqual(expect.arrayContaining(["AAV-1 VENT (AAV)", "TO DRAIN"]));
+    expect(words.join(" ")).not.toMatch(/NO SOURCE CONNECTED|OPEN END/);
+    // Leave the sanitary fittings detail (#1116) clear: every printed riser label, level datums included, sits outside that view's box.
+    const sheet = buildSheetSceneFor(model, "sheet-p001", { projectName: "MutinyBIM Showcase" });
+    const riserLabels = (sheet.textBlocks ?? []).filter((block) => block.itemId.startsWith("view-p001-aav-riser~"));
+    expect(riserLabels.length).toBeGreaterThan(0);
+    const fittings = model.elements["vp-p001-dwv-rules"];
+    if (fittings?.kind !== "viewport") throw new Error("the P-001 sanitary fittings detail was not seeded");
+    const [left, right] = [fittings.center.x - fittings.size.x / 2, fittings.center.x + fittings.size.x / 2];
+    for (const block of riserLabels) expect(block.origin.x + block.layout.width <= left || block.origin.x >= right).toBe(true);
+    const proof = sheetProof(model, "sheet-p001", { projectName: "MutinyBIM Showcase" });
+    expect(proof.findings.filter((f) => f.kind === "collision")).toEqual([]);
+    expect(validateModel(model).filter((i) => i.elementIds.some((id) => id.startsWith("p001-aav-")))).toEqual([]);
+    // Kept to P-001: the demo systems are hidden on the building's own DWV riser and isometric, and every piece is in a group hidden elsewhere.
+    for (const id of ["view-plumb-riser-dwv", "view-plumb-iso"]) {
+      const view = model.elements[id];
+      expect(view?.kind === "view" && view.props?.diagram?.hints?.hidden).toEqual(expect.arrayContaining(["sys-p001-aav-sanitary", "sys-p001-aav-vent"]));
+    }
+    const group = model.elements["group-p001-aav"];
+    expect(group?.kind === "organization" && group.entry.type === "group" && group.entry.defaultVisibility).toBe("hide");
+    for (const el of [arm, takeoff, riserPipe, valve, model.elements["p001-aav-sink"]]) expect(el && "groupId" in el && el.groupId).toBe("group-p001-aav");
   });
 
   it("prints the A-105 overview labels clear of nearby marks and section cuts", () => {
