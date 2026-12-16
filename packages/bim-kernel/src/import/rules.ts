@@ -182,7 +182,7 @@ const wall: ImportRuleDef = {
     // A rectangle; or, read from its corners, a rectangle or a piece whose ends are cut at an angle (a mitred corner).
     // An angled end isn't kept on the wall: the model draws it again where the wall meets its neighbour, and the plan
     // says so when that doesn't come out as the file has it.
-    const piece = straightPieceAxis(prism.outline);
+    const piece = straightPieceAxis(prism.outline, layers ? undefined : geometry.extrusions[0]);
     // Layers run along the wall: a piece shorter than its layers are thick would read across them.
     if (!piece || (layers && !alongLayers(piece.axis, layers.along))) {
       // One straight piece but for being shorter than it is thick: when it is also too short for a wall, say that.

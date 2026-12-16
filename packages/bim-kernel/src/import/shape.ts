@@ -302,11 +302,12 @@ export function shortPiece(outline: readonly Vec2[], along?: Vec2): AngledEndsAx
  * straight edge) a rectangle or a four-corner piece whose ends are cut at an angle. `outline` is the footprint as
  * read; `angled` is set when an end isn't square. Null when it is none of these.
  */
-export function straightPieceAxis(outline: readonly Vec2[]): { readonly axis: PlanAxis; readonly outline: readonly Vec2[]; readonly angled: boolean; readonly stepped?: boolean } | null {
-  const plain = rectangleAxis(outline);
+export function straightPieceAxis(outline: readonly Vec2[], source?: Pick<ImportExtrusion, "skewedRectangle">): { readonly axis: PlanAxis; readonly outline: readonly Vec2[]; readonly angled: boolean; readonly stepped?: boolean } | null {
+  // A known skew still permits a mitred wall, but its drawn corners must be checked.
+  const plain = source?.skewedRectangle ? null : rectangleAxis(outline);
   if (plain) return { axis: plain, outline, angled: false };
   const corners = withoutPointsOnEdges(outline);
-  const square = rectangleAxis(corners);
+  const square = source?.skewedRectangle ? null : rectangleAxis(corners);
   if (square) return { axis: square, outline: corners, angled: false };
   const cut = angledEndsAxis(corners);
   if (cut) return { axis: cut, outline: corners, angled: true };
