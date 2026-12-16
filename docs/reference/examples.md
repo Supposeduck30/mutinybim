@@ -2121,7 +2121,7 @@ Run it: `npm run example -- demand-profile`, or paste it to an assistant connect
  * Run it: paste it to an assistant connected to the MutinyBIM tool server
  * ("run this script"), or `npm run example -- demand-profile`.
  */
-import { defineScript, units, building, documents, equipment } from "@permitzip/bim-script";
+import { defineScript, units, building, documents, electrical, equipment } from "@permitzip/bim-script";
 
 const ft = units.ft;
 const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
@@ -2196,13 +2196,13 @@ export default defineScript({
 
     // Keep the derived profile with the project. The record's name is the profile's id; the edition is the code
     // whose conductor and device tables go with it. Saving it again changes every schedule that names it.
-    ctx.edit({ type: "save_catalog_entry", entry: { type: "demand_profile", name: LAB_BENCHES.id, description: "Bench circuits, by metered diversity (example figure)", edition: NEC, profile: LAB_BENCHES } });
+    electrical.saveDemandProfile(ctx, { profile: LAB_BENCHES, edition: NEC, description: "Bench circuits, by metered diversity (example figure)" });
     const saved = ctx.read<Loads>("electrical.loads", { panel: "LP-1", profile: LAB_BENCHES.id });
     documents.formSchedule(ctx, { kind: "panel", element: panel.id, name: "Panel LP-1: lab bench demand", rules: LAB_BENCHES.id });
 
     // The panel names the profile as its own, with the reason. A read that asks for no method now follows the panel,
     // and the schedule prints "Set on LP-1: <reason>". Without a reason the profile is not used and the schedule says so.
-    ctx.edit({ type: "set_element_values", elementIds: [panel.id], values: { "electrical.demand_profile": LAB_BENCHES.id, "electrical.demand_profile_reason": "Bench circuits are metered together" } });
+    electrical.setDemandProfile(ctx, panel, { profile: LAB_BENCHES.id, reason: "Bench circuits are metered together" });
     const onPanel = ctx.read<Loads>("electrical.loads", { panel: "LP-1", nec_edition: NEC });
 
     const row = (r: Loads) => ({ rules: r.rules.label, connectedVa: Math.round(r.connectedVa), demandVa: Math.round(r.demand.demandVa), lines: r.demand.lines.map((l) => `${l.key}: ${Math.round(l.demandVa)} VA (${l.basis}) [${l.cite[0] ?? "no citation"}]`), notes: r.demand.notes });

@@ -2292,6 +2292,19 @@ export interface DaylightSpec {
   enabled?: boolean; skyModel?: DaylightSkyModel; outdoorHorizontalFc?: number;
   sunAzimuthDeg?: number; sunElevationDeg?: number; directSunNormalFc?: number; includeElectric?: boolean;
 }
+export type DemandProfileData = { readonly id: string } & Readonly<Record<string, unknown>>;
+export interface DemandProfileSaveSpec {
+  readonly profile: DemandProfileData; readonly edition: string; readonly description?: string;
+  readonly facts?: Readonly<Record<string, number>>;
+}
+export interface NodeDemandProfileSpec {
+  readonly profile: string | null; readonly reason?: string; readonly facts?: Readonly<Record<string, number>> | null;
+}
+export interface DemandProfileItem {
+  readonly id: string; readonly revision: number; readonly contentHash?: string; readonly key: string;
+  readonly name: string; readonly description?: string; readonly trade: string; readonly edition?: string;
+  readonly profile: Readonly<Record<string, unknown>>; readonly facts?: Readonly<Record<string, number>>;
+}
 export interface LuminaireIesSpec {
   profile?: string; iesText?: string; saveAsProfile?: string;
   emergencyMode?: LuminaireEmergencyMode; emergencyLumens?: number; emergencyBallastFactor?: number;

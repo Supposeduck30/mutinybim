@@ -61,11 +61,11 @@ test('changing the base keeps the changes on lines both have, and a rule the for
   expect(rebase(b.head, edited, { edition: '2020' }).base).toBe('nec-2020')
   expect(baseLines(b.head, '2023', 'no.such.profile')).toEqual(expect.any(String))
 
-  const stepped = { kind: 'stepped', steps: [{ upTo: 1000, factor: 1 }, { upTo: null, factor: 0.5 }] }
+  const stepped = { kind: 'stepped' as const, steps: [{ upTo: 1000, factor: 1 }, { upTo: null, factor: 0.5 }] }
   b.ok({ type: 'save_catalog_entry', entry: { type: 'demand_profile', name: 'project.script', description: '', edition: '2023', profile: { id: 'project.script', label: 'Script profile', version: '1', base: 'nec-2023', overrides: [{ line: line.key, rule: stepped, reason: 'Made-up' }] } } })
   const draft = draftOf(b.head, demandProfileEntryOf(b.head.elements, 'project.script')!)!
   expect(draft.lines.find((l) => l.key === line.key)?.change).toBe('custom')
   const entry = entryOfDraft(b.head, draft, 'project.script')
   if (typeof entry === 'string') throw new Error(entry)
-  expect((entry.profile as { overrides: unknown[] }).overrides[0]).toMatchObject({ rule: stepped })
+  expect((entry.profile as { overrides: readonly unknown[] }).overrides[0]).toMatchObject({ rule: stepped })
 })

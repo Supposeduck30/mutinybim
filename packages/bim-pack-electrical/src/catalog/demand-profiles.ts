@@ -49,6 +49,8 @@ export const demandProfileEntrySchema = z
     profile: storedProfile,
     /** Values for the facts the profile declares, each in its declared unit (`{ floor_area: 250 }`). */
     facts: z.record(key(60), z.number().finite()).optional(),
+    /** The firm library item this copy came from, and at which revision. Absent: written for this project. */
+    library: z.object({ id: key(200), revision: z.number().int().positive(), contentHash: key(100).optional() }).optional(),
   })
   .refine((entry) => entry.profile.id === entry.name, { message: "the record's name must be the profile's id", path: ["name"] });
 
@@ -59,6 +61,37 @@ export interface DemandProfileEntry {
   readonly edition: (typeof NEC_EDITIONS)[number];
   readonly profile: StoredDemandProfile;
   readonly facts?: Readonly<Record<string, number>>;
+  readonly library?: { readonly id: string; readonly revision: number; readonly contentHash?: string };
+}
+
+/** A firm library's demand profile item, as far as Electrical reads it (`DemandProfileItem` in `@permitzip/bim-library`). */
+export interface LibraryDemandProfile {
+  readonly id: string;
+  readonly revision: number;
+  readonly contentHash?: string;
+  readonly key: string;
+  readonly name: string;
+  readonly description?: string;
+  readonly trade: string;
+  readonly edition?: string;
+  readonly profile: Readonly<Record<string, unknown>>;
+  readonly facts?: Readonly<Record<string, number>>;
+}
+
+/**
+ * The catalog record that keeps a copy of a firm library's demand profile in
+ * a model, naming the item and revision it came from. Refused in words when
+ * the item is another trade's or names no NEC edition this add-on has.
+ */
+export function demandProfileEntryFromLibrary(item: LibraryDemandProfile, options: { readonly edition?: string } = {}): DemandProfileEntry | string {
+  if (item.trade.trim().toLowerCase() !== "electrical") return `${item.name} is a ${item.trade} demand profile. Electrical saves electrical profiles only.`;
+  const edition = options.edition ?? item.edition;
+  if (!edition) return `${item.name} names no code edition. Give the edition (${NEC_EDITIONS.join(" or ")}).`;
+  if (!(NEC_EDITIONS as readonly string[]).includes(edition)) return `${item.name} is for edition ${edition}. This add-on has NEC ${NEC_EDITIONS.join(" and ")}.`;
+  const entry = { type: "demand_profile", name: item.key, description: (item.description ?? item.name).slice(0, 200), edition, profile: item.profile, ...(item.facts ? { facts: item.facts } : {}), library: { id: item.id, revision: item.revision, ...(item.contentHash ? { contentHash: item.contentHash } : {}) } };
+  const parsed = demandProfileEntrySchema.safeParse(entry);
+  if (!parsed.success) return `${item.name} can't be saved: ${parsed.error.issues[0]?.message ?? "it is not a demand profile"}.`;
+  return parsed.data as DemandProfileEntry;
 }
 
 export function demandProfileEntryOf(elements: Readonly<Record<string, BimElement>>, name: string): DemandProfileEntry | null {
@@ -84,7 +117,7 @@ export const DEMAND_PROFILE_ROW: CatalogEntryTypeRow = {
   },
   summary: (entry) => {
     const e = entry as DemandProfileEntry;
-    return `${demandProfileEntryLabel(e)}${isDerivedDemandProfile(e.profile) ? ` (from ${e.profile.base})` : ""}, NEC ${e.edition}`;
+    return `${demandProfileEntryLabel(e)}${isDerivedDemandProfile(e.profile) ? ` (from ${e.profile.base})` : ""}, NEC ${e.edition}${e.library ? `, firm library ${e.library.id} rev ${e.library.revision}` : ""}`;
   },
   trade: () => "electrical",
 };

@@ -8,7 +8,7 @@
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { NEC_EDITIONS, NEC_LIGHTING_OCCUPANCIES, evaluateDemandProfile, type DemandRule, necDemandProfile, necDwellingOptionalProfile, necEdition } from "@permitzip/bim-calc";
-import { ELECTRICAL_SCRIPT_READS, ElectricalLoadEngine, registeredElectricalRules, demandLoad, necElectricalRules, necRuleSets, necRulesFor, profileElectricalRules, resolveModelElectricalRules, type LoadClass } from "@permitzip/bim-pack-electrical";
+import { DEMAND_PROFILE_ROW, demandProfileEntryFromLibrary, type LibraryDemandProfile, ELECTRICAL_SCRIPT_READS, ElectricalLoadEngine, registeredElectricalRules, demandLoad, necElectricalRules, necRuleSets, necRulesFor, profileElectricalRules, resolveModelElectricalRules, type LoadClass } from "@permitzip/bim-pack-electrical";
 import { builtinFormTemplate, commandSchema, evaluateFormSchedule, fieldText, withUpgradePolicy } from "@permitzip/bim-kernel";
 import { Building, distributionType, loadType, referenceBuilding, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
@@ -662,5 +662,42 @@ describe("the distribution check follows a panel's own profile", () => {
     expect(after.some((says) => says.startsWith("H1 is overloaded"))).toBe(true);
     expect(before.some((says) => says.startsWith("H1 is overloaded"))).toBe(false);
     expect(check(b, { nec_edition: "2023", method: "standard" }).items.map((i) => i.says)).toEqual(before);
+  });
+});
+
+describe("a firm library's demand profile copied into a project", () => {
+  const read = (b: Building, id: string, input: unknown) => ELECTRICAL_SCRIPT_READS.find((entry) => entry.id === id)!.run(b.head, input) as { demand: { lines: { key: string; demandVa: number }[] } };
+  // Made up for the test: a firm's own decision, not a code value.
+  const item: LibraryDemandProfile = {
+    id: "firm:demand:lab",
+    revision: 3,
+    contentHash: `sha256:${"a".repeat(64)}`,
+    key: "firm.lab",
+    name: "Firm lab demand",
+    trade: "electrical",
+    edition: "2023",
+    profile: { id: "firm.lab", label: "Firm lab demand", version: "3", base: "nec-2023", overrides: [{ line: "lighting", rule: { kind: "factor", factor: 0.5 }, reason: "Firm standard for lab lighting (made-up test figure)" }] },
+  };
+
+  it("saves as a project record that names the library item and revision, and calculates like any saved profile", () => {
+    const b = referenceBuilding();
+    const standard = read(b, "electrical.loads", { panel: "H1", nec_edition: "2023" });
+    const entry = demandProfileEntryFromLibrary(item);
+    if (typeof entry === "string") throw new Error(entry);
+    expect(commandSchema.safeParse({ type: "save_catalog_entry", entry }).success).toBe(true);
+    b.ok({ type: "save_catalog_entry", entry });
+    const saved = (read(b, "electrical.catalog", { kind: "demand_profiles" }) as unknown as { demand_profiles: { name: string; library?: unknown }[] }).demand_profiles;
+    expect(saved).toEqual([expect.objectContaining({ name: "firm.lab", library: { id: "firm:demand:lab", revision: 3, contentHash: item.contentHash } })]);
+    const loads = read(b, "electrical.loads", { panel: "H1", profile: "firm.lab" });
+    expect(loads.demand.lines.find((l) => l.key === "lighting")!.demandVa).toBeCloseTo(standard.demand.lines.find((l) => l.key === "lighting")!.demandVa * 0.5, 6);
+    expect(DEMAND_PROFILE_ROW.summary!(entry)).toContain("firm library firm:demand:lab rev 3");
+  });
+
+  it("refuses another trade's profile and an edition it does not have, in words", () => {
+    expect(demandProfileEntryFromLibrary({ ...item, trade: "plumbing" })).toMatch(/plumbing demand profile/);
+    expect(demandProfileEntryFromLibrary({ ...item, edition: undefined })).toMatch(/names no code edition/);
+    expect(demandProfileEntryFromLibrary({ ...item, edition: "1999" })).toMatch(/edition 1999/);
+    expect(demandProfileEntryFromLibrary({ ...item, edition: undefined }, { edition: "2020" })).toMatchObject({ edition: "2020" });
+    expect(demandProfileEntryFromLibrary({ ...item, key: "firm.other" })).toMatch(/must be the profile's id/);
   });
 });

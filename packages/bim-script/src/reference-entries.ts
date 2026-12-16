@@ -1907,6 +1907,27 @@ export default defineScript({
     topics: ["ies", "photometrics", "luminaire", "emergency battery", "egress lighting", "llf", "candela"],
   },
   {
+    name: "electrical.saveDemandProfile",
+    summary: "Keeps a demand profile with the project as a demand_profile catalog record named by the profile's id: whole, or derived from a registered profile (base, overrides with a reason each). Schedules store the id as their rules, a panel can name it, and ctx.read(\"electrical.loads\", { profile: id }) calculates under it. Returns the id.",
+    signature: "saveDemandProfile(ctx: ScriptContext, spec: DemandProfileSaveSpec): string",
+    example: layout(`    const id = electrical.saveDemandProfile(ctx, { edition: "2023", description: "Example figure, a firm decision", profile: { id: "project.benches", label: "Project profile: bench receptacles at 100%", version: "1", base: "nec-2023", overrides: [{ line: "receptacle", rule: { kind: "full" }, reason: "Bench circuits run together (example)" }] } });\n    ctx.label("Saved demand profile " + id);`),
+    topics: ["demand profile", "demand factor", "load calculation", "nec 220", "project profile", "save profile", "diversity"],
+  },
+  {
+    name: "electrical.applyLibraryDemandProfile",
+    summary: "Saves a copy of a firm library's demand profile item (type demand_profile) in this project, recording the library item id and revision it came from. The model keeps its copy when the library changes; apply the newer item to take the change. Returns the profile id.",
+    signature: "applyLibraryDemandProfile(ctx: ScriptContext, item: DemandProfileItem, spec?: { edition?: string; description?: string }): string",
+    example: layout(`    const item = { id: "firm:demand:benches", revision: 1, key: "firm.benches", name: "Firm bench receptacles", trade: "electrical", edition: "2023", profile: { id: "firm.benches", label: "Project profile: bench receptacles at 100%", version: "1", base: "nec-2023", overrides: [{ line: "receptacle", rule: { kind: "full" }, reason: "Bench circuits run together (example)" }] } };\n    const id = electrical.applyLibraryDemandProfile(ctx, item);\n    ctx.label("Applied firm demand profile " + id);`),
+    topics: ["demand profile", "firm library", "library item", "reuse", "firm standard", "load calculation"],
+  },
+  {
+    name: "electrical.setDemandProfile",
+    summary: "Makes a panel, switchboard or transformer name its own demand profile, with the required reason and optionally the facts the profile reads (floor_area and the like). Its schedule, tags and the electrical reads then use that profile for that node, and the schedule prints the reason; profile: null clears it.",
+    signature: "setDemandProfile(ctx: ScriptContext, node: string | PlacedPart, spec: NodeDemandProfileSpec): void",
+    example: layout(`    const lp = equipment.place(ctx, { level: "L1", type: "builtin:panelboard-225-480@1", at: { x: units.ft(2), y: units.ft(2) }, mark: "LP-1" });\n    electrical.setDemandProfile(ctx, lp, { profile: "nec-2023-hospital", reason: "Patient-care wing (example)", facts: { floor_area: 120 } });`),
+    topics: ["demand profile", "panel override", "node override", "demand facts", "floor area", "reason", "load calculation"],
+  },
+  {
     name: "electrical.runPhotometrics",
     summary: "Runs point-by-point IES LM-63 normal illuminance, 4-bounce spatially-resolved diffuse patch radiosity, optional CIE daylighting, and ASHRAE 90.1 LPD across active spaces/rooms on the script's live working model. Supports calculationMode: \"simplified\" (empty shell plane + cavity bounce), \"detailed\" (default — Materials Library LRV/T_vis, 4-bounce patch radiosity, glazing transmittance, furniture & stair occlusion), and \"surfaces\" (also evaluates actual kitchen countertops, islands, worktables, vanities & rising 3D stair treads).",
     signature: "runPhotometrics<T = unknown>(ctx: ScriptContext, spec?: PhotometricsRunSpec): T",
