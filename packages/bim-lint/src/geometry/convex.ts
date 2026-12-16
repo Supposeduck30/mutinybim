@@ -208,11 +208,22 @@ export function penetration(a: Convex, b: Convex): number {
   }
   for (const ea of a.edges) {
     for (const eb of b.edges) {
-      const cx = ea.y * eb.z - ea.z * eb.y;
-      const cy = ea.z * eb.x - ea.x * eb.z;
-      const cz = ea.x * eb.y - ea.y * eb.x;
-      const l = Math.hypot(cx, cy, cz);
-      if (!(l > 1e-9)) continue;
+      let cx = ea.y * eb.z - ea.z * eb.y;
+      let cy = ea.z * eb.x - ea.x * eb.z;
+      let cz = ea.x * eb.y - ea.y * eb.x;
+      let l = Math.hypot(cx, cy, cz);
+      // Near parallel or antiparallel, direct products nearly cancel.
+      // (a + b) × (b - a) = 2(a × b) uses a small vector instead, so
+      // normalizing keeps the axis perpendicular even along long edges.
+      if (l > 0 && l < 1e-4) {
+        const sx = ea.x + eb.x, sy = ea.y + eb.y, sz = ea.z + eb.z;
+        const dx = eb.x - ea.x, dy = eb.y - ea.y, dz = eb.z - ea.z;
+        cx = sy * dz - sz * dy;
+        cy = sz * dx - sx * dz;
+        cz = sx * dy - sy * dx;
+        l = Math.hypot(cx, cy, cz);
+      }
+      if (!(l > 2 * Number.EPSILON)) continue;
       const k = 1 / l;
       const overlap = axisOverlap(ap, bp, cx * k, cy * k, cz * k);
       if (overlap < least) least = overlap;

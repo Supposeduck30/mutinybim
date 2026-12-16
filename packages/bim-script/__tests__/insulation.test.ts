@@ -155,18 +155,20 @@ it("accepts shared faces and treats the penetration tolerance as inclusive", asy
   ]);
 });
 
-it("resolves nearly parallel roof edges at zero tolerance in either order", async () => {
+it.each([false, true])("resolves nearly parallel roof edges at zero tolerance in either order (diagonal %s)", async diagonal => {
   const m = twoLevels();
   const a = 100000, b = 99995;
   const strip = (run: number, y: number) => [
     { x: -run, y: y - 1 }, { x: run, y: y + 1 },
     { x: run, y: y + 1001 }, { x: -run, y: y + 999 },
-  ];
-  roof(m, "layer", -100, 0, 0, strip(a, -1000));
-  // Relative to the level, y - x/a + z <= 0 on the lower plate and
-  // >= delta on the upper plate. Its low corner is (b, 1001).
-  const x = 1 / a - 0.5 / b, y = -0.5;
-  const low = b * x + 1001 * y;
+  ].map(p => diagonal ? { x: p.x, y: p.y + p.x } : p);
+  const pitch = diagonal ? 0.25 : 0;
+  roof(m, "layer", -100 - a * pitch, pitch, 0, strip(a, -1000));
+  // Relative to the level, y - k*x + z <= 0 on the lower plate
+  // and >= delta on the upper plate, even after shearing both strips.
+  const k = 1 / a + (diagonal ? 1 : 0) + pitch;
+  const x = k - (diagonal ? 0.5 : 0) - 0.5 / b, y = -0.5;
+  const low = Math.min(...strip(b, 0).map(p => p.x * x + p.y * y));
   for (const [id, delta] of [["air", 1e-5], ["touch", 0], ["overlap", -1e-5]] as const) {
     roof(m, id, low + delta, Math.hypot(x, y), Math.atan2(y, x) * 180 / Math.PI, strip(b, 0));
   }
@@ -177,7 +179,7 @@ it("resolves nearly parallel roof edges at zero tolerance in either order", asyn
       })));
     expect(result).toMatchObject([
       { status: "clear", penetrationMm: 0 }, { status: "clear", penetrationMm: 0 },
-      { status: "collision", penetrationMm: expect.closeTo(1e-5 / Math.hypot(1, 1 / a, 1), 9) },
+      { status: "collision", penetrationMm: expect.closeTo(1e-5 / Math.hypot(1, k, 1), 9) },
     ]);
   }
 });
@@ -315,4 +317,14 @@ it("does not certify a fallback section or malformed roof", async () => {
   Object.assign(malformed, { slope: { rise: 0.4 } });
   m.head = { ...m.head, elements: { ...m.head.elements, member: beam, layer: malformed } };
   expect(await inspect(m, beamCheck)).toMatchObject(unverified);
+});
+
+it.each([["nonslab"], [{}]])("refuses malformed type applicability %j", async forKinds => {
+  const m = layers(0);
+  const typeId = "test.lining";
+  m.ok({ type: "create_element_type", typeId, name: "Lining", forKinds: ["slab"], size: { thicknessMm: 15 } });
+  m.ok({ type: "set_element_type", elementIds: ["lining"], typeId });
+  const invalid = { ...m.head.elements[typeId], forKinds } as unknown as BimElement;
+  m.head = { ...m.head, elements: { ...m.head.elements, [typeId]: invalid } };
+  expect(await inspect(m, plateChecks)).toMatchObject([unverified, unverified]);
 });
