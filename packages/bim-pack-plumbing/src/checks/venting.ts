@@ -468,14 +468,18 @@ export function checkCircuitVenting(model: Pick<ModelState, "elements">, rulesOv
         return topZ > branchElev + 1800; // stack extends >= 6 ft above this branch (upper floor drainage)
       });
       // A circuit-vented branch on a multi-story stack needs at least 2 vent connections (circuit vent + relief vent)
-      if (hasUpperDrainage && ventSegs.size < 2) {
+      // Keep sizing diagnostics on physical vents, but do not credit low takeoffs as protection.
+      const connections = [...ventSegs.values()].filter((seg) =>
+        ![seg.links.start, seg.links.end].some((link) => link && isVentTakeoffBelowCenterline(els, els[link.elementId])),
+      ).length;
+      if (hasUpperDrainage && connections < 2) {
         findings.push({
           kind: "circuit_vent",
           code: "circuit_vent_relief_missing",
           severity: "warning",
           elementIds: [anchor.id, ...connectedStacks.keys()],
           anchorId: anchor.id,
-          message: `Circuit-vented branch ${runLabel(els, anchor)} joins a stack receiving upper-story drainage with no relief vent (${ventSegs.size} vent connection found; ${code} / IPC 914.4)`,
+          message: `Circuit-vented branch ${runLabel(els, anchor)} joins a stack receiving upper-story drainage with no relief vent (${connections} vent connection found; ${code} / IPC 914.4)`,
           cite: `${code} / IPC 914.4`,
           fixHint: "add a relief vent between the most downstream fixture on the circuit-vented branch and the soil/waste stack",
         });
@@ -884,7 +888,7 @@ function ventedApartFromStack(els: Elements, part: PartInstance, stackIds: Reado
       if (!drain) continue;
       if (isVertical(el) && Math.abs(worldZ(els, el.levelId, el.end.z) - worldZ(els, el.levelId, el.start.z)) >= STACK_MIN_RISE_MM) continue;
       if (!isVertical(el)) horizontalBranch.push(el);
-    } else if (el?.kind !== "run_fitting") {
+    } else if (el?.kind !== "run_fitting" || isVentTakeoffBelowCenterline(els, el)) {
       continue;
     }
     for (const nb of runNeighbours(els, node)) {
@@ -1166,18 +1170,9 @@ export function checkTrapVenting(model: Pick<ModelState, "elements">, rulesOverr
   return findings;
 }
 
-/** Runs circuit, island, stack, and trap venting checks together. */
-// ------------------------------------------------------------------ 5. Vent connections to drains (IPC 905.3 / 918)
+// ------------------------------------------------------------------ 5. Vent connections to drains (IPC 905.3)
 
-/**
- * How each vent meets the drain it relieves, and what ends it:
- *  - A dry vent taken off a horizontal drain from its side or its bottom is flagged: the vent joins
- *    a horizontal drain above its centreline (IPC 905.3), which here is a takeoff on the drain's top.
- *    A takeoff on an upright drain (a stack) is not judged.
- *  - Every air admittance valve joined to vent piping is reported as not verified. The model shows
- *    that the valve is there, not that its listing, height above the drain, access and location
- *    meet IPC 918. Unknown is reported, not passed.
- */
+/** Check where a dry vent leaves a horizontal drain. The layout check handles air admittance valves (IPC 918). */
 export function checkVentConnections(model: Pick<ModelState, "elements">, rulesOverride?: ResolvedPlumbingCodeRules): readonly VentingFinding[] {
   return scanVentConnections(model.elements, rulesOverride);
 }
