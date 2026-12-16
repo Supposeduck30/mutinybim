@@ -68,6 +68,7 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "CAD link": { stage: "exchange" },
   "Hosted model branching": { stage: "setup" },
   "Photorealistic rendering, PBR materials & walkthroughs": { stage: "document" },
+  "Precast concrete framing and its concrete volume": { stage: "model", packs: ["struct"] },
 };
 
 /** Leave unclassified recipes available through exact topic search. Coverage is enforced by a catalogue test. */

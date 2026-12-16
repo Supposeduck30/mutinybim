@@ -194,7 +194,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 
 Id `struct`, version 0.1.0, written for kernel contract ^1.14.0.
 
-Steel beams, columns and pad footings, a wide-flange catalogue, live load by use, tributary areas and the gravity load path to the footings. One service-level load case.
+Steel and precast concrete beams, columns and pad footings, wide-flange and precast section catalogues, live load by use, tributary areas and the gravity load path to the footings. One service-level load case.
 
 | What it contributes | Items |
 | --- | --- |
