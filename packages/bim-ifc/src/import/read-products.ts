@@ -1122,10 +1122,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
         delete shape.incompleteDisks;
         shape.unread = null;
       }
-      for (const m of maps) {
-        const map = file.entities.get(m);
-        if (map) geo.readRepresentation(map.args[1], compose(frame, geo.axis2(map.args[0])), shape, readOpts);
-      }
+      for (const m of maps) geo.readTypeMap(file.entities.get(m), frame, shape, readOpts);
     }
     const local = !placed || placement?.type === "IFCLOCALPLACEMENT";
     if (!local) shape.unread ??= "placed on a grid or alignment";
