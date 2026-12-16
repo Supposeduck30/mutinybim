@@ -812,6 +812,13 @@ function importedElement(record: object, product: ImportProduct, ctx: ImportRule
   return { ...record, partition: ctx.partition(level), provenance: ctx.provenance(product) } as BimElement;
 }
 
+// Neither a placement nor points recovered from a rejected shell establish a body.
+function missingBodyReason(product: ImportProduct, mesh: BridgeStoredMesh | undefined): string | null {
+  const { bounds, unread, extrusions, sweptDisks } = product.geometry;
+  if (mesh || extrusions.length || sweptDisks?.length) return null;
+  return unread ?? (bounds ? null : "it has no readable geometry or bounds");
+}
+
 function makeMeshDeckImportRule(
   classId: string,
   label: string,
@@ -830,11 +837,8 @@ function makeMeshDeckImportRule(
     convert(product: ImportProduct, ctx: ImportRuleContext) {
       const box = boundsCenterAndSize(product);
       const mesh = mergeImportMeshes(product.geometry.meshes);
-      // Keep an unreadable body linked even when a placement gives it bounds.
-      if (!mesh && product.geometry.unread && !product.geometry.extrusions.length && !product.geometry.sweptDisks?.length) {
-        return { ok: false, reason: product.geometry.unread };
-      }
-      if (!box && !mesh) return { ok: false, reason: "it has no readable geometry or bounds" };
+      const reason = missingBodyReason(product, mesh);
+      if (reason) return { ok: false, reason };
       const level = ctx.level(product);
       if (!level) return { ok: false, reason: "it isn't on a storey this model has a level for" };
       const volumeM3 = bridgeConcreteVolumeM3(product, mesh);
@@ -1125,7 +1129,8 @@ export const BRIDGE_IFC_IMPORT_RULES: readonly ImportRuleDef[] = [
     convert(product: ImportProduct, ctx: ImportRuleContext) {
       const box = boundsCenterAndSize(product);
       const mesh = mergeImportMeshes(product.geometry.meshes);
-      if (!box && !mesh) return { ok: false, reason: "it has no readable geometry or bounds" };
+      const reason = missingBodyReason(product, mesh);
+      if (reason) return { ok: false, reason };
       const level = ctx.level(product);
       if (!level) return { ok: false, reason: "it isn't on a storey this model has a level for" };
       const volumeM3 = bridgeConcreteVolumeM3(product, mesh);

@@ -35,6 +35,57 @@ function exec(model: ModelState, cmd: Record<string, unknown>): ModelState {
 describe("@permitzip/bim-pack-bridge standalone pack", () => {
   const packSet = PackSet.create([BRIDGE_PACK]);
 
+  it.each(["#47,#404", "#404,#47", "#404"])("keeps an incomplete surface linked even with a placement (%s)", (shells) => {
+    withPackSet(packSet, () => {
+      const file = `ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [ReferenceView]'),'2;1');
+FILE_NAME('partial.ifc','2026-12-16T00:00:00',('QC'),('QC'),'QC','QC','');
+FILE_SCHEMA(('IFC4X3_ADD2'));
+ENDSEC;
+DATA;
+#1=IFCPROJECT('0000000000000000000001',$,'Test',$,$,$,$,(#2),#3);
+#2=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-5,#4,$);
+#3=IFCUNITASSIGNMENT((#5));
+#4=IFCAXIS2PLACEMENT3D(#6,$,$);
+#5=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
+#6=IFCCARTESIANPOINT((0.,0.,0.));
+#7=IFCBRIDGE('0000000000000000000007',$,'Bridge',$,$,#8,$,$,.ELEMENT.,.GIRDER.);
+#8=IFCLOCALPLACEMENT($,#4);
+#9=IFCRELAGGREGATES('0000000000000000000009',$,$,$,#1,(#7));
+#41=IFCCARTESIANPOINT((2.,0.,0.));
+#42=IFCCARTESIANPOINT((2.,2.,0.));
+#43=IFCCARTESIANPOINT((0.,2.,0.));
+#44=IFCPOLYLOOP((#6,#41,#42,#43));
+#45=IFCFACEOUTERBOUND(#44,.T.);
+#46=IFCFACE((#45));
+#47=IFCOPENSHELL((#46));
+#48=IFCSHELLBASEDSURFACEMODEL((${shells}));
+#49=IFCSHAPEREPRESENTATION(#2,'Body','SurfaceModel',(#48));
+#50=IFCPRODUCTDEFINITIONSHAPE($,$,(#49));
+#51=IFCPAVEMENT('0000000000000000000051',$,'Partial',$,$,#8,#50,$,.NOTDEFINED.);
+#52=IFCCOLUMN('0000000000000000000052',$,'Pier',$,$,#8,#50,$,.COLUMN.);
+#53=IFCSHELLBASEDSURFACEMODEL((#47));
+#54=IFCSHAPEREPRESENTATION(#2,'Body','SurfaceModel',(#53));
+#55=IFCPRODUCTDEFINITIONSHAPE($,$,(#54));
+#56=IFCPAVEMENT('0000000000000000000056',$,'Complete',$,$,#8,#55,$,.NOTDEFINED.);
+#57=IFCRELCONTAINEDINSPATIALSTRUCTURE('0000000000000000000057',$,$,$,(#51,#52,#56),#7);
+ENDSEC;
+END-ISO-10303-21;`;
+      const result = importIfc(file, {
+        model: makeBaseModel(), sourceId: "partial", label: "partial", referenceId: "r",
+        sourceKey: "partial", disciplines: ["structural", "civil"],
+      });
+      expect(result.report).toMatchObject({ converted: 1, stayLinked: 2 });
+      const landed = withUpgradePolicy(() => true, () => landImport(makeBaseModel(), result.records));
+      expect(landed.dropped).toEqual([]);
+      const decks = Object.values(landed.model.elements).map(decodeBridgeDeckSegment).filter(Boolean);
+      expect(decks).toMatchObject([{ classId: BRIDGE_CLASS.pavement, bridgeDeck: { name: "Complete" } }]);
+      expect(decks[0]!.bridgeDeck.mesh?.indices).toHaveLength(6);
+      expect(result.records.some(decodeBridgeSubstructure)).toBe(false);
+    });
+  });
+
   it("retains an abutment rounded up to 0.001 m³ without accepting larger claims", () => {
     withPackSet(packSet, () => {
       const model = exec(makeBaseModel(), {
