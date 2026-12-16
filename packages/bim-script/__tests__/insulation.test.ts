@@ -15,10 +15,10 @@ const patch = (from = 0, to = 600) => rectangle(from, to).map(({ x, y }) => ({ x
 const pair = { insulationId: "layer", counterpartId: "lining" };
 const fit = { insulationId: "layer", liningId: "lining", interface: { face: "underside", outline: patch() }, tolerance: mm(1) } as const;
 
-function roof(m: Log, elementId: string, base: number, rise = 0, direction = 0) {
+function roof(m: Log, elementId: string, base: number, rise = 0, direction = 0, outline = rectangle()) {
   m.ok({
     type: "create_element", kind: "architecture.roof", elementId, levelId: "L2",
-    placement: { kind: "area", outline: rectangle() }, size: { thicknessMm: 100 },
+    placement: { kind: "area", outline }, size: { thicknessMm: 100 },
     values: {
       "architecture.roof_form": rise ? "shed" : "flat", "architecture.base_offset_mm": base,
       "architecture.slope_rise": rise, "architecture.slope_direction_deg": direction,
@@ -26,11 +26,11 @@ function roof(m: Log, elementId: string, base: number, rise = 0, direction = 0) 
   });
 }
 
-function layers(gap: number, shift = 0) {
+function layers(gap: number, shift = 0, liningLevel = "L2") {
   const m = twoLevels();
   roof(m, "layer", 0);
   m.ok({
-    type: "create_element", kind: "slab", elementId: "lining", levelId: "L2", baseOffsetMm: -gap,
+    type: "create_element", kind: "slab", elementId: "lining", levelId: liningLevel, baseOffsetMm: -gap,
     placement: { kind: "area", outline: rectangle(shift) }, size: { thicknessMm: 15 },
   });
   return m;
@@ -113,12 +113,30 @@ it.each([["level-2", "Level 02"], ["L2", "L2"], ["L2", "L 02"]])("requires expli
   expect(await inspect(m, beamCheck, partial)).toMatchObject(unverified);
 });
 
+it("does not redirect a legacy partition to another level by trimming its ID", async () => {
+  const m = member("steel");
+  m.ok({ type: "create_level", levelId: "L2 ", name: "Upper", elevationMm: 7000 });
+  atPartition(m, "member", "L2");
+  expect(await inspect(m, beamCheck)).toMatchObject(collision);
+  atPartition(m, "member", "L2 ");
+  expect(await inspect(m, beamCheck)).toMatchObject(unverified);
+});
+
 it("requires a unique level for a legacy slab too", async () => {
   const m = layers(0);
   m.ok({ type: "create_level", levelId: "L3", name: "Level 02", elevationMm: 7000 });
   atPartition(m, "lining", "Level 2");
   expect(await inspect(m, plateChecks)).toMatchObject(contact);
   atPartition(m, "lining", "level-2");
+  expect(await inspect(m, plateChecks)).toMatchObject([unverified, unverified]);
+});
+
+it.each([["L2", "roof"], ["L1", "slab"]])("distinguishes a null elevation on %s from a %s at zero", async levelId => {
+  const m = layers(0, 0, "L1");
+  m.ok({ type: "update_level", levelId: "L2", elevationMm: 0 });
+  expect(await inspect(m, plateChecks)).toMatchObject(contact);
+  const invalid = { ...m.head.elements[levelId], elevationMm: null } as unknown as BimElement;
+  m.head = { ...m.head, elements: { ...m.head.elements, [levelId]: invalid } };
   expect(await inspect(m, plateChecks)).toMatchObject([unverified, unverified]);
 });
 
@@ -135,6 +153,33 @@ it("accepts shared faces and treats the penetration tolerance as inclusive", asy
     { status: "clear", penetrationMm: 2 }, { status: "collision", penetrationMm: 2 },
     { status: "mismatch", minGapMm: -2, maxGapMm: -2 },
   ]);
+});
+
+it("resolves nearly parallel roof edges at zero tolerance in either order", async () => {
+  const m = twoLevels();
+  const a = 100000, b = 99995;
+  const strip = (run: number, y: number) => [
+    { x: -run, y: y - 1 }, { x: run, y: y + 1 },
+    { x: run, y: y + 1001 }, { x: -run, y: y + 999 },
+  ];
+  roof(m, "layer", -100, 0, 0, strip(a, -1000));
+  // Relative to the level, y - x/a + z <= 0 on the lower plate and
+  // >= delta on the upper plate. Its low corner is (b, 1001).
+  const x = 1 / a - 0.5 / b, y = -0.5;
+  const low = b * x + 1001 * y;
+  for (const [id, delta] of [["air", 1e-5], ["touch", 0], ["overlap", -1e-5]] as const) {
+    roof(m, id, low + delta, Math.hypot(x, y), Math.atan2(y, x) * 180 / Math.PI, strip(b, 0));
+  }
+  for (const reverse of [false, true]) {
+    const result = await inspect(m, ctx => ["air", "touch", "overlap"].map(id =>
+      checks.insulationPenetration(ctx, {
+        insulationId: reverse ? id : "layer", counterpartId: reverse ? "layer" : id, tolerance: mm(0),
+      })));
+    expect(result).toMatchObject([
+      { status: "clear", penetrationMm: 0 }, { status: "clear", penetrationMm: 0 },
+      { status: "collision", penetrationMm: expect.closeTo(1e-5 / Math.hypot(1, 1 / a, 1), 9) },
+    ]);
+  }
 });
 
 it("separates overlapping bounds and measures a pitched air gap along the insulation normal", async () => {
@@ -225,26 +270,31 @@ it("requires a referenced slab type even when the instance has a thickness", asy
   expect(await inspect(m, plateChecks, { ids })).toMatchObject([unverified, unverified]);
 });
 
-it("does not certify a scoped roof when a registered hatch can be outside the read area", async () => {
+it.each(["mount", "hatch", "missing-type", "unreadable"])("requires a complete read and a known non-cutting attachment (%s)", async id => {
   const m = layers(0);
   const profile = rectangle(100, 300).map(({ x, y }) => ({ x, y: 500 + y / 2 }));
   const pack = definePack({ id: "zz", name: "Hatch", version: "1.0.0", kernel: "^" + PACK_CONTRACT_VERSION }, [
     contribute(HOST_VOID_POINT, [{
       kind: "zz.hatch", label: "Hatch", hostKinds: ["architecture.roof"],
-      voidOf: (el, host) => ({ elementId: el.id, hostId: host.id, role: "open", profile }),
+      voidOf(el, host) {
+        if (el.id === "unreadable") throw new Error("Unknown attachment geometry");
+        return el.id === "hatch" ? { elementId: el.id, hostId: host.id, role: "open", profile } : null;
+      },
     }]),
   ]);
   const packs = PackSet.create([ARCHITECTURE_PACK, pack]);
   const all = { all: true };
   expect(await inspect(m, plateChecks, all, { packs })).toMatchObject(contact);
-  const hatch = {
-    id: "hatch", kind: "zz.hatch", version: 1, authoredRev: {}, hostId: "layer",
+  const attachment = {
+    id, kind: "zz.hatch", version: 1, authoredRev: {}, hostId: "layer",
+    ...(id === "missing-type" ? { typeId: "zz.absent" } : {}),
     partition: { level: "Level 1", discipline: "architecture", zone: "Z1" },
   } as unknown as BimElement;
-  m.head = { ...m.head, elements: { ...m.head.elements, hatch } };
-  expect(await inspect(m, plateChecks, all, { packs })).toMatchObject([unverified, unverified]);
+  m.head = { ...m.head, elements: { ...m.head.elements, [id]: attachment } };
+  expect(await inspect(m, plateChecks, all, { packs })).toMatchObject(id === "mount" ? contact : [unverified, unverified]);
+  expect(await inspect(m, plateChecks, all, { packs, scoped: true })).toMatchObject([unverified, unverified]);
   m.head = sliceArea(m.head, { areas: [{ level: "Level 2" }] });
-  expect(m.head.elements.hatch).toBeUndefined();
+  expect(m.head.elements[id]).toBeUndefined();
   expect(await inspect(m, plateChecks, all, { scoped: true })).toMatchObject(contact);
   const named = { ids: ["layer", "lining"], levels: true, kinds: ["zz.hatch"] };
   for (const reads of [all, named]) {

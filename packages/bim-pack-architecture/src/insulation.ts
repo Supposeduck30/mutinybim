@@ -5,7 +5,7 @@ import {
   type Beam, type BimElement, type Level, type ModelState, type Slab,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
-import { convexBoundary, elementShape, penetration, planarGap, plateSolid, type Convex, type PlanarGap, type PlanarPlate } from "@permitzip/bim-lint";
+import { convexBoundary, elementShape, penetration, planarGap, plateSolid, type Convex, type P3, type PlanarGap, type PlanarPlate } from "@permitzip/bim-lint";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { asRoof, roofPlane } from "./kinds";
 
@@ -55,13 +55,20 @@ export interface InsulationFitResult extends Partial<PlanarGap> {
   readonly reason?: string;
 }
 
-/** A type can determine the class body even when the element stores its dimensions. */
+/** Types can determine a solid's body or whether an attachment cuts its host. */
+function typeIssue(elements: Elements, el: BimElement): string | null {
+  if (!("typeId" in el) || el.typeId === undefined) return null;
+  const type = typeof el.typeId === "string" && el.typeId ? elements[el.typeId] : undefined;
+  if (isLiveElement(type) && (el.kind === "part"
+    ? type.kind === "part_type"
+    : type.kind === "element_type" && (!type.forKinds || type.forKinds.includes(el.kind)))) return null;
+  return `Include the referenced type ${el.typeId} for ${el.id}.`;
+}
+
 function readIssue(elements: Elements, el: BimElement | undefined, holdsAll: HoldsAll): string | null {
   if (!isLiveElement(el)) return "Read both selected elements.";
-  if ("typeId" in el && el.typeId) {
-    const type = elements[el.typeId];
-    if (!isLiveElement(type) || type.kind !== "element_type") return `Include the referenced type ${el.typeId} for ${el.id}.`;
-  }
+  const issue = typeIssue(elements, el);
+  if (issue) return issue;
   if (el.kind === "slab" || el.kind === "beam") {
     const p = el.placement;
     if (!p && !holdsAll("level")) return `Read all levels to locate legacy element ${el.id}.`;
@@ -72,22 +79,44 @@ function readIssue(elements: Elements, el: BimElement | undefined, holdsAll: Hol
   for (const row of activePackSet().items(HOST_VOID_POINT)) {
     if (!row.hostKinds.includes(el.kind)) continue;
     if (!holdsAll(row.kind)) return `Read the complete model to check ${el.id} for ${row.kind} cutters.`;
-    if (hostedIds(elements, el.id).some(id => elements[id]?.kind === row.kind)) return `Select an uncut solid in place of ${el.id}.`;
+    for (const id of hostedIds(elements, el.id)) {
+      const attachment = elements[id];
+      if (!isLiveElement(attachment) || attachment.kind !== row.kind) continue;
+      const missing = typeIssue(elements, attachment);
+      if (missing) return missing;
+      // The host-void contract uses an explicit null for a surface mount.
+      // An unreadable attachment cannot establish an intact face.
+      const unknown = `Could not determine whether ${id} cuts ${el.id}.`;
+      try {
+        const opening = row.voidOf(attachment, el, elements);
+        if (opening !== null) return opening ? `Select an uncut solid in place of ${el.id}.` : unknown;
+      } catch {
+        return unknown;
+      }
+    }
   }
   return null;
+}
+
+function usableLevel(level: BimElement | undefined): level is Level {
+  return isLiveElement(level) && level.kind === "level" && Number.isFinite(level.elevationMm);
 }
 
 /** An explicit placement is authoritative. An old partition may store a name or an ID. */
 function verifiedLevel(elements: Elements, el: Beam | Slab): Level | null {
   if (el.placement) {
     const level = elements[el.placement.levelId];
-    return isLiveElement(level) && level.kind === "level" ? level : null;
+    return usableLevel(level) ? level : null;
   }
-  const ref = el.partition?.level?.trim();
+  const raw = el.partition?.level;
+  const ref = typeof raw === "string" && raw.trim();
   if (!ref) return null;
   const levels = elementsOfKind(elements, "level").filter(isLiveElement);
+  if (levels.some(l => typeof l.name !== "string")) return null;
   const resolved = resolveLevelRef(levels, ref);
-  if (!resolved.ok) return null;
+  if (!resolved.ok || !usableLevel(resolved.level)) return null;
+  // A partition can contain an opaque ID. Trimming must not move the solid.
+  if (raw !== ref && levels.some(l => (l.id === raw || l.name === raw) && l.id !== resolved.level.id)) return null;
   // Generic resolution prefers an ID. A legacy partition can instead name
   // another storey, including by a normalized spelling of its name.
   if (resolved.level.id === ref) {
@@ -118,7 +147,7 @@ function plate(elements: Elements, el: BimElement): PlanarPlate | null {
     || ("baseOffsetMm" in el && el.baseOffsetMm !== undefined && !Number.isFinite(el.baseOffsetMm))) return null;
   const level = elements[roof.levelId];
   const outline = roof.outline.length <= MAX_CORNERS && convexBoundary(roof.outline);
-  if (!isLiveElement(level) || level.kind !== "level" || !outline) return null;
+  if (!usableLevel(level) || !outline) return null;
   const plane = roofPlane(roof);
   const tilt = plane ? { at: plane.low, rise: plane.rise } : undefined;
   const z0 = level.elevationMm + roof.baseOffsetMm;
@@ -136,7 +165,7 @@ function counterpart(elements: Elements, el: BimElement): readonly Convex[] | nu
   if (p && (p.kind !== "line" || p.rollDeg || p.lateral !== "center"
     || !Number.isFinite(p.startOffsetMm) || !Number.isFinite(p.endOffsetMm))) return null;
   const level = verifiedLevel(elements, el);
-  if (!level || !Number.isFinite(level.elevationMm) || classSolidsFace(el, elements, activeClassRegistry())) return null;
+  if (!level || classSolidsFace(el, elements, activeClassRegistry())) return null;
   const type = el.typeId ? elements[el.typeId] : undefined;
   const size = type?.kind === "element_type" ? type.size : undefined;
   // Class bodies can substitute a default section. Only use a dimensioned
@@ -144,6 +173,23 @@ function counterpart(elements: Elements, el: BimElement): readonly Convex[] | nu
   if (!positive(el.widthMm ?? size?.widthMm) || !positive(el.depthMm ?? size?.depthMm)) return null;
   const pieces = elementShape(elements, el, () => level.elevationMm)?.pieces();
   return pieces?.every(c => c.points.every(p => Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z))) ? pieces : null;
+}
+
+/** For long edges the shared test's near-parallel cutoff can discard the only
+ * separating direction. Recheck positive results with those unit axes here.
+ * The cross product length is dimensionless, independent of the mm tolerance. */
+function verifiedDepth(a: Convex, b: Convex): number {
+  const depth = penetration(a, b);
+  if (!(depth > EPS_MM)) return depth;
+  const axes: P3[] = [];
+  for (const u of a.edges) for (const v of b.edges) {
+    const x = u.y * v.z - u.z * v.y;
+    const y = u.z * v.x - u.x * v.z;
+    const z = u.x * v.y - u.y * v.x;
+    const length = Math.hypot(x, y, z);
+    if (length > Number.EPSILON && length <= 1e-9) axes.push({ x: x / length, y: y / length, z: z / length });
+  }
+  return axes.length ? penetration({ ...a, normals: [...axes, ...a.normals] }, b) : depth;
 }
 
 /** A positive minimum separating-axis overlap proves volume for these nondegenerate convex solids. */
@@ -162,7 +208,7 @@ export function checkInsulationPenetration(elements: Elements, spec: InsulationP
   }
   const solid = plateSolid(first);
   let depth = 0;
-  for (const piece of pieces) depth = Math.max(depth, penetration(solid, piece));
+  for (const piece of pieces) depth = Math.max(depth, verifiedDepth(solid, piece));
   if (!Number.isFinite(depth)) return { ...ids, status: "not_verified", reason: "Check the solid dimensions." };
   return { ...ids, toleranceMm, penetrationMm: depth <= EPS_MM ? 0 : depth, status: depth > toleranceMm + EPS_MM ? "collision" : "clear" };
 }
