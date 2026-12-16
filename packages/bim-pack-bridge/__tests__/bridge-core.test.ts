@@ -323,6 +323,18 @@ END-ISO-10303-21;`;
         disciplines: ["structural", "civil"],
       });
       expect(reimported.report.converted).toBeGreaterThanOrEqual(4);
+      const landed = withUpgradePolicy(() => true, () => landImport(makeBaseModel(), reimported.records));
+      expect(buildBearingSchedule(landed.model.elements)).toMatchObject([{
+        dof: "longitudinal_guided", presetOffsetMm: 15, designLoadKn: 14_500,
+      }]);
+      expect(Object.values(landed.model.elements)).toContainEqual(expect.objectContaining({
+        bridgeBearing: expect.objectContaining({ maxMovementMm: 80 }),
+      }));
+      const invalid = importIfc(exported.text.replaceAll("longitudinal_guided", "unknown_movement"), {
+        model: makeBaseModel(), sourceId: "bad", label: "bad", referenceId: "bad", sourceKey: "bad",
+        disciplines: ["structural", "civil"],
+      });
+      expect(invalid.records.some(r => "bridgeBearing" in r)).toBe(false);
     });
   });
 

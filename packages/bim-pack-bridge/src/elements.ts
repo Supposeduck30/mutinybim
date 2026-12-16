@@ -1028,6 +1028,19 @@ export const BRIDGE_IFC_IMPORT_RULES: readonly ImportRuleDef[] = [
         pt === "elastomeric" || pt === "spherical" || pt === "rocker" || pt === "roller" || pt === "guide" || pt === "cylindrical" || pt === "disk"
           ? pt
           : "pot";
+      const params = product.properties.MutinyBIM_Parameters;
+      const dof = params?.[BRIDGE_PARAM.bearingDof] ?? "fixed";
+      const presetOffsetMm = params?.[BRIDGE_PARAM.bearingPresetMm];
+      const designLoadKn = params?.[BRIDGE_PARAM.bearingLoadKn];
+      const maxMovementMm = params?.[BRIDGE_PARAM.bearingMaxMovementMm];
+      if (dof !== "fixed" && dof !== "free" && dof !== "longitudinal_guided" && dof !== "transverse_guided") {
+        return { ok: false, reason: "the bearing movement setting is unknown" };
+      }
+      if ((presetOffsetMm !== undefined && (typeof presetOffsetMm !== "number" || !Number.isFinite(presetOffsetMm))) ||
+          (designLoadKn !== undefined && (typeof designLoadKn !== "number" || !Number.isFinite(designLoadKn) || designLoadKn <= 0)) ||
+          (maxMovementMm !== undefined && (typeof maxMovementMm !== "number" || !Number.isFinite(maxMovementMm) || maxMovementMm <= 0))) {
+        return { ok: false, reason: "the bearing preset, load or movement limit is invalid" };
+      }
       const rec: BridgeBearingRecord = {
         id: asElementId(ctx.idFor(product.sourceId)),
         kind: BRIDGE_KIND.bearing,
@@ -1037,13 +1050,19 @@ export const BRIDGE_IFC_IMPORT_RULES: readonly ImportRuleDef[] = [
         classId: BRIDGE_CLASS.bearing,
         values: {
           [BRIDGE_PARAM.bearingType]: bearingType,
-          [BRIDGE_PARAM.bearingDof]: "fixed",
+          [BRIDGE_PARAM.bearingDof]: dof,
+          ...(presetOffsetMm !== undefined ? { [BRIDGE_PARAM.bearingPresetMm]: presetOffsetMm } : {}),
+          ...(designLoadKn !== undefined ? { [BRIDGE_PARAM.bearingLoadKn]: designLoadKn } : {}),
+          ...(maxMovementMm !== undefined ? { [BRIDGE_PARAM.bearingMaxMovementMm]: maxMovementMm } : {}),
           [BRIDGE_PARAM.bearingSeatingMm]: box.minZ,
         },
         bridgeBearing: {
           mark: product.tag ?? product.name ?? product.sourceId,
           bearingType,
-          dof: "fixed",
+          dof,
+          ...(presetOffsetMm !== undefined ? { presetOffsetMm } : {}),
+          ...(designLoadKn !== undefined ? { designLoadKn } : {}),
+          ...(maxMovementMm !== undefined ? { maxMovementMm } : {}),
           xMm: box.cx,
           yMm: box.cy,
           seatingElevationMm: box.minZ,

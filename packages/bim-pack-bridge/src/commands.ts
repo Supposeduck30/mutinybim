@@ -652,6 +652,7 @@ function execPlaceBearing(model: ModelState, command: PackCommand): ExecuteResul
       [BRIDGE_PARAM.bearingSeatingMm]: d.seatingElevationMm,
       ...(d.presetOffsetMm !== undefined ? { [BRIDGE_PARAM.bearingPresetMm]: d.presetOffsetMm } : {}),
       ...(d.designLoadKn !== undefined ? { [BRIDGE_PARAM.bearingLoadKn]: d.designLoadKn } : {}),
+      ...(d.maxMovementMm !== undefined ? { [BRIDGE_PARAM.bearingMaxMovementMm]: d.maxMovementMm } : {}),
       ...(d.meta?.assetId ? { [BRIDGE_PARAM.assetId]: d.meta.assetId } : {}),
       ...(d.meta?.uniclassCode ? { [BRIDGE_PARAM.uniclassCode]: d.meta.uniclassCode } : {}),
     },

@@ -100,6 +100,7 @@ export const BRIDGE_PARAM = {
   bearingSeatingMm: "bridge.bearing_seating_mm",
   bearingPresetMm: "bridge.bearing_preset_mm",
   bearingLoadKn: "bridge.bearing_load_kn",
+  bearingMaxMovementMm: "bridge.bearing_max_movement_mm",
   tendonDiameterMm: "bridge.tendon_diameter_mm",
   tendonJackingForceKn: "bridge.tendon_jacking_force_kn",
   tendonMinRadiusMm: "bridge.tendon_min_radius_mm",
