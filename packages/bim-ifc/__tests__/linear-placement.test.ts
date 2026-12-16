@@ -68,6 +68,7 @@ END-ISO`);
     const pier = src.products.find((p) => p.entity === "IfcColumn");
     expect(pier).toBeDefined();
     expect(pier?.placement).not.toBeNull();
+    expect(pier?.geometry.unread).toBeNull();
     // Distance 50m along +X, grade +0.05 from z=10m -> z = 12.5m; +2m lateral (+Y), -1m along curve normal -> x ≈ 50050, y = 2000, z ≈ 11500
     expect(pier!.placement!.origin.x).toBeCloseTo(50_050, -1);
     expect(pier!.placement!.origin.y).toBeCloseTo(2_000, -1);
@@ -130,4 +131,55 @@ it("uses the true station and heading on a clothoid unwinding into a straight", 
   expect(origin.x).toBeCloseTo(50941.959671655284, 4);
   expect(origin.y).toBeCloseTo(2157.6833612265705, 4);
   expect(Math.atan2(xAxis.y, xAxis.x)).toBeCloseTo(0.07599, 10);
+});
+
+describe("alignment placement evidence", () => {
+  function pier(before: string, after: string) {
+    const source = readIfcSource(LINEAR_PLACEMENT_IFC.replace(before, after), {
+      sourceId: "unresolved", label: "Unresolved", disciplines: ["structural"],
+    });
+    return source.products.find((product) => product.entity === "IfcColumn")!;
+  }
+
+  it.each([
+    ["#41=IFCAXIS2PLACEMENTLINEAR(#40,$,$)", "#41=IFCAXIS2PLACEMENTLINEAR(#40,#52,#52)"],
+    ["#41=IFCAXIS2PLACEMENTLINEAR(#40,$,$)", "#41=IFCAXIS2PLACEMENTLINEAR(#40)"],
+    ["IFCLENGTHMEASURE(50.)", "IFCLENGTHMEASURE(1.E307)"],
+    ["IFCLENGTHMEASURE(50.)", "IFCPARAMETERVALUE(50.)"],
+    ["2.,-1.,0.,#36", "2.,1.E307,0.,#36"],
+    ["IFCCOMPOSITECURVE((#25)", "IFCCOMPOSITECURVE((#999,#25)"],
+    ["IFCGRADIENTCURVE((#35)", "IFCGRADIENTCURVE((#999)"],
+    [".F.,#26,$", ".F.,#999,$"],
+    [".F.,#26,$", ".F.,#36,$"],
+    ["#30,#31", "#30,#999"],
+    ["#22,IFCLENGTHMEASURE(0.),IFCLENGTHMEASURE(100.),#24", "#22,IFCLENGTHMEASURE(0.),$, #24"],
+    ["IFCLENGTHMEASURE(100.),#24", "IFCLENGTHMEASURE(100.),#999"],
+    ["IFCLENGTHMEASURE(100.),#24", "IFCLENGTHMEASURE(0.),#24"],
+    ["#8,#41,$", "#8,#999,$"],
+    ["#6=IFCCARTESIANPOINT((0.,0.,0.))", "#6=IFCCARTESIANPOINT((1.E307,0.,0.))"],
+    ["#8,#41,$", "#999,#41,$"],
+    ["#8,#41,$", "#42,#41,$"],
+    ["IFCLENGTHMEASURE(50.)", "$"],
+    ["2.,-1.,0.,#36", "2.,-1.,0.,#999"],
+    ["#42=IFCLINEARPLACEMENT(#8,#41,$);", "#42=IFCLOCALPLACEMENT(#43,#4);\n#43=IFCLINEARPLACEMENT(#8,#999,$);"],
+  ])("does not substitute a parent frame for %s changed to %s", (before, after) => {
+    const column = pier(before, after);
+    expect(column.placement).toBeNull();
+    expect(column.geometry.bounds).toBeNull();
+    expect(column.geometry.extrusions).toEqual([]);
+    expect(column.geometry.unread).toMatch(/placement/i);
+  });
+
+  it("keeps a valid local placement under a resolved linear placement", () => {
+    const direct = pier("#8,#41,$", "#8,#41,$");
+    const child = pier("#42=IFCLINEARPLACEMENT(#8,#41,$);", "#42=IFCLOCALPLACEMENT(#43,#4);\n#43=IFCLINEARPLACEMENT(#8,#41,$);");
+    expect(child.placement?.origin).toEqual(direct.placement?.origin);
+    expect(child.geometry.unread).toBeNull();
+    expect(child.geometry.extrusions).toHaveLength(1);
+  });
+
+  it("uses a measured Cartesian alternative, never a dangling Cartesian reference", () => {
+    expect(pier("#8,#41,$", "#8,#999,#4").placement?.origin).toEqual({ x: 0, y: 0, z: 0 });
+    expect(pier("#8,#41,$", "#8,#41,#999").placement?.origin.x).toBeCloseTo(50_050, -1);
+  });
 });

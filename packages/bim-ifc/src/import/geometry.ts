@@ -3,7 +3,7 @@ import type { ReadEntity, StepFile, StepToken } from "../read";
 import { notchedPrismFromFaces, type NotchedPrismFace } from "./notched-prism";
 import { cappedPrism, clipTopCut, withTopCut } from "./top-cuts";
 import { readFacetedBrep, readPolygonalFaceSet, readShellBasedSurfaceModel, readTriangulatedFaceSet } from "./mesh-geometry";
-import { resolveAxis2PlacementLinear, resolveLinearPlacement, type AlignmentCurveCache } from "./alignment-reader";
+import { resolveAxis2PlacementLinear, type AlignmentCurveCache } from "./alignment-reader";
 import { readDirectrixSweptAreaSolid, readSectionedSolidHorizontal } from "./sectioned-solid-reader";
 import { add, apply, compose, IDENTITY, mul, rotate, type Frame } from "./frame";
 
@@ -129,7 +129,7 @@ interface DiskTrim {
 
 /** Reads entity graph geometry in file units times `scale` (mm per file unit). */
 export class GeometryReader {
-  private readonly placements = new Map<number, Frame>();
+  private readonly placements = new Map<number, Frame | null>();
   private readonly measuredPlacements = new Map<number, boolean>();
   readonly curveCache: AlignmentCurveCache = new Map();
 
@@ -186,16 +186,35 @@ export class GeometryReader {
     return { o, x, y: cross(z, x), z };
   }
 
-  /** An object placement in the file's world frame (`IfcLocalPlacement` and IFC 4.3 `IfcLinearPlacement`). */
+  /** Spatial levels may lack a placement. A product must distinguish that default from a resolved frame. */
   placement(t: StepToken | undefined): Frame {
+    return this.resolvedPlacement(t) ?? IDENTITY;
+  }
+
+  /** Resolve the entire chain once. A failed relative placement must never inherit its parent's coordinates. */
+  resolvedPlacement(t: StepToken | undefined, depth = 0): Frame | null {
     const e = this.entity(t);
-    if (!e || (e.type !== "IFCLOCALPLACEMENT" && e.type !== "IFCLINEARPLACEMENT")) return IDENTITY;
+    if (!e || (e.type !== "IFCLOCALPLACEMENT" && e.type !== "IFCLINEARPLACEMENT")) return null;
     const memo = this.placements.get(e.id);
-    if (memo) return memo;
-    const world =
-      e.type === "IFCLINEARPLACEMENT"
-        ? resolveLinearPlacement(this.file, e, this.scale, this.curveCache, (p) => this.placement(p), (a) => this.axis2(a))
-        : compose(this.entity(e.args[0]) ? this.placement(e.args[0]) : IDENTITY, this.axis2(e.args[1]));
+    if (memo !== undefined) return memo;
+    if (depth >= 64) return null;
+    this.placements.set(e.id, null); // A cycle cannot supply a world frame.
+    const parent = e.args[0]?.kind === "null" ? IDENTITY : this.resolvedPlacement(e.args[0], depth + 1);
+    if (!parent) return null;
+    const relative = this.entity(e.args[1]);
+    let frame: Frame | null = null;
+    if (e.type === "IFCLOCALPLACEMENT") {
+      const dimensions = relative?.type === "IFCAXIS2PLACEMENT2D" ? 2 : 3;
+      if (this.readsAxisPlacement(e.args[1], dimensions)) frame = this.axis2(e.args[1]);
+    } else if (this.readsAxisPlacement(e.args[2], 3)) {
+      // An exact Cartesian frame can accompany a sampled alignment.
+      frame = this.axis2(e.args[2]);
+    } else if (relative) {
+      frame = resolveAxis2PlacementLinear(this.file, relative, this.scale, this.curveCache);
+    }
+    if (!frame) return null;
+    const world = compose(parent, frame);
+    if (![world.o, world.x, world.y, world.z].every(v => Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z))) return null;
     this.placements.set(e.id, world);
     return world;
   }

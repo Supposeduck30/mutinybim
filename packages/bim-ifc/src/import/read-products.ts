@@ -1039,7 +1039,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     if (!port || !id) return [];
     // Only a local placement says where a port is: with none, or on a grid or an alignment, it has no position here.
     const placed = geo.entity(port.args[5]);
-    const frame = placed?.type === "IFCLOCALPLACEMENT" ? world(port.args[5]) : null;
+    const frame = placed?.type === "IFCLOCALPLACEMENT" && geo.resolvedPlacement(port.args[5]) ? world(port.args[5]) : null;
     // Its placement's own z axis is the way it faces and its own x axis runs along its width, read only where the file writes them out.
     const own = frame ? geo.entity(placed?.args[1]) : null;
     const stated = (i: number): boolean => own?.type === "IFCAXIS2PLACEMENT3D" && geo.entity(own.args[i])?.type === "IFCDIRECTION";
@@ -1119,6 +1119,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       }
       continue;
     }
+    const unresolved = placed && !geo.resolvedPlacement(placementRef);
     const frame = world(placementRef);
     // A wall, column, slab or ceiling drawn as a brep that is a straight upright prism reads as that prism (a wall's, thin slots and all; hollow tubes/walls stay linked as "an outline with holes"); a beam, as a prism along its length.
     const column = entity === "IfcColumn" || entity === "IfcColumnStandardCase" || general.includes("IfcColumn");
@@ -1132,9 +1133,10 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       footprints: entity === "IfcSpace",
       topCuts: entity === "IfcWall" || entity === "IfcWallStandardCase" || general.includes("IfcWall"),
     };
-    const shape = geo.readShape(e.args[6], frame, readOpts);
+    const shape = geo.readShape(unresolved ? undefined : e.args[6], frame, readOpts);
+    if (unresolved) shape.unread = "unresolved object placement or parent frame";
     let semanticAlignment: ImportProduct["alignment"];
-    if (e.type === "IFCALIGNMENT") {
+    if (!unresolved && e.type === "IFCALIGNMENT") {
       alignmentNests ??= buildAlignmentNestsIndex(file);
       alignmentAngleToRad ??= projectUnit("PLANEANGLEUNIT") ?? 1;
       alignmentCurveCache ??= new Map();
@@ -1145,7 +1147,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
         shape.unread = null;
       }
     }
-    if (shape.extrusions.length === 0 && shape.sweptDisks.length === 0 && shape.meshes.length === 0 && shape.points.length === 0 && type) {
+    if (!unresolved && shape.extrusions.length === 0 && shape.sweptDisks.length === 0 && shape.meshes.length === 0 && shape.points.length === 0 && type) {
       // No shape of its own: its type's representation maps, placed at the product.
       const maps = refs(type.args[6]);
       // A broken auxiliary reference is not part of the type's Body. Keep
@@ -1156,8 +1158,6 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       }
       for (const m of maps) geo.readTypeMap(file.entities.get(m), frame, shape, readOpts);
     }
-    const local = !placed || placement?.type === "IFCLOCALPLACEMENT";
-    if (!local) shape.unread ??= "placed on a grid or alignment";
     const hasShape = shape.extrusions.length > 0 || shape.sweptDisks.length > 0 || shape.meshes.length > 0 || shape.points.length > 0 || semanticAlignment !== undefined;
     // A roof with no shape of its own is made of its parts (its slabs), and a stair of its flights and landings: the rule reads them.
     const made = !hasShape && (e.type === "IFCROOF" || (e.type === "IFCSTAIR" && stairsOfFlights.has(e.id))) ? madeParts.get(e.id) : undefined;
@@ -1289,7 +1289,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
         unread: shape.unread ?? (shape.topCut ? TOP_CUTS : shape.holed ? OUTLINE_WITH_HOLES : null),
       },
       ...(semanticAlignment ? { alignment: semanticAlignment } : {}),
-      placement: local || placement?.type === "IFCLINEARPLACEMENT" ? { origin: frame.o, xAxis: frame.x, zAxis: frame.z, bounds: boundsIn(frame, shape.points, shape.sweptDisks, shape.meshes) } : null,
+      placement: !unresolved ? { origin: frame.o, xAxis: frame.x, zAxis: frame.z, bounds: boundsIn(frame, shape.points, shape.sweptDisks, shape.meshes) } : null,
       ...(lineFace ? { lineFace } : {}),
       ...(entity === "IfcColumn" && typeof topStorey === "string" && topStorey ? { topStoreyId: topStorey } : {}),
       ...(statedClassId ? { statedClassId } : {}),

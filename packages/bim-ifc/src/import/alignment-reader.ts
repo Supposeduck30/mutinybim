@@ -91,38 +91,53 @@ function isLengthMeasure(t: StepToken | undefined): boolean {
   return u === "IFCLENGTHMEASURE" || u === "IFCNONNEGATIVELENGTHMEASURE" || u === "IFCPOSITIVELENGTHMEASURE";
 }
 
-function readPoint(file: StepFile, t: StepToken | undefined, scale: number): ImportPoint | null {
-  const e = refEnt(file, t);
-  if (!e || e.type !== "IFCCARTESIANPOINT") return null;
-  const c = e.args[0];
-  if (c?.kind !== "list") return null;
-  return {
-    x: (numVal(c.items[0]) ?? 0) * scale,
-    y: (numVal(c.items[1]) ?? 0) * scale,
-    z: (numVal(c.items[2]) ?? 0) * scale,
-  };
+const finitePoint = (p: ImportPoint) => Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z);
+
+function coordinates(t: StepToken | undefined, scale: number, dimensions?: number): ImportPoint | null {
+  if (t?.kind !== "list" || (dimensions && t.items.length !== dimensions) || (t.items.length !== 2 && t.items.length !== 3)) return null;
+  const [x, y, z = 0] = t.items.map(numVal);
+  if (x == null || y == null || z === null) return null;
+  const point = { x: x * scale, y: y * scale, z: z * scale };
+  return finitePoint(point) ? point : null;
 }
 
-function readDir(file: StepFile, t: StepToken | undefined, fallback: ImportPoint): ImportPoint {
+function readPoint(file: StepFile, t: StepToken | undefined, scale: number, dimensions?: number): ImportPoint | null {
   const e = refEnt(file, t);
-  if (!e || e.type !== "IFCDIRECTION") return fallback;
-  const c = e.args[0];
-  if (c?.kind !== "list") return fallback;
-  return norm3({ x: numVal(c.items[0]) ?? 0, y: numVal(c.items[1]) ?? 0, z: numVal(c.items[2]) ?? 0 }, fallback);
+  return e?.type === "IFCCARTESIANPOINT" ? coordinates(e.args[0], scale, dimensions) : null;
 }
 
-function readAxis2Local(file: StepFile, t: StepToken | undefined, scale: number): Frame {
+/** Defaults apply only to omitted directions, never to a broken reference or a zero vector. */
+function readDir(file: StepFile, t: StepToken | undefined, fallback: ImportPoint, dimensions: number): ImportPoint | null {
+  if (t?.kind === "null") return fallback;
   const e = refEnt(file, t);
-  if (!e) return IDENTITY;
-  const o = readPoint(file, e.args[0], scale) ?? { x: 0, y: 0, z: 0 };
-  if (e.type === "IFCAXIS2PLACEMENT2D") {
-    const x = readDir(file, e.args[1], { x: 1, y: 0, z: 0 });
-    return { o, x, y: { x: -x.y, y: x.x, z: 0 }, z: { x: 0, y: 0, z: 1 } };
-  }
-  const z = readDir(file, e.args[1], { x: 0, y: 0, z: 1 });
-  const ref = readDir(file, e.args[2], Math.abs(z.x) > 0.9 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 });
-  const x = norm3(add3(ref, mul3(z, -dot3(ref, z))), { x: 1, y: 0, z: 0 });
+  if (e?.type !== "IFCDIRECTION") return null;
+  const v = coordinates(e.args[0], 1, dimensions);
+  if (!v) return null;
+  const length = Math.hypot(v.x, v.y, v.z);
+  return length > 0 && Number.isFinite(length) ? { x: v.x / length, y: v.y / length, z: v.z / length } : null;
+}
+
+function axes(file: StepFile, e: ReadEntity, o: ImportPoint): Frame | null {
+  if (e.args.length !== 3) return null;
+  const z = readDir(file, e.args[1], { x: 0, y: 0, z: 1 }, 3);
+  if (!z) return null;
+  const ref = readDir(file, e.args[2], Math.abs(z.x) > 0.9 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 }, 3);
+  if (!ref || Math.abs(dot3(ref, z)) > 1 - 1e-12) return null;
+  const x = norm3(add3(ref, mul3(z, -dot3(ref, z))));
   return { o, x, y: cross3(z, x), z };
+}
+
+function readAxis2Local(file: StepFile, t: StepToken | undefined, scale: number): Frame | null {
+  const e = refEnt(file, t);
+  if (!e) return null;
+  const planar = e.type === "IFCAXIS2PLACEMENT2D";
+  const o = readPoint(file, e.args[0], scale, planar ? 2 : 3);
+  if (!o) return null;
+  if (planar) {
+    const x = readDir(file, e.args[1], { x: 1, y: 0, z: 0 }, 2);
+    return x ? { o, x, y: { x: -x.y, y: x.x, z: 0 }, z: { x: 0, y: 0, z: 1 } } : null;
+  }
+  return e.type === "IFCAXIS2PLACEMENT3D" ? axes(file, e, o) : null;
 }
 
 function evalPoly1d(coeffs: readonly number[], u: number): number {
@@ -156,12 +171,14 @@ function sampleCurveSegment(
   parentFrame: Frame,
   spans?: Map<ImportPoint, CurvedSpan>,
 ): ImportPoint[] {
-  const segFrame = compose(parentFrame, readAxis2Local(file, seg.args[1], scale));
-  const rawStart = numVal(seg.args[2]) ?? 0;
-  const rawLen = numVal(seg.args[3]) ?? 0;
+  const local = readAxis2Local(file, seg.args[1], scale);
+  const rawStart = numVal(seg.args[2]);
+  const rawLen = numVal(seg.args[3]);
+  if (!local || rawStart === null || rawLen === null || !Number.isFinite(rawStart * scale) || !Number.isFinite(rawLen * scale)) return [];
+  const segFrame = compose(parentFrame, local);
   const lenIsLen = isLengthMeasure(seg.args[3]);
   const parent = refEnt(file, seg.args[4]);
-  if (!parent) return [segFrame.o];
+  if (!parent) return [];
 
   const absLen = Math.abs(rawLen * scale);
   if (absLen < 1e-6) return [segFrame.o];
@@ -169,7 +186,8 @@ function sampleCurveSegment(
   switch (parent.type) {
     case "IFCLINE": {
       const vec = refEnt(file, parent.args[1]);
-      const mag = vec ? (numVal(vec.args[1]) ?? 1) : 1;
+      const mag = vec?.type === "IFCVECTOR" ? numVal(vec.args[1]) : null;
+      if (mag === null || !(mag > 0 && Number.isFinite(mag))) return [];
       const sLen = lenIsLen ? rawLen * scale : rawLen * mag * scale;
       // In IFC 4.3, IfcCurveSegment.Placement already sits at SegmentStart with +X along the segment tangent.
       return [segFrame.o, apply(segFrame, { x: sLen, y: 0, z: 0 })];
@@ -181,7 +199,7 @@ function sampleCurveSegment(
       // to signed endpoint curvatures and reuse the kernel's arc-length math.
       const circle = parent.type === "IFCCIRCLE";
       const size = (numVal(parent.args[1]) ?? 0) * scale;
-      if ((circle ? size : Math.abs(size)) < 1e-6) return [segFrame.o];
+      if (!Number.isFinite(size) || (circle ? size : Math.abs(size)) < 1e-6) return [];
       const signedLength = rawLen * (circle && !lenIsLen ? size : scale);
       const lengthMm = Math.abs(signedLength);
       const sign = Math.sign(signedLength);
@@ -230,17 +248,14 @@ function sampleCurveSegment(
       return pts;
     }
 
-    default: {
-      // Other spirals (IfcCosineSpiral, IfcSineSpiral, IfcThirdOrderPolynomialSpiral, etc.):
-      // linear chord along segment frame of length `rawLen * scale` as safe geometric fallback.
-      const lenMm = rawLen * scale;
-      return [segFrame.o, apply(segFrame, { x: lenMm, y: 0, z: 0 })];
-    }
+    default:
+      // An unsupported spiral is not a straight line of the same length.
+      return [];
   }
 }
 
 function buildEvaluatedCurveFromPoints(points: readonly ImportPoint[], spans?: ReadonlyMap<ImportPoint, CurvedSpan>): EvaluatedCurve | null {
-  if (points.length === 0) return null;
+  if (points.length === 0 || !points.every(finitePoint)) return null;
   if (points.length === 1) {
     return {
       totalLengthMm: 0,
@@ -340,6 +355,8 @@ export function getEvaluatedCurve(
     return null;
   }
 
+  // Guard cycles and memoize failures. Skipping any segment shifts every station after it.
+  cache.set(curveToken.id, null);
   let result: EvaluatedCurve | null = null;
   switch (ent.type) {
     case "IFCCOMPOSITECURVE": {
@@ -348,16 +365,19 @@ export function getEvaluatedCurve(
       const spans = new Map<ImportPoint, CurvedSpan>();
       for (const sRef of segRefs) {
         const seg = refEnt(file, sRef);
-        if (!seg) continue;
+        if (!seg) return null;
         if (seg.type === "IFCCURVESEGMENT") {
-          pts.push(...sampleCurveSegment(file, seg, scale, IDENTITY, spans));
+          const samples = sampleCurveSegment(file, seg, scale, IDENTITY, spans);
+          if (!samples.length) return null;
+          pts.push(...samples);
         } else if (seg.type === "IFCCOMPOSITECURVESEGMENT") {
           const inner = getEvaluatedCurve(file, seg.args[2], scale, cache, depth + 1);
-          if (inner) for (const sample of inner.samples) {
+          if (!inner) return null;
+          for (const sample of inner.samples) {
             pts.push(sample.p);
             if (sample.incoming) spans.set(sample.p, sample.incoming);
           }
-        }
+        } else return null;
       }
       result = buildEvaluatedCurveFromPoints(pts, spans);
       break;
@@ -371,17 +391,15 @@ export function getEvaluatedCurve(
       const vPts: ImportPoint[] = [];
       for (const sRef of segRefs) {
         const seg = refEnt(file, sRef);
-        if (seg?.type === "IFCCURVESEGMENT") {
-          vPts.push(...sampleCurveSegment(file, seg, scale, IDENTITY));
-        }
+        if (seg?.type !== "IFCCURVESEGMENT") return null;
+        const samples = sampleCurveSegment(file, seg, scale, IDENTITY);
+        if (!samples.length) return null;
+        vPts.push(...samples);
       }
-      if (!base) {
-        result = buildEvaluatedCurveFromPoints(vPts);
-        break;
-      }
+      // A vertical profile in station/elevation space is never an XY alignment.
+      if (!base || vPts.length < 2 || !vPts.every(finitePoint)) return null;
       // Build vertical elevation lookup z(s) from vPts where x = distanceAlongBase, y = elevation.
       const evalZ = (distMm: number): number => {
-        if (vPts.length === 0) return 0;
         if (distMm <= vPts[0]!.x) return vPts[0]!.y;
         for (let i = 1; i < vPts.length; i++) {
           const a = vPts[i - 1]!;
@@ -430,7 +448,8 @@ export function getEvaluatedCurve(
       const pts: ImportPoint[] = [];
       for (const pRef of pRefs) {
         const p = readPoint(file, pRef, scale);
-        if (p) pts.push(p);
+        if (!p) return null;
+        pts.push(p);
       }
       result = buildEvaluatedCurveFromPoints(pts);
       break;
@@ -441,12 +460,9 @@ export function getEvaluatedCurve(
       const coords = ptList?.args[0]?.kind === "list" ? ptList.args[0].items : [];
       const pts: ImportPoint[] = [];
       for (const c of coords) {
-        if (c.kind !== "list") continue;
-        pts.push({
-          x: (numVal(c.items[0]) ?? 0) * scale,
-          y: (numVal(c.items[1]) ?? 0) * scale,
-          z: (numVal(c.items[2]) ?? 0) * scale,
-        });
+        const p = coordinates(c, scale);
+        if (!p) return null;
+        pts.push(p);
       }
       result = buildEvaluatedCurveFromPoints(pts);
       break;
@@ -456,6 +472,7 @@ export function getEvaluatedCurve(
       result = null;
   }
 
+  if (result && (!(result.totalLengthMm > 0) || !Number.isFinite(result.totalLengthMm))) return null;
   cache.set(curveToken.id, result);
   return result;
 }
@@ -472,13 +489,18 @@ export function resolveAxis2PlacementLinear(
 ): Frame | null {
   if (entity.type !== "IFCAXIS2PLACEMENTLINEAR") return null;
   const loc = refEnt(file, entity.args[0]);
-  if (!loc || loc.type !== "IFCPOINTBYDISTANCEEXPRESSION") return null;
+  if (!loc || loc.type !== "IFCPOINTBYDISTANCEEXPRESSION" || loc.args.length !== 5) return null;
 
-  const distMm = (numVal(loc.args[0]) ?? 0) * scale;
+  // A parameter on an arbitrary curve is not a length, and a missing station is not station zero.
+  const distance = numVal(loc.args[0]);
+  if (!isLengthMeasure(loc.args[0]) || distance === null || !Number.isFinite(distance)) return null;
+  if (loc.args.slice(1, 4).some(t => t.kind !== "null" && !Number.isFinite(numVal(t)))) return null;
+  const distMm = distance * scale;
   const offLat = (numVal(loc.args[1]) ?? 0) * scale;
   const offVert = (numVal(loc.args[2]) ?? 0) * scale;
   const offLong = (numVal(loc.args[3]) ?? 0) * scale;
 
+  if (![distMm, offLat, offVert, offLong].every(Number.isFinite)) return null;
   const curve = getEvaluatedCurve(file, loc.args[4], scale, cache);
   if (!curve) return null;
 
@@ -490,43 +512,10 @@ export function resolveAxis2PlacementLinear(
 
   const origin = add3(p, add3(mul3(xCurve, offLong), add3(mul3(yCurve, offLat), mul3(zCurve, offVert))));
 
-  // Optional local Axis (Z) and RefDirection (X) overrides expressed in the curve frame.
-  const hasAxis = entity.args[1] && entity.args[1].kind !== "null";
-  const hasRef = entity.args[2] && entity.args[2].kind !== "null";
-  if (!hasAxis && !hasRef) {
-    return { o: origin, x: xCurve, y: yCurve, z: zCurve };
-  }
-
-  const curveFrame: Frame = { o: { x: 0, y: 0, z: 0 }, x: xCurve, y: yCurve, z: zCurve };
-  const localZ = hasAxis ? readDir(file, entity.args[1], { x: 0, y: 0, z: 1 }) : { x: 0, y: 0, z: 1 };
-  const localRef = hasRef ? readDir(file, entity.args[2], { x: 1, y: 0, z: 0 }) : { x: 1, y: 0, z: 0 };
-  const worldZ = norm3(rotate(curveFrame, localZ), zCurve);
-  const worldRef = rotate(curveFrame, localRef);
-  const worldX = norm3(add3(worldRef, mul3(worldZ, -dot3(worldRef, worldZ))), xCurve);
-  const worldY = norm3(cross3(worldZ, worldX), yCurve);
-  return { o: origin, x: worldX, y: worldY, z: worldZ };
-}
-
-/**
- * Resolves `IfcLinearPlacement(PlacementRelTo, RelativePlacement, CartesianPosition)`
- * into a world 3D `Frame`. Prefers explicit `CartesianPosition` when present, else
- * evaluates `RelativePlacement` (`IfcAxis2PlacementLinear`) along the alignment curve.
- */
-export function resolveLinearPlacement(
-  file: StepFile,
-  entity: ReadEntity,
-  scale: number,
-  cache: AlignmentCurveCache,
-  resolveParent: (t: StepToken | undefined) => Frame,
-  axis2: (t: StepToken | undefined) => Frame,
-): Frame {
-  const rel = entity.args[0] && entity.args[0].kind !== "null" ? resolveParent(entity.args[0]) : IDENTITY;
-  // The writer can supply the exact Cartesian frame alongside a sampled curve.
-  if (entity.args[2]?.kind === "ref") return compose(rel, axis2(entity.args[2]));
-  const relEnt = refEnt(file, entity.args[1]);
-  const linearFrame = relEnt ? resolveAxis2PlacementLinear(file, relEnt, scale, cache) : null;
-  if (linearFrame) return compose(rel, linearFrame);
-  return rel;
+  if (!finitePoint(origin) || dot3(yCurve, yCurve) < 1e-12) return null;
+  // Axis and RefDirection describe a local basis in the curve frame.
+  const local = axes(file, entity, IDENTITY.o);
+  return local ? compose({ o: origin, x: xCurve, y: yCurve, z: zCurve }, local) : null;
 }
 
 function enumVal(t: StepToken | undefined): string | null {
