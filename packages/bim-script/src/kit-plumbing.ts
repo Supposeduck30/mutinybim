@@ -45,7 +45,8 @@ import { ScriptRunError, type ScriptContext } from "./context";
 import type { PlacedPart, PlanPoint } from "./kit-building";
 import { routes, type RouteHandle, type RoutePoint } from "./kit-routes";
 import { levelOf } from "./levels";
-import { onWorking } from "./working";
+import { ScriptReadError, sliceHoldsAll } from "./slice";
+import { onWorking, sliceOf } from "./working";
 
 /**
  * `plumbing`: commercial & residential plumbing and fuel-gas scripting helpers.
@@ -868,6 +869,15 @@ function readProjectPlumbingSettingsEntry(m: ModelState): Record<string, unknown
     return entry.type === "plumbing_settings" && entry.name === "Project";
   });
   return cat ? (cat.entry as Record<string, unknown>) : null;
+}
+
+function projectCodeSettings(ctx: ScriptContext, helper: string): Record<string, unknown> | null {
+  const entry = onWorking(ctx, helper, readProjectPlumbingSettingsEntry);
+  const slice = sliceOf(ctx);
+  if (!entry && slice && !sliceHoldsAll(slice, "service_catalog")) {
+    throw new ScriptReadError(`${helper} needs the project's plumbing settings. Include "service_catalog" in reads.kinds and run the script again.`);
+  }
+  return entry;
 }
 
 function resolveCodeRulesFromSettings(entry: Record<string, unknown> | null): PlumbingCodeRulesResolved {
@@ -2218,7 +2228,7 @@ export const plumbing = {
    * valve limits, water velocity & PRV caps, and minimum drain slopes).
    */
   getCodeRules(ctx: ScriptContext): PlumbingCodeRulesResolved {
-    const existing = onWorking(ctx, "plumbing.getCodeRules", (m) => readProjectPlumbingSettingsEntry(m));
+    const existing = projectCodeSettings(ctx, "plumbing.getCodeRules");
     return resolveCodeRulesFromSettings(existing);
   },
 
@@ -2233,7 +2243,7 @@ export const plumbing = {
     if (!spec || typeof spec !== "object") {
       throw new ScriptRunError("plumbing.configureCodeRules requires a configuration object (e.g. { codeBasis: 'UPC 2021', cleanouts: { maxDirectionChangeDeg: 135 } }).");
     }
-    const existing = onWorking(ctx, "plumbing.configureCodeRules", (m) => readProjectPlumbingSettingsEntry(m));
+    const existing = projectCodeSettings(ctx, "plumbing.configureCodeRules");
     const prevRules = spec.reset === true ? {} : (asRecord(existing?.codeRules) ?? {});
     const prevCo = asRecord(prevRules.cleanouts) ?? {};
     const prevVe = asRecord(prevRules.venting) ?? {};
