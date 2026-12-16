@@ -26,6 +26,12 @@ describe("reference-finds-options", () => {
     expect(summaryOf(read)).toContain('occupancy: "hospital"');
   });
 
+  it.each(["manufacturer ratings", "design comparison", "catalog evidence", "sample pressure"])(
+    "finds the component comparison by %s",
+    (query) => {
+      expect(names(searchReference(query, 3))).toContain("documents.reviewComponentRatings");
+    },
+  );
   it.each([
     ["edit feeder type", "feeder-schedule"],
     ["feet and inches", "units.parse"],
