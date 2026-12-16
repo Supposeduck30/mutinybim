@@ -205,15 +205,18 @@ export function electricalDisplayReport(model: Model, nodeId: string, id?: strin
 export function electricalNodeDisplayReport(model: Model, nodeId: string, id?: string | ElectricalLoadEngine | null, followNodes = true) {
   const base = typeof id === "object" && id ? id : electricalEngineFor(id, model);
   const { engine, override } = followNodes ? electricalEngineForNode(base, model, nodeId) : { engine: base, override: null };
+  // Area belongs to the requested node alone. A board with no profile of its
+  // own keeps the edition's standard rules, never the dwelling's floor area.
+  const supply = base.rules.areaUpstreamRulesId ? electricalEngineFor(base.rules.areaUpstreamRulesId, model) : base;
   const upstream = (source: string) => {
-    const chosen = electricalEngineForNode(base, model, source);
+    const chosen = electricalEngineForNode(supply, model, source);
     const reason = chosen.engine.rules.unavailableReason;
     if (reason !== undefined) throw new DemandProfileError(`Upstream ${chosen.override?.node ?? source}: ${reason}`);
     return chosen.engine;
   };
   let report: ElectricalNodeReport | null;
   try {
-    report = engine.report(model, nodeId, followNodes ? upstream : undefined);
+    report = engine.report(model, nodeId, followNodes || base.rules.areaUpstreamRulesId ? upstream : undefined);
   } catch (error) {
     if (!(error instanceof DemandProfileError)) throw error;
     report = new ElectricalLoadEngine(unavailableProfile(engine.rules, error)).report(model, nodeId);

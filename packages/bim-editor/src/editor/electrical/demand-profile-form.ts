@@ -37,6 +37,13 @@ export interface ProfileDraft {
   /** Who decided, printed with each changed line. */
   readonly by: string
   readonly lines: readonly LineDraft[]
+  /** Keep the original decisions separate from their rounded display values. */
+  readonly saved?: {
+    readonly entry: DemandProfileEntry
+    readonly overrides: readonly DemandProfileOverride[]
+    readonly by: string
+    readonly lines: ReadonlyMap<string, LineDraft>
+  }
 }
 
 const projectProfiles = (model: Model, except?: string) =>
@@ -96,15 +103,33 @@ export function rebase(model: Model, draft: ProfileDraft, patch: { edition?: Nec
   const wanted = patch.base ?? draft.base
   const base = choices.some((c) => c.value === wanted) ? wanted : `nec-${edition}`
   const fresh = lineDrafts(model, edition, base, [], except)
-  return { ...draft, edition, base, lines: fresh.map((line) => draft.lines.find((l) => l.key === line.key && l.kind === line.kind) ?? line) }
+  const current = new Map(draft.lines.map((line) => [line.key, line]))
+  return {
+    ...draft, edition, base,
+    lines: fresh.map((line) => {
+      const prior = current.get(line.key) ?? draft.saved?.lines.get(line.key)
+      return prior?.kind === line.kind ? { ...prior, label: line.label } : line
+    }),
+  }
 }
 
-/** The form for a saved record, or null when the record is a whole profile (a script wrote it; the form can't show it). */
-export function draftOf(model: Model, entry: DemandProfileEntry): ProfileDraft | null {
+/** The form for a saved record, or null for whole profiles and invalid imported changes. */
+export function draftOf(model: Model, entry: DemandProfileEntry, onInvalid?: (message: string) => void): ProfileDraft | null {
   if (!isDerivedDemandProfile(entry.profile)) return null
   const p = entry.profile
-  const by = p.overrides.find((o) => o.by)?.by ?? ''
-  return { id: p.id, label: p.label, version: p.version, description: entry.description, edition: entry.edition, base: p.base, by, lines: lineDrafts(model, entry.edition, p.base, p.overrides, entry.name) }
+  // Imported catalogue records can contain unresolved or malformed overrides.
+  // Ask the same resolver used for calculation before reading any author or line.
+  try {
+    electricalRulesForProfile(entry.edition, p, { project: projectProfiles(model, entry.name).map((e) => e.profile) })
+  } catch (error) {
+    if (!(error instanceof DemandProfileError)) throw error
+    onInvalid?.(error.message)
+    return null
+  }
+  const first = p.overrides[0]?.by ?? ''
+  const by = p.overrides.every((o) => (o.by ?? '') === first) ? first : ''
+  const lines = lineDrafts(model, entry.edition, p.base, p.overrides, entry.name)
+  return { id: p.id, label: p.label, version: p.version, description: entry.description, edition: entry.edition, base: p.base, by, lines, saved: { entry, overrides: p.overrides, by, lines: new Map(lines.map((line) => [line.key, line])) } }
 }
 
 function overrideOf(line: LineDraft, by: string): DemandProfileOverride | string | null {
@@ -131,8 +156,32 @@ export function entryOfDraft(model: Model, draft: ProfileDraft, replaces: string
   if (hasRegisteredElectricalRules(id)) return `${id} is the name of a code method. Pick another name.`
   if (!draft.label.trim()) return 'Give the profile a label. It prints under every schedule that uses it.'
   if (!NEC_EDITIONS.includes(draft.edition)) return 'Pick the code edition.'
+  const saved = draft.saved
+  const source = saved?.entry
+  if (source?.facts && isDerivedDemandProfile(source.profile) && (draft.base !== source.profile.base || draft.edition !== source.edition)) {
+    return 'This profile has saved facts. Change its base and facts together with a script.'
+  }
+  // Retain the original order, authors and unrounded factors. A new base may
+  // have different lines, so refuse a change that would silently lose one.
+  const lines = new Map(draft.lines.map((line) => [line.key, line]))
   const overrides: DemandProfileOverride[] = []
-  for (const line of draft.lines) {
+  for (const original of saved?.overrides ?? []) {
+    const line = lines.get(original.line)
+    const prior = saved?.lines.get(original.line)
+    if (!line || !prior || line.kind !== prior.kind || line.kind === 'fixed') return `The new base cannot keep the override of ${original.line}. Change it with a script.`
+    lines.delete(original.line)
+    const by = draft.by === saved?.by ? original.by ?? '' : draft.by
+    if (line.change === prior.change && line.percent === prior.percent) {
+      if (!line.reason.trim()) return `${line.label}: give the reason for the change.`
+      if (line.reason === prior.reason && draft.by === saved?.by) overrides.push(original)
+      else overrides.push({ ...original, reason: line.reason.trim(), by: by.trim() || undefined })
+      continue
+    }
+    const updated = overrideOf(line, by)
+    if (typeof updated === 'string') return updated
+    if (updated) overrides.push(updated)
+  }
+  for (const line of lines.values()) {
     const o = overrideOf(line, draft.by)
     if (typeof o === 'string') return o
     if (o) overrides.push(o)
@@ -145,5 +194,5 @@ export function entryOfDraft(model: Model, draft: ProfileDraft, replaces: string
     if (error instanceof DemandProfileError) return error.message
     throw error
   }
-  return { type: 'demand_profile', name: id, description: draft.description.trim(), edition: draft.edition, profile }
+  return { ...source, type: 'demand_profile', name: id, description: draft.description.trim(), edition: draft.edition, profile }
 }

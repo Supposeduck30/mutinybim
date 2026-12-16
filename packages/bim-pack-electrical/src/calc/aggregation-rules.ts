@@ -1,6 +1,6 @@
 import type { ConductorSet } from "@permitzip/bim-kernel";
 import { INVENTORY_LARGEST_COUNT } from "../connections/inventory";
-import { type AmpacityAnswer, type DemandInput, type DemandLine, type DemandResult, type ElectricalRules, type MinimumConductors, parseNodeDemandFacts } from "../connections/rules";
+import { type AmpacityAnswer, type DemandInput, type DemandAreaBasis, type DemandLine, type DemandResult, type ElectricalRules, type MinimumConductors, parseNodeDemandFacts } from "../connections/rules";
 import { NEC_EDITIONS, NEC_LIGHTING_OCCUPANCIES, DemandProfileError, ampsFromVa, assertDemandProfile, createDemandProfileRegistry, demandFormulaNeedsIndividualLoads, demandUnitOf, necDemandProfile, necDemandProfileId, continuousClassRule, evaluateDemandProfile, necDwellingOptionalProfile, necEdition, q, type DemandProfile, type DemandProfileRegistry, type DemandRule, type StoredDemandProfile, type NecEdition, type NecEditionYear, CONDUCTOR_SIZES, parseConductorSize, sizeLabel, type LightingOccupancy } from "@permitzip/bim-calc";
 import { demandLoad, type DemandInput as CalcDemandInput } from "./demand";
 import { motorFullLoad } from "./motor";
@@ -197,17 +197,38 @@ export function profileElectricalRules(edition: NecEdition | NecEditionYear, pro
   }
   const base = necElectricalRules(nec, options);
   const continuous = new Set(profile.continuous.classes);
+  const usesArea = profile.facts?.some((f) => f.name === "floor_area" && f.kind === "area" && f.unit === "m2");
   return {
     ...base,
+    ...(usesArea ? { areaUpstreamRulesId: base.id } : {}),
     id: profile.id,
     label: `${profile.label}${profile.verification.status === "unverified" ? " (UNVERIFIED)" : ""}`,
     placeholder: false,
-    demand: (input) => profileDemand(nec, profile, input, options),
+    demand: (input) => profileDemand(nec, profile, input, options, !!usesArea),
     continuousByDefault: (loadClass) => continuous.has(loadClass),
   };
 }
 
-function profileDemand(nec: NecEdition, profile: DemandProfile, input: DemandInput, options: Pick<ProfileRulesOptions, "facts" | "savedFacts">): DemandResult {
+/** A selected zone is authoritative over stored numbers. Broken links must
+ * remain visible even when an old manual area is still on the equipment. */
+function areaFor(input: DemandInput, read: number | undefined, panel: number | undefined, saved: number | undefined, problems: readonly string[]): DemandAreaBasis | undefined {
+  const link = input.linkedArea;
+  const source = read !== undefined ? "read" : link ? "zone" : input.manualAreaM2 !== undefined ? "manual" : panel !== undefined ? "panel" : "profile";
+  if (source === "zone" && (link?.reason || link?.areaM2 === undefined)) {
+    throw new DemandProfileError(`${input.node} needs a valid floor_area from selected spaces. ${link?.reason ?? "Check the linked zone."}`);
+  }
+  if (source === "profile" && problems.some((p) => p.includes("floor_area"))) throw new DemandProfileError(`Check floor_area on ${input.node} before calculating its demand.`);
+  const areaM2 = read ?? link?.areaM2 ?? input.manualAreaM2 ?? panel ?? saved;
+  if (areaM2 === undefined) return undefined;
+  if (!Number.isFinite(areaM2) || areaM2 <= 0) throw new DemandProfileError(`${input.node} needs a positive floor_area in m².`);
+  const zone = source === "zone" ? link : undefined;
+  const uncategorized = zone?.spaces.filter((s) => !s.category).length;
+  const origin = zone ? `selected spaces in ${zone.zoneId}` : { read: "this read (what-if only)", manual: "manual entry", panel: "panel facts", profile: "saved profile (default only, verify on this panel)", zone: "zone" }[source];
+  const review = `${areaM2} m² from ${origin}. ${uncategorized ? `${uncategorized} ${uncategorized === 1 ? "space lacks" : "spaces lack"} a use category. ` : ""}Verify gross vs net area and exclusions before issue.`;
+  return { areaM2, source, review, ...(zone ? { zoneId: zone.zoneId, spaces: zone.spaces } : {}) };
+}
+
+function profileDemand(nec: NecEdition, profile: DemandProfile, input: DemandInput, options: Pick<ProfileRulesOptions, "facts" | "savedFacts">, usesArea: boolean): DemandResult {
   // Nearest wins: what the caller gave, then what the node says about itself, then what was saved with the profile.
   const declared = new Set((profile.facts ?? []).map((f) => f.name));
   const own = input.nodeFacts ? parseNodeDemandFacts(input.nodeFacts) : null;
@@ -220,9 +241,17 @@ function profileDemand(nec: NecEdition, profile: DemandProfile, input: DemandInp
       else ownNotes.push(`${input.node} gives ${name}, which ${profile.label} doesn't read.`);
     }
   }
-  const merged = { ...options.savedFacts, ...ownFacts, ...options.facts };
+  const areaBasis = usesArea ? areaFor(input, options.facts?.floor_area, ownFacts.floor_area, options.savedFacts?.floor_area, own?.problems ?? []) : undefined;
+  if (areaBasis?.source === "profile" && profile.factLoads?.some((load) => load.fact === "floor_area" && load.requiredPositive)) {
+    throw new DemandProfileError(`${input.node} needs a positive floor_area for the space served. Set a panel area or link selected spaces. A saved profile default cannot establish that area.`);
+  }
+  const merged = { ...options.savedFacts, ...ownFacts, ...options.facts, ...(areaBasis ? { floor_area: areaBasis.areaM2 } : {}) };
   const facts = Object.keys(merged).length > 0 ? merged : undefined;
   const fromNode = new Set(Object.keys(ownFacts).filter((name) => !(options.facts && name in options.facts)));
+  if (areaBasis) {
+    if (areaBasis.source !== "panel") fromNode.delete("floor_area");
+    ownNotes.push(areaBasis.review);
+  }
   const loads = input.loads.map((l) => ({ class: l.loadClass, value: l.va, quantity: l.quantity, continuous: l.continuous, label: l.label.slice(0, 120) }));
   // A profile can supply fixed or fact-derived loads without any modelled devices.
   const out = evaluateDemandProfile(profile, { loads, ...(facts ? { facts } : {}) });
@@ -232,6 +261,7 @@ function profileDemand(nec: NecEdition, profile: DemandProfile, input: DemandInp
   const sizingA = ampsFromVa(q(out.sizing, "VA"), q(input.system.lineToLine, "V"), input.system.phases);
   return {
     lines,
+    ...(areaBasis ? { areaBasis } : {}),
     connectedVa: out.connected,
     demandVa: out.demand,
     continuousVa: out.continuous,

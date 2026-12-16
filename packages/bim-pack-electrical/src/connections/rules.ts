@@ -1,5 +1,6 @@
 import type { ConductorSet } from "@permitzip/bim-kernel";
 import type { LoadClassId } from "../catalog/load-classes";
+import type { LinkedDemandArea } from "./demand-area";
 import type { MotorLoad } from "./loads";
 import type { VoltageSystem } from "./systems";
 
@@ -30,10 +31,21 @@ export interface DemandInput {
   readonly loads: readonly DemandLoad[];
   /** What the node itself says about the facts a demand profile reads (`NODE_DEMAND_FACTS_KEY`), as written: "floor_area=120; laundry_circuits=1". Rules that read no facts ignore it. */
   readonly nodeFacts?: string;
+  readonly linkedArea?: LinkedDemandArea;
+  readonly manualAreaM2?: number;
 }
 
 /** The value on a panel, switchboard or transformer that gives its own facts for a demand profile, each in the unit the profile declares. */
 export const NODE_DEMAND_FACTS_KEY = "electrical.demand_facts";
+export const NODE_DEMAND_AREA_KEY = "electrical.demand_floor_area_m2";
+
+export interface DemandAreaBasis {
+  readonly areaM2: number;
+  readonly source: "read" | "zone" | "manual" | "panel" | "profile";
+  readonly zoneId?: string;
+  readonly spaces?: LinkedDemandArea["spaces"];
+  readonly review: string;
+}
 
 /** `name=value` pairs split on semicolons, commas or new lines. What can't be read is returned in words, never guessed. */
 export function parseNodeDemandFacts(text: string): { readonly facts: Readonly<Record<string, number>>; readonly problems: readonly string[] } {
@@ -68,6 +80,7 @@ export interface DemandLine {
 }
 
 export interface DemandResult {
+  readonly areaBasis?: DemandAreaBasis;
   readonly lines: readonly DemandLine[];
   readonly connectedVa: number;
   /** The calculated load: each class after its demand factor, plus 25% of the largest motor. */
@@ -96,6 +109,8 @@ export interface ElectricalRules {
   readonly placeholder: boolean;
   /** A selected profile failed. Ordinary connected-only reports have no refusal. */
   readonly unavailableReason?: string;
+  /** A floor-area profile belongs to one served area. Its supply gets its own calculation. */
+  readonly areaUpstreamRulesId?: string;
   demand(input: DemandInput): DemandResult;
   /** What a feeder's conductors may carry, behind a device of `deviceA` (it decides the terminal column), or null when the rules can't read the size. */
   conductorAmpacity(conductors: ConductorSet, deviceA: number | null): AmpacityAnswer | null;

@@ -257,7 +257,7 @@ function feederFromReport(model: ModelState, nec: NecEdition, panelId: string, r
   // Report the actual circuit result, without repeating its continuous
   // factor here or treating a rounded device rating as the load.
   const { demandVa, continuousVa, sizingVa, notes } = report.demand;
-  const loadBasis = { demandVa, continuousVa, sizingVa, feederSizingVa: sized.run.detail.requiredA * per, notes };
+  const loadBasis = { demandVa, continuousVa, sizingVa, feederSizingVa: sized.run.detail.requiredA * per, notes, ...(report.demand.areaBasis ? { areaBasis: report.demand.areaBasis } : {}) };
   return { for: info.name, loadBasis, entry: sized.entry, schedule: feederTypeText(sized.entry), steps: sized.run.steps.map((st) => `${st.label}: ${st.detail}`), issues: sized.run.issues.map((i) => i.message) };
 }
 
@@ -308,6 +308,9 @@ function checkRead(model: ModelState, input: unknown) {
   if (!parsed.success) return issuesIn(parsed.error);
   const r = resolveModelElectricalRules(model, parsed.data.nec_edition, demandChoice(parsed.data));
   if ("refused" in r) return r;
+  if (r.rules.areaUpstreamRulesId && parsed.data.facts?.floor_area !== undefined && new ElectricalLoadEngine(r.rules).distribution(model).length > 1) {
+    return { refused: "A floor_area applies to one served area. Set each panel's area or zone separately, or use electrical.loads for one panel." };
+  }
   // With no method asked for, each panel that names its own profile (with a reason) is checked under it.
   const items = refusable(() => electricalCheck(new ElectricalLoadEngine(r.rules), model, { followNodes: followNodes(parsed.data) }));
   if ("refused" in items) return items;

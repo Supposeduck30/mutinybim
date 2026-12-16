@@ -1,8 +1,8 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { NODE_DEMAND_FACTS_KEY, NODE_DEMAND_PROFILE_KEY, NODE_DEMAND_REASON_KEY, electricalEngineForNode, parseNodeDemandFacts, registeredElectricalRules } from '@permitzip/bim-pack-electrical'
-import type { ModelState, PartInstance } from '@permitzip/bim-kernel'
+import { useEffect, useMemo, useState } from 'react'
+import { NODE_DEMAND_AREA_KEY, NODE_DEMAND_ZONE_KEY, NODE_DEMAND_FACTS_KEY, NODE_DEMAND_PROFILE_KEY, NODE_DEMAND_REASON_KEY, electricalNodeDisplayReport, resolveLinkedArea, parseNodeDemandFacts, registeredElectricalRules } from '@permitzip/bim-pack-electrical'
+import { elementValues, zoneBoundsOf, type ModelState, type PartInstance } from '@permitzip/bim-kernel'
 import { Button } from '../../ui/button'
 import { Field, FieldDescription, FieldLabel } from '../../ui/field'
 import { Input } from '../../ui/input'
@@ -20,29 +20,37 @@ const FOLLOW = ' '
  * until Save.
  */
 export function PanelDemandForm({ model, part, canEdit, editBlocked, submit, onManageProfiles }: { readonly model: ModelState; readonly part: PartInstance; readonly canEdit: boolean; readonly editBlocked: string | null; readonly submit: SubmitCommand; readonly onManageProfiles: () => void }) {
-  const saved = { profile: text(part.values[NODE_DEMAND_PROFILE_KEY]).trim(), reason: text(part.values[NODE_DEMAND_REASON_KEY]), facts: text(part.values[NODE_DEMAND_FACTS_KEY]) }
+  const saved = { profile: text(part.values[NODE_DEMAND_PROFILE_KEY]).trim(), reason: text(part.values[NODE_DEMAND_REASON_KEY]), facts: text(part.values[NODE_DEMAND_FACTS_KEY]), zone: text(part.values[NODE_DEMAND_ZONE_KEY]), manual: String(part.values[NODE_DEMAND_AREA_KEY] ?? '') }
   const [profile, setProfile] = useState(saved.profile)
   const [reason, setReason] = useState(saved.reason)
   const [facts, setFacts] = useState(saved.facts)
+  const [zone, setZone] = useState(saved.zone)
+  const [manual, setManual] = useState(saved.manual)
   const [refusal, setRefusal] = useState<string | null>(null)
   useEffect(() => {
     setProfile(saved.profile)
     setReason(saved.reason)
     setFacts(saved.facts)
+    setZone(saved.zone)
+    setManual(saved.manual)
     setRefusal(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [part.id, saved.profile, saved.reason, saved.facts])
+  }, [part.id, saved.profile, saved.reason, saved.facts, saved.zone, saved.manual])
 
   const choices = registeredElectricalRules(model)
   const known = profile === '' || choices.some((c) => c.id === profile)
-  const override = electricalEngineForNode(null, model, part.id).override
+  const zones = useMemo(() => elementValues(model.elements).filter((el) => el.kind === 'zone').filter((el) => zoneBoundsOf(el).kind === 'spaces'), [model.elements])
+  const linked = useMemo(() => resolveLinkedArea(model.elements, { values: { [NODE_DEMAND_ZONE_KEY]: zone } }, []), [model.elements, zone])
+  const { override, refused, report } = electricalNodeDisplayReport(model, part.id)
+  const area = manual.trim() ? Number(manual) : null
+  const invalidArea = !zone && area !== null && (!Number.isFinite(area) || area <= 0)
   const factProblems = facts.trim() ? parseNodeDemandFacts(facts).problems : []
-  const changed = profile !== saved.profile || reason.trim() !== saved.reason.trim() || facts.trim() !== saved.facts.trim()
-  const blocked = editBlocked ?? (!changed ? 'Nothing to save.' : profile !== '' && reason.trim() === '' ? 'Give the reason. It prints under the panel schedule.' : factProblems.length > 0 ? `Facts: ${factProblems[0]}.` : null)
+  const changed = zone !== saved.zone || manual !== saved.manual || profile !== saved.profile || reason.trim() !== saved.reason.trim() || facts.trim() !== saved.facts.trim()
+  const blocked = editBlocked ?? (!changed ? 'Nothing to save.' : profile !== '' && reason.trim() === '' ? 'Give the reason. It prints under the panel schedule.' : invalidArea ? 'Enter a positive floor area or clear the manual value.' : linked?.reason ? linked.reason : factProblems.length > 0 ? `Facts: ${factProblems[0]}.` : null)
   const save = () =>
     setRefusal(
       submit(
-        { type: 'set_element_values', elementIds: [part.id], values: { [NODE_DEMAND_PROFILE_KEY]: profile || null, [NODE_DEMAND_REASON_KEY]: profile ? reason.trim() : null, [NODE_DEMAND_FACTS_KEY]: facts.trim() || null } },
+        { type: 'set_element_values', elementIds: [part.id], values: { [NODE_DEMAND_PROFILE_KEY]: profile || null, [NODE_DEMAND_REASON_KEY]: profile ? reason.trim() : null, [NODE_DEMAND_FACTS_KEY]: facts.trim() || null, [NODE_DEMAND_ZONE_KEY]: zone || null, ...(!zone ? { [NODE_DEMAND_AREA_KEY]: area } : {}) } },
         profile ? `set the demand profile of ${part.mark ?? part.id}` : `clear the demand profile of ${part.mark ?? part.id}`,
       ),
     )
@@ -79,15 +87,41 @@ export function PanelDemandForm({ model, part, canEdit, editBlocked, submit, onM
         </Field>
       )}
       <Field>
+        <FieldLabel htmlFor="panel-demand-zone" className="text-xs">Served floor area</FieldLabel>
+        <Select value={zone || FOLLOW} disabled={!canEdit} onValueChange={(v) => setZone(v === FOLLOW ? '' : v)}>
+          <SelectTrigger id="panel-demand-zone" size="sm" data-testid="panel-demand-zone"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              <SelectItem value={FOLLOW}>Manual area or panel facts</SelectItem>
+              {zones.map((z) => <SelectItem key={z.id} value={z.id}>{z.name} ({z.id})</SelectItem>)}
+              {zone && !zones.some((z) => z.id === zone) && <SelectItem value={zone}>{zone} (unavailable)</SelectItem>}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+        <FieldDescription className="text-xs">Select the zone of spaces served by this panel. Verify gross versus net floor area and exclusions before sealing.</FieldDescription>
+      </Field>
+      {linked ? (
+        <FieldDescription className={`text-xs${linked.reason ? ' text-danger-600' : ''}`} data-testid="panel-demand-linked">
+          {linked.reason ?? `${linked.areaM2?.toFixed(2)} m² from selected spaces. ${linked.spaces.map((s) => `${s.id} (${s.category || 'check use'}, ${s.areaM2.toFixed(2)} m²)`).join(', ')}`}
+        </FieldDescription>
+      ) : (
+        <Field>
+          <FieldLabel htmlFor="panel-demand-area" className="text-xs">Manual floor area (m²)</FieldLabel>
+          <Input id="panel-demand-area" type="number" min="0" step="any" className="h-8 text-xs" value={manual} disabled={!canEdit} onChange={(e) => setManual(e.target.value)} data-testid="panel-demand-area" />
+          <FieldDescription className="text-xs">{invalidArea ? 'Enter a positive floor area or clear this field.' : 'Overrides floor_area in demand facts. Clear to use those facts.'}</FieldDescription>
+        </Field>
+      )}
+      <Field>
         <FieldLabel htmlFor="panel-demand-facts" className="text-xs">
           Demand facts
         </FieldLabel>
-        <Input id="panel-demand-facts" className="h-8 text-xs" value={facts} disabled={!canEdit} placeholder="floor_area=120; small_appliance_circuits=2" onChange={(e) => setFacts(e.target.value)} data-testid="panel-demand-facts" />
+        <Input id="panel-demand-facts" className="h-8 text-xs" value={facts} disabled={!canEdit} placeholder="small_appliance_circuits=2; laundry_circuits=1" onChange={(e) => setFacts(e.target.value)} data-testid="panel-demand-facts" />
         <FieldDescription className="text-xs">What a profile reads about this panel, as name=number. A profile uses only the facts it declares.</FieldDescription>
       </Field>
       {override && !changed && (
         <FieldDescription className={`text-xs${override.used ? '' : ' text-danger-600'}`} data-testid="panel-demand-status">
-          {override.says}
+          {refused ?? override.says}
+          {report?.demand.areaBasis && ` · ${report.demand.areaBasis.review}`}
         </FieldDescription>
       )}
       <div className="flex flex-wrap gap-2">
