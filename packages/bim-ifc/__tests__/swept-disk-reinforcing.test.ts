@@ -655,6 +655,18 @@ function diskPair(path: string, items = "#6,#7") {
   return new GeometryReader(file, 1).readShape({ kind: "ref", id: 9 }, IDENTITY);
 }
 
+it.each(["8.", "9.", "0.", "-1.", "#404"])("rejects an invalid inner radius without counting its sibling (%s)", (inner) => {
+  for (const items of ["#30,#7", "#7,#30"]) {
+    const shape = diskPair(`#30=IFCSWEPTDISKSOLID(#4,8.,${inner},$,$);`, items);
+    expect(shape.unread).toMatch(/radius/);
+    expect(shape.sweptDisks).toHaveLength(0);
+    const valid = diskPair("#30=IFCSWEPTDISKSOLID(#4,8.,3.,$,$);", items);
+    expect(valid.unread).toBeNull();
+    expect(valid.sweptDisks).toHaveLength(2);
+    expect(valid.sweptDisks.filter((disk) => disk.innerRadiusMm === 3)).toHaveLength(1);
+  }
+});
+
 it.each([
   ["missing item", "", "#404"],
   ["missing operator", "#30=IFCMAPPEDITEM(#31,#404);\n#31=IFCREPRESENTATIONMAP(#33,#32);\n#32=IFCSHAPEREPRESENTATION($,'Body','AdvancedSweptSolid',(#6));\n#33=IFCAXIS2PLACEMENT3D(#1,$,$);", "#30"],

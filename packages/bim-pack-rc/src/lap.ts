@@ -51,20 +51,31 @@ function projectedLapMm(a: LapRun, b: LapRun): number {
   const limit = MAX_SEPARATION_MM ** 2 * (bx * bx + by * by + bz * bz);
   const c = ox * ox + oy * oy + oz * oz - limit;
   const speed2 = vx * vx + vy * vy + vz * vz;
-  if (speed2 === 0) {
-    if (c <= 8 * Number.EPSILON * limit) return hi - lo;
-    // Decimal coordinates may each round before subtraction. Project their
-    // half-ulp bounds across the axis, so a shift along a bar gives no slack.
+  const rounding = 8 * Number.EPSILON * limit;
+  if (speed2 === 0 && c <= rounding) return hi - lo;
+  // Parallel diagonals can acquire a tiny transverse drift when the four
+  // endpoints round independently. Only consider drift below the lap tolerance.
+  const cap = 1e-6 * b.lengthMm;
+  if (speed2 <= cap * cap) {
     const error = (p: number, q: number) => (Math.abs(p) + Math.abs(q)) * (Number.EPSILON / 2);
-    const ex = error(a.start.x, b.start.x), ey = error(a.start.y, b.start.y), ez = error(a.start.z, b.start.z);
-    const crossError = Math.hypot(
-      ey * Math.abs(bz) + ez * Math.abs(by),
-      ez * Math.abs(bx) + ex * Math.abs(bz),
-      ex * Math.abs(by) + ey * Math.abs(bx),
-    );
-    // Bound the correction by the existing 1e-6 mm lap comparison tolerance.
-    const delta = Math.min(crossError, 1e-6 * b.lengthMm);
-    return c <= 8 * Number.EPSILON * limit + delta * (2 * Math.sqrt(limit) + delta) ? hi - lo : 0;
+    const crossError = (p: RunPoint, q: RunPoint) => {
+      const ex = error(p.x, q.x), ey = error(p.y, q.y), ez = error(p.z, q.z);
+      return Math.hypot(
+        ey * Math.abs(bz) + ez * Math.abs(by),
+        ez * Math.abs(bx) + ex * Math.abs(bz),
+        ex * Math.abs(by) + ey * Math.abs(bx),
+      );
+    };
+    // Pair endpoints by direction when bounding roundoff. A shift along a
+    // coordinate-aligned bar contributes no transverse tolerance.
+    const first = crossError(a.start, span >= 0 ? b.start : b.end);
+    const last = crossError(a.end, span >= 0 ? b.end : b.start);
+    if (speed2 <= (first + last) ** 2) {
+      const bound = (delta: number) => rounding + delta * (2 * Math.sqrt(limit) + delta);
+      const end = (ox + vx) ** 2 + (oy + vy) ** 2 + (oz + vz) ** 2 - limit;
+      if (c <= bound(Math.min(cap, first)) && end <= bound(Math.min(cap, last))) return hi - lo;
+    }
+    if (speed2 === 0) return 0;
   }
 
   // Solve speed² t² + 2 dot t + c <= 0. A tangent point has zero length.
