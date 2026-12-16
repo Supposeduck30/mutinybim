@@ -5,6 +5,7 @@ import { isCircuitableLoad, memberName, panelSchedule } from "../connections/pan
 import { distributionOf, hotConductors, PHASE_NAMES, type DistributionInfo } from "../connections/systems";
 import { feederTypeField } from "../fields/electrical-resolver";
 import { feederTypeRows } from "../fields/feeder-types";
+import { hasIncompleteLoad } from "../connections/engine";
 import { electricalEngineForNode, electricalNodeDisplayReport } from "../fields/rules-registry";
 import { CONNECTION_TYPES_TEMPLATE, EQUIPMENT_CONNECTIONS_TEMPLATE, FEEDER_TEMPLATE, LIGHTING_CONTROLS_TEMPLATE, PANEL_TEMPLATE, SWITCHBOARD_TEMPLATE } from "./distribution-templates";
 import { PHOTOMETRIC_FORM_ROWS } from "../photometrics/schedules";
@@ -113,7 +114,7 @@ function summaryOf(model: Pick<ModelState, "elements">, def: FormScheduleDefinit
   const s = def.template.summary;
   if (!report) return { summary: null, totals: [], footer: "" };
   // A profile can add allowances or replace modeled loads. Keep connected and phase totals physical.
-  const incomplete = report.links.some((l) => l.incomplete);
+  const incomplete = hasIncompleteLoad(report);
   const showDemand = !refused && !incomplete;
   const separateBasis = kva(report.demand.connectedVa) !== kva(report.connectedVa);
   const summary = showDemand && s?.loadClasses
