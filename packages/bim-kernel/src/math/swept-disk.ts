@@ -252,16 +252,15 @@ export function sweptDiskBends(path: SweptDiskPath) {
   const n = verts.length;
   const radius = path.filletRadiusMm;
   const filleted = n >= 3 && radius !== undefined && Number.isFinite(radius) && radius > EPS;
+  if (!filleted) return { verts, closed, filleted, filletAt: (_i: number) => null };
   // One turn may legitimately consume more than half a segment when its
   // neighbour turns less. Reserve both actual tangent lengths before clamping.
-  const angles = new Float64Array(filleted ? n : 0);
-  const trims = new Float64Array(filleted ? n : 0);
-  if (filleted) {
-    for (let i = closed ? 0 : 1; i < (closed ? n : n - 1); i++) {
-      const angle = cornerAngle(verts[(i - 1 + n) % n]!, verts[i]!, verts[(i + 1) % n]!);
-      angles[i] = angle;
-      trims[i] = radius * Math.tan(angle / 2);
-    }
+  const angles = new Array<number>(n).fill(0);
+  const trims = new Array<number>(n).fill(0);
+  for (let i = closed ? 0 : 1; i < (closed ? n : n - 1); i++) {
+    const angle = cornerAngle(verts[(i - 1 + n) % n]!, verts[i]!, verts[(i + 1) % n]!);
+    angles[i] = angle;
+    trims[i] = radius * Math.tan(angle / 2);
   }
   const available = (i: number, j: number): number => {
     const length = dist(verts[i]!, verts[j]!);
