@@ -114,7 +114,14 @@ const ON_DATUM_MM = 1;
  */
 interface WallRead {
   readonly level: Level;
-  readonly angled?: { readonly label: string; readonly footprint: readonly Vec2[] };
+  readonly angled?: AngledWall;
+}
+
+/** A wall brought in with an end that isn't square: its name, the file's footprint, and whether an end is more than one cut (stepped). */
+export interface AngledWall {
+  readonly label: string;
+  readonly footprint: readonly Vec2[];
+  readonly stepped?: boolean;
 }
 
 /** Per plan (keyed on the plan's `joinedTo` closure, as the port maps are): source wall id -> what `kernel.wall` read of it. */
@@ -127,8 +134,8 @@ function rememberWall(scope: object, sourceId: string, read: WallRead): void {
 }
 
 /** The walls `kernel.wall` brought in with an end cut at an angle in the current plan: source id -> its name and the file's footprint. */
-export function importedAngledWalls(scope: object): ReadonlyMap<string, { readonly label: string; readonly footprint: readonly Vec2[] }> {
-  const out = new Map<string, { readonly label: string; readonly footprint: readonly Vec2[] }>();
+export function importedAngledWalls(scope: object): ReadonlyMap<string, AngledWall> {
+  const out = new Map<string, AngledWall>();
   for (const [sourceId, read] of wallReads.get(scope) ?? []) if (read.angled) out.set(sourceId, read.angled);
   return out;
 }
@@ -187,7 +194,7 @@ const wall: ImportRuleDef = {
     const { axis } = piece;
     const top = cuts ? cutTop(axis, prism.bottom, prism.top, cuts) : null;
     if (typeof top === "string") return fail(top);
-    rememberWall(ctx.joinedTo, p.sourceId, { level, ...(piece.angled ? { angled: { label: nameOf(p), footprint: piece.outline } } : {}) });
+    rememberWall(ctx.joinedTo, p.sourceId, { level, ...(piece.angled ? { angled: { label: nameOf(p), footprint: piece.outline, ...(piece.stepped ? { stepped: true } : {}) } } : {}) });
     return { ok: true, records: [straightWall(ctx, p, level, axis.start, axis.end, axis.thickness, prism.bottom, top?.top ?? prism.top, top?.stations ?? undefined)] };
   },
 };
@@ -1037,7 +1044,15 @@ function hostedOn(host: RunSegment, s: number, out: RunPoint, off: RunPoint): Ho
   if (Math.abs(leftward) < 1e-6) return "its branch runs along the run it leaves, not out of its side";
   const side = leftward > 0 ? 1 : -1;
   const t = round(-side * off.z);
-  return { segmentId: host.id, s: along, side, ...(t !== 0 ? { t } : {}) };
+  const placement = { segmentId: host.id, s: along, side, ...(t !== 0 ? { t } : {}) } as const;
+  if (host.domain !== "pipe") return placement;
+  // Invert hostedPoints in plan. Pitch changes the 3D angle, and the outward port leans upstream.
+  const forward = (out.x * axis.x + out.y * axis.y) / plan;
+  // Retain millidegrees through the one-degree family and square-branch checks.
+  const angleDeg = Math.round(((Math.atan2(Math.abs(leftward), Math.abs(forward)) * 180) / Math.PI) * 1000) / 1000;
+  if (angleDeg < 15) return "its branch leaves the pipe at less than 15 degrees";
+  if (90 - angleDeg <= 1) return placement;
+  return { ...placement, angleDeg, downstreamSign: forward < 0 ? 1 : -1 };
 }
 
 /**
@@ -1088,20 +1103,22 @@ function branchFitting(p: ImportProduct, ctx: ImportRuleContext, level: Level): 
   if (!branchFitsTrunk(branch.segment.size, host.size, hosted.face, rules.branchMayEqualTrunk, hosted.t).ok) {
     return fail(rules.branchMayEqualTrunk ? "its branch is larger than the run it leaves" : "its branch does not fit on the face of the run it leaves");
   }
-  const at = hostedPoints(host, hosted.s, hosted.side, hosted.dir, hosted.face, hosted.t);
+  const at = hostedPoints(host, hosted.s, hosted.side, hosted.dir, hosted.face, hosted.t, undefined, hosted);
+  const angle = hosted.angleDeg === undefined ? {} : { angleDeg: hosted.angleDeg };
   if (dist3(at.branch, branch.at) > MEET_MM) return fail("its branch doesn't start on the face of the run it leaves");
   const name = p.name?.trim() ?? "";
   // The file has one type for every branch fitting: its name says which when it is one of this system's own words, else the system's usual one.
   const shape = BRANCH_SHAPES.find((type) => fittingLabel(type, rules, branch.segment.size).toLowerCase() === name.toLowerCase()) ?? rules.branch;
   const portName = out.port.name?.trim() ?? "";
-  const make = fileMake(p, { fittingType: shape, domain: host.domain, sizes: [branch.segment.size], main: host.size, systemKind: system.systemKind });
+  const make = fileMake(p, { fittingType: shape, domain: host.domain, sizes: [branch.segment.size], main: host.size, systemKind: system.systemKind, ...angle });
   const record: RunFitting = {
     ...fittingBase(ctx, p, hostLevel, host, system),
     fittingType: shape,
     label: (name || fittingLabel(shape, rules, branch.segment.size)).slice(0, 120),
     position: at.onAxis,
     ports: [{ id: ID_WORD.test(portName) ? portName : "branch", position: at.branch, direction: at.outward, size: branch.segment.size, link: { elementId: branch.segment.id, port: branch.end } }],
-    host: hosted,
+    ...angle,
+    host: hosted.angleDeg === undefined ? hosted : { ...hosted, dir: { x: at.outward.x, y: at.outward.y } },
     ...(make ? { family: make.family.id, ...(make.params ? { params: make.params } : {}) } : {}),
   };
   return { ok: true, records: [record] };

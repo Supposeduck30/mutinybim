@@ -19,15 +19,15 @@ import { KIT_ENTRIES as BASE_KIT_ENTRIES, KIT_RECIPES, type KitEntry, type KitRe
 const EXTRA_PLUMBING_ENTRIES: readonly KitEntry[] = [
   {
     name: "plumbing.getCodeRules",
-    summary: "Return the active project/jurisdiction plumbing code rule thresholds (cleanouts, wet/circuit/island/stack venting, water velocities & PRV, drainage slopes).",
-    topics: ["plumbing", "code", "rules", "ipc", "upc", "cleanout", "vent", "velocity", "slope", "settings", "jurisdiction"],
+    summary: "Return the active project/jurisdiction plumbing code rule thresholds (cleanouts, wet/circuit/island/stack venting, trap to vent distance by trap size (IPC Table 909.1), dry vent rise above the flood level rim, air admittance valve limits, water velocities & PRV, drainage slopes). The plumbing lint rules read these.",
+    topics: ["plumbing", "code", "rules", "ipc", "upc", "cleanout", "vent", "velocity", "slope", "settings", "jurisdiction", "trap arm", "trap to vent", "table 909.1", "wet vent", "dry vent", "air admittance valve", "aav"],
     signature: "getCodeRules(ctx: ScriptContext): PlumbingCodeRulesResolved",
     example: `import { defineScript, plumbing } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true },\n  parameters: {},\n  run(ctx) {\n    const rules = plumbing.getCodeRules(ctx);\n    ctx.report("Code rules", { codeBasis: rules.codeBasis, configured: rules.configured });\n  },\n});\n`,
   },
   {
     name: "plumbing.configureCodeRules",
-    summary: "Configure project/jurisdiction plumbing code rule overrides on the `plumbing_settings` catalog entry (non-IPC/UPC or firm standards).",
-    topics: ["plumbing", "code", "rules", "ipc", "upc", "cleanout", "vent", "wet", "circuit", "island", "stack", "velocity", "slope", "settings", "jurisdiction", "configure"],
+    summary: "Configure project/jurisdiction plumbing code rule overrides on the `plumbing_settings` catalog entry (non-IPC/UPC or firm standards). venting takes the limits the venting lint rules read: trapToVentMaxFtByTrapIn (IPC Table 909.1; replaces the table whole), trapArmMaxFallDiameters (909.2), fixtureOutletToTrapMaxIn (1002.1), wetVentMaxUpstreamFixtures (912.2.1), dryVentMinRiseAboveFloodRimIn (905.4 / 905.5), aavMinAboveDrainIn, aavStackMinAboveFloodRimIn, aavRequireSameFloor and aavRequireOpenAirVent (918), ventUpsizeOverFt (906.2).",
+    topics: ["plumbing", "code", "rules", "ipc", "upc", "cleanout", "vent", "wet", "circuit", "island", "stack", "velocity", "slope", "settings", "jurisdiction", "configure", "trap arm", "trap to vent", "table 909.1", "dry vent", "air admittance valve", "aav"],
     signature: "configureCodeRules(ctx: ScriptContext, spec: PlumbingCodeRulesSpec): PlumbingCodeRulesResolved",
     example: `import { defineScript, plumbing } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true },\n  parameters: {},\n  run(ctx) {\n    const rules = plumbing.configureCodeRules(ctx, { codeBasis: "UPC 2021", cleanouts: { maxSpacingFt: 100, maxDirectionChangeDeg: 135 }, water: { maxHotVelocityFps: 5 } });\n    ctx.report("Code rules", { codeBasis: rules.codeBasis, configured: rules.configured });\n  },\n});\n`,
   },
@@ -1309,7 +1309,10 @@ export interface KitNamespaceRecipeCompact {
 
 export interface KitNamespaceQueryResult {
   readonly namespace: string;
+  /** Every function in the namespace. */
   readonly total: number;
+  /** With a `search` that narrows: how many of them matched (the length of `functions`). */
+  readonly matched?: number;
   readonly compact: boolean;
   readonly search?: string;
   readonly functions: readonly (KitNamespaceFunctionFull | KitNamespaceFunctionCompact)[];
@@ -1340,8 +1343,15 @@ export function queryKitNamespace(namespace: string, search?: string): KitNamesp
     }),
   );
 
-  const q = search ? words(search) : [];
-  const phrase = search ? normalizeSearchPhrase(search) : "";
+  // The namespace is already chosen, and every entry carries its word in its name (`routes.branch`): a search that
+  // repeats it ("route a drain") would match every entry and answer with the whole namespace again. Leave the
+  // namespace's own words out of the match; a search of nothing else narrows nothing and lists the namespace.
+  // `parts` also lists `PartBuilder.*`: only a word every entry's prefix shares is the namespace's own ("part"), so
+  // "builder" still narrows to the builder's entries.
+  const prefixWords = [...new Set(allFns.map((e) => e.name.slice(0, e.name.indexOf("."))))].map((prefix) => new Set(words(prefix)));
+  const ownWords = new Set([...(prefixWords[0] ?? [])].filter((w) => prefixWords.every((set) => set.has(w))));
+  const q = (search ? words(search) : []).filter((w) => !ownWords.has(w));
+  const phrase = search && q.length > 0 ? normalizeSearchPhrase(search) : "";
   const matchedFns = q.length > 0
     ? allFns
         .map((e) => {
@@ -1406,6 +1416,7 @@ export function queryKitNamespace(namespace: string, search?: string): KitNamesp
   return {
     namespace: canonical,
     total: allFns.length,
+    ...(q.length > 0 ? { matched: matchedFns.length } : {}),
     compact,
     ...(search?.trim() ? { search: search.trim() } : {}),
     functions,
@@ -2078,11 +2089,28 @@ export interface RouteSpec {
   riseStyle?: "vertical" | "45" | "60" | "22.5"; turnAtStart?: boolean; capEnd?: boolean; zone?: string; fittings?: Extract<EditCommand, { type: "route_run" }>["fittings"]; slope?: Slope; flow?: "with_points" | "against_points"; pumped?: boolean; id?: string;
 }
 export interface RouteHandle { readonly prefix: string; segment(n: number): string }
+export interface RiserCollection {
+  readonly elementIds: readonly string[]; readonly segmentIds: readonly string[]; readonly fittingIds: readonly string[];
+  readonly takeoffIds: readonly string[]; readonly stubIds: readonly string[]; readonly connectedTakeoffIds: readonly string[];
+  readonly position: { readonly x: number; readonly y: number } | null;
+}
+export interface MoveRiserSpec { readonly riser: string | RouteHandle; readonly to?: { readonly x: Measure; readonly y: Measure }; readonly by?: { readonly x: Measure; readonly y: Measure } }
+export interface MovedRiser extends RiserCollection { readonly movedIds: readonly string[]; readonly delta: { readonly x: number; readonly y: number } }
+export interface MoveStackSpec { readonly stack: string | RouteHandle; readonly to?: { readonly x: Measure; readonly y: Measure }; readonly by?: { readonly x: Measure; readonly y: Measure } }
 export interface TrimExtendRunsOptions {
   readonly mode: "corner" | "single" | "multiple";
   readonly primaryId: string;
   readonly targetIds: readonly string[];
   readonly keepSide?: "auto" | "start" | "end";
+  readonly id?: string;
+}
+export interface ResizeRunsOptions {
+  readonly segments: readonly string[];
+  readonly size: RunSize;
+  readonly from?: Measure;
+  readonly to?: Measure;
+  readonly transition?: Extract<EditCommand, { type: "resize_stretch" }>["transition"];
+  readonly slideHosted?: boolean;
   readonly id?: string;
 }
 export interface AlignElementsOptions {
@@ -2136,7 +2164,8 @@ export type WindowPartitioning = "SINGLE_PANEL" | "DOUBLE_PANEL_VERTICAL" | "DOU
 export interface FloorOpeningSpec { floor: string; center: PlanPoint; diameter?: Measure; width?: Measure; depth?: Measure }
 export interface OpeningSpec { wall: string; along: Measure; width?: Measure; height?: Measure; sill?: Measure; side?: 1 | -1; typeId?: string; mark?: string; material?: string; frameDepth?: Measure; external?: boolean; values?: Record<string, string | number | boolean>; id?: string }
 export interface WallOpeningSpec extends OpeningSpec { diameter?: Measure }
-export interface DoorSpec extends OpeningSpec { operation?: DoorOperation; hinge?: "left" | "right"; swing?: DoorSwing; handing?: DoorHanding; fireRating?: string; glazedLeaf?: boolean }
+export interface GlazingDividers { readonly horizontal?: readonly number[]; readonly vertical?: readonly number[] }
+export interface DoorSpec extends OpeningSpec { operation?: DoorOperation; hinge?: "left" | "right"; swing?: DoorSwing; handing?: DoorHanding; fireRating?: string; glazedLeaf?: boolean; glazingDividers?: GlazingDividers }
 export interface WindowSpec extends OpeningSpec { partitioning?: WindowPartitioning }
 export interface PlacedPart { readonly id: string; connector(connectorId: string): RouteEnd }
 export type SystemLinePattern = "solid" | "dashed" | "dotted" | "dash_dot" | "dash_dot_dot" | "dash_dot_dot_dot" | "long_dash";
@@ -2448,7 +2477,12 @@ export interface ClashCheckSpec {
   readonly structureClearance?: Measure;
   readonly maxFindings?: number;
   readonly skipRules?: readonly string[];
+  /** Run these rules and no others (ids from checks.rules). With no ruleset given, every rule set is searched. */
+  readonly onlyRules?: readonly string[];
 }
+/** One check rule as checks.rules lists it: the id onlyRules takes, what it flags (with its code clause), and the rule sets that run it. */
+export interface CheckRuleInfo { readonly id: string; readonly title: string; readonly severity: "error" | "warning" | "info"; readonly version: number; readonly pack: string; readonly scope: "element" | "system" | "document" | "edit"; readonly rulesets: readonly ("default" | "coordination" | "documents" | "issue")[]; }
+export interface CheckRulesSpec { readonly search?: string; readonly ruleset?: "default" | "coordination" | "documents" | "issue"; }
 export interface CompactClashFinding {
   readonly rule: string;
   readonly severity: "error" | "warning" | "info";
@@ -3117,7 +3151,7 @@ export interface InsertDisconnectResult {
   readonly disconnectId: string; readonly mark: string; readonly typeId: string; readonly upstreamLinkId: string | null; readonly downstreamLinkId: string;
 }
 /** outfall: the outfall or sewer manhole's id or mark; omit it to check every outfall. */
-export interface OutfallReportOptions { readonly outfall?: string; readonly plumbingEdition?: string; readonly state?: string }
+export interface OutfallReportOptions { readonly outfall?: string; readonly plumbingEdition?: string; readonly plumbing_edition?: string; readonly state?: string }
 export interface OutfallReportFinding {
   readonly code: string; readonly message: string; readonly selectIds: readonly string[];
   readonly fix?: { readonly label: string; readonly places: string; readonly at: string };
@@ -3172,7 +3206,8 @@ export interface PlumbingSystemDesignSpec {
 export interface PlumbingSizeSystemSpec {
   readonly system: string; readonly apply?: boolean; readonly allowSmaller?: boolean; readonly strict?: boolean;
   readonly method?: "longest_length" | "branch_length"; readonly elementId?: string;
-  readonly plumbingEdition?: string; readonly fuelGasEdition?: string; readonly state?: string; readonly idPrefix?: string;
+  /** plumbing_edition / fuel_gas_edition (the names a calc refusal gives) work too. */
+  readonly plumbingEdition?: string; readonly plumbing_edition?: string; readonly fuelGasEdition?: string; readonly fuel_gas_edition?: string; readonly state?: string; readonly idPrefix?: string;
 }
 export interface PlumbingPipeSizeChange {
   readonly segmentId: string; readonly label: string; readonly currentIn: number | null; readonly currentLabel: string | null;
@@ -3203,6 +3238,11 @@ export interface PlumbingCodeRulesSpec {
     readonly circuitVentMaxFixtures?: number; readonly circuitVentMinSizeIn?: number; readonly circuitVentRequireReliefVent?: boolean;
     readonly islandVentProhibitWaterCloset?: boolean; readonly islandVentRequireReturnVent?: boolean; readonly islandVentRequireCleanout?: boolean;
     readonly stackVentMaxStories?: number; readonly stackVentMaxDfu?: number;
+    /** IPC Table 909.1: most developed length (ft) from trap weir to vent, by trap size in inches; replaces the table whole. */
+    readonly trapToVentMaxFtByTrapIn?: Readonly<Record<string, number>>;
+    readonly trapArmMaxFallDiameters?: number; readonly fixtureOutletToTrapMaxIn?: number; readonly wetVentMaxUpstreamFixtures?: number;
+    readonly dryVentMinRiseAboveFloodRimIn?: number; readonly aavMinAboveDrainIn?: number; readonly aavStackMinAboveFloodRimIn?: number;
+    readonly aavRequireSameFloor?: boolean; readonly aavRequireOpenAirVent?: boolean; readonly ventUpsizeOverFt?: number;
   };
   readonly water?: {
     readonly maxColdVelocityFps?: number; readonly maxHotVelocityFps?: number; readonly maxDhwrVelocityFps?: number;
@@ -3225,7 +3265,11 @@ export interface PlumbingCodeRulesResolved {
     readonly wetVentMaxDfuBySizeIn: Readonly<Record<string, number>>;
     readonly circuitVentMaxFixtures: number; readonly circuitVentMinSizeIn: number; readonly circuitVentRequireReliefVent: boolean;
     readonly islandVentProhibitWaterCloset: boolean; readonly islandVentRequireReturnVent: boolean; readonly islandVentRequireCleanout: boolean;
-    readonly stackVentMaxStories: number; readonly stackVentMaxDfu: number | null;
+    readonly stackVentMaxStories: number | null; readonly stackVentMaxDfu: number | null;
+    readonly trapToVentMaxFtByTrapIn: Readonly<Record<string, number>>;
+    readonly trapArmMaxFallDiameters: number; readonly fixtureOutletToTrapMaxIn: number; readonly wetVentMaxUpstreamFixtures: number;
+    readonly dryVentMinRiseAboveFloodRimIn: number; readonly aavMinAboveDrainIn: number; readonly aavStackMinAboveFloodRimIn: number;
+    readonly aavRequireSameFloor: boolean; readonly aavRequireOpenAirVent: boolean; readonly ventUpsizeOverFt: number;
   };
   readonly water: {
     readonly maxColdVelocityFps: number; readonly maxHotVelocityFps: number; readonly maxDhwrVelocityFps: number;
@@ -3282,7 +3326,7 @@ export interface SetInsulationScheduleResult {
   readonly saved: true; readonly rowCount: number; readonly source: string | null;
   readonly appliedSystems: readonly { readonly systemId: string; readonly updatedSegments: number }[];
 }
-export interface GasReportOptions { readonly method?: "longest_length" | "branch_length"; readonly elementId?: string; readonly fuelGasEdition?: string; readonly state?: string }
+export interface GasReportOptions { readonly method?: "longest_length" | "branch_length"; readonly elementId?: string; readonly fuelGasEdition?: string; readonly fuel_gas_edition?: string; readonly state?: string }
 export interface GasSystemReport {
   readonly ok: boolean; readonly systemId: string; readonly systemName: string; readonly method: string | null; readonly totalMbh: number | null;
   readonly zones: readonly unknown[]; readonly proposals: readonly PlumbingPipeSizeChange[];
@@ -3292,7 +3336,7 @@ export interface GasSystemReport {
   readonly detail: unknown; readonly reason?: string;
 }
 export interface WaterReportOptions {
-  readonly elementId?: string; readonly plumbingEdition?: string; readonly state?: string;
+  readonly elementId?: string; readonly plumbingEdition?: string; readonly plumbing_edition?: string; readonly state?: string;
   readonly pressure?: {
     readonly supplyKind?: "design_minimum" | "flow_test"; readonly supplyPsi?: number; readonly meterLossPsi?: number;
     readonly backflowLossPsi?: number; readonly backflowDevice?: string; readonly tapLossPsi?: number; readonly prvLossPsi?: number;

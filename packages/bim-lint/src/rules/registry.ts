@@ -63,6 +63,13 @@ export interface RuleContext {
   /** Floor elevation of one of our levels by name (exact or normalised), or null. */
   elevationOfLevel(name: string): number | null;
   name(id: string): string;
+  /**
+   * A value worked out once per check run and shared by every call of every rule in that run.
+   * A rule that runs per system (or per element) but needs a read of the whole model asks for it
+   * here, so the read is made once however many systems the run visits. `key` names the value;
+   * start it with the rule's or the add-on's own name. Nothing is kept between runs.
+   */
+  once<T>(key: string, compute: () => T): T;
   emit(f: Omit<Finding, "id" | "elementIds"> & { readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[] }): void;
 }
 
@@ -95,6 +102,8 @@ export interface RuleDef {
   readonly reads?: readonly LintElementKind[];
   /** The records this subject uses, including missing named targets. Used to load scoped previews and match indirect edits without changing a finding's identity. */
   dependencyIds?(model: ModelState, subject: BimElement): readonly string[];
+  /** Check the inputs of a named rule before finding its subjects. A missing system may itself be an incomplete read. */
+  partialModelReadIssue?(model: ModelState, scope: PackReadScope): string | null;
   /** Check a partial script slice against a subject's named dependencies, when bringing every record of a kind is unnecessary. */
   partialReadIssue?(model: ModelState, subject: BimElement, scope: PackReadScope): string | null;
   /** Specific owners to recheck when their named targets change, including deleted target ids. */
