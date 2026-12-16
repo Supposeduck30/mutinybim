@@ -460,7 +460,7 @@ function uprightTurn(p: ImportProduct): { readonly rotationDeg: number; readonly
 /** A rectangular section supplies its own axes. Use the placement's turn when it agrees with those axes. */
 function rectangularTurn(p: ImportProduct, outline: readonly Vec2[]): { readonly rotationDeg: number; readonly size: Vec2 } | null {
   const [a, b, c] = outline;
-  if (!a || !b || !c || !rectangleAxis(outline)) return null;
+  if (p.geometry.extrusions[0]?.skewedRectangle || !a || !b || !c || !rectangleAxis(outline)) return null;
   const sideAngle = Math.atan2(b.y - a.y, b.x - a.x);
   const own = p.placement;
   const ownAngle = own && own.zAxis.z >= UPRIGHT_COS ? Math.atan2(own.xAxis.y, own.xAxis.x) : 0;

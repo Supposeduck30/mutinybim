@@ -512,6 +512,7 @@ export class GeometryReader {
           along,
           ...(circle ? { circle } : {}),
           ...(rectangle ? { rectangle } : {}),
+          ...(profile.rectangle && !rectangle ? { skewedRectangle: true as const } : {}),
           ...(profile.holes ? { holes: profile.holes.map((hole) => hole.map((p) => apply(local, { x: p.x, y: p.y, z: 0 }))) } : {}),
           ...(profile.outerBound ? { outerBound: true as const } : {}),
         };
