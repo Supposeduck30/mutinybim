@@ -109,7 +109,7 @@ import {
   solveStormHydraulics,
   stormProfileHydraulicSeries,
 } from "@permitzip/bim-pack-civil";
-import { LIGHTING_FIXTURE_SCHEDULE } from "@permitzip/bim-pack-electrical";
+import { LIGHTING_FIXTURE_SCHEDULE, conduitInternalAreas, conduitOutsideDiameterMm } from "@permitzip/bim-pack-electrical";
 import { convert, parseQuantity, PROFILE_METRIC_MM, to } from "@permitzip/bim-units";
 import { spaceUseCatalog, spaceUseRateTargets, standardNoteParagraphs } from "@permitzip/bim-library";
 import {
@@ -199,6 +199,9 @@ import { MOVED_STACK_SYSTEM, showcaseMovedStackBranches, showcaseMovedStackMove,
 
 const FT = 304.8;
 const IN = 25.4;
+const pvc4: RunSize = { shape: "conduit", tradeSizeMm: 4 * IN, conduitType: "pvc" };
+const dbOutsideMm = conduitOutsideDiameterMm(pvc4);
+const dbArea = conduitInternalAreas(pvc4).find((row) => row.type === "pvc40");
 
 const EXT_T = Math.round(10 * IN);
 const CORE_T = Math.round(8 * IN);
@@ -527,6 +530,26 @@ const castIron = (inches: number) => ({ shape: "pipe" as const, nominalMm: inche
  * (`BIM_DEV_UNITS=metric npm run demo`): Properties, Selection, the Spaces
  * list and messages read in millimetres and m² (#659).
  */
+/**
+ * The Showcase project's own check rule settings (#1128), saved as its "Project" `lint_settings`
+ * record and printed on G-027. One reviewed detail is kept stale on purpose (P-501): this project
+ * treats that as an error. The drift tolerance shows a declared parameter set for a project.
+ */
+export const SHOWCASE_RULE_SETTINGS = {
+  "linked-detail-stale": { severity: "error" },
+  "equipment-requirements-drift": { params: { numericRelativeTolerance: 0.02 } },
+} as const satisfies Readonly<Record<string, { readonly severity?: "error" | "warning" | "info"; readonly enabled?: boolean; readonly params?: Readonly<Record<string, number | string | boolean>> }>>;
+
+const SHOWCASE_RULE_SETTINGS_NOTE = "Synthetic Showcase standard, for demonstration only";
+
+function showcaseRuleSettingWords(setting: { readonly severity?: string; readonly enabled?: boolean; readonly params?: Readonly<Record<string, number | string | boolean>> }): string {
+  const words: string[] = [];
+  if (setting.enabled !== undefined) words.push(setting.enabled ? "on" : "off");
+  if (setting.severity) words.push(`severity ${setting.severity}`);
+  for (const [name, value] of Object.entries(setting.params ?? {})) words.push(`${name} = ${String(value)}`);
+  return words.join(", ");
+}
+
 export function createShowcaseDemoModel(modelId = "showcase-demo", options: { optIn?: readonly Pack[]; unitSystem?: UnitSystem } = {}): ModelState {
   installFirstPartyAddOns();
   return withUpgradePolicy(
@@ -4188,6 +4211,9 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "DUCT BANK DB-1: 1 x 3 WAYS, 4\" SCH 40 PVC AT 7-1/2\" CENTRES, 2'-0\" MIN COVER", bold: true }] },
         { runs: [{ text: "Each way is a routed conduit run; bends are made at the NEC Chapter 9 Table 2 minimum radius for the trade size (4\": 24\" other bends, 16\" one-shot) and a run may bend at most 360° between pull points." }] },
         { runs: [{ text: "Way 1 ends open under the slab of MEP / Electrical Room 101 for the service stub-up; spare ways are capped. Passes under storm Line B and over the sanitary lateral." }] },
+        { runs: [{ text: dbOutsideMm !== null && dbArea
+          ? `Schedule 40 PVC per way — standard OD ${dbOutsideMm} mm (NEMA TC 2). Total internal area ${dbArea.totalIn2} in² (NEC 2023 Chapter 9, Table 4). Apply fill limits separately.`
+          : "Confirm the Schedule 40 PVC outside diameter and internal area before checking spacing and fill." }] },
         { runs: [{ text: "NOTE: Built-in conduit sizes and bend radii are preliminary and require review by a licensed electrical engineer prior to permit." }] },
       ],
     },
@@ -5292,7 +5318,6 @@ function buildShowcase(modelId: string): ModelState {
     });
   };
   const sitePowerSys = { id: "sys-site-power", kind: UTILITY_SERVICE.electricSite, name: "Site Power" } as const;
-  const pvc4: RunSize = { shape: "conduit", tradeSizeMm: 4 * IN, conduitType: "pvc" };
   const dbWays = [1, 2, 3].map((col) => ({ row: 1, col, across: (2 - col) * dbSpacing, up: 0 }));
   m = runCmds(m, [
     ...dbWays.map((w): Command => ({
@@ -7515,6 +7540,31 @@ function buildShowcase(modelId: string): ModelState {
       sheetId: "sheet-g026",
       viewId: "sched-mep-systems-summary",
       center: { x: 565, y: 390 },
+    },
+  ]);
+
+  // Sheet G-027 (#1128): the project's own check rule settings, kept in the model as the "Project"
+  // `lint_settings` record, so every check of the Showcase (the Coordination pane, a script, the tool
+  // server) starts from them. The sheet prints the same settings the record holds.
+  m = runCmds(m, [
+    { type: "save_catalog_entry", entry: { type: "lint_settings", name: "Project", note: SHOWCASE_RULE_SETTINGS_NOTE, rules: SHOWCASE_RULE_SETTINGS } },
+    { type: "create_sheet", sheetId: "sheet-g027-rules", number: "G-027", name: "CHECK RULE SETTINGS", discipline: "general", group: "Coordination", sortOrder: 814 },
+    { type: "add_drawing_item", itemId: "g027-frame", ownerId: "sheet-g027-rules", shape: "rect", points: [{ x: 20, y: 20 }, { x: 336, y: 230 }] },
+    { type: "add_drawing_item", itemId: "g027-hdr-rule", ownerId: "sheet-g027-rules", shape: "line", points: [{ x: 20, y: 40 }, { x: 336, y: 40 }] },
+    { type: "create_text_note", itemId: "note-g027-rules", ownerId: "sheet-g027-rules", at: { x: 28, y: 26 }, width: 300, textSize: 3.9,
+      paragraphs: [
+        { runs: [{ text: "PROJECT CHECK RULE SETTINGS  •  KEPT IN THE MODEL", bold: true }] },
+        { runs: [{ text: "" }] },
+        { runs: [{ text: "WHAT THIS PROJECT CHANGED", bold: true }] },
+        ...Object.entries(SHOWCASE_RULE_SETTINGS).map(([ruleId, setting]) => ({ runs: [{ text: `• ${ruleId}: ${showcaseRuleSettingWords(setting)}` }] })),
+        { runs: [{ text: "" }] },
+        { runs: [{ text: "HOW IT WORKS", bold: true }] },
+        { runs: [{ text: "• Settings merge firm, then project, then a session's own. The later one wins rule by rule." }] },
+        { runs: [{ text: "• They are a record in the model: a branch has its own, a change is one undo, and every check starts from them." }] },
+        { runs: [{ text: "• Set them in Manage, Coordination, Rules (open a rule), or from a script with checks.configureRules. List them with checks.rules." }] },
+        { runs: [{ text: "• A script's change is a staged edit: nothing is saved until a person approves the preview." }] },
+        { runs: [{ text: `• Basis: ${SHOWCASE_RULE_SETTINGS_NOTE}` }] },
+      ],
     },
   ]);
 

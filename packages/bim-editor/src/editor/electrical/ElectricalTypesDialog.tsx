@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CircleAlert, Pencil, Plus, Ruler, Save, SquareStack, Trash2 } from 'lucide-react'
 import { NEC_EDITIONS, PERMITZIP_DESIGN_CRITERIA, isDerivedDemandProfile, type NecEdition, type NecEditionYear } from '@permitzip/bim-calc'
-import { electricalNodeDisplayReport, proposeFeederType, distributionEquipment, distributionOf, loadClassLabel, loadClasses, vaPerAmp, TEMPLATE_DEVICE_FILTERS, electricalCatalogEntrySchema, circuitTemplates, demandProfileEntries, demandProfileEntryLabel, feederRowPoles, feederTypeByMark, feederTypeOf, feederTypeText, feederTypes, type CircuitTemplateEntry, type ElectricalLoadEngine, type FeederTypeEntry, type TemplateDeviceFilter } from '@permitzip/bim-pack-electrical'
+import { electricalLinkDesign, electricalNodeDisplayReport, proposeFeederType, distributionEquipment, distributionOf, loadClassLabel, loadClasses, vaPerAmp, TEMPLATE_DEVICE_FILTERS, electricalCatalogEntrySchema, circuitTemplates, demandProfileEntries, demandProfileEntryLabel, feederRowPoles, feederTypeByMark, feederTypeOf, feederTypeText, feederTypes, type CircuitTemplateEntry, type ElectricalLoadEngine, type FeederTypeEntry, type TemplateDeviceFilter } from '@permitzip/bim-pack-electrical'
 import { connectionTypeSummary, connectionTypes, type Command, type ConnectionTypeEntry, type ModelState } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../../ui/alert-dialog'
@@ -250,7 +250,7 @@ function formFromLinks(model: ModelState, mark: string): typeof EMPTY_FT {
   const poles = feederRowPoles(model.elements, row)
   return {
     ...EMPTY_FT, mark, ...row.conductors, sets: String(row.conductors?.sets ?? 1),
-    ratingA: String(link.electrical?.ratingA ?? ''), poles: String(poles ?? ''),
+    ratingA: String(electricalLinkDesign(link)?.ratingA ?? ''), poles: String(poles ?? ''),
   }
 }
 

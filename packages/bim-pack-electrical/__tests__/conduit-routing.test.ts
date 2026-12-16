@@ -11,7 +11,8 @@
  * 10 ft north. The 90° bend's radius is 5 in. (Table 2, other bends), so it
  * reaches tan(45°) x 5 in. = 5 in. into each leg.
  */
-import { DEFAULT_SETTINGS, executeCommand, legalRunAngles, planCommit, withUpgradePolicy, type Command, type ModelState, type RunFitting, type RunSegment, type RunSize } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, drawnWidth, executeCommand, fittingBody, len3, segmentRings, sizeWidth, tradeSizeEnvelope, legalRunAngles, planCommit, withUpgradePolicy, type Command, type ModelState, type RunFitting, type RunSegment, type RunSize } from "@permitzip/bim-kernel";
+import { exportGlb } from "@permitzip/bim-kernel/formats";
 import { PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { FIRST_PARTY_ADDONS } from "@permitzip/bim-first-party";
 import { conduitBendRadiusMm, conduitOutsideDiameterMm, conduitSizeIssue } from "@permitzip/bim-pack-electrical";
@@ -94,6 +95,54 @@ describe("conduit routing", () => {
     const segs = Object.values(m.elements).filter((e): e is RunSegment => e.kind === "run_segment");
     expect(segs.map((s) => [s.start.z, s.end.z])).toEqual([[-3 * FT, -3 * FT], [-3 * FT, 1 * FT]].map(([a, b]) => [expect.closeTo(a ?? 0, 3), expect.closeTo(b ?? 0, 3)]));
     expect(conduitOutsideDiameterMm(PVC4)).toBeCloseTo(4.5 * IN, 3);
+  });
+
+  it.each([
+    { size: EMT34, od: 23.419, radius: 5 * IN },
+    { size: PVC4, od: 114.3, radius: 24 * IN },
+  ])("draws the $od mm outside diameter through the bend without changing its radius or port size", ({ size, od, radius }) => {
+    const model = commit(site(), run({ size, capEnd: true }));
+    const seg = model.elements["c1-s1"];
+    const bend = model.elements["c1-f1"];
+    const cap = Object.values(model.elements).find((el): el is RunFitting => el.kind === "run_fitting" && el.fittingType === "cap");
+    if (seg?.kind !== "run_segment" || bend?.kind !== "run_fitting" || !cap) throw new Error("Missing run, bend or cap");
+    withPackSet(ALL, () => {
+      expect(drawnWidth(size)).toBeCloseTo(od, 4);
+      const body = fittingBody(model.elements, bend);
+      expect(body.radiusMm).toBeCloseTo(radius, 1);
+      expect(body.faces.a?.size).toEqual(size);
+      expect(sizeWidth(size)).toBeCloseTo(size.tradeSizeMm);
+      const rings = body.tubes[0]?.rings ?? [];
+      expect(rings.length).toBeGreaterThan(2);
+      for (const r of [segmentRings(model.elements, seg).end, ...rings]) {
+        expect(2 * len3(r.a)).toBeCloseTo(od, 4);
+        expect(2 * len3(r.b)).toBeCloseTo(od, 4);
+      }
+      const sleeve = fittingBody(model.elements, cap).tubes[0]?.rings[0];
+      if (!sleeve) throw new Error("Missing cap sleeve");
+      expect(2 * len3(sleeve.a)).toBeCloseTo(1.02 * od, 4);
+
+      // The exported straight stops at the tangent, leaving the bend to fill the corner.
+      const straight = exportGlb(model).scene.nodes.find((node) => node.id === seg.id);
+      if (!straight) throw new Error("Missing straight in GLB");
+      const y = straight.positions.filter((_, i) => i % 3 === 1);
+      expect(Math.max(...y) - Math.min(...y)).toBeCloseTo(od, 3);
+      expect(Math.max(...straight.positions.filter((_, i) => i % 3 === 0))).toBeCloseTo(20 * FT - radius, 1);
+    });
+  });
+
+  it("distinguishes a product, a clearance bound and unknown outside diameters", () => {
+    withPackSet(ALL, () => {
+      const size = { shape: "conduit", tradeSizeMm: 0.75 * IN } as const;
+      expect(tradeSizeEnvelope({ ...size, conduitType: "rmc" })).toEqual({ diameterMm: 26.67, basis: "standard" });
+      expect(tradeSizeEnvelope({ ...size, conduitType: "imc" })).toEqual({ diameterMm: 26.67, basis: "upper_bound" });
+      for (const conduitType of ["fmc", "ser", "seu"] as const) {
+        const unknown = { ...size, conduitType };
+        expect(tradeSizeEnvelope(unknown)).toBeNull();
+        expect(drawnWidth(unknown)).toBe(unknown.tradeSizeMm);
+      }
+      expect(tradeSizeEnvelope({ ...size, conduitType: "imc", tradeSizeMm: 6 * IN })).toBeNull();
+    });
   });
 
   it("caps a spare conduit's end", () => {

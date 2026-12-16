@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DEMAND_FACT_NAME, DEMAND_PROFILE_LIMITS, DemandProfileError, NEC_EDITIONS, NEC_LIGHTING_OCCUPANCIES, PERMITZIP_DESIGN_CRITERIA, necDwellingOptionalProfile, resolveNecEdition, type LightingOccupancy, type StoredDemandProfile, type NecEdition, type ProjectElectricalAdoption } from "@permitzip/bim-calc";
+import { DEMAND_FACT_NAME, DEMAND_PROFILE_LIMITS, DemandProfileError, NEC_EDITIONS, NEC_LIGHTING_OCCUPANCIES, PERMITZIP_DESIGN_CRITERIA, necCite, necDwellingOptionalProfile, necEdition, resolveNecEdition, type LightingOccupancy, type StoredDemandProfile, type NecEdition, type ProjectElectricalAdoption } from "@permitzip/bim-calc";
 import { CONDUIT_TYPES, QUANTITIES, QUANTITY_KEYS, bagSummary, connectionTypeSummary, connectionTypes, readActiveCodeAdoptions, type ModelState } from "@permitzip/bim-kernel";
 import { circuitTemplateOf, circuitTemplates } from "./catalog/circuit-templates";
 import { demandProfileEntries, demandProfileEntryOf, type DemandProfileEntry } from "./catalog/demand-profiles";
@@ -17,7 +17,7 @@ import { distributionOf } from "./connections/systems";
 import { planCircuitTemplate } from "./connections/templates";
 import { exportRadianceScene } from "./photometrics/radiance-export";
 import { ELECTRICAL_TOOL_ARGS, type ElectricalPackRead } from "./agent-tools";
-import { CONDUIT_MAX_BENDS_DEG, CONDUIT_PRODUCTS, CONDUIT_TRADE_SIZES, conduitOutsideDiameterMm, racewayBendCodeCitation, racewayMinBendRadiusMm } from "./conduit/products";
+import { CONDUIT_MAX_BENDS_DEG, CONDUIT_PRODUCTS, CONDUIT_TRADE_SIZES, conduitInternalAreas, conduitOutsideDiameterMm, racewayBendCodeCitation, racewayMinBendRadiusMm } from "./conduit/products";
 
 /**
  * The Electrical add-on's whole-panel answers as pack reads, so a script
@@ -444,6 +444,9 @@ function conduitProductsRead(_model: ModelState, input: unknown) {
       ductBank: p.ductBank,
       maxBendsDeg: p.isCable ? null : CONDUIT_MAX_BENDS_DEG,
       bendRadiusSource: racewayBendCodeCitation(p.type),
+      outsideDiameterBasis: p.dimensions?.basis ?? null,
+      outsideDiameterSource: p.dimensions?.source ?? null,
+      internalAreaSource: p.dimensions?.areaTables.length ? necCite(necEdition("2023"), "conduit_areas", "100% area in square inches").text : null,
       sizes: CONDUIT_TRADE_SIZES.filter((t) => t.inches >= p.minInches && t.inches <= p.maxInches).map((t) => {
         const size = { shape: "conduit" as const, tradeSizeMm: t.inches * 25.4, conduitType: p.type };
         return {
@@ -452,6 +455,7 @@ function conduitProductsRead(_model: ModelState, input: unknown) {
           metric: t.metric,
           tradeSizeMm: size.tradeSizeMm,
           outsideDiameterMm: conduitOutsideDiameterMm(size),
+          internalAreas: conduitInternalAreas(size),
           bendRadiusMm: {
             oneShot: round3(racewayMinBendRadiusMm(size, "one_shot")),
             other: round3(racewayMinBendRadiusMm(size, "other")),
@@ -464,7 +468,7 @@ function conduitProductsRead(_model: ModelState, input: unknown) {
 }
 
 export const ELECTRICAL_SCRIPT_READS: readonly ElectricalPackRead[] = [
-  { id: "electrical.conduit_products", label: "Conduit types, trade sizes, outside diameters and bend radii", run: conduitProductsRead },
+  { id: "electrical.conduit_products", label: "Conduit types, trade sizes, outside diameters, internal areas and bend radii", run: conduitProductsRead },
   { id: "electrical.loads", label: "A panel's connected and demand loads, per phase", run: loadsRead },
   { id: "electrical.check", label: "The electrical design check", run: checkRead },
   { id: "electrical.catalog", label: "Connection types, feeder types and room templates", run: catalogRead },

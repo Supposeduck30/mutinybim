@@ -1,5 +1,6 @@
 import { catalogKey, elementValues, type BimElement, type ElementId, type ConductorSet } from "@permitzip/bim-kernel";
 import { defineExtensionPoint, activePackSet, type PackSet } from "@permitzip/bim-kernel/packs";
+import { electricalLinkDesign } from "../catalog/feeder-types";
 
 /**
  * Feeder types (F225, F100T…) as schedules and tags read them.
@@ -71,13 +72,14 @@ export function feederTypeRows(elements: Elements): readonly FeederTypeRow[] {
   // Keep the catalog spelling for display, or the first linked mark if no record exists.
   const used = new Map<string, { mark: string; ids: ElementId[]; conductors?: ConductorSet }>();
   for (const el of elementValues(elements)) {
-    if (el.kind !== "service_link" || el.trade !== "electrical" || el.role !== "feeder") continue;
-    const mark = el.electrical?.feederType?.trim();
+    if (el.kind !== "service_link" || el.role !== "feeder") continue;
+    const electrical = electricalLinkDesign(el);
+    const mark = typeof electrical?.feederType === "string" ? electrical.feederType.trim() : "";
     if (!mark) continue;
     const key = catalogKey(mark);
     const row = used.get(key) ?? { mark, ids: [] };
     row.ids.push(el.id);
-    if (!row.conductors && el.electrical?.conductors) row.conductors = el.electrical.conductors;
+    if (!row.conductors && electrical?.conductors) row.conductors = electrical.conductors;
     used.set(key, row);
   }
   const rows: FeederTypeRow[] = [];

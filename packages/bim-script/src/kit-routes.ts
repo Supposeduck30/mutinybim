@@ -186,14 +186,18 @@ export interface DuctBankHandle {
   readonly depth: Measure;
 }
 
-/** The conduit's outside diameter from the add-on's product table, or its trade size where the table has none. */
+/** Spacing needs the product envelope. Nominal trade size alone cannot establish clearance. */
 function conduitOdMm(ctx: ScriptContext, size: RunSize): number {
   if (size.shape !== "conduit") throw new ScriptRunError("A duct bank is made of conduit: give `size: routes.conduit(units.in(4), \"pvc\")`.");
   const got = ctx.read<{ products?: readonly { type: string; ductBank: boolean; sizes: readonly { tradeSizeMm: number; outsideDiameterMm: number | null }[] }[]; refused?: string }>("electrical.conduit_products", { type: size.conduitType });
-  const product = got.products?.[0];
+  const product = got.products?.find((p) => p.type === size.conduitType);
   if (product && !product.ductBank) throw new ScriptRunError(`${size.conduitType.toUpperCase()} isn't laid in duct banks; use rigid conduit (PVC, RMC or IMC).`);
   const row = product?.sizes.find((r) => Math.abs(r.tradeSizeMm - size.tradeSizeMm) < 0.5);
-  return row?.outsideDiameterMm ?? size.tradeSizeMm;
+  const od = row?.outsideDiameterMm;
+  if (od == null || !Number.isFinite(od) || od <= 0) {
+    throw new ScriptRunError(got.refused ?? `No outside diameter for this ${size.conduitType.toUpperCase()} trade size. Choose a tabulated rigid conduit size before spacing a duct bank`);
+  }
+  return od;
 }
 
 /** `pts` offset `by` mm to the left of travel, square to each leg, mitred at the turns. */

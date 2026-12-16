@@ -1,4 +1,4 @@
-import { linkConstruction } from "../catalog/feeder-types";
+import { electricalLinkDesign, linkConstruction } from "../catalog/feeder-types";
 import { linkServing, serviceLinkName, type ConductorSet, type ServiceLink, formatParam, paramValue, type BimElement, type ElementId, type ParamValue, type PartInstance, type PartTypeElement, formatFieldTemplateAt, type FieldOptions, type FieldPathInfo, type FieldResolverDef, type FieldScalar, type ResolvedField } from "@permitzip/bim-kernel";
 import { circuitLoadClassOverride, electricalLoadOf } from "../connections/loads";
 import { loadClassLabel } from "../catalog/load-classes";
@@ -215,7 +215,7 @@ export function supplyLinkOf(elements: Elements, part: PartInstance, info: Distr
 
 /** "225A/3P". `polesIfNoPositions`: a feed from equipment with no numbered positions (a tap box, meter, disconnect) still has the poles of what it feeds. */
 function supplyBreakerText(link: ServiceLink, polesIfNoPositions: number | null): string {
-  const e = link.electrical;
+  const e = electricalLinkDesign(link);
   if (e?.ratingA === undefined) return "";
   const poles = link.source.positions.length || polesIfNoPositions || 0;
   const frame = e.frameA !== undefined && e.frameA !== e.ratingA ? `${e.frameA}AF/${e.ratingA}AT` : `${e.ratingA}A`;
@@ -226,7 +226,7 @@ function supplyField(elements: Elements, part: PartInstance, rest: string): Fiel
   const s = supplyLinkOf(elements, part);
   if (!s) return null;
   const { link } = s;
-  const e = link.electrical;
+  const e = electricalLinkDesign(link);
   const fedPoles = link.source.positions.length > 0 ? null : suppliedHots(elements, part);
   switch (rest) {
     case "source.name":
@@ -409,7 +409,7 @@ function hop(elements: Elements, node: Node, seg: string): Node | null {
         return p ? { k: "part", part: p } : null;
       }
       case "type": {
-        const mark = node.link.electrical?.feederType;
+        const mark = electricalLinkDesign(node.link)?.feederType;
         const row = mark ? feederTypeByMark(elements, mark) : null;
         return row ? { k: "ftype", row } : null;
       }
@@ -447,9 +447,10 @@ function linkLoadVa(elements: Elements, link: ServiceLink, opts: FieldOptions): 
 
 /** The conductors a link prints: the engineer's set, else the rules' minimum for its breaker, else none. */
 function linkConductors(elements: Elements, link: ServiceLink, opts: FieldOptions): { readonly set: ConductorSet; readonly chosen: boolean } | null {
-  const chosen = link.electrical?.conductors;
+  const design = electricalLinkDesign(link);
+  const chosen = design?.conductors;
   if (chosen) return { set: chosen, chosen: true };
-  const rating = link.electrical?.ratingA;
+  const rating = design?.ratingA;
   const rules = electricalEngineForNode(opts.rules, { elements }, link.source.elementId).engine.rules;
   if (rating === undefined || !rules.conductorsFor) return null;
   const min = rules.conductorsFor(rating, "cu");
@@ -457,7 +458,7 @@ function linkConductors(elements: Elements, link: ServiceLink, opts: FieldOption
 }
 
 function linkField(elements: Elements, link: ServiceLink, field: string, opts: FieldOptions): FieldValue {
-  const e = link.electrical;
+  const e = electricalLinkDesign(link);
   const positions = [...link.source.positions].sort((a, b) => a - b);
   switch (field) {
     case "name":

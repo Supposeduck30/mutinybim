@@ -1,4 +1,5 @@
-import { linkDesign, organizationOf, paramValue, phaseDemolishedOf, resolveConnectors, type BimElement, type PartInstance, type PartTypeElement, connectionTypeOf, partConnectionTypeName, type ServiceLink } from "@permitzip/bim-kernel";
+import { organizationOf, paramValue, phaseDemolishedOf, resolveConnectors, type BimElement, type PartInstance, type PartTypeElement, connectionTypeOf, partConnectionTypeName, type ServiceLink } from "@permitzip/bim-kernel";
+import { electricalLinkDesign } from "../catalog/feeder-types";
 import { electricalFieldsOf } from "../catalog/connection-fields";
 import { loadClassContinuousByDefault, parseLoadClass, type LoadClassId } from "../catalog/load-classes";
 import { electricalConnectorOf } from "./systems";
@@ -10,9 +11,8 @@ type Elements = Readonly<Record<string, BimElement>>;
 
 /** Read the active circuit override before falling back to the member.
  * A design stored by the electrical adapter supersedes the legacy payload. */
-export function circuitLoadClassOverride(link: Pick<ServiceLink, "design" | "electrical">): string | null {
-  const design = linkDesign(link, "electrical");
-  return design && typeof design === "object" && "loadClass" in design && typeof design.loadClass === "string" ? design.loadClass : null;
+export function circuitLoadClassOverride(link: ServiceLink | Pick<ServiceLink, "design" | "electrical">): string | null {
+  return electricalLinkDesign(link)?.loadClass ?? null;
 }
 
 /** One member connector's connected load. */
@@ -93,7 +93,7 @@ function continuousOf(type: PartTypeElement, part: PartInstance): boolean | null
  * (`parseLoadClass`), and a word that names none is passed over. Continuous
  * likewise.
  */
-export function electricalLoadOf(elements: Elements, link: Pick<ServiceLink, "design" | "electrical">, member: { readonly elementId: string; readonly connector: string }, name: string, rules: Pick<ElectricalRules, "motorLoad" | "continuousByDefault"> = {}): MemberLoad {
+export function electricalLoadOf(elements: Elements, link: ServiceLink | Pick<ServiceLink, "electrical" | "design">, member: { readonly elementId: string; readonly connector: string }, name: string, rules: Pick<ElectricalRules, "motorLoad" | "continuousByDefault"> = {}): MemberLoad {
   const motorLoad = rules.motorLoad;
   const part = elements[member.elementId];
   const base = { elementId: member.elementId, connector: member.connector, name, ...(part && isDemolished(elements, part) ? { demolished: true as const } : {}) };

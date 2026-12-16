@@ -42,11 +42,32 @@ export {
 const AFTER_5C: ReadonlySet<string> = new Set(["drain-over-drainage-units", "sewer-walk"]);
 
 /** Plumbing's lint rules at the places they ran when they were built in: the building sewer checks after the shared load rules, then the fixture and stack checks, then the WS-2 backflow and code checks (rank 910); rules added since run after the batch 5c ones. */
+/** Where each rule's limits are set: the project's plumbing code rules, read and changed with plumbing.getCodeRules and plumbing.configureCodeRules. */
+const CODE_RULE_LIMITS: Readonly<Record<string, string>> = {
+  "wet-vent-sizing": "venting",
+  "circuit-vent-check": "venting",
+  "island-vent-check": "venting",
+  "stack-vent-check": "venting",
+  "unvented-fixture-trap": "venting",
+  "cleanout-required-missing": "cleanouts",
+  "vtr-air-intake-clearance": "drainage",
+  "water-pressure-prv-required": "water",
+};
+
+const limitsOf = (group: string) => `plumbing.getCodeRules(ctx).${group} (set with plumbing.configureCodeRules)`;
+
+function withCodeRuleLimits(rules: readonly RuleDef[], group?: string): readonly RuleDef[] {
+  return rules.map((rule) => {
+    const g = group ?? CODE_RULE_LIMITS[rule.id];
+    return g ? { ...rule, limits: limitsOf(g) } : rule;
+  });
+}
+
 export const PLUMBING_LINT_RULES: readonly RuleDef[] = [
   ...withLintRank(drainageRules.filter((r) => !AFTER_5C.has(r.id)), 800),
   ...withLintRank(batch5cPlumbingRules, 900),
-  ...withLintRank([...plumbingCodeRules, ...backflowRules], 910),
+  ...withLintRank(withCodeRuleLimits([...plumbingCodeRules, ...backflowRules]), 910),
   // The venting layout rules (#1128) run after the code rules they sit beside; no earlier rule moves.
-  ...withLintRank(ventLayoutRules, 915),
+  ...withLintRank(withCodeRuleLimits(ventLayoutRules, "venting"), 915),
   ...withLintRank(drainageRules.filter((r) => AFTER_5C.has(r.id)), 1250),
 ];
