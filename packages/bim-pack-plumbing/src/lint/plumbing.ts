@@ -1525,7 +1525,7 @@ export const plumbingCodeRules: readonly RuleDef[] = [
     version: 1,
     pack: "systems",
     severity: "error",
-    title: "Stack-vented vertical drain exceeds story/DFU limits or narrows the stack vent continuation (IPC 910 / 913)",
+    title: "Waste stack vent smaller than its stack or over its DFU limit, or over a project story limit (IPC 913.3 / Table 913.4)",
     scope: "system",
     run: (ctx, el) => {
       if (!isDrainSystem(el)) return;

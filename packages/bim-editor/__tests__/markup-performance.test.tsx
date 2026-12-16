@@ -146,6 +146,12 @@ describe('Markup tool smoothness and performance invariants', () => {
       )
 
       expect(screen.getByText('Check this load')).toBeInTheDocument()
+      // The note is drawn by the layer once, as paper prints it: black on a white mask, not in the ink colour.
+      const noteLabels = screen.getAllByTestId('sheet-markup-label')
+      expect(noteLabels).toHaveLength(1)
+      expect(noteLabels[0]!.getAttribute('fill')).toBe('#000000')
+      expect(noteLabels[0]!.querySelector('rect')?.getAttribute('fill')).toBe('white')
+      expect(noteLabels[0]!.getAttribute('data-markup-label')).toBe('mk-seed-0')
       const previewGroup = screen.getByTestId('sheet-markup-preview')
       const overlay = screen.getByTestId('sheet-markup-layer').nextElementSibling
       if (!overlay || overlay.tagName.toLowerCase() !== 'svg') throw new Error('expected interactive overlay svg')

@@ -483,6 +483,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   let privateNote = definition.notes?.privateNote?.trim() ?? "";
   const reports: ScriptReport[] = [];
   const renders: ScriptRenderRequest[] = [];
+  const refreshCrops: (() => void)[] = [];
   const exportsList: ScriptExportRequest[] = [];
   const analysesList: ScriptAnalysisRequest[] = [];
   let reviewActions = false;
@@ -932,6 +933,17 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     model: () => working, uneditedInput: () => steps.length || types.length ? undefined : initialModel,
     // Removing a named target can leave a finding on the record that referred to it.
     packs: input.packs, touchedIds: () => [...touched, ...deletedModelIds], features, slice: input.slice,
+    queueAutoCrop(request, crop) {
+      const index = renders.length;
+      ctx.render(request);
+      const queuedAt = steps.length;
+      refreshCrops.push(() => {
+        if (steps.length === queuedAt) return;
+        const regionMm = crop();
+        // If the target disappeared, keep the requested extent instead of exposing the full sheet.
+        if (regionMm) renders[index] = { ...renders[index]!, regionMm };
+      });
+    },
     recordBranchAction(action) {
       if (steps.length > 0 || types.length > 0) throw new ScriptBuildError(BRANCH_MIXED_ERROR);
       if (branchAction !== null) {
@@ -942,6 +954,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   });
   try {
     await definition.runWith(ctx, input.values);
+    // The host renders the final preview, including any edits made after a crop was queued.
+    for (const refresh of refreshCrops) refresh();
   } catch (err) {
     throw withReports(err, reports);
   }
