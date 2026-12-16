@@ -74,6 +74,7 @@ export const RAIL_PARAM = {
   sleeperCount: "rail.sleeper_count",
   ballastVolumeM3: "rail.ballast_volume_m3",
   wireLengthM: "rail.wire_length_m",
+  signalingCategory: "rail.signaling_category",
   assetId: "rail.asset_id",
   uniclassCode: "rail.uniclass_code",
 } as const;

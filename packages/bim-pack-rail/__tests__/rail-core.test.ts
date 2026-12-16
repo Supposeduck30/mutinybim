@@ -555,7 +555,10 @@ describe("Rail geometry, quantities and placement", () => {
   it.each([
     ["signal", RAIL_CLASS.signal],
     ["etcs_balise", RAIL_CLASS.sensor],
+    ["axle_counter", RAIL_CLASS.sensor],
+    ["aws_tpws", RAIL_CLASS.sensor],
     ["lineside_cabinet", RAIL_CLASS.commsAppliance],
+    ["telecom_mast", RAIL_CLASS.commsAppliance],
   ] as const)("retains the %s class and category across IFC", (category, classId) => {
     withPackSet(packs, () => {
       const source = file(exec(line(), {
@@ -567,9 +570,24 @@ describe("Rail geometry, quantities and placement", () => {
       const landed = withUpgradePolicy(() => true, () => landImport(makeBaseModel(), result.records));
       expect(landed.dropped).toEqual([]);
       expect(Object.values(landed.model.elements)).toContainEqual(expect.objectContaining({
-        classId, provenance: { source: opts.sourceId, ifcGlobalId: expect.any(String) },
+        classId,
+        provenance: { source: opts.sourceId, ifcGlobalId: expect.any(String) },
+        railSignal: expect.objectContaining({ category }),
       }));
       expect(result.records).toContainEqual(expect.objectContaining({ classId, railSignal: expect.objectContaining({ category }) }));
+      const second = importIfc(file(landed.model), { ...opts, sourceId: "rt-2", sourceKey: "rt-2", model: makeBaseModel() });
+      expect(second.records).toContainEqual(expect.objectContaining({ classId, railSignal: expect.objectContaining({ category }) }));
+    });
+  });
+
+  it("refuses a signaling asset whose stated category disagrees with its IFC class", () => {
+    withPackSet(packs, () => {
+      const source = file(exec(line(), {
+        type: RAIL_COMMAND.placeSignalingAsset, id: "s", levelId: "lv-rail", alignmentId: "align",
+        mark: "S", category: "axle_counter", distanceAlongMm: 1000,
+      })).replace("'axle_counter'", "'telecom_mast'");
+      const result = importIfc(source, { ...opts, model: makeBaseModel() });
+      expect(result.records.filter((r) => "classId" in r && r.classId === RAIL_CLASS.sensor)).toHaveLength(0);
     });
   });
 

@@ -550,6 +550,7 @@ function execPlaceSignalingAsset(model: ModelState, command: PackCommand): Execu
     levelId: d.levelId,
     classId,
     values: {
+      [RAIL_PARAM.signalingCategory]: d.category,
       ...(d.meta?.assetId ? { [RAIL_PARAM.assetId]: d.meta.assetId } : {}),
       ...(d.meta?.uniclassCode ? { [RAIL_PARAM.uniclassCode]: d.meta.uniclassCode } : {}),
     },
