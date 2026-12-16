@@ -701,7 +701,7 @@ export function ElectricalTypesDialog({
   const [tab, setTab] = useState<ElectricalTypesTab>(initialTab)
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl" data-testid="electrical-types-dialog">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl" data-testid="electrical-types-dialog">
         <DialogHeader>
           <DialogTitle>Electrical types</DialogTitle>
           <DialogDescription>Records the model refers to by name: connection types on devices, feeder types on feeders, room templates for circuiting units, the project's demand profiles, and how plans label repeated typicals.</DialogDescription>
