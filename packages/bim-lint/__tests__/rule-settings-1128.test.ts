@@ -27,6 +27,7 @@ import {
   effectiveLintConfig,
   inspectLintRules,
   lintConfigSchema,
+  planRuleSettings,
   readLintConfig,
   ruleOverrideProblems,
   ruleSettingSources,
@@ -315,7 +316,27 @@ describe("stored settings are model records (#1128)", () => {
     expect(heights(m.head)).toEqual([]);
   });
 
-  it("keep a rule this build doesn't know and settings it can't read, and ignore them in a check", () => {
+  it("lists settings under open rule IDs, including names inherited by ordinary objects", () => {
+    const m = new Model();
+    m.settings("Project", { constructor: { severity: "info" }, ...LOW });
+    const session = readLintConfig({ disabled_rules: ["constructor", "toString"] });
+    const sources = ruleSettingSources(m.head, session);
+    expect(sources["constructor"]).toEqual(["project", "session"]);
+    expect(sources["toString"]).toEqual(["session"]);
+    expect(heights(m.head, session)).toHaveLength(1);
+  });
+
+  it("preserves future rule IDs and untouched parameters without accepting new undeclared parameters", () => {
+    const m = new Model();
+    const future = { "future.rule": { severity: "info" } };
+    m.settings("Project", { ...future, [RULE]: { params: { futureLimit: 12 } } });
+    const plan = planRuleSettings(m.head, RULES, { layer: "Project", rules: { [RULE]: { severity: "info" } } });
+    expect(plan).toMatchObject({ ok: true, changed: [RULE], entry: { rules: { ...future, [RULE]: { severity: "info", params: { futureLimit: 12 } } } } });
+    const invalid = planRuleSettings(m.head, RULES, { layer: "Project", rules: { [RULE]: { params: { futureLimit: 40 } } } });
+    expect(invalid).toMatchObject({ ok: false, problem: expect.stringContaining("futureLimit") });
+  });
+
+  it("keeps a rule this build doesn't know and refuses to discard unreadable settings on an unrelated edit", () => {
     const m = new Model();
     m.settings("Project", { "future.rule": { severity: "error", params: { limit: 3 } }, ...LOW });
     // A record a newer build wrote, with a part this one can't read.
@@ -324,5 +345,9 @@ describe("stored settings are model records (#1128)", () => {
     const head: ModelState = { ...m.head, elements: { ...m.head.elements, [LINT_SETTINGS_PROJECT_ID]: newer } };
     expect(Object.keys(storedRuleOverrides(head).project).sort()).toEqual([RULE, "future.rule"]);
     expect(heights(head)).toHaveLength(1);
+    expect(planRuleSettings(head, RULES, { layer: "Project", rules: { [RULE]: { severity: "info" } } })).toMatchObject({
+      ok: false,
+      problem: expect.stringContaining("Project"),
+    });
   });
 });

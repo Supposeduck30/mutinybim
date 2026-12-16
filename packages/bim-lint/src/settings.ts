@@ -1,4 +1,4 @@
-import { MAX_CHECK_RULE_OVERRIDES, lintSettingsElementId, storedCheckRuleOverrides, type BimElement, type LintSettingsEntry, type LintSettingsLayer } from "@permitzip/bim-kernel";
+import { MAX_CHECK_RULE_OVERRIDES, lintSettingsElementId, lintSettingsEntrySchema, storedCheckRuleOverrides, type BimElement, type LintSettingsEntry, type LintSettingsLayer } from "@permitzip/bim-kernel";
 import type { LintConfig, Severity } from "./types";
 import { mergeRuleOverrides, ruleOverrideProblems, type RuleDef, type RuleOverride, type RuleOverrideMap, type RuleParamValue, type RuleSettingSource } from "./rules/registry";
 
@@ -69,7 +69,7 @@ export function effectiveLintConfig(model: { readonly elements: Elements }, conf
 
 /** Which layers set something on each rule, lowest first: what a rules list shows beside a rule. */
 export function ruleSettingSources(model: { readonly elements: Elements } | null, config: Pick<LintConfig, "rule_overrides" | "disabled_rules">): Readonly<Record<string, readonly RuleSettingSource[]>> {
-  const out: Record<string, RuleSettingSource[]> = {};
+  const out = Object.create(null) as Record<string, RuleSettingSource[]>;
   const add = (ruleId: string, source: RuleSettingSource) => {
     const list = (out[ruleId] ??= []);
     if (!list.includes(source)) list.push(source);
@@ -139,6 +139,11 @@ function patched(prior: RuleOverride | undefined, patch: RuleSettingPatch): Rule
  */
 export function planRuleSettings(model: { readonly elements: Elements }, rules: readonly RuleDef[], change: RuleSettingsChange): RuleSettingsPlan {
   const known = new Map(rules.map((r) => [r.id, r] as const));
+  const record = model.elements[lintSettingsElementId(change.layer)];
+  // A tolerant read may omit a newer setting. Saving that partial view would erase it.
+  if (!change.replace && record?.kind === "service_catalog" && !lintSettingsEntrySchema.safeParse(record.entry).success) {
+    return { ok: false, problem: `This version cannot read all of the ${change.layer} settings. Open the model in a version that supports them before editing.` };
+  }
   const stored = storedCheckRuleOverrides(model.elements, change.layer);
   const next: Record<string, RuleOverride> = change.replace ? {} : { ...stored };
   for (const [ruleId, patch] of Object.entries(change.rules)) {
@@ -154,18 +159,19 @@ export function planRuleSettings(model: { readonly elements: Elements }, rules: 
     if (typeof patch !== "object") return { ok: false, problem: `${ruleId} takes { enabled?, severity?, params? } or null` };
     if (patch.severity !== undefined && patch.severity !== null && !SEVERITIES.has(patch.severity)) return { ok: false, problem: `${ruleId} severity is "error", "warning" or "info"; "${String(patch.severity)}" was given` };
     if (patch.enabled !== undefined && patch.enabled !== null && typeof patch.enabled !== "boolean") return { ok: false, problem: `${ruleId} enabled is true or false` };
-    const merged = patched(change.replace ? undefined : stored[ruleId], patch);
+    // Validate the supplied values, leaving untouched parameters from newer add-ons intact.
+    const supplied = patched(undefined, patch);
+    const problem = supplied && ruleOverrideProblems(rule, supplied)[0];
+    if (problem) return { ok: false, problem };
+    const merged = change.replace ? supplied : patched(stored[ruleId], patch);
     if (!merged) {
       delete next[ruleId];
       continue;
     }
-    const problem = ruleOverrideProblems(rule, merged)[0];
-    if (problem) return { ok: false, problem };
     next[ruleId] = merged;
   }
   if (Object.keys(next).length > MAX_CHECK_RULE_OVERRIDES) return { ok: false, problem: `at most ${MAX_CHECK_RULE_OVERRIDES} rules can carry settings in one layer` };
   const changed = [...new Set([...Object.keys(stored), ...Object.keys(next)])].filter((id) => !sameJson(stored[id], next[id])).sort();
-  const record = model.elements[lintSettingsElementId(change.layer)];
   const priorNote = record?.kind === "service_catalog" && "note" in record.entry && typeof record.entry.note === "string" ? record.entry.note : undefined;
   const note = change.note?.trim() || priorNote;
   if (changed.length === 0 && note === priorNote) return { ok: true, entry: null, changed };

@@ -397,7 +397,8 @@ export function rulesFor(rules: readonly RuleDef[], config: ExtensibleRuleConfig
     const inRuleset = includedInRuleset(r, packs, withPackRules);
     const enabled = override?.enabled !== undefined ? override.enabled : inRuleset && !off.has(r.id);
     if (!enabled) continue;
-    const severityOverride = override?.severity && override.severity !== r.severity ? override.severity : undefined;
+    // A rule can escalate a finding above its declared severity. An explicit setting also covers those findings.
+    const severityOverride = override?.severity;
     const withParams = r.params !== undefined || override?.params !== undefined;
     if (!severityOverride && !withParams) {
       out.push(r);
