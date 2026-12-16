@@ -260,7 +260,7 @@ export const KNOWN_POINTS: readonly KnownPoint[] = [
   known(SERVICE_LINE_CODE_POINT, (items) => items.flatMap((r) => (r.serviceId.trim() && r.lineCode.trim() ? [] : [`service line code ${r.id} needs serviceId and lineCode`])), null),
   known(SERVICE_BRANCH_POINT, (items) => items.flatMap((r) => [
     ...(r.serviceId.trim() && r.branchesFrom.length > 0 && r.branchesFrom.every((id) => id.trim() && id !== r.serviceId) ? [] : [`service branch ${r.id} needs serviceId and at least one other service in branchesFrom`]),
-    ...(r.continuesFrom === undefined || r.continuesFrom === "upright_top" || r.continuesFrom === "any_open_end" ? [] : [`service branch ${r.id} continuesFrom must be "upright_top" or "any_open_end"`]),
+    ...(r.continuesFrom === undefined || r.continuesFrom === "takeoff_only" || r.continuesFrom === "upright_top" || r.continuesFrom === "any_open_end" ? [] : [`service branch ${r.id} continuesFrom must be "takeoff_only", "upright_top" or "any_open_end"`]),
   ]), null),
   known(PIPE_RUN_CHECK_POINT, (items) => items.flatMap((c) => (isFunction(c.segment) || isFunction(c.fitting) ? [] : [`pipe run check ${c.id} needs segment or fitting`])), null),
   known(SERVES_RULE_POINT, (items) => items.flatMap((r) => (isFunction(r.served) && Number.isFinite(r.rank) ? [] : [`serves rule ${r.id} needs served and rank`])), null),

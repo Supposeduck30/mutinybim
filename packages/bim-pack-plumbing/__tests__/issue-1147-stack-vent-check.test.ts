@@ -188,6 +188,13 @@ describe("#1147 stack-vent-check: a real stack-vented stack is still checked", (
     expect([...findings[0]!.elementIds].sort()).toEqual(["ks-1", "ks-2", "lav-1", "stk-s1"]);
   });
 
+  it("a side takeoff does not remove a sink's load from the stack vent", () => {
+    const b = overloadedTwoInchStack();
+    b.ok({ type: "route_run", idPrefix: "side", levelId: "lvl-1", domain: "pipe", size: PVC(1.25), elevationMm: 2 * FT, system: VENT, from: { kind: "run_branch", segmentId: "ks-1-br-s2" }, points: [{ x: 0, y: 2 * FT }, { x: 3 * FT, y: 2 * FT }] });
+    expect(stackCodes(b.head)).toEqual(["stack_vent_over_dfu"]);
+    expect(checkStackVenting(b.head)[0]!.message).toContain("carries 5 DFU");
+  });
+
   it("IPC Table 913.4's 2-1/2\" row: 10 DFU on a 2-1/2\" waste stack vented full size is over its 8 DFU; 8 DFU fits", () => {
     for (const [dfus, expected] of [[[4, 4, 2], ["stack_vent_over_dfu"]], [[4, 2, 2], []]] as const) {
       const b = new OneStoreyBuilding();

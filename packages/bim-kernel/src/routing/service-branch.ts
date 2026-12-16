@@ -7,7 +7,7 @@ import type { RunSegment } from "./types";
 
 /**
  * A service whose runs may branch off or end on the side of runs of other
- * services, and, where the row says so, continue from their open ends: a
+ * services, and, unless restricted, continue from their open ends: a
  * relief line leaving the line it relieves. A takeoff is the branching
  * service's fitting, hosted on the other service's run. One way only: the
  * trunk's service need not name the branching one. Add-ons contribute rows to
@@ -25,9 +25,10 @@ export interface ServiceBranchDef {
    * Which open ends of those runs it may continue from, end to end:
    * - `"upright_top"`: only the upper end of an upright run (the top of a riser or stack);
    * - `"any_open_end"`: any open end.
-   * Absent: none; the branching service joins those runs through a takeoff only.
+   * - `"takeoff_only"`: no end-to-end joints.
+   * Version 1 rows without this field retain their original open-end allowance.
    */
-  readonly continuesFrom?: "upright_top" | "any_open_end";
+  readonly continuesFrom?: "upright_top" | "any_open_end" | "takeoff_only";
 }
 
 export const SERVICE_BRANCH_POINT = defineExtensionPoint<ServiceBranchDef>({
@@ -54,8 +55,8 @@ export function serviceContinuesFrom(branchKind: string, trunkKind: string, regi
   if (branchKind === trunkKind || !serviceBranchesFrom(branchKind, trunkKind, registry)) return null;
   let found: "upright_top" | "any_open_end" | null = null;
   for (const row of activePackSet().items(SERVICE_BRANCH_POINT)) {
-    if (row.serviceId !== branchKind || !row.branchesFrom.includes(trunkKind) || row.continuesFrom === undefined) continue;
-    if (row.continuesFrom === "any_open_end") return "any_open_end";
+    if (row.serviceId !== branchKind || !row.branchesFrom.includes(trunkKind) || row.continuesFrom === "takeoff_only") continue;
+    if (row.continuesFrom === undefined || row.continuesFrom === "any_open_end") return "any_open_end";
     found = "upright_top";
   }
   return found;
