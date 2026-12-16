@@ -121,3 +121,27 @@ it("measures the same wedge across coincident edges and extra vertices on either
     uncoveredArea: { value: expect.closeTo(1.0001e-6, 12) }, regions: [expect.anything(), expect.anything()],
   });
 });
+
+it("keeps a tapered gap whole when a sloping side has a collinear grid vertex", () => {
+  const a = { x: 0, y: 0 }, b = { x: 4000, y: 0 }, c = { x: 1000, y: 2000 }, d = { x: 0, y: 2000 };
+  const target = { outline: [a, { x: 4000.001, y: 0 }, c, d] };
+  const gap = measure("area", 1, "mm2");
+  // At y = 1350 the straight finish edge is exactly 4000 - 1.5 * 1350.
+  const split = { outline: [a, b, { x: 1975, y: 1350 }, c, d] };
+  const expected = planAreaCoverage(target, [], [{ outline: [a, b, c, d] }]);
+  expect(expected).toMatchObject({ uncoveredArea: gap, regions: [{ area: gap }] });
+  expect(planAreaCoverage(target, [], [split])).toMatchObject({ uncoveredArea: gap, regions: [{ area: gap }] });
+});
+
+it("measures the two ends of an interrupted taper independently of the sweep origin", () => {
+  const finish = rectangle(0, 0, 5000, 2000);
+  const [a, , c, d] = finish.outline;
+  const target = { outline: [a, { x: 5000.002, y: 0 }, c, d] };
+  const bridge = rectangle(4995, 500, 10, 1000);
+  // Widths at the cuts are 0.0015 and 0.0005 mm. Each remaining band is 500 mm tall.
+  const expected = { uncoveredArea: measure("area", 1, "mm2"), regions: [
+    { area: measure("area", 0.875, "mm2") }, { area: measure("area", 0.125, "mm2") },
+  ] };
+  expect(planAreaCoverage(target, [bridge], [finish])).toMatchObject(expected);
+  expect(planAreaCoverage(target, [], [finish, bridge])).toMatchObject(expected);
+});

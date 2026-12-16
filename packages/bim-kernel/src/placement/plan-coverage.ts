@@ -38,6 +38,45 @@ function spanMm(high: number, low: number): number {
   return span;
 }
 
+// On the writer's grid, x at a sweep line is (dx * y + intercept) / dy
+// in micrometres. Delay conversion until after subtracting the two sides:
+// the two model coordinates can be metres apart from the sweep origin
+// while their difference at a cut is less than a micrometre.
+function gridLine(e: Edge) {
+  const coordinates = [e.x0, e.y0, e.x1, e.y1];
+  const scaled = coordinates.map(v => Math.round(v * 1000));
+  if (!scaled.every((v, i) => Number.isSafeInteger(v) && v / 1000 === coordinates[i])) return null;
+  const x = BigInt(scaled[0]!), y = BigInt(scaled[1]!);
+  const dx = BigInt(scaled[2]!) - x, dy = BigInt(scaled[3]!) - y;
+  return { dx, dy, intercept: x * dy - y * dx };
+}
+
+function continues(previous: Edge, next: Edge, y: number, joint: number, interpolated: number): boolean {
+  if (previous === next) return true;
+  const a = gridLine(previous), b = gridLine(next);
+  if (a && b) return a.dx * b.dy === b.dx * a.dy && a.intercept * b.dy === b.intercept * a.dy;
+  return xAt(previous, y) === joint && interpolated === joint;
+}
+
+// Called only at the ends of the reported gaps, after joining bands.
+function gapWidth(left: Edge, right: Edge, y: number, width: number): number {
+  // Stored endpoints and vertical sides already use the grid-aware span.
+  const storedLeft = left.x0 === left.x1 || y === left.y0 || y === left.y1;
+  const storedRight = right.x0 === right.x1 || y === right.y0 || y === right.y1;
+  if (storedLeft && storedRight) return width;
+  const microns = Math.round(y * 1000);
+  if (!width || !Number.isSafeInteger(microns) || microns / 1000 !== y) return width;
+  const l = gridLine(left), r = gridLine(right);
+  if (!l || !r) return width;
+  const at = BigInt(microns);
+  const difference = (r.dx * at + r.intercept) * l.dy - (l.dx * at + l.intercept) * r.dy;
+  const denominator = l.dy * r.dy;
+  if (difference <= 0n) return 0;
+  // Preserve integer micrometres even when the products exceed 2^53.
+  if (difference % denominator === 0n) return Number(difference / denominator) / 1000;
+  return Number(difference) / Number(denominator * 1000n);
+}
+
 // For grid-aligned gaps the trapezoid rule gives an exact integer in
 // half-square-micrometre units. Rounding each band to mm² before summing
 // can turn a single inclusive boundary into a failure, even with compensation.
@@ -100,7 +139,7 @@ export function planAreaCoverage(target: Footprint, exclusions: readonly Footpri
   }
 
   const ys = [...lines].sort((a, b) => a - b);
-  type Gap = { left: Edge; right: Edge; low: number; high: number; l0: number; r0: number; width0: number; width1: number };
+  type Gap = { firstLeft: Edge; firstRight: Edge; left: Edge; right: Edge; low: number; high: number; l0: number; r0: number; width0: number; width1: number };
   const gaps: Gap[] = [];
   let previous = new Map<number, Gap>();
   let covered = 0;
@@ -142,8 +181,8 @@ export function planAreaCoverage(target: Footprint, exclusions: readonly Footpri
         const below = previous.get(l0);
         const t = below ? (low - below.low) / (high - below.low) : 0;
         if (below &&
-          (below.left === left || (xAt(below.left, low) === l0 && below.l0 + (l1 - below.l0) * t === l0)) &&
-          (below.right === right || (xAt(below.right, low) === r0 && below.r0 + (r1 - below.r0) * t === r0))) {
+          continues(below.left, left, low, l0, below.l0 + (l1 - below.l0) * t) &&
+          continues(below.right, right, low, r0, below.r0 + (r1 - below.r0) * t)) {
           below.left = left;
           below.right = right;
           below.high = high;
@@ -151,7 +190,7 @@ export function planAreaCoverage(target: Footprint, exclusions: readonly Footpri
           current.set(l1, below);
         } else {
           if (gaps.length >= 128) return tooComplex;
-          const gap = { left, right, low, high, l0, r0, width0, width1 };
+          const gap = { firstLeft: left, firstRight: right, left, right, low, high, l0, r0, width0, width1 };
           gaps.push(gap);
           current.set(l1, gap);
         }
@@ -163,7 +202,10 @@ export function planAreaCoverage(target: Footprint, exclusions: readonly Footpri
 
   const regions: PlanAreaCoverage["regions"][number][] = [];
   let uncovered = 0, compensation = 0, gridTotal2 = 0;
-  for (const { left, right, low, high, l0, r0, width0, width1 } of gaps) {
+  for (const gap of gaps) {
+    const { left, right, low, high, l0, r0 } = gap;
+    const width0 = gapWidth(gap.firstLeft, gap.firstRight, low, gap.width0);
+    const width1 = gapWidth(left, right, high, gap.width1);
     const height = spanMm(high, low);
     const mm2 = height * (width0 + width1) / 2;
     if (!Number.isFinite(mm2)) return "The polygon coordinates are outside the supported range.";

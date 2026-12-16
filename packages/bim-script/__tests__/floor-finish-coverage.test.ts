@@ -28,6 +28,7 @@ beforeAll(() => {
     placement: { kind: "area", outline: ring, holes },
   });
   finish("full", outline);
+  finish("wide", rect(0, 5000, 0, 2000));
   finish("upper-right", rect(2000, 4000, 1000, 2000));
   finish("short", rect(0, 3900));
   finish("shifted", rect(100, 4100));
@@ -279,4 +280,17 @@ it.each([
     const exclusions = holes.length ? [points(rect(1000 + dx, 2000 + dx, 200, 2800))] : [];
     expect(await check({ target: { zone }, finishIds: ["panel"], exclusions }, m.head)).toMatchObject(gap);
   }
+});
+
+it("keeps the total 1 mm² limit inclusive across a true break in a wedge", async () => {
+  const wedge = (x: number) => check({
+    target: { zone: { levelId: "L1", outline: points([
+      { x: 0, y: 0 }, { x, y: 0 }, { x: 5000, y: 2000 }, { x: 0, y: 2000 },
+    ]) } },
+    finishIds: ["wide"], exclusions: [points(rect(4995, 5005, 500, 1500))],
+  });
+  expect(await wedge(5000.002)).toMatchObject({
+    status: "pass", uncoveredArea: units.of("area", 1, "mm2"), regions: [expect.anything(), expect.anything()],
+  });
+  expect(await wedge(5000.00202)).toMatchObject({ status: "fail", uncoveredArea: { value: expect.closeTo(1.01e-6, 12) } });
 });
