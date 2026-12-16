@@ -765,10 +765,10 @@ export default defineScript({
   },
   {
     name: "routes.branch",
-    summary: "The kernel places a tap, tee or wye where the branch leaves the trunk (level run, sloped drain, or round/rectangular vertical riser). For a side branch on a level trunk, put the first point within its drawn width in plan (on single-line pipe, on the centreline). With `face: \"top\" | \"bottom\"`, pass `height` below/above the face plus horizontal waypoints to drop/rise straight out of the trunk face and turn horizontally with a 90° elbow (or omit `points` when connecting directly to a vertically aligned `to` connector); pass `offset` to shift across the face from centreline. For a pipe side branch, use `angleDeg: 45` for a lateral wye or `angleDeg: 90` for a square takeoff. A 45° wye enters the trunk pointing downstream, so draw its first leg heading back upstream at 45° to the trunk (a leg drawn that way is taken as a wye without `angleDeg`); a leg aimed any other way is refused with the point to aim at. Pick SMACNA duct tee families via `fittings: { branch_rect: { family: \"duct.tee.rect_vanes\" | \"duct.tee.bullhead\" | \"duct.wye.pants\" | \"duct.tee.rect\" } }`. Pass `pumped: true` for pressurized/lifted discharge on gravity systems.",
+    summary: "The kernel places a tap, tee or wye where the branch leaves the trunk (level run, sloped drain, or round/rectangular vertical riser). For a side branch on a level trunk, put the first point within its drawn width in plan (on single-line pipe, on the centreline). With `face: \"top\" | \"bottom\"`, pass `height` below/above the face plus horizontal waypoints to drop/rise straight out of the trunk face and turn horizontally with a 90° elbow (or omit `points` when connecting directly to a vertically aligned `to` connector); pass `offset` to shift across the face from centreline. For a pipe side branch, use `angleDeg: 45` for a lateral wye or `angleDeg: 90` for a square takeoff. A 45° wye enters the trunk pointing downstream, so draw its first leg heading back upstream at 45° to the trunk (a leg drawn that way is taken as a wye without `angleDeg`); a leg aimed any other way is refused with the point to aim at. A branch is on its trunk's system, except where the branch's service names the trunk's: a `vent` run may leave (or end on) a sanitary, grease waste or indirect waste pipe, which is how an air admittance valve (AAV) joins the trap arm it vents: `routes.branch({ trunk: <trap arm>, face: \"top\", system: { id, kind: \"vent\" }, to: routes.atConnector(<valve>, \"vent_in\"), … })`, as the `aav-trap-arm` example does. The same allowance lets a vent run continue from the open top of a drainage stack (the stack vent): `routes.along({ system: { id, kind: \"vent\" }, from: routes.atRunEnd(<stack segment>, \"end\"), … })`, through a reducer when the vent is smaller. `routes.connectInto` joins a vent run's open end to a drain when the drain is named (`into: <segment id>`); `into: \"nearest\"` keeps to the end's own system. Two plumbing checks report on the result: a vent taken off the side or bottom of a horizontal drain is flagged (take it off the top), and every connected air admittance valve is listed as not verified. A sanitary run onto the valve's vent connector stays refused. Afterwards `checks.openEnds` lists no open vent inlet, `plumbing.sizeSystem` on the vent system reads the fixture units vented, and the vent riser starts at the valve instead of printing NO SOURCE CONNECTED. Pick SMACNA duct tee families via `fittings: { branch_rect: { family: \"duct.tee.rect_vanes\" | \"duct.tee.bullhead\" | \"duct.wye.pants\" | \"duct.tee.rect\" } }`. Pass `pumped: true` for pressurized/lifted discharge on gravity systems.",
     signature: "branch(ctx: ScriptContext, spec: Omit<RouteSpec, \"points\" | \"turnAtStart\"> & { trunk: string; face?: \"top\" | \"bottom\"; offset?: Measure; angleDeg?: 45 | 90; points?: RouteSpec[\"points\"] }): RouteHandle",
     example: route(`    const main = routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(units.in(24), units.in(12)), system: { id: "sa-1", kind: "supply_air" }, height: units.ft(12), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(40), y: units.ft(0) }] });\n    routes.branch(ctx, { trunk: main.segment(1), face: "bottom", level: "L1", domain: "duct", size: routes.rect(units.in(12), units.in(8)), system: { id: "sa-1", kind: "supply_air" }, height: units.ft(9), fittings: { branch_rect: { family: "duct.tee.rect_vanes", params: { vanes: "double" } } }, points: [{ x: units.ft(10), y: units.ft(0) }, { x: units.ft(10), y: units.ft(10) }] });`),
-    topics: ["branch", "tee", "tap", "wye", "combo wye", "45 degree", "angleDeg", "takeoff", "vertical drop", "top face", "bottom face", "bottom tap", "top tap", "face tap", "rooftop duct", "SMACNA", "turning vanes", "bullhead tee", "pants wye", "twin-elbow", "rectangular riser", "pumped", "force main"],
+    topics: ["branch", "tee", "tap", "wye", "combo wye", "45 degree", "angleDeg", "takeoff", "vertical drop", "top face", "bottom face", "bottom tap", "top tap", "face tap", "rooftop duct", "SMACNA", "turning vanes", "bullhead tee", "pants wye", "twin-elbow", "rectangular riser", "pumped", "force main", "vent off sanitary", "vent off sanitary pipe", "vent takeoff", "air admittance valve", "AAV", "trap arm", "island sink vent", "branch it on that system", "continue it on that system", "stack vent", "vent_in", "NO SOURCE CONNECTED"],
   },
   {
     name: "routes.resize",
@@ -797,6 +797,20 @@ export default defineScript({
     signature: "continueToSide(ctx: ScriptContext, spec: { segment: string; end: \"start\" | \"end\"; trunk: string; id?: string }): void",
     example: KIT_EXAMPLE_SOURCES["short-pipe-takeoff"]!,
     topics: ["continue", "existing open end", "short gap", "tap", "takeoff", "connect to side"],
+  },
+  {
+    name: "routes.riser",
+    summary: "Collects everything that belongs to a riser from any one piece of it: the plumb pieces on every level, fittings in line between them, the takeoffs hosted on them and the open stubs that hang on it alone. A read. Takeoffs whose branch goes on to a fixture or another trunk are listed in `connectedTakeoffIds`.",
+    signature: "riser(ctx: ScriptContext, riser: string | RouteHandle): RiserCollection",
+    example: KIT_EXAMPLE_SOURCES["move-stack"]!,
+    topics: ["riser", "stack", "collect stack", "whole stack", "vertical pipe", "stub", "takeoff", "plumb", "select riser"],
+  },
+  {
+    name: "routes.moveRiser",
+    summary: "Moves a whole riser in plan (`to` a point or `by` a distance) with one `move_elements`: its plumb pieces on every level, takeoffs and open stubs go together. A branch from its foot to a sloped trunk keeps its slope: the takeoff slides along the trunk and follows its fall, and the plumb piece at the foot takes up the change in height. The kernel refuses with the reason when a connected branch cannot follow.",
+    signature: "moveRiser(ctx: ScriptContext, spec: MoveRiserSpec): MovedRiser",
+    example: KIT_EXAMPLE_SOURCES["move-stack"]!,
+    topics: ["move riser", "move stack", "relocate riser", "shift riser", "slide along sloped trunk", "move vertical pipe", "move duct riser", "re-fit lateral", "follow slope"],
   },
   {
     name: "routes.removeBranch",
@@ -2188,7 +2202,7 @@ export default defineScript({
   },
   {
     name: "markups.renderSheet",
-    summary: "Queues a sheet PNG image with human review markups drawn in vivid colour over crisp monochrome linework, optionally auto-cropped around specific markup ids or open markups.",
+    summary: "Queues a sheet PNG image with human review markups drawn in vivid colour over crisp monochrome linework, each with its note printed beside it in black, optionally auto-cropped around specific markup ids or open markups (the crop takes in their notes).",
     signature: "renderSheet(ctx: ScriptContext, sheetRef: string, opts?: RenderSheetMarkupOptions): ScriptRenderRequest",
     example: layout(`    const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });\n    markups.add(ctx, sh, { points: [{ x: 150, y: 140 }, { x: 300, y: 140 }] });\n    markups.renderSheet(ctx, "M-101", { focusStatus: "open" });`),
     topics: ["markups", "redlines", "render sheet", "sheet image", "png", "vision", "inspect markups"],
@@ -2269,6 +2283,13 @@ export default defineScript({
     signature: "resolve(ctx: ScriptContext, markupIds: readonly string[], opts?: { note?: string }): void",
     example: layout(`    const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });\n    const id = markups.add(ctx, sh, { points: [{ x: 140, y: 140 }, { x: 260, y: 140 }] });\n    markups.resolve(ctx, [id]);`),
     topics: ["markups", "resolve", "close markup", "redline"],
+  },
+  {
+    name: "markups.setNote",
+    summary: "Writes the note on one or more sheet review markups (null removes it). The note prints beside the mark, black on white with capitals about 2.5 mm tall, in the editor sheet view, sheet images and check-set PDFs (wherever markups are included; issued sheets leave markups off). Strokes within 15 mm that share a note are one hand-drawn mark and print it once, in the nearest spot clear of other marks and notes. Use markups.list to find strokes with no note.",
+    signature: "setNote(ctx: ScriptContext, markupIds: string | readonly string[], note: string | null): void",
+    example: layout(`    const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });\n    const a = markups.add(ctx, sh, { points: [{ x: 140, y: 140 }, { x: 160, y: 160 }] });\n    const b = markups.add(ctx, sh, { points: [{ x: 160, y: 140 }, { x: 140, y: 160 }] });\n    markups.setNote(ctx, [a, b], "This grille has no mark. Tag it so it can be scheduled.");\n    markups.renderSheet(ctx, sh, { focusMarkupIds: [a, b] });`),
+    topics: ["markups", "markup note", "sheet markup note", "note on sheet markup", "add note to markup", "markup caption", "print markup note", "check set", "printed markup", "redline text", "add text to a redline", "review markup"],
   },
   {
     name: "markups.reopen",
@@ -2579,19 +2600,26 @@ export default defineScript({
     topics: ["stairs", "stair arrival", "upper landing", "verification", "junctions", "opening", "gap"],
   },
   {
+    name: "checks.rules",
+    summary: "List the check rules this model's add-ons provide: each rule's id (what onlyRules, skipRules and a finding's rule say), what it flags with its code clause, severity, version, group and the rule sets that run it. Narrow with search (every word must be in the id or title: 'vent', 'trap arm', 'IPC 912') or ruleset. Read-only. Use it to find rule ids, then run a named few with checks.clashes(ctx, { onlyRules }) or checks.clashReport(ctx, { onlyRules }). The plumbing venting rules are trap-arm-length (IPC Table 909.1), trap-arm-fall (909.2), fixture-drain-vertical-before-vent (909.2 / 1002.1), wet-vent-order (912.2.1), wet-vent-connections (912.1), dry-vent-rise (905.4 / 905.5), vent-drain-back (905.2), air-admittance-valve-check (918.3.1 / 918.4 / 918.7), vent-header-sizing (904.5 / Table 906.1), beside unvented-fixture-trap, wet-vent-sizing, circuit-vent-check, island-vent-check and stack-vent-check. Their limits are the project's: plumbing.getCodeRules(ctx).venting and plumbing.configureCodeRules.",
+    signature: "rules(ctx: ScriptContext, spec?: CheckRulesSpec): readonly CheckRuleInfo[]",
+    example: KIT_EXAMPLE_SOURCES["plumbing-venting-check"]!,
+    topics: ["lint", "rules", "rule list", "rule id", "named rules", "onlyRules", "code check", "plumbing lint", "venting", "vent", "trap arm", "trap to vent", "table 909.1", "wet vent", "dry vent", "air admittance valve", "aav", "vent header", "ipc 905", "ipc 909", "ipc 912", "ipc 918", "severity", "clause"],
+  },
+  {
     name: "checks.clashes",
-    summary: "Configurable coordination & clash check on the working model and attached linked IFC obstacles (enabled by default; pass includeLinked: false to skip linked models): filter by clash types (hard, self, soft, clearance, dedicated_space, ceiling, placement, connectors, junctions), minSeverity, level, ids, tolerances and maxFindings. The junctions filter reports invalid, missing or uncheckable bound stair arrivals, wall ends that no longer meet their named wall end or face, missing named wall-top targets (a roof or other structure), missing wall-base targets, uncovered wall-top spans in roof plan, and differences between the modelled wall edge and its intended height at a named roof or slab. The height checks use the saved offset and the named element's authored footprint. A wall attached to a slab uses the selected face (by default, the slab top for a wall base and the slab underside for a wall top). Wall-to-slab checks cover native horizontal slabs at their standard level placement, account for authored holes, and treat slabs hosting a registered slab-cutting kind as unmeasurable.",
+    summary: "Configurable coordination & clash check on the working model and attached linked IFC obstacles (enabled by default; pass includeLinked: false to skip linked models): filter by clash types (hard, self, soft, clearance, dedicated_space, ceiling, placement, connectors, junctions), minSeverity, level, ids, tolerances and maxFindings. The junctions filter reports invalid, missing or uncheckable bound stair arrivals, wall ends that no longer meet their named wall end or face, missing named wall-top targets (a roof or other structure), missing wall-base targets, uncovered wall-top spans in roof plan, and differences between the modelled wall edge and its intended height at a named roof or slab. The height checks use the saved offset and the named element's authored footprint. A wall attached to a slab uses the selected face (by default, the slab top for a wall base and the slab underside for a wall top). Wall-to-slab checks cover native horizontal slabs at their standard level placement, account for authored holes, and treat slabs hosting a registered slab-cutting kind as unmeasurable. To run a few rules and no others, pass onlyRules (ids from checks.rules): the check then costs what those rules cost, so a code check such as the plumbing venting rules fits inside a script run on a large model. With onlyRules and no ruleset, every rule set is searched; a misspelt id, or one the named ruleset doesn't run, is refused with the close matches. Bring the kinds those rules read in reads.kinds (the plumbing venting rules read part, part_type, run_segment, run_fitting, mep_system, load_point and service_catalog).",
     signature: "clashes(ctx: ScriptContext, spec?: ClashCheckSpec): readonly Finding[]",
     example: route(`${DUCTS}\n    const found = checks.clashes(ctx, { types: ["hard", "clearance", "dedicated_space"], minSeverity: "error" });\n    ctx.label(found.length > 0 ? \`Ducts routed; \${found.length} hard clash to resolve: \${found[0]?.message ?? ""}\` : "Ducts routed, no clashes");`),
-    topics: ["clash", "clash check", "linked ifc", "linked clash", "ifc clash", "overlap", "service overlap", "coordination", "lint", "interference", "clearance", "dedicated space", "wall junction", "roof attachment", "vertical roof clearance", "wall base", "wall top", "slab underside", "slab attachment"],
+    topics: ["clash", "clash check", "linked ifc", "linked clash", "ifc clash", "overlap", "service overlap", "coordination", "lint", "interference", "clearance", "dedicated space", "wall junction", "roof attachment", "vertical roof clearance", "wall base", "wall top", "slab underside", "slab attachment", "onlyRules", "named rules", "run one rule", "large model", "script time limit"],
   },
   {
     name: "checks.clashReport",
-    summary: "Structured clash and clearance report with severity/rule totals, linked-model coverage (include_linked, linked_models, and finding linked refs; includeLinked: false disables linked IFC checks), and configurable verbosity (detail: 'summary' | 'compact' | 'full'). Use types: ['junctions'] and detail: 'full' for stair arrivals and wall junctions with marker coordinates in feet. The architecture.stair_arrival warning names the stair and slab. For bim_run_script previews request clashes: { types: ['junctions'], detail: 'full' } (scope defaults to 'touched'; read-only runs support scope 'all' or 'level'). Unbound stairs emit no warning. Use checks.stairArrival for positive evidence.",
+    summary: "Structured clash and clearance report with severity/rule totals, linked-model coverage (include_linked, linked_models, and finding linked refs; includeLinked: false disables linked IFC checks), and configurable verbosity (detail: 'summary' | 'compact' | 'full'). Use types: ['junctions'] and detail: 'full' for stair arrivals and wall junctions with marker coordinates in feet. The architecture.stair_arrival warning names the stair and slab. For bim_run_script previews request clashes: { types: ['junctions'], detail: 'full' } (scope defaults to 'touched'; read-only runs support scope 'all' or 'level'). Unbound stairs emit no warning. Use checks.stairArrival for positive evidence. onlyRules runs the named rules and no others (see checks.clashes and checks.rules): checks.clashReport(ctx, { onlyRules: ['trap-arm-length', 'wet-vent-order'], scope: 'all' }) is a plumbing venting check with counts by rule. From bim_run_script, clashes: { only_rules: [...] } does the same.",
     signature:
       'clashReport(ctx: ScriptContext, spec?: ClashCheckSpec & { detail?: "summary" | "compact" | "full" }): ClashReport',
     example: route(`${DUCTS}\n    const report = checks.clashReport(ctx, { types: ["hard", "self", "clearance"], detail: "compact", maxFindings: 15 });\n    ctx.report("clashes", report);`),
-    topics: ["clash", "clash report", "linked ifc", "linked clash", "ifc clash", "coordination", "bim_run_script", "clearance", "summary", "wall junction", "vertical roof clearance", "wall base", "wall top", "slab underside", "slab attachment"],
+    topics: ["clash", "clash report", "linked ifc", "linked clash", "ifc clash", "coordination", "bim_run_script", "clearance", "summary", "wall junction", "vertical roof clearance", "wall base", "wall top", "slab underside", "slab attachment", "onlyRules", "named rules", "venting check", "code check"],
   },
   {
     name: "checks.openEnds",
@@ -3095,7 +3123,7 @@ export default defineScript({
     summary: "Places a CAD rich-text note (`create_text_note`) on a view or sheet with word wrap, opaque paper-white background mask (on by default when supported), and auto-elbowed horizontal-shoulder leaders with filled NCS arrowheads.",
     signature: "note(ctx: ScriptContext, spec: DraftNoteSpec): string",
     example: layout(`    const detail = drafting.view(ctx, { name: "Note Example", scale: 16 });\n    drafting.rect(ctx, { view: detail, at: { x: units.in(0), y: units.in(0) }, width: units.in(36), height: units.in(20), lineStyle: "wide" });\n    drafting.note(ctx, { view: detail, at: { x: units.in(48), y: units.in(18) }, text: "14\\" INSULATED ROOF CURB\\nW/ CANT STRIP & FLASHING", leaders: [{ to: { x: units.in(36), y: units.in(14) } }] });`),
-    topics: ["note", "sheet note", "general notes", "callout", "leader", "text note", "mask", "arrow", "annotation"],
+    topics: ["note", "sheet note", "add sheet note", "add a note to a sheet", "general notes", "callout", "leader", "text note", "mask", "arrow", "annotation"],
   },
   {
     name: "drafting.editNote",
@@ -3181,6 +3209,13 @@ export default defineScript({
     signature: "proposeCleanouts(ctx: ScriptContext, spec?: ProposeCleanoutsSpec): ProposeCleanoutsResult",
     example: route(`    routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(4), "pvc"), system: { id: "san-1", kind: "sanitary", name: "Sanitary" }, height: units.ft(-2), slope: { rise: units.in(0.125), per: units.ft(1) }, flow: "with_points", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(120), y: units.ft(0) }] });\n    const res = plumbing.proposeCleanouts(ctx, { system: "san-1", spacing: units.ft(100), apply: true });\n    ctx.report("Cleanouts", { summary: res.summary, placed: res.placedIds.length });`),
     topics: ["plumbing", "cleanouts", "cleanout spacing", "drainage", "dwv", "ipc 708", "propose cleanouts"],
+  },
+  {
+    name: "plumbing.moveStack",
+    summary: "Moves a whole sanitary, vent, storm or condensate stack in plan in one undo step, without a delete and re-lay. `stack` is any one of its pipes, a takeoff or stub on it, the route that drew it, or a named stack's id, number or name. The vertical pipe on every level, the vent above it, every takeoff and open stub move together. The lateral from its foot keeps its slope, its wye slides along the sloped building drain and follows the drain's fall, and the vertical piece at the foot takes up the change in height.",
+    signature: "moveStack(ctx: ScriptContext, spec: MoveStackSpec): MovedRiser",
+    example: KIT_EXAMPLE_SOURCES["move-stack"]!,
+    topics: ["plumbing", "move stack", "relocate stack", "shift stack", "stack", "soil stack", "vent stack", "lateral", "building drain", "sloped drain", "combination wye", "slide wye", "redline", "move riser", "align stack with water closet"],
   },
   {
     name: "plumbing.manageStack",
@@ -3765,6 +3800,20 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     topics: ["water heater", "tank", "domestic hot water"],
   },
   {
+    name: "Add or edit a feeder type in a feeder schedule",
+    task: "electrical",
+    summary: "Edit the shared catalog record by mark. Feeder schedules read the type, count its links and leave individual conductor overrides in place.",
+    steps: [
+      'Read ctx.read("electrical.catalog", { kind: "feeder_types" }) for the available marks. Read the original service_catalog entry before changing it.',
+      'Use ctx.edit with save_catalog_entry and type "feeder_type" to add a mark or update its entry. Preserve conduitBelowGrade and basis on unrelated edits.',
+      'Use documents.formSchedule with kind "feeder" for a new schedule. On a placed schedule, Edit template can show {description} as remarks.',
+    ],
+    uses: ["ctx.read", "ctx.edit", "documents.formSchedule"],
+    topics: ["feeder schedule", "feeder type", "add feeder type", "edit feeder type", "save_catalog_entry", "electrical catalog", "feeder remarks"],
+    example: KIT_EXAMPLE_SOURCES["feeder-schedule"]!,
+    needsModelContent: true,
+  },
+  {
     name: "Electrical panel and panel schedule",
     task: "electrical",
     example: layout(`${CIRCUITED}\n    const loads = ctx.read<{ connectedVa: number; perPhase: readonly { phase: string; va: number }[] }>("electrical.loads", { panel: "LP-1", nec_edition: "2023" });\n    ctx.label(\`LP-1: \${Math.round(loads.connectedVa)} VA (\${loads.perPhase.map((p) => \`\${p.phase} \${Math.round(p.va)}\`).join(", ")})\`);`),
@@ -4178,8 +4227,9 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
       "Read sheets, viewports, views, and drawing_items (reads: { levels: true, kinds: [\"sheet\", \"viewport\", \"view\", \"drawing_item\"] }).",
       "Call markups.renderAllMarkedSheets(ctx) to queue full-sheet and zoomed-crop PNG renders with vivid markups over crisp monochrome linework, and call markups.list(ctx, sheetId) for exact viewport model coordinates (ft).",
       "Inspect the returned PNG images directly, model the requested revisions (routes, equipment, tags), and yellow-line the handled strokes with markups.markAddressed(ctx, ids, { note }).",
+      "Each markup's note prints beside it in black wherever markups are drawn (editor, sheet image, check-set PDF). A stroke with no note prints as bare ink: find those with markups.list(ctx, sheetId).filter((m) => !m.note) and write plain words with markups.setNote(ctx, ids, note), giving every stroke of one hand-drawn mark the same note.",
     ],
-    uses: ["markups.sheetsWithMarkups", "markups.list", "markups.renderSheet", "markups.renderAllMarkedSheets", "markups.markAddressed"],
+    uses: ["markups.sheetsWithMarkups", "markups.list", "markups.renderSheet", "markups.renderAllMarkedSheets", "markups.setNote", "markups.markAddressed"],
     topics: ["sheet markups", "redlines", "yellow lines", "marker", "review markups", "handwritten notes", "render sheet image"],
     example: layout(`    const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });\n    const id = markups.add(ctx, sh, { points: [{ x: 140, y: 150 }, { x: 280, y: 150 }], color: "#dc2626" });\n    const { sheets } = markups.renderAllMarkedSheets(ctx);\n    ctx.report("Open markups", { sheets, detail: markups.list(ctx, sh) });\n    markups.markAddressed(ctx, [id], { note: "Routed duct per redline" });`, '{ levels: true, kinds: ["sheet", "viewport", "view", "drawing_item"] }'),
   },
@@ -4220,7 +4270,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     steps: [
       "Route piping with `routes.along` / `routes.branch` / `routes.connectInto` and set system design via `plumbing.setSystemDesign` (fuel gas 2 psi vs 7 in. w.c., domestic water `flowTest`, `dhwr`, `rainfallInPerHr`).",
       "Place inline regulators, shutoffs, drip legs, check/balancing valves, backwater valves (`backwater_valve`), or backflow devices (`rpz`/`dcva`/`pvb`) with `plumbing.placeAccessory`, and run `plumbing.proposeCleanouts(ctx, { system, apply: true })` on horizontal drains.",
-      "Size the system with `plumbing.sizeSystem(ctx, { system, apply: true })`, name vertical stacks with `plumbing.manageStack`, set project pipe insulation with `plumbing.setInsulationSchedule`, and inspect `plumbing.gasReport`, `plumbing.waterReport`, and `plumbing.outfallReport`.",
+      "Size the system with `plumbing.sizeSystem(ctx, { system, apply: true })`, name vertical stacks with `plumbing.manageStack` (move one with `plumbing.moveStack`), set project pipe insulation with `plumbing.setInsulationSchedule`, and inspect `plumbing.gasReport`, `plumbing.waterReport`, and `plumbing.outfallReport`.",
       "Route gas-fired water heater/boiler exhaust and combustion air intake with `plumbing.connectCombustionVent`.",
     ],
     uses: [
@@ -4229,6 +4279,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
       "plumbing.placeAccessory",
       "plumbing.proposeCleanouts",
       "plumbing.manageStack",
+      "plumbing.moveStack",
       "plumbing.setInsulationSchedule",
       "plumbing.gasReport",
       "plumbing.waterReport",

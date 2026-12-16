@@ -68,7 +68,7 @@ The `core` family is the catalogue's core pack less the four reads already in th
 | `bim_set_parameters` | ctx.edit: `set_parameters` | covered | script covers it → retirement candidate (maintainer's call) |
 | `bim_move_wall` | ctx.edit: `move_wall` | covered | script covers it → retirement candidate (maintainer's call) |
 | `bim_lint_configure` | none | host step | lint settings are stored by the host |
-| `bim_lint_check` | `checks.clashes(ctx, { ruleset })` on the script's model | covered | linked models' elements and accepted findings are the host's; script covers it → retirement candidate (maintainer's call) |
+| `bim_lint_check` | `checks.clashes(ctx, { ruleset, onlyRules })` on the script's model | covered | `checks.rules(ctx)` lists the rule ids and `onlyRules` runs the named ones alone (a code check on a large model inside the script time limit); linked models' elements and accepted findings are the host's; script covers it → retirement candidate (maintainer's call) |
 | `bim_status_snapshot` | `bim_model_summary` and `checks.clashes` for the model's part | host step | prints and issues are the host's record |
 
 ## drafting

@@ -43,6 +43,12 @@ export interface LintRunOptions {
   /** Finding ids a person accepted; left out unless `includeAccepted`. */
   readonly accepted?: ReadonlySet<string>;
   readonly includeAccepted?: boolean;
+  /**
+   * Run these rules and no others (their ids). The named rules still have to be in the
+   * configuration's ruleset and not turned off; a name that matches no rule the engine
+   * holds is refused, so a misspelt id is never read as "no findings".
+   */
+  readonly onlyRules?: readonly string[];
 }
 
 export interface LintScope {
@@ -260,7 +266,13 @@ export class LintEngine {
     const model = this.current;
     if (!state || !model) throw new Error("The lint engine has not read a model yet");
     const avail = { model, linked: this.linkedModels, hasNativeCeilings: state.hasNativeCeilings() };
-    const rules = rulesFor(this.rules, opts.config).filter((r) => !r.available || r.available(avail) === null);
+    const only = opts.onlyRules ? new Set(opts.onlyRules) : null;
+    if (only) {
+      const known = new Set(this.rules.map((r) => r.id));
+      const unknown = [...only].filter((id) => !known.has(id)).sort();
+      if (unknown.length > 0) throw new Error(`No lint rule is named ${unknown.map((id) => `"${id}"`).join(", ")}. Check the rule id.`);
+    }
+    const rules = rulesFor(this.rules, opts.config).filter((r) => (!only || only.has(r.id)) && (!r.available || r.available(avail) === null));
     const found = new Map<string, Finding>();
     const ctx = this.context(model, state, opts, found, new Set(scope.all ? [] : scope.changed), scope.pairsFrom ? new Set(scope.pairsFrom) : null, scope.changedKinds);
     const tick = () => {
@@ -588,6 +600,8 @@ export class LintEngine {
       return out;
     };
     const bodiesNear = (box: Aabb): BodyRecord[] => recordsAt(state.grid.query(box));
+    // Whole-model reads a rule asks for by name: made once per run, shared by every rule call in it.
+    const onceValues = new Map<string, unknown>();
     return {
       model,
       config: opts.config,
@@ -642,6 +656,12 @@ export class LintEngine {
       name: (id) => {
         const el = elements[id];
         return el ? elementName(elements, el) : id;
+      },
+      once: <T>(key: string, compute: () => T): T => {
+        if (onceValues.has(key)) return onceValues.get(key) as T;
+        const value = compute();
+        onceValues.set(key, value);
+        return value;
       },
       emit: (f) => {
         const elementIds = [...new Set(f.elementIds)].sort();
