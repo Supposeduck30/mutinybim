@@ -152,7 +152,7 @@ export function cutTop(axis: PlanAxis, bottom: number, top: number, cuts: readon
   if (stations.some((s) => s.z - bottom < 1)) return TOP_AT_FOOT;
   // Drop the stations a straight run passes through.
   const kept = straightRunsJoined(stations, (s) => [s.z]);
-  const highest = Math.max(...kept.map((s) => s.z));
+  const highest = kept.reduce((m, s) => Math.max(m, s.z), -Infinity);
   if (kept.every((s) => highest - s.z <= SAME_MM)) return { top: highest, stations: null };
   return { top: highest, stations: kept };
 }
@@ -270,10 +270,10 @@ function straightRunsJoined<T extends { readonly atMm: number }>(stations: reado
  */
 export function withoutTopCuts(geometry: ImportGeometry): { readonly geometry: ImportGeometry; readonly cuts: readonly ImportTopCut[]; readonly footCuts: readonly ImportTopCut[] } {
   const upright = (x: ImportExtrusion): boolean => Math.hypot(x.along.x, x.along.y) <= 1e-6 * Math.abs(x.along.z) && x.along.z > 0;
-  const lows = geometry.extrusions.map((x) => Math.max(...x.base.map((p) => p.z)));
+  const lows = geometry.extrusions.map((x) => x.base.reduce((m, p) => Math.max(m, p.z), -Infinity));
   const tops = geometry.extrusions.map((x, i) => (lows[i] as number) + x.along.z);
-  const highest = Math.max(...tops);
-  const lowest = Math.min(...lows);
+  const highest = tops.reduce((m, z) => Math.max(m, z), -Infinity);
+  const lowest = lows.reduce((m, z) => Math.min(m, z), Infinity);
   const fromBelow = geometry.extrusions.some((x) => (x.footCuts?.length ?? 0) > 0);
   const cuts: ImportTopCut[] = [];
   const footCuts: ImportTopCut[] = [];

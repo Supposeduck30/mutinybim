@@ -450,10 +450,11 @@ export class GeometryReader {
         const one = cuts && opts.topCuts && !first.unread && !first.holed && first.extrusions.length === 1 && !first.extrusions[0]?.circle ? (first.extrusions[0] as ImportExtrusion) : null;
         // A plane cutting the top off one upright extrusion: kept on it, for a wall to take as its top.
         const top = one ? clipTopCut(this, e, frame) : null;
-        // A plane square to a box that takes a slab off it right across (an end, its foot, one face): the box left.
-        const trimmed = one && !top ? trimmedBox(this, e, frame, one) : null;
-        // A plane cutting the foot off: kept on it, for a wall to take as its foot.
-        const foot = one && !top && !trimmed ? clipFootCut(this, e, frame) : null;
+        // A plane cutting the foot off (level or not): kept on it, for a wall to take as its foot, so the rule knows the
+        // foot was cut wherever it now starts.
+        const foot = one && !top ? clipFootCut(this, e, frame) : null;
+        // A plane square to a box that takes a slab off it right across (an end, one face): the box left.
+        const trimmed = one && !top && !foot ? trimmedBox(this, e, frame, one) : null;
         if (trimmed) {
           out.extrusions.push(trimmed);
           for (const p of trimmed.base) out.points.push(p, add(p, trimmed.along));
@@ -463,7 +464,7 @@ export class GeometryReader {
         }
         if (first.holed) out.holed = true;
         if (first.topCut || top) out.topCut = true;
-        if (first.footCut || foot) out.footCut = true;
+        if (first.footCut || foot || trimmed?.footCuts) out.footCut = true;
         if (first.unread) out.unread ??= first.unread;
         if (cuts && !top && !trimmed && !foot) out.unread ??= "cut by another shape";
         return;

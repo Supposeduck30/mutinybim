@@ -5,9 +5,11 @@ import type { Frame, GeometryReader } from "./geometry";
 /**
  * A box (a rectangle pushed square to its plane) less a half-space whose plane is parallel to one of its faces and
  * which takes off a slab of it across the whole of the other two directions, read as the smaller box that is left:
- * Revit clips a wall so where it shortens an end, raises its foot, or takes a layer off one face along its whole
- * length. That box is exactly the solid, so nothing is guessed. Anything else (a plane at an angle, a bounded
- * half-space that takes off only part of a face, so the solid is stepped or notched) is null.
+ * Revit clips a wall so where it shortens an end or takes a layer off one face along its whole length (a level cut
+ * under it is read first as a foot cut, so the wall rule knows its foot was cut). Cuts already on its top or foot are
+ * kept when the box is trimmed across its height. That box is exactly the solid, so nothing is guessed. Anything
+ * else (a plane at an angle, a bounded half-space that takes off only part of a face, so the solid is stepped or
+ * notched) is null.
  */
 
 /** Corners this close are the same, mm. */
@@ -34,7 +36,7 @@ const square = (a: ImportPoint, b: ImportPoint): boolean => Math.abs(dot(a, b)) 
 /** `x` less the half-space of the DIFFERENCE `e`, when that is a smaller box; else null. */
 export function trimmedBox(geo: GeometryReader, e: ReadEntity, frame: Frame, x: ImportExtrusion): ImportExtrusion | null {
   if (e.args[0]?.kind !== "enum" || e.args[0].value !== "DIFFERENCE") return null;
-  if (x.circle || x.holes || x.outerBound || x.topCuts || x.footCuts || x.base.length !== 4) return null;
+  if (x.circle || x.holes || x.outerBound || x.base.length !== 4) return null;
   const [b0, b1, b2, b3] = x.base as [ImportPoint, ImportPoint, ImportPoint, ImportPoint];
   const e1 = sub(b1, b0);
   const e2 = sub(b3, b0);
@@ -96,6 +98,8 @@ export function trimmedBox(geo: GeometryReader, e: ReadEntity, frame: Frame, x: 
   // The plane parallel to one of the box's faces: the side square to it is the one it shortens.
   const i = sides.findIndex((v) => Math.abs(Math.abs(dot(n, v)) - len(v)) <= PARALLEL * len(v));
   if (i < 0) return null;
+  // A box whose top or foot is cut keeps those cuts only when it is trimmed across, not along its height.
+  if (i === 2 && (x.topCuts || x.footCuts)) return null;
   const v = sides[i] as ImportPoint;
   // How far past the plane, into the removed side, the box reaches at its start (s = 0) and per unit of `v`.
   const d0 = dot(n, sub(b0, local.o));
@@ -111,5 +115,10 @@ export function trimmedBox(geo: GeometryReader, e: ReadEntity, frame: Frame, x: 
   const [s1, s2, along] = sized;
   const base = [start, add(start, s1), add(start, add(s1, s2)), add(start, s2)];
   const rectangle = x.rectangle ? { x: len(s1), y: len(s2) } : undefined;
-  return { base, along, ...(rectangle ? { rectangle } : {}) };
+  // A trim that raises the box's foot (one the foot-cut reading passed by) is kept as a cut on its foot too, so a wall
+  // still knows its foot was cut and checks it against the doors and windows in it.
+  const lowest = (pts: readonly ImportPoint[]) => pts.reduce((m, p) => Math.min(m, p.z), Infinity);
+  const raised = lowest(base.flatMap((p) => [p, add(p, along)])) > lowest(corners) + SAME_MM;
+  const footCuts = raised ? [...(x.footCuts ?? []), { point: local.o, normal: n }] : x.footCuts;
+  return { base, along, ...(rectangle ? { rectangle } : {}), ...(x.topCuts ? { topCuts: x.topCuts } : {}), ...(footCuts ? { footCuts } : {}) };
 }

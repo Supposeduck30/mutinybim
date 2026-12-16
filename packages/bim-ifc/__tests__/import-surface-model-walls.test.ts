@@ -219,7 +219,7 @@ describe("a wall whose foot steps up over part of its length", () => {
     const id = surfaceWall(f, "Over a door", elevationFaces([[0, 0], [1000, 0], [1000, 2100], [1900, 2100], [1900, 0], [3000, 0], [3000, 3000], [0, 3000]], 150));
     f.door("Level 1", id, [0, 0], 1450, 900, 2100, "D1");
     const plan = importIfc(f.text(), opts);
-    expect(classOf(plan, "arch.wall")).toMatchObject({ converted: 0, linked: [{ reason: "its foot steps up under a door or window in it", count: 1 }] });
+    expect(classOf(plan, "arch.wall")).toMatchObject({ converted: 0, linked: [{ reason: "its foot steps up or slopes under a door or window in it", count: 1 }] });
   });
 });
 
@@ -228,3 +228,44 @@ function brep(f: IfcText, faces: readonly (readonly P3[])[]): number {
   const ids = faces.map((pts) => f.add("IFCFACE", `(#${f.add("IFCFACEOUTERBOUND", `#${loop(pts)},.T.`)})`));
   return f.add("IFCFACETEDBREP", `#${f.add("IFCCLOSEDSHELL", `(${ids.map((i) => `#${i}`).join(",")})`)}`);
 }
+
+describe("a brep wall of six faces whose two long faces have very many corners", () => {
+  // The wall 6000 long, 200 thick; its top over `n` points along it, by `top(x)`. The top face is one quad, so the long
+  // faces' top corners lie on its edges (T-junctions) only where the top is straight.
+  function manyCorners(n: number, top: (x: number) => number): P3[][] {
+    const [l, y0, y1] = [6000, -100, 100];
+    const xs = Array.from({ length: n }, (_, i) => (l * (n - 1 - i)) / (n - 1));
+    const face = (y: number): P3[] => [[0, y, 0], [l, y, 0], ...xs.map((x): P3 => [x, y, top(x)])];
+    return [
+      face(y0),
+      face(y1).reverse(),
+      [[0, y0, 0], [0, y1, 0], [l, y1, 0], [l, y0, 0]],
+      [[0, y0, 0], [0, y0, top(0)], [0, y1, top(0)], [0, y1, 0]],
+      [[l, y0, 0], [l, y1, 0], [l, y1, top(l)], [l, y0, top(l)]],
+      [[0, y0, top(0)], [l, y0, top(l)], [l, y1, top(l)], [0, y1, top(0)]],
+    ];
+  }
+  const timed = (faces: P3[][]) => {
+    const f = IfcText.start();
+    f.storey("Level 1", 0);
+    f.product("Level 1", "IFCWALL", "Many", [0, 0, 0], f.body([brep(f, faces)], "Body", "Brep"), ".STANDARD.", { axis: [1, 0, 0] });
+    const text = f.text();
+    const t0 = Date.now();
+    const plan = importIfc(text, opts);
+    return { plan, ms: Date.now() - t0 };
+  };
+
+  it("a straight sloping top split into 12,000 corners on each long face converts, in time that grows with the corners", () => {
+    const { plan, ms } = timed(manyCorners(12_000, (x) => 3000 - x / 20));
+    expect(classOf(plan, "arch.wall")).toMatchObject({ converted: 1, linked: [] });
+    expect(profile(wallsOf(plan)[0])).toEqual([[0, 0, 3000], [6000, 0, 2700]]);
+    // Checking every corner against every edge took most of a minute here; looked up along the wall it is a moment.
+    expect(ms).toBeLessThan(5000);
+  });
+
+  it("a curved top over 12,000 corners under a flat top face doesn't close, and stays linked as quickly", () => {
+    const { plan, ms } = timed(manyCorners(12_000, (x) => 3000 - 300 * Math.sin((Math.PI * x) / 6000)));
+    expect(classOf(plan, "arch.wall")).toMatchObject({ converted: 0, linked: [{ reason: "its shape is a mesh", count: 1 }] });
+    expect(ms).toBeLessThan(5000);
+  });
+});

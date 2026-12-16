@@ -110,8 +110,7 @@ export function cappedPrism(geo: GeometryReader, shellRef: StepToken | undefined
   }
   // Every face there: read from the lying faces alone, a shell missing an upright face would pass for a prism.
   if (!closesRound(faces)) return null;
-  const zMin = Math.min(...faces.flat().map((p) => p.z));
-  const zMax = Math.max(...faces.flat().map((p) => p.z));
+  const { min: { z: zMin }, max: { z: zMax } } = boxOf(faces.flat());
   if (!(zMax - zMin > 1)) return null;
   const lying: { pts: ImportPoint[]; n: ImportPoint }[] = [];
   for (const pts of faces) {
@@ -138,9 +137,8 @@ export function cappedPrism(geo: GeometryReader, shellRef: StepToken | undefined
   for (const face of lying) {
     // A face no wider seen from above than corners are apart on one plane (a sliver writers leave where two edges
     // meet) covers nothing: neither.
-    const xs = face.pts.map((p) => p.x);
-    const ys = face.pts.map((p) => p.y);
-    const extent = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    const { min, max } = boxOf(face.pts);
+    const extent = Math.hypot(max.x - min.x, max.y - min.y);
     if (Math.abs(area2(face.pts)) / 2 <= FLAT_MM * extent) continue;
     if (face.pts.every((p) => Math.abs(p.z - zMin) <= FLAT_MM)) {
       bottoms.push(face.pts);
@@ -207,13 +205,32 @@ const JOIN_MM = 0.05;
 
 /**
  * Whether faces close round a solid: every edge of every face, split where another face's corner lies on it (a
- * T-junction, where a writer splits one face and not its neighbour), shared by exactly two faces.
+ * T-junction, where a writer splits one face and not its neighbour), shared by exactly two faces. The corners an edge
+ * might pass through are looked up from a list sorted along the shape's longest side, so a face of many corners costs
+ * about as much as it has corners; a shape whose lookups still run past `CLOSE_CHECKS` (edges lying over one another
+ * all along it, no wall's shape) counts as not closing, and its wall stays linked.
  */
 function closesRound(faces: readonly (readonly ImportPoint[])[]): boolean {
   const key = (p: ImportPoint): string => `${Math.round(p.x / JOIN_MM)},${Math.round(p.y / JOIN_MM)},${Math.round(p.z / JOIN_MM)}`;
   const corners = new Map<string, ImportPoint>();
-  for (const p of faces.flat()) if (!corners.has(key(p))) corners.set(key(p), p);
-  const all = [...corners.values()];
+  for (const loop of faces) for (const p of loop) if (!corners.has(key(p))) corners.set(key(p), p);
+  // The axis the corners spread furthest along, and the corners sorted along it.
+  const box = boxOf([...corners.values()]);
+  const spread = [box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z];
+  const axis = spread.indexOf(Math.max(spread[0] as number, spread[1] as number, spread[2] as number));
+  const at = (p: ImportPoint): number => (axis === 0 ? p.x : axis === 1 ? p.y : p.z);
+  const sorted = [...corners.entries()].map(([k, p]) => ({ k, p, s: at(p) })).sort((a, b) => a.s - b.s);
+  /** The first index in `sorted` at or past `s`. */
+  const from = (s: number): number => {
+    let [lo, hi] = [0, sorted.length];
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if ((sorted[mid] as (typeof sorted)[number]).s < s) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  let checks = 0;
   const counts = new Map<string, number>();
   for (const loop of faces) {
     // A face with no area (an edge written there and back) closes nothing and opens nothing.
@@ -221,20 +238,28 @@ function closesRound(faces: readonly (readonly ImportPoint[])[]): boolean {
       const q = loop[(i + 1) % loop.length] as ImportPoint;
       return { x: n.x + (p.y - q.y) * (p.z + q.z), y: n.y + (p.z - q.z) * (p.x + q.x), z: n.z + (p.x - q.x) * (p.y + q.y) };
     }, { x: 0, y: 0, z: 0 });
-    const span = Math.max(...loop.map((p) => Math.hypot(p.x - (loop[0] as ImportPoint).x, p.y - (loop[0] as ImportPoint).y, p.z - (loop[0] as ImportPoint).z)));
+    const o = loop[0] as ImportPoint;
+    const span = loop.reduce((m, p) => Math.max(m, Math.hypot(p.x - o.x, p.y - o.y, p.z - o.z)), 0);
     if (Math.hypot(newell.x, newell.y, newell.z) / 2 <= JOIN_MM * span) continue;
     for (const [i, a] of loop.entries()) {
       const b = loop[(i + 1) % loop.length] as ImportPoint;
       const d = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z };
       const l2 = dot(d, d);
-      if (key(a) === key(b) || !(l2 > 0)) continue;
-      // The corners on this edge, in order along it.
-      const on = all
-        .map((p) => ({ p, t: dot({ x: p.x - a.x, y: p.y - a.y, z: p.z - a.z }, d) / l2 }))
-        .filter(({ p, t }) => t > 0 && t < 1 && key(p) !== key(a) && key(p) !== key(b) && Math.hypot(a.x + d.x * t - p.x, a.y + d.y * t - p.y, a.z + d.z * t - p.z) <= JOIN_MM)
-        .sort((m, n) => m.t - n.t)
-        .map(({ p }) => p);
-      const run = [a, ...on, b];
+      const [ka, kb] = [key(a), key(b)];
+      if (ka === kb || !(l2 > 0)) continue;
+      // The corners on this edge, in order along it: only those within reach of it along the sorted axis are tried.
+      const on: { p: ImportPoint; t: number }[] = [];
+      const [s0, s1] = [Math.min(at(a), at(b)) - JOIN_MM, Math.max(at(a), at(b)) + JOIN_MM];
+      for (let j = from(s0); j < sorted.length; j++) {
+        const c = sorted[j] as (typeof sorted)[number];
+        if (c.s > s1) break;
+        if (++checks > CLOSE_CHECKS) return false;
+        if (c.k === ka || c.k === kb) continue;
+        const t = dot({ x: c.p.x - a.x, y: c.p.y - a.y, z: c.p.z - a.z }, d) / l2;
+        if (t > 0 && t < 1 && Math.hypot(a.x + d.x * t - c.p.x, a.y + d.y * t - c.p.y, a.z + d.z * t - c.p.z) <= JOIN_MM) on.push({ p: c.p, t });
+      }
+      on.sort((m, n) => m.t - n.t);
+      const run = [a, ...on.map(({ p }) => p), b];
       for (let j = 0; j + 1 < run.length; j++) {
         const [u, w] = [key(run[j] as ImportPoint), key(run[j + 1] as ImportPoint)];
         const edge = u < w ? `${u}|${w}` : `${w}|${u}`;
@@ -243,6 +268,27 @@ function closesRound(faces: readonly (readonly ImportPoint[])[]): boolean {
     }
   }
   return counts.size > 0 && [...counts.values()].every((n) => n === 2);
+}
+
+/**
+ * The most corners `closesRound` tries against a shape's edges. A shape whose edges each pass few corners (any wall in
+ * the sample files) needs about as many tries as it has corners, far below this.
+ */
+const CLOSE_CHECKS = 2_000_000;
+
+/** The least and greatest x, y and z of `pts` (no spread into `Math.min`, which a face of very many corners overflows). */
+function boxOf(pts: readonly ImportPoint[]): { min: ImportPoint; max: ImportPoint } {
+  const min = { x: Infinity, y: Infinity, z: Infinity };
+  const max = { x: -Infinity, y: -Infinity, z: -Infinity };
+  for (const p of pts) {
+    min.x = Math.min(min.x, p.x);
+    min.y = Math.min(min.y, p.y);
+    min.z = Math.min(min.z, p.z);
+    max.x = Math.max(max.x, p.x);
+    max.y = Math.max(max.y, p.y);
+    max.z = Math.max(max.z, p.z);
+  }
+  return { min, max };
 }
 
 /** A loop seen from above without the corners that lie on the straight line between their neighbours. */
@@ -287,8 +333,7 @@ const OFF_EDGE_MM = 0.1;
  * widest stretch inside it. Null when no such point is found.
  */
 function middleOf(pts: readonly ImportPoint[], faces: readonly (readonly ImportPoint[])[]): { x: number; y: number } | null {
-  const ys = pts.map((p) => p.y);
-  const [y0, y1] = [Math.min(...ys), Math.max(...ys)];
+  const { min: { y: y0 }, max: { y: y1 } } = boxOf(pts);
   const nearEdge = (p: { x: number; y: number }): boolean => faces.some((f) => f.some((a, i) => {
     const b = f[(i + 1) % f.length] as ImportPoint;
     const l = Math.hypot(b.x - a.x, b.y - a.y);

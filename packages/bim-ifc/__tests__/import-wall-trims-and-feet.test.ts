@@ -10,7 +10,7 @@
  *
  * Fails on main: every such wall stayed linked as "its shape is cut by another shape".
  */
-import type { Wall } from "@permitzip/bim-kernel";
+import { OPENING_SILL_KEY, type Wall } from "@permitzip/bim-kernel";
 import { importIfc } from "../src";
 import { hostModel, IfcText } from "./i9-fixtures";
 
@@ -65,6 +65,24 @@ function one(cuts: readonly Cut[], size: P3 = [4000, 200, 3500]) {
   clippedWall(t, "Clipped", size[0], size[1], size[2], cuts);
   const plan = importIfc(t.text(), opts);
   return { plan, wall: wallsOf(plan)[0] };
+}
+
+/** A door `width` x `height` in the wall `wallId` (its line along +x from the origin), centred `along` it, its bottom `z` up. */
+function doorAt(t: IfcText, wallId: number, along: number, z: number, width: number, height: number): void {
+  const opening = t.add("IFCOPENINGELEMENT", `${t.guid()},$,'Opening',$,$,#${t.place(t.storeyPlacements.get("Level 1") ?? null, t.axis3([along, 0, z]))},#${t.body([t.extrude(t.rect(width, 400), height)])},$,.OPENING.`);
+  t.add("IFCRELVOIDSELEMENT", `${t.guid()},$,$,$,#${wallId},#${opening}`);
+  const door = t.product("Level 1", "IFCDOOR", "Door", [along, 0, z], t.body([t.extrude(t.rect(width, 50), height)]), `${height}.,${width}.,.DOOR.,.SINGLE_SWING_LEFT.,$`, { tag: "D1" });
+  t.add("IFCRELFILLSELEMENT", `${t.guid()},$,$,$,#${opening},#${door}`);
+}
+
+/** `one`, with a 900 x 2100 door centred `along` the wall and its bottom `z` up. */
+function withDoor(cuts: readonly Cut[], along: number, z: number, size: P3 = [6000, 200, 3000]) {
+  const t = IfcText.start();
+  t.storey("Level 1", 0);
+  doorAt(t, clippedWall(t, "Clipped", size[0], size[1], size[2], cuts), along, z, 900, 2100);
+  const plan = importIfc(t.text(), opts);
+  const door = plan.records.find((r) => r.kind === "opening");
+  return { plan, wall: wallsOf(plan)[0], door, doors: plan.report.classes.find((c) => c.classId === "arch.door") };
 }
 
 describe("a wall clipped so a smaller box is left", () => {
@@ -164,5 +182,75 @@ describe("a wall whose foot is cut", () => {
     const { plan, wall } = one([{ at: [0, 0, 100], n: [0, -0.5 / l, -1 / l] }]);
     expect(wall).toBeUndefined();
     expect(wallClass(plan)?.linked).toEqual([expect.objectContaining({ reason: "its foot isn't the same across its thickness (sloped across it, or cut under part of it)" })]);
+  });
+});
+
+describe("a door or window under a foot the file cuts", () => {
+  const raised = "its foot is cut above the bottom of a door or window in it";
+
+  it("a level cut raising the whole foot above a door's bottom keeps the wall linked, and the door with it", () => {
+    // Everything below 1000 taken off; the door stands at 0. Converted, the door would land on the raised foot.
+    const { plan, wall, door, doors } = withDoor([{ at: [0, 0, 1000], n: [0, 0, -1] }], 3000, 0);
+    expect(wall).toBeUndefined();
+    expect(door).toBeUndefined();
+    expect(wallClass(plan)?.linked).toEqual([expect.objectContaining({ reason: raised })]);
+    expect(doors).toMatchObject({ converted: 0 });
+  });
+
+  it("a level cut raising the foot below a door's bottom converts both, the door's sill over the new foot", () => {
+    const { plan, wall, door, doors } = withDoor([{ at: [0, 0, 500], n: [0, 0, -1] }], 3000, 600);
+    expect(wallClass(plan)).toMatchObject({ converted: 1, linked: [] });
+    expect(offsets(wall)).toEqual([500, 500]);
+    expect(doors).toMatchObject({ converted: 1, linked: [] });
+    expect(door).toMatchObject({ kind: "opening", values: { [OPENING_SILL_KEY]: 100 } });
+  });
+
+  it("a sloping foot cut that rises over a door's bottom keeps the wall linked", () => {
+    // The foot rises from 0 at x = 2500 to 1500 at x = 0; the door spans 1050 to 1950, where the foot is 330 to 870.
+    const l = Math.hypot(0.6, 1);
+    const { plan, wall } = withDoor([{ at: [0, 0, 1500], n: [-0.6 / l, 0, -1 / l] }], 1500, 0);
+    expect(wall).toBeUndefined();
+    expect(wallClass(plan)?.linked).toEqual([expect.objectContaining({ reason: "its foot steps up or slopes under a door or window in it" })]);
+  });
+
+  it("the same sloping cut with the door on the level stretch leaves both converting", () => {
+    const l = Math.hypot(0.6, 1);
+    const { plan, doors } = withDoor([{ at: [0, 0, 1500], n: [-0.6 / l, 0, -1 / l] }], 4000, 0);
+    expect(wallClass(plan)).toMatchObject({ converted: 1, linked: [] });
+    expect(doors).toMatchObject({ converted: 1, linked: [] });
+  });
+
+  it("a raised foot is kept when an end is then trimmed off, and still checked against a door", () => {
+    const cuts: Cut[] = [{ at: [0, 0, 1000], n: [0, 0, -1] }, { at: [5000, 0, 0], n: [1, 0, 0] }];
+    const ok = one(cuts, [6000, 200, 3000]);
+    expect(wallClass(ok.plan)).toMatchObject({ converted: 1, linked: [] });
+    expect(offsets(ok.wall)).toEqual([1000, 1000]);
+    expect([ok.wall?.start.x, ok.wall?.end.x].sort((a, b) => (a ?? 0) - (b ?? 0))).toEqual([0, 5000]);
+    const { plan, wall } = withDoor(cuts, 2500, 0);
+    expect(wall).toBeUndefined();
+    expect(wallClass(plan)?.linked).toEqual([expect.objectContaining({ reason: raised })]);
+  });
+
+  it("a level cut bounded by a boundary standing on edge, read as a trimmed box, is checked against a door the same way", () => {
+    // The boundary's plane is the wall's face, not its plan, so the cut isn't read as a foot cut but as a box trimmed
+    // from below; it covers the whole wall.
+    const edgeOn = { at: [0, -500, 0] as P3, z: [0, 1, 0] as P3, x: [1, 0, 0] as P3, poly: [[-100, 100], [6100, 100], [6100, -3100], [-100, -3100]] as const };
+    const cuts: Cut[] = [{ at: [0, 0, 1000], n: [0, 0, -1], bound: edgeOn }];
+    const ok = one(cuts, [6000, 200, 3000]);
+    expect(wallClass(ok.plan)).toMatchObject({ converted: 1, linked: [] });
+    expect(offsets(ok.wall)).toEqual([1000, 1000]);
+    const { plan, wall } = withDoor(cuts, 3000, 0);
+    expect(wall).toBeUndefined();
+    expect(wallClass(plan)?.linked).toEqual([expect.objectContaining({ reason: raised })]);
+  });
+
+  it("a wall whose foot isn't cut keeps a door below its base as before, standing on the base with a note", () => {
+    const t = IfcText.start();
+    t.storey("Level 1", 0);
+    const id = t.product("Level 1", "IFCWALL", "Raised", [0, 0, 0], t.body([t.extrude(t.rect(6000, 200, [3000, 0]), 2000, t.axis3([0, 0, 1000]))]), ".STANDARD.", { axis: [1, 0, 0] });
+    doorAt(t, id, 3000, 0, 900, 2100);
+    const plan = importIfc(t.text(), opts);
+    expect(wallClass(plan)).toMatchObject({ converted: 1, linked: [] });
+    expect(plan.report.classes.find((c) => c.classId === "arch.door")).toMatchObject({ converted: 1, linked: [] });
   });
 });
