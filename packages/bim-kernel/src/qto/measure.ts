@@ -8,7 +8,7 @@ import { columnVerticalSpan } from "../placement/top-tie";
 import { activeClassRegistry } from "../registry";
 import { spaceAreaM2 } from "../spaces/space-geometry";
 import type { BimElement, Wall } from "../types";
-import { hostVoidsOf, wallVoidAreaM2 } from "../hosting/voids";
+import { hostVoidsOf, netWallFaceM2 } from "../hosting/voids";
 import { BOUNDARY_MEASURES, boundaryQuantities, boundaryQuantityReads } from "./boundary";
 import { hostedIds } from "./hosted";
 import { MEASURE_RULE_POINT, type MeasureDef, type MeasureRuleDef } from "./types";
@@ -71,6 +71,9 @@ function wallFaceAreaM2(wall: Wall, lengthM: number): number | null {
     const height = num(wall.height);
     return height !== null && height > 0 ? (lengthM * height) / MM_PER_M : null;
   }
+  // Imported plan endpoints and station distances round independently to
+  // mm. A larger discrepancy means the profile no longer fits the line.
+  if (profile[0]!.atMm !== 0 || Math.abs(profile[profile.length - 1]!.atMm - lengthM * MM_PER_M) > 2) return null;
   let areaMm2 = 0;
   for (let i = 1; i < profile.length; i++) {
     const a = profile[i - 1]!;
@@ -103,9 +106,7 @@ const WALL_RULE: MeasureRuleDef = {
     const out: Record<string, number> = { "qto.length": length, "qto.count": 1 };
     const gross = wallFaceAreaM2(el, length);
     if (gross !== null) {
-      let openings = 0;
-      for (const v of hostVoidsOf(elements, el.id)) openings += wallVoidAreaM2(el, v);
-      const net = Math.max(0, gross - openings);
+      const net = netWallFaceM2(el, hostVoidsOf(elements, el.id), gross);
       out["qto.area_gross"] = gross;
       out["qto.area_net"] = net;
       const t = num(el.thickness);
