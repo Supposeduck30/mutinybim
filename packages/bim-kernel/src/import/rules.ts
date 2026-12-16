@@ -37,7 +37,7 @@ import { matchesPartBox } from "./box-evidence";
 import { LINKED_HOST, NO_HOST_IN_FILE } from "./host-from-shape";
 import { holedPrism, type HoledPrism, lyingSweep, outlineArea, outlineCentre, rectangleAxis, roundPlan, shortPiece, straightPieceAxis, straightSweep, verticalPrism, pieceRun, type PieceRun, layerStack } from "./shape";
 import { unevenLayers } from "./uneven-layers";
-import { cutBody, cutFoot, cutTop, withoutTopCuts } from "./wall-top";
+import { cutBody, cutFoot, cutTop, highestFoot, withoutTopCuts, type CutBody } from "./wall-top";
 import { FOOT_CUTS, OUTLINE_WITH_HOLES, TOP_CUTS, UNCLASSED_OPTION, type ImportGroup, type ImportJoin, type ImportPoint, type ImportPort, type ImportProduct, type ImportRuleResult } from "./types";
 
 /**
@@ -199,9 +199,10 @@ const wall: ImportRuleDef = {
     if (typeof foot === "string") return fail(foot);
     const body = cutBody(Math.hypot(axis.end.x - axis.start.x, axis.end.y - axis.start.y), prism.bottom, prism.top, top, foot);
     if (typeof body === "string") return fail(body);
-    const openings = ctx.openingsIn?.(p) ?? [];
-    if (body.stations && !footLevelUnderOpenings(axis, body.stations, openings)) return fail(FOOT_STEPS_AT_OPENING);
-    if (footCuts && !footUnderOpenings(axis, body, openings)) return fail(FOOT_CUT_OVER_OPENING);
+    if (footCuts) {
+      const conflict = footConflict(axis, body, ctx.openingsIn?.(p) ?? []);
+      if (conflict) return fail(conflict);
+    }
     rememberWall(ctx.joinedTo, p.sourceId, { level, ...(piece.angled ? { angled: { label: nameOf(p), footprint: piece.outline, ...(piece.stepped ? { stepped: true } : {}) } } : {}) });
     return { ok: true, records: [straightWall(ctx, p, level, axis.start, axis.end, axis.thickness, body.bottom, body.top, body.stations ?? undefined)] };
   },
@@ -281,70 +282,32 @@ function openingSpan(geometry: ImportProduct["geometry"], start: Vec2, ux: numbe
 /** Why a wall whose foot the file cuts above the bottom of a door or window in it stays linked. */
 export const FOOT_CUT_OVER_OPENING = "its foot is cut above the bottom of a door or window in it";
 
-/**
- * Whether, on a wall whose foot the file cuts, every opening in it starts at or above the foot under it. A door
- * standing below a raised foot would land on the wall's foot instead, as high as the cut, with nothing said. An
- * opening whose extent can't be read counts as below the foot.
- */
-function footUnderOpenings(axis: { readonly start: Vec2; readonly end: Vec2 }, body: { readonly bottom: number; readonly stations: readonly { readonly atMm: number; readonly base: number }[] | null }, openings: readonly ImportProduct[]): boolean {
-  if (openings.length === 0) return true;
-  const l = Math.hypot(axis.end.x - axis.start.x, axis.end.y - axis.start.y);
-  const ux = (axis.end.x - axis.start.x) / l;
-  const uy = (axis.end.y - axis.start.y) / l;
-  const stations = body.stations;
-  // The highest the foot is over the stretch (or stretches, at a step) that `s` is on.
-  const footAt = (s: number): number => {
-    if (!stations) return body.bottom;
-    let foot = -Infinity;
-    for (const [i, a] of stations.entries()) {
-      const b = stations[i + 1];
-      if (!b) {
-        if (a.atMm <= s) foot = Math.max(foot, a.base);
-        continue;
-      }
-      if (s < a.atMm || s > b.atMm) continue;
-      foot = Math.max(foot, b.atMm > a.atMm ? a.base + ((b.base - a.base) * (s - a.atMm)) / (b.atMm - a.atMm) : Math.max(a.base, b.base));
-    }
-    return foot === -Infinity ? body.bottom : foot;
-  };
-  return openings.every((o) => {
-    const span = openingSpan(o.geometry, axis.start, ux, uy);
-    const bottom = o.geometry.bounds?.min.z;
-    if (!span || bottom === undefined) return false;
-    const [from, to] = [Math.max(0, span.from), Math.min(l, span.to)];
-    // Outside the wall altogether: what keeps it off this wall is said where the opening is placed.
-    if (!(to > from)) return true;
-    const at = [from, (from + to) / 2, to, ...(stations ?? []).map((s) => s.atMm).filter((s) => s > from && s < to)];
-    return at.every((s) => footAt(s) <= bottom + 1);
-  });
-}
-
 /** Why a wall whose foot steps up or slopes where a door or window is in it stays linked. */
 export const FOOT_STEPS_AT_OPENING = "its foot steps up or slopes under a door or window in it";
 
 /**
- * Whether the foot is at its lowest all along each opening in the wall. A foot stepped up under a door is often the
- * door's opening cut out of the wall's body, and the wall record cuts the door's own opening as well, from its foot:
- * which it is can't be told from the wall alone, so any raised foot under an opening keeps the wall linked. An
- * opening whose extent along the wall can't be read counts as over a raised foot.
+ * A raised stretch under an opening might already be the opening cut into the body.
+ * Keep that wall linked. Even a uniformly raised foot must not lift a door or window.
  */
-function footLevelUnderOpenings(axis: { readonly start: Vec2; readonly end: Vec2 }, body: readonly { readonly atMm: number; readonly base: number }[], openings: readonly ImportProduct[]): boolean {
-  if (openings.length === 0) return true;
-  const lowest = body.reduce((m, s) => Math.min(m, s.base), Infinity);
-  if (body.every((s) => s.base - lowest <= 1)) return true;
-  const l = Math.hypot(axis.end.x - axis.start.x, axis.end.y - axis.start.y);
-  const ux = (axis.end.x - axis.start.x) / l;
-  const uy = (axis.end.y - axis.start.y) / l;
-  // The foot over the stretch (or stretches, at a step) that `s` is on.
-  const raised = (s: number): boolean => body.filter((b, i) => b.atMm <= s && (body[i + 1]?.atMm ?? Infinity) >= s).some((b) => b.base - lowest > 1);
-  return openings.every((o) => {
-    const span = openingSpan(o.geometry, axis.start, ux, uy);
-    if (!span) return false;
-    const [from, to] = [span.from + GAP_FILL_MM, span.to - GAP_FILL_MM];
-    if (!(to > from)) return true;
-    // The opening's two ends and middle, and the stations inside it.
-    return ![from, (from + to) / 2, to, ...body.map((s) => s.atMm).filter((s) => s > from && s < to)].some(raised);
-  });
+function footConflict(axis: { readonly start: Vec2; readonly end: Vec2 }, body: CutBody, openings: readonly ImportProduct[]): string | null {
+  if (openings.length === 0) return null;
+  const length = Math.hypot(axis.end.x - axis.start.x, axis.end.y - axis.start.y);
+  const ux = (axis.end.x - axis.start.x) / length;
+  const uy = (axis.end.y - axis.start.y) / length;
+  for (const opening of openings) {
+    const span = openingSpan(opening.geometry, axis.start, ux, uy);
+    const bottom = opening.geometry.bounds?.min.z;
+    if (!span || bottom === undefined) return FOOT_CUT_OVER_OPENING;
+    const from = Math.max(0, span.from);
+    const to = Math.min(length, span.to);
+    // A door wholly outside the remaining wall is refused when the opening is placed.
+    if (!(to > from)) continue;
+    if (to - from > 2 * GAP_FILL_MM && highestFoot(body, from + GAP_FILL_MM, to - GAP_FILL_MM) > body.bottom + GAP_FILL_MM) {
+      return FOOT_STEPS_AT_OPENING;
+    }
+    if (highestFoot(body, from, to) > bottom + GAP_FILL_MM) return FOOT_CUT_OVER_OPENING;
+  }
+  return null;
 }
 
 /** A door's or window's box may stop this short of covering its gap, mm. */

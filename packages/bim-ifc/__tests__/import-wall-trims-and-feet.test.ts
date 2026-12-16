@@ -118,6 +118,14 @@ describe("a wall clipped so a smaller box is left", () => {
     expect(wallClass(plan)?.linked).toEqual([expect.objectContaining({ reason: "its shape is cut by another shape" })]);
   });
 
+  it("keeps a tapered face linked even when its cutting plane is nearly parallel", () => {
+    // The end thicknesses are 150 and 144 mm. A 150 mm box would add 0.54 m³ to this 60 m wall.
+    const size: P3 = [60000, 200, 3000];
+    const { wall } = one([{ at: [0, 50, 0], n: [0.0001, 1, 0] }], size);
+    expect(wall).toBeUndefined();
+    expect(one([{ at: [0, 50, 0], n: [0, 1, 0] }], size).wall?.thickness).toBe(150);
+  });
+
   it("a notch out of one end, part of the way up, stays linked", () => {
     // Off the last 150 mm of the wall, between 1000 and 1600 up, right through.
     const notch = { at: [3850, 0, 0] as P3, z: [1, 0, 0] as P3, x: [0, 1, 0] as P3, poly: [[-100, 1000], [100, 1000], [100, 1600], [-100, 1600]] as const };
@@ -209,6 +217,13 @@ describe("a door or window under a foot the file cuts", () => {
     // The foot rises from 0 at x = 2500 to 1500 at x = 0; the door spans 1050 to 1950, where the foot is 330 to 870.
     const l = Math.hypot(0.6, 1);
     const { plan, wall } = withDoor([{ at: [0, 0, 1500], n: [-0.6 / l, 0, -1 / l] }], 1500, 0);
+    expect(wall).toBeUndefined();
+    expect(wallClass(plan)?.linked).toEqual([expect.objectContaining({ reason: "its foot steps up or slopes under a door or window in it" })]);
+  });
+
+  it.each([-1, 1])("keeps a door over a sloping foot linked in either direction (%i)", (sign) => {
+    // The door clears the slope. The floor under it varies by 90 mm either way.
+    const { plan, wall } = withDoor([{ at: [3000, 0, 300], n: [0.1 * sign, 0, -1] }], 3000, 700);
     expect(wall).toBeUndefined();
     expect(wallClass(plan)?.linked).toEqual([expect.objectContaining({ reason: "its foot steps up or slopes under a door or window in it" })]);
   });

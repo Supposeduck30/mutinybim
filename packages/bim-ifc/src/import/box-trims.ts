@@ -98,6 +98,10 @@ export function trimmedBox(geo: GeometryReader, e: ReadEntity, frame: Frame, x: 
   // The plane parallel to one of the box's faces: the side square to it is the one it shortens.
   const i = sides.findIndex((v) => Math.abs(Math.abs(dot(n, v)) - len(v)) <= PARALLEL * len(v));
   if (i < 0) return null;
+  // A tiny angle can still taper a long face by several millimetres. Across
+  // the four corners the plane's signed distance spans both projected edges.
+  const drift = sides.reduce((mm, side, j) => j === i ? mm : mm + Math.abs(dot(n, side)), 0);
+  if (drift > SAME_MM) return null;
   // A box whose top or foot is cut keeps those cuts only when it is trimmed across, not along its height.
   if (i === 2 && (x.topCuts || x.footCuts)) return null;
   const v = sides[i] as ImportPoint;

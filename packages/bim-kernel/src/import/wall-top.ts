@@ -180,6 +180,26 @@ export interface CutBody {
   readonly stations: readonly { readonly atMm: number; readonly base: number; readonly top: number }[] | null;
 }
 
+/** Highest foot over a closed span along the wall, including both sides of a step.
+ * Each linear stretch reaches its maximum at one of its clipped endpoints. */
+export function highestFoot(body: CutBody, from: number, to: number): number {
+  const { stations, bottom } = body;
+  if (!stations) return bottom;
+  let highest = bottom;
+  for (const [i, a] of stations.entries()) {
+    if (a.atMm > to) break;
+    const b = stations[i + 1];
+    if (!b || b.atMm < from) continue;
+    if (a.atMm === b.atMm) {
+      highest = Math.max(highest, a.base, b.base);
+      continue;
+    }
+    const at = b.base > a.base ? Math.min(to, b.atMm) : Math.max(from, a.atMm);
+    highest = Math.max(highest, a.base + (b.base - a.base) * ((at - a.atMm) / (b.atMm - a.atMm)));
+  }
+  return highest;
+}
+
 type Stations = readonly { readonly atMm: number; readonly z: number }[];
 
 /**
