@@ -60,7 +60,10 @@ export function EditCircuitDialog({ model, linkId, submit, onClose, sizing }: { 
   }
   const sourceId = link.source.elementId
   const load = linkLoad(model, linkId)
-  const memberVa = new Map(load?.members.map((m) => [m.elementId, m.va]) ?? [])
+  const memberLoads = new Map(load?.members.map((m) => [m.elementId, m.from !== 'none' ? `${Math.round(m.va)} VA` : m.unresolvedMotorHp ? `${m.unresolvedMotorHp} hp (VA unknown)` : 'no load set']) ?? [])
+  const complete = load && link.members.length > 0 && load.members.length === link.members.length && load.members.every((m) => m.demolished || m.from !== 'none')
+  const recorded = load ? Math.round(load.inventory.va) : 0
+  const connected = complete ? `${recorded} VA connected` : recorded > 0 ? `${recorded} VA recorded (incomplete)` : 'connected load unknown'
   const choices = circuit.positions.length > 0 ? slotChoices(els, sourceId, circuit.poles, linkId) : []
   const org = organizationOf(model)
   const designing = org.phaseIndex.get(org.activePhaseId) ?? org.phases.length - 1
@@ -139,7 +142,7 @@ export function EditCircuitDialog({ model, linkId, submit, onClose, sizing }: { 
             <DialogHeader>
               <DialogTitle>Circuit {circuit.name}</DialogTitle>
               <DialogDescription>
-                {circuit.role === 'feeder' ? `Feeds ${circuit.feeds?.name ?? 'nothing (a spare)'}.` : `${circuit.members.length} on it, ${Math.round(load?.inventory.va ?? 0)} VA connected.`} Changes save together; you can undo them.
+                {circuit.role === 'feeder' ? `Feeds ${circuit.feeds?.name ?? 'no recorded panel'}.` : `${circuit.members.length} on it, ${connected}.`} You can undo these changes.
               </DialogDescription>
             </DialogHeader>
             <FieldGroup className="grid grid-cols-2 gap-3">
@@ -237,12 +240,12 @@ export function EditCircuitDialog({ model, linkId, submit, onClose, sizing }: { 
             </FieldGroup>
             {circuit.role === 'branch' && (
               <ItemGroup className="max-h-48 gap-1 overflow-y-auto" aria-label="On this circuit">
-                {circuit.members.length === 0 && <p className="text-sm text-muted-foreground">Nothing on it: a spare. Select devices and press Add to circuit to use it.</p>}
+                {circuit.members.length === 0 && <p className="text-sm text-muted-foreground">No devices recorded. Verify the load before treating this circuit as spare.</p>}
                 {circuit.members.map((m) => (
                   <Item key={m.elementId} size="sm" variant="outline">
                     <ItemContent>
                       <ItemTitle className="text-xs">{m.name}</ItemTitle>
-                      <ItemDescription className="text-xs">{memberVa.get(m.elementId) ? `${Math.round(memberVa.get(m.elementId) ?? 0)} VA` : 'no load set'}</ItemDescription>
+                      <ItemDescription className="text-xs">{memberLoads.get(m.elementId) ?? 'no load set'}</ItemDescription>
                     </ItemContent>
                     <ItemActions>
                       <Button type="button" variant="ghost" size="sm" onClick={() => takeOff(m.elementId, m.name)} aria-label={`Take ${m.name} off ${circuit.name}`}>

@@ -29,6 +29,8 @@ export interface MemberLoad {
   readonly classFrom: "circuit" | "connection_type" | "connector" | "part" | "category";
   /** Where the VA came from: the device's connection type, the connector's design load, a load parameter, the motor tables, MCA or FLA x volts, or nothing found. */
   readonly from: "connection_type" | "connector" | "parameter" | "motor_table" | "mca" | "fla" | "none";
+  /** A motor rating with no VA source or applicable table. It is not evidence of zero VA. */
+  readonly unresolvedMotorHp?: number;
   /** The connection type the load came from ("E.05"), when it did. */
   readonly connectionType?: string;
   /** For a load from the motor tables: the basis and clauses. */
@@ -142,5 +144,11 @@ export function electricalLoadOf(elements: Elements, link: ServiceLink | Pick<Se
   if (mca !== null && mca > 0 && perAmp !== null) return { ...base, ...cls, va: mca * perAmp, from: "mca" };
   const fla = num(type, part, "fla");
   if (fla !== null && fla > 0 && perAmp !== null) return { ...base, ...cls, va: fla * perAmp, from: "fla" };
-  return { ...base, ...cls, va: 0, from: "none" };
+  // A typed zero is evidence only after all positive sources have been tried.
+  // A parameter definition's default zero and unconverted motor HP do not qualify.
+  const hp = [ct?.motorHp, connector?.motorHp, num(type, part, "motor_hp"), num(type, part, "hp")]
+    .find((value): value is number => typeof value === "number" && Number.isFinite(value) && value > 0);
+  if (hp !== undefined) return { ...base, ...cls, va: 0, from: "none", unresolvedMotorHp: hp };
+  const zero = ["load_va", "va", "load", "load_w", "watts", "input_w"].some((key) => (part.values[key] ?? type.definition.typeValues[key]) === 0);
+  return { ...base, ...cls, va: 0, from: zero ? "parameter" : "none" };
 }

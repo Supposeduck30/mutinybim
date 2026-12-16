@@ -73,7 +73,7 @@ describe("ELECTRICAL_ELEMENT_ROW_FACTS load completeness (#310)", () => {
       levelId: "lvl-1",
       position: { x: 2000, y: 2000 },
       mark: "EF-1",
-      values: { voltage: 480, motor_hp: 5 },
+      values: { voltage: 480, motor_hp: 5, load_va: 0 }, // Zero VA does not override unresolved HP.
     });
     b.ok({ type: "create_service_link", linkId: "c-fan", sourceId: "h1", members: [{ elementId: "fan" }] });
 

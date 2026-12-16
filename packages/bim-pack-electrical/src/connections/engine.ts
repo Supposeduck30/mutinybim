@@ -693,7 +693,7 @@ function findingsOf(elements: Elements, part: PartInstance, info: DistributionIn
       out.push({ kind: "equipment_protection", severity: "warning", message: `${info.name}: ${m.name}'s minimum circuit ampacity is ${amps(plate.mcaA)}, more than its ${amps(info.busA)} switch rating; switch rating is below MCA`, elementIds: [part.id, l.linkId, member.id] });
     }
   }
-  const unloaded = loads.links.flatMap((l) => l.members.filter((m) => m.va <= 0 && !m.demolished).map((m) => ({ m, l })));
+  const unloaded = loads.links.flatMap((l) => l.members.filter((m) => m.from === "none" && !m.demolished).map((m) => ({ m, l })));
   if (unloaded.length > 0) {
     out.push({ kind: "no_load", severity: "info", message: `${unloaded.length === 1 ? `${unloaded[0]?.m.name} on ${unloaded[0]?.l.name} has` : `${unloaded.length} loads on ${info.name}'s circuits have`} no load to count: give the connector a design load, or set load_va (or watts, or MCA)`, elementIds: unloaded.map((u) => u.m.elementId as ElementId) });
   }

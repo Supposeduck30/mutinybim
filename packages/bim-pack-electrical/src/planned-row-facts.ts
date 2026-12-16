@@ -1,7 +1,7 @@
-import { connectionTypeOf, linkAdapterId, linkDesign, paramValue, partConnectionTypeName, resolveConnectors, serviceLinkName, typicalMultiplier, type ElectricalLinkDesign, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
+import { linkAdapterId, linkDesign, serviceLinkName, typicalMultiplier, type ElectricalLinkDesign, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
 import type { PackReadDef } from "@permitzip/bim-kernel/packs";
 import { hasAssignedLoad, linkLoad } from "./circuiting/link-load";
-import { electricalLoadOf, isDemolished } from "./connections/loads";
+import { electricalLoadOf } from "./connections/loads";
 import { electricalConnections, isCircuitableLoad } from "./connections/panel";
 import { distributionOf, electricalName } from "./connections/systems";
 
@@ -39,23 +39,6 @@ function sourceWords(model: ModelState, link: ServiceLink): { source: string; po
   const source = part?.kind === "part" ? `${info ? `${SOURCE_WORDS[info.kind] ?? info.kind} ` : ""}${electricalName(model.elements, part)}` : link.source.elementId;
   const slots = [...link.source.positions].sort((a, b) => a - b);
   return { source, ...(slots.length > 0 ? { positions: `${slots.length === 1 ? "slot" : "slots"} ${slots.join(", ")}` } : {}) };
-}
-
-/** Motor horsepower left unresolved under connected-load-only rules (no explicit VA/W/MCA/FLA and no NEC motor table). */
-function unresolvedMotorHpOf(elements: ModelState["elements"], member: { readonly elementId: string; readonly connector: string }): number {
-  const part = elements[member.elementId];
-  if (part?.kind !== "part") return 0;
-  const type = elements[part.typeId];
-  if (type?.kind !== "part_type") return 0;
-  const connectors = resolveConnectors(type.definition, part.values).filter((c) => c.domain === "electrical");
-  const connector = connectors.find((c) => c.id === member.connector);
-  const ctValue = partConnectionTypeName(elements, part);
-  const ct = ctValue !== null && (connectors.length === 0 || connectors[0]?.id === member.connector) ? connectionTypeOf(elements, ctValue) : null;
-  const hpFromParam = (name: string): number | null => {
-    const v = paramValue(type.definition, part.values, name);
-    return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null;
-  };
-  return (ct?.motorHp && ct.motorHp > 0 ? ct.motorHp : null) ?? (connector?.motorHp && connector.motorHp > 0 ? connector.motorHp : null) ?? hpFromParam("motor_hp") ?? hpFromParam("hp") ?? 0;
 }
 
 interface LinkLoadCompleteness {
@@ -111,13 +94,11 @@ function inspectLinkLoad(elements: ModelState["elements"], link: ServiceLink, vi
         }
       }
       if (!hasDownstream && !hasAssignedLoad(elements, member.id)) out.unquantified++;
-    } else if (!isDemolished(elements, member) && electricalLoadOf(elements, link, m, "").from === "none") {
-      const hp = unresolvedMotorHpOf(elements, m);
-      out.unresolvedMotorHp += hp * mult;
-      // Explicit zero is distinct from a parameter definition defaulting to zero.
-      if (!hp && !["load_va", "va", "load", "load_w", "watts", "input_w"].some((key) => (member.values[key] ?? type.definition.typeValues[key]) === 0)) {
-        out.unquantified++;
-      }
+    } else {
+      const load = electricalLoadOf(elements, link, m, "");
+      if (load.demolished || load.from !== "none") continue;
+      if (load.unresolvedMotorHp) out.unresolvedMotorHp += load.unresolvedMotorHp * mult;
+      else out.unquantified++;
     }
   }
   return out;
