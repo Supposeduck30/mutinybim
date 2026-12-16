@@ -96,21 +96,27 @@ export function buildPhotometricsHeatmap(
       calculationMode: 'detailed',
     })
     const defaultCellMm = res.gridSpacingFt * MM_PER_FT
-    const preview = res.paths.some((path) => egressGridUse(path) === 'preview')
-    const sampledPoints = res.paths.flatMap((path) => egressGridUse(path) === 'none' ? [] : path.gridPoints)
-    const cells: ScalarHeatmapCell[] = sampledPoints.map((pt) => {
-      const sz = pt.cellSizeMm ?? defaultCellMm * 0.96
-      return {
-        xMm: pt.xMm,
-        yMm: pt.yMm,
-        zMm: pt.zMm,
-        widthMm: sz,
-        depthMm: sz,
-        ...(pt.rotationDeg !== undefined ? { rotationDeg: pt.rotationDeg } : {}),
-        value: pt.fc,
-        fail: pt.fail,
+    let preview = false
+    const cells: ScalarHeatmapCell[] = []
+    for (const path of res.paths) {
+      const use = egressGridUse(path)
+      if (use === 'none') continue
+      if (use === 'preview') preview = true
+      for (const pt of path.gridPoints) {
+        const sz = pt.cellSizeMm ?? defaultCellMm * 0.96
+        cells.push({
+          xMm: pt.xMm,
+          yMm: pt.yMm,
+          zMm: pt.zMm,
+          widthMm: sz,
+          depthMm: sz,
+          ...(pt.rotationDeg !== undefined ? { rotationDeg: pt.rotationDeg } : {}),
+          value: pt.fc,
+          // The viewer draws failure outlines independently of the heatmap palette.
+          fail: use === 'checked' && pt.fail,
+        })
       }
-    })
+    }
     const overlay: ScalarHeatmapOverlay | null =
       cells.length > 0
         ? {
@@ -126,7 +132,9 @@ export function buildPhotometricsHeatmap(
       res.paths.length === 0
         ? 'Egress 3D heatmap: no corridor, stair, or exit discharge paths found on this level.'
         : preview
-          ? 'Egress 3D preview only. Verify emergency source, output, runtime and maintained output at connected load.'
+          ? res.coverage.checkedPaths > 0
+            ? 'Some egress paths are previews. Red outlines mark low readings only on checked paths. Verify emergency fixture ratings.'
+            : 'Egress 3D preview only. Verify emergency source, output, runtime and maintained output at connected load.'
           : res.coverage.status === 'not_checked'
             ? 'Egress 3D heatmap: not checked for every path. Review the route and emergency fixture evidence.'
             : `Egress 3D heatmap (${res.pass ? 'PASS' : 'FAIL'}): ${res.passingPaths}/${res.paths.length} paths pass (incl. 3D stair treads) — init ${res.overallAvgFc.toFixed(1)} avg / ${res.overallMinFc.toFixed(2)} min fc, 90-min ${res.overallAvgFc90Min.toFixed(1)} / ${res.overallMinFc90Min.toFixed(2)} fc.`
