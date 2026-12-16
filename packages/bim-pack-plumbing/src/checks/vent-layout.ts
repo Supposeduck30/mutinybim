@@ -1,6 +1,7 @@
 import { ipcTables, nominalLabel } from "@permitzip/bim-calc";
 import {
   elementsOfKind,
+  highestRoofTopAt,
   isVerticalLeg,
   lengthText,
   levelElevationOf,
@@ -1000,7 +1001,7 @@ interface VentComponent {
   readonly fixtureVents: string[];
   /** Where this piping joins a drain: the drain pipe, the height, and the vent node there. */
   readonly anchors: { readonly drainSegId: string | null; readonly at: P3; readonly ventNode: string }[];
-  /** A terminal in the open air: a vent terminal part, or the free top of a vertical vent pipe. */
+  /** A potential outlet: a vent terminal part or the free top of a vertical vent pipe. */
   readonly terminals: { readonly node: string; readonly at: P3 }[];
   readonly systemId: string;
 }
@@ -1209,6 +1210,7 @@ const LISTED_VENT_IN: readonly number[] = ipcTables.TABLE_906_1_VENT_IN;
 
 function checkAirAdmittanceValves(net: Dwv, comps: readonly VentComponent[], of: ReadonlyMap<string, VentComponent>, out: VentLayoutFinding[]): void {
   const vr = net.rules.venting;
+  if (!comps.some((comp) => comp.aavs.length > 0)) return;
   const drySide = new Map<number, Fixture[]>();
   for (const f of net.fixtures) {
     if (f.vent?.kind !== "dry" || !f.vent.ventStart) continue;
@@ -1235,7 +1237,14 @@ function checkAirAdmittanceValves(net: Dwv, comps: readonly VentComponent[], of:
   for (const comp of comps) {
     const served: Fixture[] = [...comp.fixtureVents.map((id) => net.fixtureById.get(id)).filter((f): f is Fixture => f !== undefined), ...(drySide.get(comp.id) ?? [])];
     const drains = drainComponentsOf(comp, served);
-    if (comp.terminals.length > 0 && comp.anchors.length > 0) for (const c of drains) openAirDrains.add(c);
+    // A free end below or inside a modeled roof cannot establish an outdoor vent.
+    // Without roof geometry at that point, retain the piping-only terminal convention.
+    if (vr.aavRequireOpenAirVent && comp.anchors.length > 0 && comp.terminals.some(({ at }) => {
+      const top = highestRoofTopAt({ elements: net.els }, at);
+      return top === null || at.z > top;
+    })) {
+      for (const c of drains) openAirDrains.add(c);
+    }
     if (comp.aavs.length === 0) continue;
     for (const c of drains) {
       const list = valveDrains.get(c);
@@ -1356,7 +1365,7 @@ function checkAirAdmittanceValves(net: Dwv, comps: readonly VentComponent[], of:
       anchorId: first.id,
       systemId: comp?.systemId ?? null,
       at: { x: first.position.x, y: first.position.y, z: net.worldZ(first.levelId, first.offsetMm) },
-      message: `This drainage system is vented only by air admittance valve${distinct.length === 1 ? "" : "s"} (${listed(distinct.map((v) => v.mark.trim() || v.id))}); at least one stack vent or vent stack must extend outdoors to the open air (IPC 918.7)`,
+      message: `The drainage system serving ${listed(distinct.map((v) => v.mark.trim() || v.id))} lacks an outdoor vent. At least one stack vent or vent stack must extend to the open air (IPC 918.7)`,
       cite: `${net.rules.codeBasis} / IPC 918.7`,
       fixHint: "extend one stack vent or vent stack through the roof to the open air",
     });

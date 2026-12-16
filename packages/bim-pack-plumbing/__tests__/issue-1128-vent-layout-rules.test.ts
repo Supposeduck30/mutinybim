@@ -424,6 +424,27 @@ describe("air-admittance-valve-check (IPC 918.3.1 / 918.4 / 918.7)", () => {
     expect(codes(relaxed.head, "air-admittance-valve-check")).toEqual([]);
   });
 
+  it.each([
+    { roofBaseFt: 10, shiftFt: 0, blocked: true },
+    { roofBaseFt: 8.5, shiftFt: 0, blocked: true },
+    { roofBaseFt: 8, shiftFt: 0, blocked: false },
+    { roofBaseFt: 10, shiftFt: 5, blocked: false },
+  ])("checks the 9 ft vent end against the local roof top (base $roofBaseFt ft, offset $shiftFt ft)", ({ roofBaseFt, shiftFt, blocked }) => {
+    const b = scene(HIGH);
+    const x = (5 + shiftFt) * FT;
+    const y = -6 * FT;
+    b.ok({
+      type: "create_element", elementId: "roof", kind: "architecture.roof", levelId: "lvl-1",
+      placement: { kind: "area", outline: [
+        { x: x - FT, y: y - FT }, { x: x + FT, y: y - FT }, { x: x + FT, y: y + FT }, { x: x - FT, y: y + FT },
+      ] },
+      size: { thicknessMm: 200 }, values: { "architecture.base_offset_mm": roofBaseFt * FT },
+    });
+    const rule = "air-admittance-valve-check";
+    expect(codes(b.head, rule)).toEqual(blocked ? ["aav_no_open_air_vent"] : []);
+    expect(lint(b.head).filter((f) => f.rule === rule)).toHaveLength(blocked ? 1 : 0);
+  });
+
   it("a valve on the floor above its fixture is reported (918.3.1)", () => {
     const found = of(checkVentLayout(scene({ ...HIGH, valveLevel: "lvl-2" }).head), "air-admittance-valve-check");
     expect(found.map((f) => f.code)).toEqual(["aav_other_floor"]);
