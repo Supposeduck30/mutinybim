@@ -1,6 +1,8 @@
 import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet } from "../packs/scope";
 import { activeServiceRegistry, type ServiceRegistry } from "../services/registry";
+import { len3, sub3 } from "./geometry";
+import { isVerticalLeg } from "./pipe/gravity";
 import type { RunSegment } from "./types";
 
 /**
@@ -61,8 +63,8 @@ export function serviceContinuesFrom(branchKind: string, trunkKind: string, regi
 
 /** Whether `port` ("start" or "end") is the upper end of an upright run (at least 45° from level). */
 export function isUprightTop(seg: Pick<RunSegment, "start" | "end">, port: string): boolean {
-  const dz = seg.end.z - seg.start.z;
-  const len = Math.hypot(seg.end.x - seg.start.x, seg.end.y - seg.start.y, dz);
-  if (len < 1e-6 || Math.abs(dz) / len < Math.SQRT1_2 - 1e-3) return false;
-  return port === (dz > 0 ? "end" : "start");
+  const axis = sub3(seg.end, seg.start);
+  const length = len3(axis);
+  if (!Number.isFinite(length) || length < 1e-6 || !isVerticalLeg(axis)) return false;
+  return port === (axis.z > 0 ? "end" : "start");
 }

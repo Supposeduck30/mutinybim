@@ -214,6 +214,16 @@ describe("a branch onto another service's run (#1112)", () => {
     });
   });
 
+  it("uses the upright boundary for a continuation and rejects degenerate or invalid directions", () => {
+    const start = { x: 0, y: 0, z: 0 };
+    const top = (x: number, z: number) => isUprightTop({ start, end: { x, y: 0, z } }, "end");
+    expect(top(500, 500)).toBe(true);
+    expect(top(500, 490)).toBe(false);
+    expect(top(0, 0)).toBe(false);
+    expect(top(Number.NaN, 500)).toBe(false);
+    expect(top(0, Number.POSITIVE_INFINITY)).toBe(false);
+  });
+
   it("the upper end of an upright piece is its top, whichever way it was drawn", () => {
     expect(isUprightTop({ start: { x: 0, y: 0, z: 0 }, end: { x: 0, y: 0, z: 3000 } }, "end")).toBe(true);
     expect(isUprightTop({ start: { x: 0, y: 0, z: 0 }, end: { x: 0, y: 0, z: 3000 } }, "start")).toBe(false);
