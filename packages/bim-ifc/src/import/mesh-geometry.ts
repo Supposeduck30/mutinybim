@@ -470,6 +470,7 @@ export function readShellBasedSurfaceModel(
     for (const sRef of shellRefs) {
       const shell = refEntity(file, sRef);
       const faces = shell?.args[0]?.kind === "list" ? shell.args[0].items : [];
+      if (!faces.length) return null;
       for (const fRef of faces) {
         const face = refEntity(file, fRef);
         const bounds = face?.args[0]?.kind === "list" ? face.args[0].items : [];
