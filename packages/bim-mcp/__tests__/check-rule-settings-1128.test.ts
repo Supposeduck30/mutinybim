@@ -162,6 +162,19 @@ describe("check rule settings through the core tools (#1128)", () => {
     await fresh.client.close();
   });
 
+  it("reports no named rules for an explicit empty replacement and leaves the saved layer untouched in preview", async () => {
+    const { client, call } = await connect();
+    try {
+      const before = await head();
+      const source = script('    const cleared = checks.configureRules(ctx, { rules: {}, replace: true }); ctx.report("count", cleared.rules.length);');
+      const result = await call("bim_run_script", { model_id: "rules-demo", script: { source } });
+      expect(reported(result, "count")).toBe(0);
+      expect((await head()).revision).toBe(before.revision);
+    } finally {
+      await client.close();
+    }
+  });
+
   it("refuses a text replacement flag before a script can stage removal of stored settings", async () => {
     const { client, call } = await connect();
     try {
@@ -215,6 +228,30 @@ describe("check rule settings through the core tools (#1128)", () => {
       ],
     });
     await client.close();
+  });
+
+  it("reports each skipped rule once when repeated checks expand from coordination to issue", async () => {
+    const { client, call } = await connect();
+    try {
+      const before = await head();
+      const source = script([
+        '    checks.configureRules(ctx, { rules: { "clash-soft": { enabled: false }, "trap-arm-length": { enabled: false, note: "Sample variance V-12" } } });',
+        '    checks.clashes(ctx, { ruleset: "coordination" });',
+        '    checks.clashes(ctx, { ruleset: "coordination" });',
+        '    checks.clashes(ctx, { ruleset: "issue" });',
+        '    checks.clashes(ctx, { ruleset: "issue" });',
+      ].join("\n"), "{ all: true }");
+      const preview = await call("bim_run_script", { model_id: "rules-demo", script: { source } });
+      expect(preview.status).toBe("previewed");
+      const reports = preview.report as { label: string; value: unknown }[];
+      expect(reports.filter((row) => row.label === "Rules the stored settings turned off").map((row) => row.value)).toEqual([
+        [expect.objectContaining({ rule: "clash-soft", setBy: "project" })],
+        [expect.objectContaining({ rule: "trap-arm-length", setBy: "project", note: "Sample variance V-12" })],
+      ]);
+      expect((await head()).revision).toBe(before.revision);
+    } finally {
+      await client.close();
+    }
   });
 
   it("a departure is visible: a check lists the rules stored settings turned off, and turning off a clause rule needs a reason", async () => {

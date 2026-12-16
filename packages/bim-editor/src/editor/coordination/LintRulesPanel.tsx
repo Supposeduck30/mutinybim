@@ -348,12 +348,12 @@ export function LintRulesPanel({
   const strictProvenance = localStrict ?? modelStrict
 
   const rules = useMemo(() => (model ? withModelStatePacks(model, () => activeLintRules()) : activeLintRules()), [model])
+  // What a check of this model runs: the model's firm and project records under this session's settings.
+  const effective = useMemo(() => model ? effectiveLintConfig(model, config) : config, [model, config])
   const entries = useMemo(() => {
     const builtinIds = new Set(ALL_RULES.map((r) => r.id))
-    // What a check of this model runs: the model's firm and project records under this session's settings.
-    const effective = model ? effectiveLintConfig(model, config) : config
     return inspectLintRules(rules, effective, builtinIds, ruleSettingSources(model, config))
-  }, [rules, model, config])
+  }, [rules, model, config, effective])
   const projectSettings = useMemo(() => (model ? storedRuleOverrides(model).project : {}), [model])
   // The summary shows the active session. Edit the stored project values,
   // including their inherited firm or default values when a field is unset.
@@ -491,7 +491,15 @@ export function LintRulesPanel({
           const setParams = Object.fromEntries(entry.parameters.filter((p) => p.overridden || sessionParams?.[p.name] !== undefined).map((p) => [p.name, p.value]))
           const undeclared = Object.fromEntries(Object.entries(entry.params).filter(([name]) => !entry.parameters.some((p) => p.name === name)))
           const paramsText = formatParams({ ...setParams, ...undeclared })
-          const isDisabledOverride = config.disabled_rules.includes(entry.id)
+          const isDisabledOverride = !entry.enabled && config.disabled_rules.includes(entry.id)
+          // A skip can only toggle a rule the current rule set would otherwise run.
+          const switchBlocked = config.rule_overrides?.[entry.id]?.enabled !== undefined
+            ? 'The session has an explicit setting for this rule'
+            : !entry.inRuleset
+              ? 'The current rule set does not include this rule'
+              : effective.rule_overrides?.[entry.id]?.enabled === false
+                ? projectBlocked ?? 'Open Settings to turn this rule on for the project'
+                : undefined
           const showOverrideBadge = entry.hasOverride || isDisabledOverride
           const open = openRule === entry.id
           return (
@@ -538,6 +546,8 @@ export function LintRulesPanel({
                   </Button>
                   <Switch
                     checked={entry.enabled}
+                    disabled={switchBlocked !== undefined}
+                    title={switchBlocked}
                     aria-label={`Enable rule ${entry.id}`}
                     onCheckedChange={(checked) => toggleRule(entry.id, checked)}
                     data-testid={`lint-rule-switch-${entry.id}`}

@@ -761,7 +761,7 @@ export const checks = {
     if (!plan.ok) throw new ScriptBuildError(`checks.configureRules: ${plan.problem}. checks.rules(ctx) lists every rule and its parameters.`);
     if (plan.entry) ctx.edit({ type: "save_catalog_entry", entry: plan.entry });
     const named = Object.keys(spec.rules);
-    const rules = onWorking(ctx, "checks.configureRules", (model) => listCheckRules(model, { ids: named }));
+    const rules = named.length === 0 ? [] : onWorking(ctx, "checks.configureRules", (model) => listCheckRules(model, { ids: named }));
     return { layer, changed: plan.changed, rules };
   },
   /**

@@ -191,6 +191,11 @@ describe('LintRulesPanel: project rule settings (#1128)', () => {
     expect(screen.getByTestId(`lint-rule-row-${STALE}`)).toHaveAttribute('data-enabled', 'false')
     expect(screen.getByTestId(`lint-rule-override-${STALE}`)).toHaveTextContent('Off')
     expect(onConfigChange).not.toHaveBeenCalled()
+    const toggle = screen.getByTestId(`lint-rule-switch-${STALE}`)
+    expect(toggle).toBeDisabled()
+    expect(toggle).toHaveAttribute('title', 'Open Settings to turn this rule on for the project')
+    fireEvent.change(screen.getByTestId(`lint-rule-enabled-${STALE}`), { target: { value: 'on' } })
+    expect(toggle).toBeEnabled()
     // The row's switch writes this session's skip list, never the model.
     const before = now().submitted.length
     fireEvent.click(screen.getByTestId('lint-rule-switch-view-shows-nothing'))
@@ -259,6 +264,16 @@ describe('LintRulesPanel: project rule settings (#1128)', () => {
     // The session's own skip is the person's, not the project's: it still works.
     fireEvent.click(screen.getByTestId(`lint-rule-switch-${STALE}`))
     expect(onConfigChange).toHaveBeenCalledWith(expect.objectContaining({ disabled_rules: [STALE] }))
+  })
+
+  it('explains why a non-manager cannot turn a project-disabled rule back on', () => {
+    const start = emptyModel()
+    const seeded = planCommit(start, [], { idempotencyKey: 'rules-panel-seed-key', baseRevision: start.revision, actor: { id: 'user:reviewer', name: 'Reviewer', kind: 'human' }, command: { type: 'save_catalog_entry', entry: { type: 'lint_settings', name: 'Project', rules: { [STALE]: { enabled: false } } } } })
+    if (!seeded.ok) throw new Error(seeded.error.message)
+    mount({ start: seeded.model, manageBlocked: 'Ask a model manager' })
+    const toggle = screen.getByTestId(`lint-rule-switch-${STALE}`)
+    expect(toggle).toBeDisabled()
+    expect(toggle).toHaveAttribute('title', 'Ask a model manager')
   })
 
   it('a manager sees no manager-only note', () => {
