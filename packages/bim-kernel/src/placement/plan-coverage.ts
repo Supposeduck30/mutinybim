@@ -100,13 +100,14 @@ export function planAreaCoverage(target: Footprint, exclusions: readonly Footpri
   }
 
   const ys = [...lines].sort((a, b) => a - b);
-  type Gap = { left: Edge; right: Edge; low: number; high: number; width0: number; width1: number };
+  type Gap = { left: Edge; right: Edge; low: number; high: number; l0: number; r0: number; width0: number; width1: number };
   const gaps: Gap[] = [];
-  const lastGap = new Map<Edge, Gap>();
+  let previous = new Map<number, Gap>();
   let covered = 0;
   const inside = new Set<number>();
   for (let i = 1; i < ys.length; i++) {
     const low = ys[i - 1]!, high = ys[i]!;
+    const current = new Map<number, Gap>();
     const active = edges.filter(e => e.y0 <= low && high <= e.y1);
     for (const e of active) e.mid = (xAt(e, low) + xAt(e, high)) / 2;
     active.sort((a, b) => a.mid - b.mid);
@@ -135,31 +136,39 @@ export function planAreaCoverage(target: Footprint, exclusions: readonly Footpri
       if (inside.size > 1) {
         covered += mm2;
       } else {
-        // Unrelated corners may cut a tapered gap at a fractional width.
-        // Integrate it once from its endpoints, as long as both sides continue.
-        const below = lastGap.get(left);
-        if (below && below.right === right && below.high === low) {
+        // A collinear vertex or coincident edge can change the edge object.
+        // Integrate a gap once from its endpoints only if both sides meet
+        // and continue straight across the joint, without rounding a bend.
+        const below = previous.get(l0);
+        const t = below ? (low - below.low) / (high - below.low) : 0;
+        if (below &&
+          (below.left === left || (xAt(below.left, low) === l0 && below.l0 + (l1 - below.l0) * t === l0)) &&
+          (below.right === right || (xAt(below.right, low) === r0 && below.r0 + (r1 - below.r0) * t === r0))) {
+          below.left = left;
+          below.right = right;
           below.high = high;
           below.width1 = width1;
+          current.set(l1, below);
         } else {
           if (gaps.length >= 128) return tooComplex;
-          const gap = { left, right, low, high, width0, width1 };
+          const gap = { left, right, low, high, l0, r0, width0, width1 };
           gaps.push(gap);
-          lastGap.set(left, gap);
+          current.set(l1, gap);
         }
       }
     }
     if (inside.size) return "The polygon boundary does not close.";
+    previous = current;
   }
 
   const regions: PlanAreaCoverage["regions"][number][] = [];
   let uncovered = 0, compensation = 0, gridTotal2 = 0;
-  for (const { left, right, low, high, width0, width1 } of gaps) {
+  for (const { left, right, low, high, l0, r0, width0, width1 } of gaps) {
     const height = spanMm(high, low);
     const mm2 = height * (width0 + width1) / 2;
     if (!Number.isFinite(mm2)) return "The polygon coordinates are outside the supported range.";
-    const outline = [modelCorner(xAt(left, low), low)];
-    if (width0 > 0) outline.push(modelCorner(xAt(right, low), low));
+    const outline = [modelCorner(l0, low)];
+    if (width0 > 0) outline.push(modelCorner(r0, low));
     outline.push(modelCorner(xAt(right, high), high));
     if (width1 > 0) outline.push(modelCorner(xAt(left, high), high));
     regions.push({ outline, area: area(mm2) });

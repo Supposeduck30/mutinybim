@@ -102,3 +102,22 @@ it("ignores unrelated sweep lines through a tapered gap but keeps a real interru
     uncoveredArea: { value: expect.closeTo(0.5e-6, 12) }, regions: [expect.anything(), expect.anything()],
   });
 });
+
+it("measures the same wedge across coincident edges and extra vertices on either side", () => {
+  const finish = rectangle(0, 0, 4000, 2000);
+  const [a, b, c, d] = finish.outline;
+  const top = rectangle(1000, 1000, 3000, 1000);
+  const split = { outline: [a, b, { x: 4000, y: 1000 }, c, d] };
+  const tip = { x: 4000.001, y: 0 };
+  const target = { outline: [a, tip, c, d] };
+  const exact = { uncoveredArea: measure("area", 1, "mm2"), regions: [expect.anything()] };
+  for (const pieces of [[finish, top], [top, finish], [split]]) {
+    expect(planAreaCoverage(target, [], pieces)).toMatchObject(exact);
+  }
+  const atMidpoint = (x: number) => planAreaCoverage({ outline: [a, tip, { x, y: 1000 }, c, d] }, [], [finish]);
+  expect(atMidpoint(4000.0005)).toMatchObject(exact);
+  // A genuine bend just beyond the boundary must remain two trapezoids.
+  expect(atMidpoint(4000.0005001)).toMatchObject({
+    uncoveredArea: { value: expect.closeTo(1.0001e-6, 12) }, regions: [expect.anything(), expect.anything()],
+  });
+});

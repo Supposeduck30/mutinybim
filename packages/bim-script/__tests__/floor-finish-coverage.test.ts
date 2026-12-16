@@ -28,6 +28,7 @@ beforeAll(() => {
     placement: { kind: "area", outline: ring, holes },
   });
   finish("full", outline);
+  finish("upper-right", rect(2000, 4000, 1000, 2000));
   finish("short", rect(0, 3900));
   finish("shifted", rect(100, 4100));
   finish("inset", rect(100, 3900));
@@ -97,7 +98,7 @@ it("keeps a triangular 1 mm² gap inclusive when another finish only overlaps co
   const wedge = (right: number) => ({ zone: { levelId: "L1", outline: points([
     { x: 0, y: 0 }, { x: right, y: 0 }, { x: 4000, y: 2000 }, { x: 0, y: 2000 },
   ]) } });
-  for (const finishIds of [["full"], ["full", "infill"]]) {
+  for (const finishIds of [["full"], ["full", "infill"], ["full", "upper-right"]]) {
     expect(await check({ target: wedge(4000.001), finishIds })).toMatchObject({
       status: "pass", uncoveredArea: units.of("area", 1, "mm2"),
     });
