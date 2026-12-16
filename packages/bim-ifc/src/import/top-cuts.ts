@@ -42,9 +42,10 @@ export function clipTopCut(geo: GeometryReader, e: ReadEntity, frame: Frame): Im
   const flag = cut.args[1];
   if (plane?.type !== "IFCPLANE" || flag?.kind !== "enum" || (flag.value !== "T" && flag.value !== "F")) return null;
   const local = compose(frame, geo.axis2(plane.args[0]));
-  if (!(Math.hypot(local.z.x, local.z.y, local.z.z) > 0)) return null;
+  const normal = geo.planeNormal(local);
+  if (!normal) return null;
   // AgreementFlag TRUE: the plane's normal points away from the half-space's material, the part that is removed.
-  const n = unit(flag.value === "T" ? { x: -local.z.x, y: -local.z.y, z: -local.z.z } : local.z);
+  const n = flag.value === "T" ? { x: -normal.x, y: -normal.y, z: -normal.z } : normal;
   if (!(n.z > UPRIGHT)) return null;
   if (cut.type !== "IFCPOLYGONALBOUNDEDHALFSPACE") return { point: local.o, normal: n };
   const at = compose(frame, geo.axis2(cut.args[2]));

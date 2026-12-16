@@ -118,6 +118,40 @@ describe("a mapped item with a different scale on each axis", () => {
   });
 });
 
+describe("wall features after a top cut", () => {
+  function cut(t: IfcText, length: number, height: number, slope: number): number {
+    const body = t.extrude(t.rect(length, 200, [length / 2, 0]), 3000);
+    const plane = t.add("IFCPLANE", `#${t.axis3([0, 0, height], [slope, 0, 1], [0, 1, 0])}`);
+    const above = t.add("IFCHALFSPACESOLID", `#${plane},.F.`);
+    return t.add("IFCBOOLEANCLIPPINGRESULT", `.DIFFERENCE.,#${body},#${above}`);
+  }
+
+  it.each([1, 2])("preserves the end heights when mapping the wall along X by %i", (scale) => {
+    const t = IfcText.start();
+    t.storey("Level 1", 0);
+    const rep = t.add("IFCSHAPEREPRESENTATION", `#${t.context},'Body','Clipping',(#${cut(t, 2000, 3000, 0.2)})`);
+    const map = t.add("IFCREPRESENTATIONMAP", `#${t.axis3([0, 0, 0])},#${rep}`);
+    const op = t.add("IFCCARTESIANTRANSFORMATIONOPERATOR3DNONUNIFORM", `$,$,#${t.pt(0, 0, 0)},${scale}.,$,1.,1.`);
+    const item = t.add("IFCMAPPEDITEM", `#${map},#${op}`);
+    t.product("Level 1", "IFCWALL", "W", [0, 0, 0], t.body([item], "Body", "MappedRepresentation"), ".STANDARD.");
+    const [wall] = ofKind(importIfc(t.text(), opts).records, "wall");
+    expect(wall?.bodyProfile?.map((s) => s.topMm).sort()).toEqual([2600, 3000]);
+  });
+
+  it.each([750, 3000])("uses the resolved %i mm height for the wall allowance", (height) => {
+    const t = IfcText.start();
+    t.storey("Level 1", 0);
+    const wall = t.product("Level 1", "IFCWALL", "W", [0, 0, 0], t.body([cut(t, 4000, height, 0)], "Body", "Clipping"), ".STANDARD.");
+    const p = t.place(t.storeyPlacements.get("Level 1") ?? null, t.axis3([2000, 0, 100]));
+    const hole = t.body([t.extrude(t.rect(300, 400), 300)]);
+    const o = t.add("IFCOPENINGELEMENT", `${t.guid()},$,'Void',$,$,#${p},#${hole},$,.OPENING.`);
+    t.add("IFCRELVOIDSELEMENT", `${t.guid()},$,$,$,#${wall},#${o}`);
+    const plan = importIfc(t.text(), opts);
+    expect(ofKind(plan.records, "wall")).toHaveLength(height === 750 ? 0 : 1);
+    if (height === 750) expect(Object.keys(linked(plan)).join()).toMatch(/1 opening with nothing in it/);
+  });
+});
+
 describe("a local placement under a grid placement", () => {
   it.each([
     ["IFCFURNISHINGELEMENT", ""],
@@ -248,6 +282,20 @@ describe("a building element proxy that isn't a box", () => {
     const sides = "(1,9,2),(2,9,3),(3,9,4),(4,9,1),(5,6,7),(5,7,8),(1,2,6),(1,6,5),(2,3,7),(2,7,6),(3,4,8),(3,8,7),(4,1,5),(4,5,8)";
     return t.body([t.add("IFCTRIANGULATEDFACESET", `#${coords},$,${closed},(${sides}),$`)], "Body", "Tessellation");
   };
+
+  it("does not prove a proxy by its extrusion before a separate through cut", () => {
+    const t = IfcText.start();
+    t.storey("Level 1", 0);
+    const body = t.body([t.extrude(t.rect(1000, 1000), 1000)]);
+    const id = t.product("Level 1", "IFCBUILDINGELEMENTPROXY", "Cut", [0, 0, 0], body, "$");
+    const p = t.place(t.storeyPlacements.get("Level 1") ?? null, t.axis3([0, 0, 0]));
+    const hole = t.body([t.extrude(t.rect(500, 500), 1000)]);
+    const o = t.add("IFCOPENINGELEMENT", `${t.guid()},$,'Void',$,$,#${p},#${hole},$,.OPENING.`);
+    t.add("IFCRELVOIDSELEMENT", `${t.guid()},$,$,$,#${id},#${o}`);
+    const plan = importIfc(t.text(), opts);
+    expect(ofKind(plan.records, "part")).toHaveLength(0);
+    expect(Object.keys(linked(plan)).join()).toMatch(/openings or projections/);
+  });
 
   it("a box drawn as a closed mesh still comes in", () => {
     const plan = proxy(meshBox(".T."));

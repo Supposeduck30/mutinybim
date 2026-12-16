@@ -158,7 +158,7 @@ const BIGGEST_LEFT_OUT = 100_000;
  * 0.1 m² on its face, so a long wall can't hide a big hole. Then `note` says what it came in without; otherwise
  * `reason` says why it stays linked.
  */
-function featuresNotHeld(p: ImportProduct): { reason: string } | { note: string } | null {
+function featuresNotHeld(p: ImportProduct, trimmedVolume?: number): { reason: string } | { note: string } | null {
   const features = p.features ?? [];
   if (features.length === 0) return null;
   const count = (kind: ImportFeature["kind"], one: string, many: string) => {
@@ -168,7 +168,7 @@ function featuresNotHeld(p: ImportProduct): { reason: string } | { note: string 
   const parts = [count("empty", "opening with nothing in it", "openings with nothing in them"), count("recess", "recess", "recesses"), count("projection", "projection", "projections")]
     .filter((x): x is string => x !== null);
   const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
-  const own = p.geometry.extrusions.reduce((sum, x) => sum + extrusionVolume(x), 0);
+  const own = Math.min(trimmedVolume ?? Infinity, p.geometry.extrusions.reduce((sum, x) => sum + extrusionVolume(x), 0));
   const measured = features.map((f) => featureSize(f, p.placement));
   const changed = measured.reduce((sum, m) => sum + m.volume, 0);
   const biggest = Math.max(...measured.map((m, i) => (features[i]?.kind === "projection" ? 0 : m.face)));
@@ -226,16 +226,11 @@ const wall: ImportRuleDef = {
   convert(p, ctx) {
     const level = needLevel(ctx, p);
     if (typeof level === "string") return fail(level);
-    const unheld = featuresNotHeld(p);
-    if (unheld && "reason" in unheld) return fail(unheld.reason);
-    const result = straightWallFrom(p, ctx, level);
-    // Only a wall that comes in says what it came in without.
-    if (result.ok && unheld) ctx.note(unheld.note);
-    return result;
+    return straightWallFrom(p, ctx, level);
   },
 };
 
-/** The wall rule's reading of one wall, once it has a level and nothing the file gives it is left out unsaid. */
+/** Resolve the top before deciding how much material a wall can lose. */
 function straightWallFrom(p: ImportProduct, ctx: ImportRuleContext, level: Level): ImportRuleResult {
   // Planes cutting its top off: read as the solid without them, its top then taken from them.
   const uncut = p.geometry.unread === TOP_CUTS ? withoutTopCuts(p.geometry) : null;
@@ -253,6 +248,9 @@ function straightWallFrom(p: ImportProduct, ctx: ImportRuleContext, level: Level
       return fail(geometry.extrusions.length === 0 ? "the file gives it no body to build it from, only other representations (such as its axis line)" : NOT_ONE_PIECE);
     }
     if (!gapsAreOpenings(run, ctx.openingsIn?.(p) ?? [])) return fail(PIECES_GAP_NOT_FILLED);
+    const unheld = featuresNotHeld(p);
+    if (unheld && "reason" in unheld) return fail(unheld.reason);
+    if (unheld) ctx.note(unheld.note);
     rememberWall(ctx.joinedTo, p.sourceId, { level, ...(run.angledFootprint ? { angled: { label: nameOf(p), footprint: run.angledFootprint } } : {}) });
     return { ok: true, records: [straightWall(ctx, p, level, run.start, run.end, run.thickness, run.bottom, run.top)] };
   }
@@ -271,6 +269,21 @@ function straightWallFrom(p: ImportProduct, ctx: ImportRuleContext, level: Level
   const { axis } = piece;
   const top = cuts ? cutTop(axis, prism.bottom, prism.top, cuts) : null;
   if (typeof top === "string") return fail(top);
+  if (p.features?.length) {
+    let trimmedVolume: number | undefined;
+    if (top) {
+      const length = Math.hypot(axis.end.x - axis.start.x, axis.end.y - axis.start.y);
+      const face = top.stations ? outlineArea([
+        { x: 0, y: prism.bottom },
+        ...top.stations.map((s) => ({ x: s.atMm, y: s.z })),
+        { x: length, y: prism.bottom },
+      ]) : length * (top.top - prism.bottom);
+      trimmedVolume = face * axis.thickness;
+    }
+    const unheld = featuresNotHeld(p, trimmedVolume);
+    if (unheld && "reason" in unheld) return fail(unheld.reason);
+    if (unheld) ctx.note(unheld.note);
+  }
   rememberWall(ctx.joinedTo, p.sourceId, { level, ...(piece.angled ? { angled: { label: nameOf(p), footprint: piece.outline, ...(piece.stepped ? { stepped: true } : {}) } } : {}) });
   return { ok: true, records: [straightWall(ctx, p, level, axis.start, axis.end, axis.thickness, prism.bottom, top?.top ?? prism.top, top?.stations ?? undefined)] };
 }
@@ -1729,6 +1742,10 @@ const part: ImportRuleDef = {
     const length = unclassed ? (n: number) => Math.round(n * 1e6) / 1e6 : steady;
     const size = { x: length(seat.box.max.x - seat.box.min.x), y: length(seat.box.max.y - seat.box.min.y), z: length(seat.box.max.z - seat.box.min.z) };
     if (size.x < 1 || size.y < 1 || size.z < 1) return fail("it has no size");
+    // The body's box cannot prove the result of a separate cut or addition.
+    if (!unclassed && category === "generic" && ((p.openings ?? 0) > 0 || p.features?.length)) {
+      return fail("it has separate openings or projections a generic box cannot keep");
+    }
     if (unclassed && (!seat.own || !matchesPartBox(p.geometry, seat.origin, seat.rotationDeg, size))) return fail(BOX_UNSURE);
     // A generic model is only its box: one whose shape isn't that box (a round post, a bar on a diagonal, an L) stays linked.
     if (!unclassed && category === "generic" && !fillsBox(p, seat, size)) return fail(p.geometry.unread ? `its shape is ${p.geometry.unread}, and a generic model here is the box around it` : NOT_A_BOX);

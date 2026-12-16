@@ -194,6 +194,13 @@ export class GeometryReader {
     return { o, x, y: cross(z, x), z };
   }
 
+  /** Transform a plane by its tangent axes. Reflections reverse the cross product. */
+  planeNormal(local: Frame): ImportPoint | null {
+    const n = cross(local.x, local.y);
+    const side = dot(n, local.z);
+    return Number.isFinite(side) && side !== 0 ? norm(side < 0 ? mul(n, -1) : n) : null;
+  }
+
   /** An object placement in the file's world frame. Grid and linear placements read as identity (noted by the caller). */
   placement(t: StepToken | undefined): Frame {
     const e = this.entity(t);
@@ -700,10 +707,9 @@ export class GeometryReader {
     if (flag?.kind !== "enum" || (flag.value !== "T" && flag.value !== "F")) return false;
     // AgreementFlag TRUE: the plane's normal points away from the half-space's material, the part that is removed.
     const removedSide = flag.value === "T" ? -1 : 1;
-    // Inside a scaled mapped item the plane's normal carries the scale: divide it out, so the tolerance stays 1 mm.
-    const length = Math.hypot(local.z.x, local.z.y, local.z.z);
-    if (!(length > 0)) return false;
-    return first.points.every((p) => (removedSide * dot(local.z, add(p, mul(local.o, -1)))) / length <= 1);
+    const normal = this.planeNormal(local);
+    if (!normal) return false;
+    return first.points.every((p) => removedSide * dot(normal, add(p, mul(local.o, -1))) <= 1);
   }
 
   /**
