@@ -41,7 +41,7 @@ import {
 import { stackBendClearanceOf } from "../plumbing/stack-base";
 import { stackAt, stackBaseClearanceDiameters } from "../plumbing/stacks";
 import { gasNetwork, type GasAppliance } from "../routing/pipe/gas-zones";
-import { projectPlumbingSettings } from "../routing/pipe/plumbing-catalog";
+import { projectPlumbingSettings, savedPlumbingSettings } from "../routing/pipe/plumbing-catalog";
 import { resolvePlumbingCodeRulesFromEntry } from "../routing/pipe/plumbing-settings";
 import { backflowDeviceKindOf } from "./backflow";
 
@@ -864,6 +864,13 @@ function ventLayoutRule(spec: { readonly id: VentLayoutRule; readonly title: str
     severity: spec.severity,
     title: spec.title,
     scope: "system",
+    partialModelReadIssue: (model, scope) => {
+      // A named check needs the network even when no system survived the slice.
+      // Keep local limits when the script read the project record by id.
+      const missing = ["level", "part", "part_type", "run_segment", "run_fitting", "mep_system", "load_point"].filter((kind) => !scope.holdsAll(kind));
+      if (!scope.holdsAll("service_catalog") && !savedPlumbingSettings(model.elements)) missing.push("service_catalog");
+      return missing.length ? `To run ${spec.id}, include ${missing.join(", ")} in reads.kinds or set reads.all to true.` : null;
+    },
     run: (ctx, el) => {
       if (!isDrainSystem(el) && !isVentSystem(el)) return;
       const els = ctx.model.elements;

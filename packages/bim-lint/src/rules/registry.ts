@@ -102,6 +102,8 @@ export interface RuleDef {
   readonly reads?: readonly LintElementKind[];
   /** The records this subject uses, including missing named targets. Used to load scoped previews and match indirect edits without changing a finding's identity. */
   dependencyIds?(model: ModelState, subject: BimElement): readonly string[];
+  /** Check the inputs of a named rule before finding its subjects. A missing system may itself be an incomplete read. */
+  partialModelReadIssue?(model: ModelState, scope: PackReadScope): string | null;
   /** Check a partial script slice against a subject's named dependencies, when bringing every record of a kind is unnecessary. */
   partialReadIssue?(model: ModelState, subject: BimElement, scope: PackReadScope): string | null;
   /** Specific owners to recheck when their named targets change, including deleted target ids. */

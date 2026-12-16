@@ -178,6 +178,25 @@ describe("the venting limits a script sets are the limits the rules read", () =>
     expect(resolved.venting.wetVentMaxUpstreamFixtures).toBe(2);
   });
 
+  it.each(["clashes", "clashReport"] as const)("checks.%s refuses a partial network or missing project limits instead of using defaults", async (method) => {
+    const codeRules = { codeBasis: "Sample County Plumbing Code", venting: { trapToVentMaxFtByTrapIn: { "1.25": 5, "1.5": 6, "2": 12 } } };
+    const model = runCmds(await longTrapArmModel(), [
+      { type: "save_catalog_entry", entry: { type: "plumbing_settings", name: "Project", sizingMode: "check", codeRules } },
+    ]);
+    const run = (kinds: string[], ids: string[] = []) => exec(model, defineScript({
+      kind: "check", parameters: {}, reads: { levels: true, kinds, ids },
+      run(ctx) {
+        const options = { onlyRules: ["trap-arm-length"], scope: "all" as const };
+        ctx.report("count", method === "clashes" ? checks.clashes(ctx, options).length : checks.clashReport(ctx, options).total);
+      },
+    }));
+    const network = READS.kinds.filter((kind) => kind !== "service_catalog");
+    await expect(run(network)).rejects.toThrow(/service_catalog.*reads.kinds/);
+    await expect(run(["service_catalog"])).rejects.toThrow(/run_segment/);
+    const { output } = await run(network, [catalogElementId("plumbing_settings", "Project")]);
+    expect(report<number>(output, "count")).toBe(0);
+  });
+
   it.each(["read", "edit"])("refuses to %s project limits omitted by a partial script", async (action) => {
     const codeRules = { codeBasis: "Sample County Plumbing Code", venting: { trapToVentMaxFtByTrapIn: { "2": 12 } } };
     const model = runCmds(await longTrapArmModel(), [
