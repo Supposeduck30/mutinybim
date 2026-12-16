@@ -267,6 +267,19 @@ Capture count, length and area from one calibrated PDF page as evidence separate
 
 Uses: `documents.recordReferenceMeasurement`, `documents.reviewReferenceMeasurement`, `documents.takeoffSchedule`
 
+## Precast concrete framing and its concrete volume
+
+Task: precast concrete
+
+Draw a precast parking bay (columns, an L-beam, an inverted-tee girder, double tees and spandrels) with the Structural pack's precast catalogue, then read its concrete volume and weight by member class and price it with a private book.
+
+1. building.column with section "PC24X24"; building.footing under each column.
+2. building.beam with section "L42/24" or "IT42/24" for the ledger beams (an L-beam's ledge is on its left looking from `from`), "12DT30" for the tees, "SP72/8" for spandrels. An unknown name is refused with the list of sections.
+3. cost.takeoff: qto.volume (m³, true section area × length) and qto.mass by classId (struct.beam_precast, struct.column_precast, struct.footing_pad).
+4. cost.price with the estimator's own CostSourceDef (rates by classId, measure qto.volume, per yd3). Money stays in the script's process, never in the model.
+
+Uses: `building.column`, `building.footing`, `building.beam`, `cost.takeoff`, `cost.price`
+
 ## IFC export
 
 Task: ifc export

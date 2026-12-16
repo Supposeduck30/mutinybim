@@ -15,8 +15,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.setStairArrival`](#buildingsetstairarrival): Set or replace the native slab whose top should meet the upper stair exit.
 - [`building.railing`](#buildingrailing): A guardrail or handrail (`architecture.railing` → `IfcRailing`) along a straight run or multi-segment polyline (`glass`, `picket`, `cable`, `horizontal_bar`, or `solid`, default 42" IBC commercial height); returns its id.
 - [`building.grid`](#buildinggrid): A structural column grid line (`grid`, e.g. `1`, `A`) drawn with Revit circular bubbles across every plan, RCP, and building section; returns its id.
-- [`building.column`](#buildingcolumn): A structural or architectural column at a plan point with fixed `height` or level-tied `topLevel`/`topOffset`, optional `baseOffset`, `rotationDeg`, AISC `section`, `grade`, and `mark`; returns its id.
-- [`building.beam`](#buildingbeam): A structural beam from `from` to `to` (top aligned to `level` + optional `baseOffset`) with rectangular `width`/`depth` or AISC `section`, `grade`, `elasticModulus` (E), `camber`, and `mark`; returns its id.
+- [`building.column`](#buildingcolumn): A structural or architectural column at a plan point with fixed `height` or level-tied `topLevel`/`topOffset`, optional `baseOffset`, `rotationDeg`, AISC wide-flange or precast concrete `section` (`PC18X18`, `PC24X24`, `PC24X36`: sized and classed `struct.column_precast`), `grade`, and `mark`; returns its id.
+- [`building.beam`](#buildingbeam): A structural beam from `from` to `to` (top aligned to `level` + optional `baseOffset`) with rectangular `width`/`depth`, an AISC wide-flange `section` (`W16X26`), or a precast concrete `section`: double tees `10DT24` `10DT26` `12DT30` `12DT34` `15DT34`, inverted tees `IT24/20`…`IT42/24` and L-beams `L24/20`…`L42/24` (depth/web, 6 × 12 in. ledges; an L-beam's ledge is on its left looking from `from`), rectangular beams `RB24/16`…`RB36/24` and spandrels `SP60/8`…`SP84/8`.
 - [`building.footing`](#buildingfooting): A concrete pad footing (`struct.footing_pad`) centered at `at` below `level` with `width`, `depth`, `thickness`, and `mark`; returns its id.
 - [`building.curtainWall`](#buildingcurtainwall): A glazed architectural storefront / curtain wall from `from` to `to` with automatic 3D/plan mullions and optional `mullionMaterial`; returns its id.
 - [`building.moveWall`](#buildingmovewall): Move a wall by a plan delta, carrying joined walls and collinear slab/ceiling/roof edges unless `disjoin: true`.
@@ -357,13 +357,13 @@ export default defineScript({
 
 ## building.column
 
-A structural or architectural column at a plan point with fixed `height` or level-tied `topLevel`/`topOffset`, optional `baseOffset`, `rotationDeg`, AISC `section`, `grade`, and `mark`; returns its id.
+A structural or architectural column at a plan point with fixed `height` or level-tied `topLevel`/`topOffset`, optional `baseOffset`, `rotationDeg`, AISC wide-flange or precast concrete `section` (`PC18X18`, `PC24X24`, `PC24X36`: sized and classed `struct.column_precast`), `grade`, and `mark`; returns its id. An unknown section is refused with the families available.
 
 ```ts
 column(ctx: ScriptContext, spec: { readonly level: string; readonly at: PlanPoint; readonly width?: Measure; readonly depth?: Measure; readonly height?: Measure; readonly topLevel?: string; readonly topOffset?: Measure; readonly baseOffset?: Measure; readonly rotationDeg?: number; readonly typeId?: string; readonly classId?: string; readonly section?: string; readonly grade?: string; readonly mark?: string; readonly columnMaterial?: string; readonly material?: string; readonly values?: Readonly<Record<string, number | string | boolean>>; readonly id?: string }): string
 ```
 
-Topics: column, structure, architecture, height, top level, top offset, steel
+Topics: column, structure, architecture, height, top level, top offset, steel, precast column, PC24X24, concrete column
 
 <details><summary>Example script</summary>
 
@@ -383,13 +383,13 @@ export default defineScript({
 
 ## building.beam
 
-A structural beam from `from` to `to` (top aligned to `level` + optional `baseOffset`) with rectangular `width`/`depth` or AISC `section`, `grade`, `elasticModulus` (E), `camber`, and `mark`; returns its id.
+A structural beam from `from` to `to` (top aligned to `level` + optional `baseOffset`) with rectangular `width`/`depth`, an AISC wide-flange `section` (`W16X26`), or a precast concrete `section`: double tees `10DT24` `10DT26` `12DT30` `12DT34` `15DT34`, inverted tees `IT24/20`…`IT42/24` and L-beams `L24/20`…`L42/24` (depth/web, 6 × 12 in. ledges; an L-beam's ledge is on its left looking from `from`), rectangular beams `RB24/16`…`RB36/24` and spandrels `SP60/8`…`SP84/8`. A precast beam (`struct.beam_precast`) draws its real cross-section in 3D, sections and plan (tee stems dashed), and `cost.takeoff` reports `qto.volume` from the true section area × length. An unknown section is refused with the families available. Also `grade`, `elasticModulus` (E), `camber`, and `mark`; returns its id.
 
 ```ts
 beam(ctx: ScriptContext, spec: { readonly level: string; readonly from: PlanPoint; readonly to: PlanPoint; readonly width?: Measure; readonly depth?: Measure; readonly section?: string; readonly grade?: string; readonly elasticModulus?: Measure; readonly camber?: Measure; readonly mark?: string; readonly baseOffset?: Measure; readonly typeId?: string; readonly classId?: string; readonly material?: string; readonly values?: Readonly<Record<string, number | string | boolean>>; readonly id?: string }): string
 ```
 
-Topics: beam, framing, steel, concrete, wide flange, structure, width, depth, deflection, elastic modulus
+Topics: beam, framing, steel, concrete, wide flange, structure, width, depth, deflection, elastic modulus, precast, prestressed, double tee, 12DT30, inverted tee, IT girder, ledger beam, L-beam, spandrel, parking garage, section profile
 
 <details><summary>Example script</summary>
 
@@ -401,6 +401,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     building.beam(ctx, { level: "L2", from: { x: units.ft(0), y: units.ft(14) }, to: { x: units.ft(18), y: units.ft(14) }, section: "W16X26", grade: "A992", elasticModulus: units.of("stress", 29000, "ksi"), mark: "B1" });
+    building.beam(ctx, { level: "L2", from: { x: units.ft(30), y: units.ft(0) }, to: { x: units.ft(30), y: units.ft(60) }, section: "12DT30", mark: "DT-1" });
   },
 });
 ```

@@ -576,6 +576,8 @@ class Session implements ScheduleSession {
   private readonly filterReaders: readonly (PathReader | null)[];
   private readonly levelReader: PathReader | null;
   private readonly candidateClasses: readonly ObjectClass[];
+  /** The candidate classes by id: an element that names one of them (`classId`) belongs even when no rule recognises it. */
+  private readonly candidateIds: ReadonlySet<string>;
   private readonly classes: readonly string[];
   private readonly wide: { readonly kinds: ReadonlySet<string>; readonly connections: boolean; readonly any: boolean };
   private readonly profile: DisplayProfile;
@@ -696,6 +698,7 @@ class Session implements ScheduleSession {
       }
     }
     this.candidateClasses = [...candidates.values()];
+    this.candidateIds = new Set(candidates.keys());
     this.buildAll();
   }
 
@@ -704,7 +707,9 @@ class Session implements ScheduleSession {
   private classFor(el: BimElement): string | null | undefined {
     if (this.definition.source.kind !== "classes") return null;
     for (const cls of this.candidateClasses) if (recognizes(cls, el, this.elements)) return cls.id;
-    return undefined;
+    // A class with no recognition rule (a pack's struct.beam_precast) is reached only by naming it; the source list already found it that way.
+    const named = (el as { readonly classId?: unknown }).classId;
+    return typeof named === "string" && this.candidateIds.has(named) ? named : undefined;
   }
 
   private sourceElements(): BimElement[] {

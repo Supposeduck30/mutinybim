@@ -3,7 +3,7 @@ import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { to, type Quantity } from "@permitzip/bim-units";
 import { STRUCT_KEYS } from "./frame";
 import { structuralLoadPath, type BeamLoadResult, type ColumnLoadResult, type FootingLoadResult } from "./load-path";
-import { sectionById } from "./sections";
+import { memberSectionById } from "./sections";
 
 /**
  * The structural classes' own fields (beam length/section/loads, column
@@ -88,7 +88,7 @@ function sectionNameOf(elements: Elements, el: BimElement): string | null {
 function sectionDisplayOf(elements: Elements, el: BimElement): string | null {
   const name = sectionNameOf(elements, el);
   if (!name) return null;
-  return sectionById(name)?.label ?? name;
+  return memberSectionById(name)?.label ?? name;
 }
 
 function columnTopLevelName(elements: Elements, el: BimElement): string | null {
@@ -132,7 +132,7 @@ export const STRUCTURAL_FIELD_PROVIDER: FieldProvider = {
       (el, els) => {
         if (el.kind !== "beam") return null;
         const name = sectionNameOf(els, el);
-        const sec = name ? sectionById(name) : null;
+        const sec = name ? memberSectionById(name) : null;
         return sec ? to(sec.depth, "mm") : null;
       },
       locked("Set struct.section on the beam or its type."),

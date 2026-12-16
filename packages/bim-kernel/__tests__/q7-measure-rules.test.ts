@@ -9,6 +9,8 @@
  * - A space's area comes from its outline; its volume needs a stated height.
  * - A beam's weight is its length × its type's weight per length; a
  *   column's is its type's unit weight; both count one each.
+ * - A plain beam's volume is width × depth × length: its own size, else its
+ *   type's, else the 200 × 400 mm default (#1209; it had no volume before).
  * - A type edit (its weight) re-measures its instances on the next read.
  * - The `qto.area_net` field reads the same number a schedule column shows.
  *
@@ -65,6 +67,20 @@ describe("q7 kernel measure rules", () => {
     const heavier: Record<string, BimElement> = { ...m.elements, "t-beam": typeRecord("t-beam", "W12x26", { forKinds: ["beam"], values: { "qto.mass_per_length": 50 } }) };
     expect(heavier.b1).toBe(m.elements.b1);
     expect(measuredValue(heavier, "b1", "qto.mass")).toBeCloseTo(len * 50, 6);
+  });
+
+  it("a plain beam's volume is its rectangle times its length: own size, type size, then the default (#1209)", () => {
+    const sized = typeRecord("t-rect", "12x24", { forKinds: ["beam"] });
+    const typed = { ...sized, size: { widthMm: 305, depthMm: 610 } } as BimElement;
+    const own = record({ id: asElementId("b1"), kind: "beam", sectionName: "", start: { x: 0, y: 0 }, end: { x: 20 * FT, y: 0 }, widthMm: 300, depthMm: 600 });
+    const byType = record({ id: asElementId("b2"), kind: "beam", sectionName: "", start: { x: 0, y: 0 }, end: { x: 20 * FT, y: 0 }, typeId: asElementId("t-rect") });
+    const bare = record({ id: asElementId("b3"), kind: "beam", sectionName: "", start: { x: 0, y: 0 }, end: { x: 20 * FT, y: 0 } });
+    const m = modelOf([typed, own, byType, bare]);
+    const len = (20 * FT) / 1000;
+    expect(measureRuleFor(m.elements, own)?.id).toBe("kernel.beam");
+    expect(measuredValue(m.elements, "b1", "qto.volume")).toBeCloseTo(0.3 * 0.6 * len, 9);
+    expect(measuredValue(m.elements, "b2", "qto.volume")).toBeCloseTo(0.305 * 0.61 * len, 9);
+    expect(measuredValue(m.elements, "b3", "qto.volume")).toBeCloseTo(0.2 * 0.4 * len, 9);
   });
 
   it("qto.* values reach a schedule through the field machinery", () => {

@@ -718,6 +718,7 @@ describe("createShowcaseDemoModel", () => {
       "S-151",
       "S-201",
       "S-301",
+      "S-501",
     ]);
 
     const normal = evaluateNormalPhotometrics(model, { gridSpacingFt: 2, interReflectance: true });
@@ -1008,11 +1009,15 @@ describe("createShowcaseDemoModel", () => {
 
     // 2. Full gravity load path: Roof & Floor decks + RTU-1 equipment weight → Beams → Columns → Pad Footings
     const lp = structuralLoadPath(model);
-    expect(lp.unsupportedBeamEnds).toEqual([]);
+    // S-501's precast bay (#1209) is the one exception, and it is a known gap: the load path follows a beam onto a
+    // column, not a double tee onto a girder's ledge nor a spandrel hung on a column's face (#1214).
+    const precastBay = new Set(["s501-dt1", "s501-dt2", "s501-dt3", "s501-sp1", "s501-sp2"]);
+    expect(lp.unsupportedBeamEnds.filter((u) => !precastBay.has(u.beamId))).toEqual([]);
+    expect(lp.unsupportedBeamEnds).toHaveLength(2 * precastBay.size);
     expect(lp.problems).toEqual([]);
     expect(lp.beams.length).toBeGreaterThanOrEqual(68);
-    expect(lp.columns.length).toBe(48);
-    expect(lp.footings.length).toBe(39);
+    expect(lp.columns.length).toBe(52); // 48 campus columns + S-501's four PC24X24s
+    expect(lp.footings.length).toBe(43); // 39 campus pads + S-501's four
     for (const f of lp.footings) {
       expect(f.load.total).toBeGreaterThan(0);
     }
