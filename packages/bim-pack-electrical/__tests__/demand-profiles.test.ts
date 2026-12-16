@@ -1222,6 +1222,24 @@ describe("load evidence in printed demand schedules", () => {
     expect(sibling().capacity).toEqual(before.capacity);
   });
 
+  it("labels a connected-only feeder without inventing a demand method", () => {
+    const b = referenceBuilding();
+    const feeder = () => electricalDiagramGraph(b.head.elements, { showFeederLoads: true }).roots
+      .find((n) => n.id === "mdp")!.children.find((n) => n.id === "t1")!.children.find((n) => n.id === "l1")!.feed!;
+    expect(feeder().load).toBe("12.2 kVA CONN");
+    for (const key of ["demand_va", "demand_kva", "demand_a"]) {
+      expect(fieldText(b.head.elements, "l1", key)).toBe("");
+      expect(fieldText(b.head.elements, "l1", key, { rules: "unregistered" })).toBe("");
+      expect(fieldText(b.head.elements, "l1", key, { rules: "nec-2023" })).not.toBe("");
+    }
+    expect(fieldText(b.head.elements, "l1", "connected_kva")).toBe("12.24");
+    withUpgradePolicy(() => true, () => b.ok({ type: "set_element_values", elementIds: ["l1"], values: {
+      "electrical.demand_profile": "nec-2023", "electrical.demand_profile_reason": "Selected for L1",
+    } }));
+    expect(fieldText(b.head.elements, "l1", "demand_kva")).toBe("11.93");
+    expect(feeder().load).toBe("11.9 kVA DEM (12.2 kVA CONN)");
+  });
+
   it("keeps incomplete totals off tags and the one-line until the unknown VA is resolved", () => {
     const b = referenceBuilding();
     const field = (id: string, name: string) => fieldText(b.head.elements, id, name, { rules: "nec-2023" });

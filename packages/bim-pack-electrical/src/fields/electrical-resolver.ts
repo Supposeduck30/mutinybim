@@ -575,7 +575,11 @@ function computedDistributionField(elements: Elements, part: PartInstance, info:
   }
   const { report, refused } = electricalNodeDisplayReport({ elements }, part.id, opts.rules);
   if (!report) return null;
-  const calculated = field.startsWith("demand_") || field === "capacity" || field === "capacity_a";
+  // The connected-only fallback carries VA through the engine but has no
+  // calculated demand. Let tags and one-lines use the connected fields.
+  const demand = field.startsWith("demand_");
+  if (demand && report.rules.placeholder) return EMPTY;
+  const calculated = demand || field === "capacity" || field === "capacity_a";
   if (refused && calculated) return EMPTY;
   // A bare tag has no schedule footer to identify a subtotal. Suppress both
   // feeder load fields so the one-line cannot fall back to a partial connected load.
