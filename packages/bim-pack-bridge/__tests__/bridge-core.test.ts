@@ -69,20 +69,30 @@ DATA;
 #54=IFCSHAPEREPRESENTATION(#2,'Body','SurfaceModel',(#53));
 #55=IFCPRODUCTDEFINITIONSHAPE($,$,(#54));
 #56=IFCPAVEMENT('0000000000000000000056',$,'Complete',$,$,#8,#55,$,.NOTDEFINED.);
-#57=IFCRELCONTAINEDINSPATIALSTRUCTURE('0000000000000000000057',$,$,$,(#51,#52,#56),#7);
+#58=IFCPILE('0000000000000000000058',$,'Pile',$,$,#8,#50,$,.BORED.,$);
+#59=IFCBEARING('0000000000000000000059',$,'Bearing',$,$,#8,#50,$,.POT.);
+#57=IFCRELCONTAINEDINSPATIALSTRUCTURE('0000000000000000000057',$,$,$,(#51,#52,#56,#58,#59),#7);
 ENDSEC;
 END-ISO-10303-21;`;
       const result = importIfc(file, {
         model: makeBaseModel(), sourceId: "partial", label: "partial", referenceId: "r",
-        sourceKey: "partial", disciplines: ["structural", "civil"],
+        sourceKey: "partial", disciplines: ["structure", "civil"],
       });
-      expect(result.report).toMatchObject({ converted: 1, stayLinked: 2 });
+      expect(result.report).toMatchObject({ converted: 1, stayLinked: 4 });
+      for (const classId of [BRIDGE_CLASS.pile, BRIDGE_CLASS.bearing]) {
+        expect(result.report.classes.find((row) => row.classId === classId)).toMatchObject({
+          converted: 0, linked: [{ reason: "an incomplete mesh", count: 1 }],
+        });
+      }
       const landed = withUpgradePolicy(() => true, () => landImport(makeBaseModel(), result.records));
       expect(landed.dropped).toEqual([]);
       const decks = Object.values(landed.model.elements).map(decodeBridgeDeckSegment).filter(Boolean);
       expect(decks).toMatchObject([{ classId: BRIDGE_CLASS.pavement, bridgeDeck: { name: "Complete" } }]);
       expect(decks[0]!.bridgeDeck.mesh?.indices).toHaveLength(6);
       expect(result.records.some(decodeBridgeSubstructure)).toBe(false);
+      expect(buildBridgeSummary(landed.model.elements)).toMatchObject({
+        pileCount: 0, bearingCount: 0, totalPileLengthM: 0, pileConcreteM3: 0,
+      });
     });
   });
 

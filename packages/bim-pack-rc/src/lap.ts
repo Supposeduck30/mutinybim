@@ -51,10 +51,21 @@ function projectedLapMm(a: LapRun, b: LapRun): number {
   const limit = MAX_SEPARATION_MM ** 2 * (bx * bx + by * by + bz * bz);
   const c = ox * ox + oy * oy + oz * oz - limit;
   const speed2 = vx * vx + vy * vy + vz * vz;
-  // Subtracting translated decimal coordinates and squaring the cross product
-  // can leave a few units of roundoff at equality. Keep this relative to the
-  // squared limit and confined to the parallel case, away from tangent roots.
-  if (speed2 === 0) return c <= 8 * Number.EPSILON * limit ? hi - lo : 0;
+  if (speed2 === 0) {
+    if (c <= 8 * Number.EPSILON * limit) return hi - lo;
+    // Decimal coordinates may each round before subtraction. Project their
+    // half-ulp bounds across the axis, so a shift along a bar gives no slack.
+    const error = (p: number, q: number) => (Math.abs(p) + Math.abs(q)) * (Number.EPSILON / 2);
+    const ex = error(a.start.x, b.start.x), ey = error(a.start.y, b.start.y), ez = error(a.start.z, b.start.z);
+    const crossError = Math.hypot(
+      ey * Math.abs(bz) + ez * Math.abs(by),
+      ez * Math.abs(bx) + ex * Math.abs(bz),
+      ex * Math.abs(by) + ey * Math.abs(bx),
+    );
+    // Bound the correction by the existing 1e-6 mm lap comparison tolerance.
+    const delta = Math.min(crossError, 1e-6 * b.lengthMm);
+    return c <= 8 * Number.EPSILON * limit + delta * (2 * Math.sqrt(limit) + delta) ? hi - lo : 0;
+  }
 
   // Solve speed² t² + 2 dot t + c <= 0. A tangent point has zero length.
   const dot = ox * vx + oy * vy + oz * vz;

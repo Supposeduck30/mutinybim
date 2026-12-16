@@ -718,6 +718,13 @@ describe("Reinforcement edit and geometry invariants", () => {
     expect(check(translated, onLimit)).toHaveLength(0);
     expect(check([...onLimit].reverse(), translated)).toHaveLength(0);
     expect(check(translated, [pt(0, 256.10000001), pt(1000, 256.10000001)])).toHaveLength(1);
+    const lower = [pt(0, 4000.1), pt(1000, 4000.1)];
+    const upper = [pt(0, 4150.1), pt(1000, 4150.1)];
+    expect(check(lower, upper)).toHaveLength(0);
+    expect(check([...upper].reverse(), lower)).toHaveLength(0);
+    expect(check(lower, [pt(0, 4150.10000001), pt(1000, 4150.10000001)])).toHaveLength(1);
+    // A large common offset along the bar must not relax a transverse limit.
+    expect(check([pt(1e8), pt(1e8 + 1000)], [pt(1e8, 150.00000001), pt(1e8 + 1000, 150.00000001)])).toHaveLength(1);
     const cases = [
       { other: [pt(0, 30), pt(1000, 430)], pass: false, credit: "294.222528 mm" }, // Only the first 300 mm stay close on the straight axis.
       { other: [pt(0, 30), pt(1000, 217.5)], pass: false, credit: "637.211794 mm" }, // 640 mm on one axis, less than 638 mm on the other.
