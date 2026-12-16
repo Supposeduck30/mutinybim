@@ -550,7 +550,7 @@ export class GeometryReader {
         const items = rep?.args[3]?.kind === "list" ? rep.args[3].items : [];
         if (!items.length) return this.incompleteBody(out);
         const placed = compose(compose(frame, this.operator(e.args[1])), this.axis2(map.args[0]));
-        // operator() reads the common scale only. A second or third factor can turn a disk into an ellipse.
+        // Even if a nested map cancels the distortion, each disk mapping must preserve a circular section.
         const uniform = uniformDiskMap && op.args.slice(dimensions + 2)
           .every((k) => k.kind === "null" || this.num(k) === (this.num(op.args[3]) ?? 1));
         for (const item of items) this.item(item, placed, out, depth + 1, opts, uniform);
@@ -1015,7 +1015,7 @@ export class GeometryReader {
     }
   }
 
-  /** IfcCartesianTransformationOperator3D (uniform scale) as a frame. */
+  /** A 3D mapping scales the local axes before composition. Omitted factors inherit Scale. */
   operator(t: StepToken | undefined): Frame {
     const e = this.entity(t);
     if (!e) return IDENTITY;
@@ -1025,7 +1025,10 @@ export class GeometryReader {
     const zGiven = this.direction(e.args[4], { x: 0, y: 0, z: 1 });
     const y = this.direction(e.args[1], cross(zGiven, x));
     const z = e.args[4] && e.args[4].kind !== "null" ? zGiven : cross(x, y);
-    return { o, x: mul(x, k), y: mul(y, k), z: mul(z, k) };
+    const nonuniform = e.type === "IFCCARTESIANTRANSFORMATIONOPERATOR3DNONUNIFORM";
+    const ky = nonuniform ? this.num(e.args[5]) ?? k : k;
+    const kz = nonuniform ? this.num(e.args[6]) ?? k : k;
+    return { o, x: mul(x, k), y: mul(y, ky), z: mul(z, kz) };
   }
 
   /**

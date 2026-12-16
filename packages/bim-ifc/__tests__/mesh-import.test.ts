@@ -36,6 +36,50 @@ END-ISO-10303-21;`);
     expect(shape.unread).toMatch(/incomplete/i);
   });
 
+  it("scales mapped mesh axes independently without changing the shared template", () => {
+    const step = `${HEADER}
+#10=IFCCARTESIANPOINTLIST3D(((0.,0.,0.),(2.,0.,0.),(0.,3.,1.)),$);
+#11=IFCTRIANGULATEDFACESET(#10,$,.F.,((1,2,3)),$);
+#12=IFCSHAPEREPRESENTATION(#2,'Body','Tessellation',(#11));
+#13=IFCREPRESENTATIONMAP(#4,#12);
+#14=IFCCARTESIANTRANSFORMATIONOPERATOR3DNONUNIFORM($,$,#6,1.,$,2.,3.);
+#15=IFCMAPPEDITEM(#13,#14);
+#16=IFCSHAPEREPRESENTATION(#2,'Body','MappedRepresentation',(#15));
+#17=IFCPRODUCTDEFINITIONSHAPE($,$,(#16));
+#18=IFCBEARING('0000000000000000000010',$,'Scaled',$,$,#8,#17,$,.POT.);
+#19=IFCCARTESIANTRANSFORMATIONOPERATOR3DNONUNIFORM($,$,#6,2.,$,$,$);
+#20=IFCMAPPEDITEM(#13,#19);
+#21=IFCSHAPEREPRESENTATION(#2,'Body','MappedRepresentation',(#20));
+#22=IFCPRODUCTDEFINITIONSHAPE($,$,(#21));
+#23=IFCBEARING('0000000000000000000011',$,'Uniform',$,$,#8,#22,$,.POT.);
+#24=IFCRELCONTAINEDINSPATIALSTRUCTURE('0000000000000000000020',$,$,$,(#18,#23),#7);
+ENDSEC;
+END-ISO-10303-21;`;
+    const src = readIfcSource(step, { sourceId: "axes", label: "axes", disciplines: ["structural"] });
+    const scaled = src.products.find((p) => p.name === "Scaled")!;
+    const uniform = src.products.find((p) => p.name === "Uniform")!;
+    const mesh = scaled.geometry.meshes![0]!;
+    const control = uniform.geometry.meshes![0]!;
+    expect(Array.from(control.positionsMm)).toEqual([0, 0, 0, 4000, 0, 0, 0, 6000, 2000]);
+    expect(mesh.indices).toBe(control.indices);
+    expect(Array.from(mesh.positionsMm)).toEqual([0, 0, 0, 2000, 0, 0, 0, 6000, 3000]);
+    expect(scaled.geometry.bounds?.max).toEqual({ x: 2000, y: 6000, z: 3000 });
+    expect(scaled.placement?.bounds?.max).toEqual(scaled.geometry.bounds?.max);
+  });
+
+  it("withholds a disk that a nonuniform map would turn into an ellipse", () => {
+    const read = shapeReader(`#70=IFCCARTESIANPOINT((0.,0.,2000.));
+#71=IFCPOLYLINE((#6,#70));
+#72=IFCSWEPTDISKSOLID(#71,8.,$,$,$);
+#73=IFCSHAPEREPRESENTATION(#2,'Body','AdvancedSweptSolid',(#72));
+#74=IFCREPRESENTATIONMAP(#4,#73);
+#75=IFCCARTESIANTRANSFORMATIONOPERATOR3DNONUNIFORM($,$,#6,1.,$,2.,3.);
+#83=IFCMAPPEDITEM(#74,#75);`);
+    const shape = read();
+    expect(shape.sweptDisks).toHaveLength(0);
+    expect(shape.unread).toMatch(/nonuniform/);
+  });
+
   it("reads IfcTriangulatedFaceSet and IfcTriangulatedIrregularNetwork with exact world-mm vertices and indices", () => {
     const step = `${HEADER}
 #10=IFCCARTESIANPOINTLIST3D(((0.,0.,0.),(2.,0.,0.),(2.,3.,0.),(0.,3.,1.)));

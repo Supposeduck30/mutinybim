@@ -704,6 +704,55 @@ describe("Reinforcement edit and geometry invariants", () => {
     }
   });
 
+  it("credits only continuous straight lap within 150 mm in both directions", () => {
+    const straight = [pt(0), pt(1000)];
+    const check = (a: ReturnType<typeof pt>[], b: ReturnType<typeof pt>[]) => {
+      const receiver = applyOk(empty(), { ...bar, id: "receiver", barMark: "B2", shapeCode: "99", dims: { pointsMm: b } });
+      const model = applyOk(receiver, { ...bar, lapWithMark: "B2", shapeCode: "99", dims: { pointsMm: a } });
+      return runPackLint({ ...model, settings: { ...model.settings, unitSystem: "metric" } }, PACK_SET)
+        .filter((f) => f.rule === RC_LINT.lapLength);
+    };
+    // Translation must not change the decision at the parallel separation limit.
+    const translated = [pt(0, 106.1), pt(1000, 106.1)];
+    const onLimit = [pt(0, 256.1), pt(1000, 256.1)];
+    expect(check(translated, onLimit)).toHaveLength(0);
+    expect(check([...onLimit].reverse(), translated)).toHaveLength(0);
+    expect(check(translated, [pt(0, 256.10000001), pt(1000, 256.10000001)])).toHaveLength(1);
+    const cases = [
+      { other: [pt(0, 30), pt(1000, 430)], pass: false, credit: "294.222528 mm" }, // Only the first 300 mm stay close on the straight axis.
+      { other: [pt(0, 30), pt(1000, 217.5)], pass: false, credit: "637.211794 mm" }, // 640 mm on one axis, less than 638 mm on the other.
+      { other: [pt(0, 150), pt(1000, 150)], pass: true },
+      { other: [pt(0, 150.001), pt(1000, 150.001)], pass: false },
+      // At a 90 mm offset in the third axis, the remaining allowance is ±120 mm.
+      // The middle 240 / 0.375 = 640 mm qualify even though both ends are outside.
+      { other: [pt(0, -187.5, 90), pt(1000, 187.5, 90)], pass: true },
+      { other: [pt(0, -187.51, 90), pt(1000, 187.51, 90)], pass: false },
+      { other: [pt(0, -187.5, 150), pt(1000, 187.5, 150)], pass: false }, // Tangency only.
+    ];
+    for (const { other, pass, credit } of cases) {
+      for (const a of [straight, [...straight].reverse()]) {
+        for (const b of [other, [...other].reverse()]) {
+          const findings = check(a, b);
+          expect(findings).toHaveLength(pass ? 0 : 1);
+          if (credit) expect(findings[0]!.message).toContain(credit);
+          expect(check(b, a).map(f => f.message)).toEqual(findings.map(f => f.message));
+        }
+      }
+    }
+  });
+
+  it("does not add lengths on separate receiver bars sharing the same mark", () => {
+    const receiver = applyOk(empty(), {
+      ...bar, id: "receiver", barMark: "B2", count: 2, dims: { A: 500 },
+      frame: { ...bar.frame, originMm: pt(0, 30), distributionAxis: pt(1) }, spacingMm: 500,
+    });
+    const model = applyOk(receiver, { ...bar, lapWithMark: "B2" });
+    const findings = runPackLint({ ...model, settings: { ...model.settings, unitSystem: "metric" } }, PACK_SET);
+    expect(findings.filter(f => f.rule === RC_LINT.lapLength)).toEqual([
+      expect.objectContaining({ message: expect.stringContaining("500 mm") }),
+    ]);
+  });
+
   it.each([false, true])("measures normalized straight lap lengths (shaped receiver: %s)", (shapedReceiver) => {
     const lap = (shape: object) => {
       const receiver = applyOk(empty(), {
