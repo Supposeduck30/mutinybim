@@ -4,7 +4,9 @@ import { memo, useImperativeHandle, useMemo, useRef, type Ref } from 'react'
 import {
   DEFAULT_HIGHLIGHTER_OPACITY,
   DEFAULT_MARKER_OPACITY,
-  markupLabel,
+  MARKUP_LABEL_COLOR,
+  MARKUP_LABEL_FRAME_MM,
+  layoutMarkupLabels,
   markupToPrimitives,
   smoothStrokeSvgPath,
   type DrawingItem,
@@ -105,21 +107,6 @@ const SavedMarkupStroke = memo(function SavedMarkupStroke({ item, includeResolve
   )
 })
 
-// Match SVG and PDF paint order so a later saved stroke cannot cross out an earlier note.
-const SavedMarkupLabel = memo(function SavedMarkupLabel({ item, paper, faded, includeResolved }: StrokeProps & { readonly paper: Vec2 }) {
-  if (item.deleted || item.shape !== 'markup' || (!includeResolved && item.markup?.status === 'resolved')) return null
-  const label = markupLabel(item, paper)
-  if (!label) return null
-  return (
-    <g data-markup-label={item.id} pointerEvents="none" opacity={faded ? 0.5 : 1} fontFamily="Courier,monospace" fontSize={label.fontSize} fill="#841818" stroke="none">
-      <rect x={label.at.x} y={label.at.y} width={label.width} height={label.height} fill="white" />
-      {label.lines.map((line, i) => (
-        <text key={i} x={label.at.x + label.pad} y={label.at.y + label.pad + label.fontSize + i * label.step}>{line}</text>
-      ))}
-    </g>
-  )
-})
-
 interface LayerProps {
   readonly paper: Vec2
   readonly markups: readonly DrawingItem[]
@@ -144,7 +131,22 @@ export const SheetMarkupLayer = memo(function SheetMarkupLayer({ paper, markups,
   const chunkNodesRef = useRef<SVGPathElement[]>([])
   const dotNodeRef = useRef<SVGCircleElement | null>(null)
   const rafRef = useRef<number | null>(null)
-  const hiddenNodesRef = useRef<Map<string, SVGElement[]>>(new Map())
+  const hiddenNodesRef = useRef<Map<string, SVGElement>>(new Map())
+
+  // Laid out once per markup change, never per pointer sample: live ink goes through `liveRef` and does not re-render this layer.
+  const labels = useMemo(
+    () => (showMarkups ? layoutMarkupLabels(markups, paper, { includeResolved: showResolved }) : []),
+    [markups, paper, showMarkups, showResolved],
+  )
+  const fadedIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const label of labels) {
+      const anchor = label.markupIds?.[0]
+      const item = anchor ? markups.find((m) => m.id === anchor) : undefined
+      if (item && appliedRevision(item, revision) !== undefined) ids.add(item.id)
+    }
+    return ids
+  }, [labels, markups, revision])
 
   const clearLiveDom = () => {
     if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
@@ -241,14 +243,21 @@ export const SheetMarkupLayer = memo(function SheetMarkupLayer({ paper, markups,
       if (hiddenNodesRef.current.has(itemId)) return
       const root = savedGroupRef.current
       if (!root) return
-      const id = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(itemId) : itemId.replace(/"/g, '\\"')
-      const nodes = Array.from(root.querySelectorAll<SVGElement>(`[data-markup-id="${id}"], [data-markup-label="${id}"]`))
-      for (const el of nodes) el.style.display = 'none'
-      if (nodes.length) hiddenNodesRef.current.set(itemId, nodes)
+      const el = root.querySelector<SVGElement>(`[data-markup-id="${typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(itemId) : itemId.replace(/"/g, '\\"')}"]`)
+      if (el) {
+        el.style.display = 'none'
+        hiddenNodesRef.current.set(itemId, el)
+      }
+      // The note goes with the stroke that carries it.
+      const label = root.querySelector<SVGElement>(`[data-markup-label="${typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(itemId) : itemId.replace(/"/g, '\\"')}"]`)
+      if (label) {
+        label.style.display = 'none'
+        hiddenNodesRef.current.set(`label:${itemId}`, label)
+      }
     },
     clearErased() {
-      for (const nodes of hiddenNodesRef.current.values()) {
-        for (const el of nodes) el.style.display = ''
+      for (const el of hiddenNodesRef.current.values()) {
+        el.style.display = ''
       }
       hiddenNodesRef.current.clear()
     },
@@ -271,16 +280,28 @@ export const SheetMarkupLayer = memo(function SheetMarkupLayer({ paper, markups,
               faded={appliedRevision(item, revision) !== undefined}
             />
           ))}
-        {showMarkups &&
-          markups.map((item) => item.markup?.note ? (
-            <SavedMarkupLabel
-              key={`note-${item.id}`}
-              item={item}
-              paper={paper}
-              includeResolved={showResolved}
-              faded={appliedRevision(item, revision) !== undefined}
-            />
-          ) : null)}
+        {/* Notes print as they do on paper: black on a white mask, one per mark, laid out by the kernel for editor, PNG and PDF alike. */}
+        {labels.map((label) => {
+          const anchor = label.markupIds?.[0] ?? ''
+          return (
+            <g
+              key={anchor}
+              data-markup-label={anchor}
+              data-testid="sheet-markup-label"
+              pointerEvents="none"
+              opacity={fadedIds.has(anchor) ? 0.5 : 1}
+              fontFamily="Courier,monospace"
+              fontSize={label.fontSize}
+              fill={MARKUP_LABEL_COLOR}
+              stroke="none"
+            >
+              <rect x={label.at.x} y={label.at.y} width={label.width} height={label.height} fill="white" stroke={MARKUP_LABEL_COLOR} strokeWidth={MARKUP_LABEL_FRAME_MM} />
+              {label.lines.map((line, i) => (
+                <text key={i} x={label.at.x + label.pad} y={label.at.y + label.pad + label.fontSize + i * label.step}>{line}</text>
+              ))}
+            </g>
+          )
+        })}
       </g>
       <g ref={liveGroupRef} pointerEvents="none" data-testid="sheet-markup-preview" />
     </svg>
