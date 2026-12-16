@@ -591,6 +591,24 @@ describe("createShowcaseDemoModel", () => {
     expect(lp1Loads.demand.demandVa).toBeCloseTo(lp1Standard.demand.demandVa, 6);
     const scene = buildSheetSceneFor(model, "sheet-e204", { projectName: "MutinyBIM Showcase" });
     expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(1);
+    // What a person reads on the printed sheets: each schedule's Demand line and the note that says there are three.
+    const printedDemandLines = (sheetScene: typeof scene) =>
+      sheetScene.primitives.flatMap((p) => (p.kind === "text" && p.text.startsWith("Demand:") ? [p] : []));
+    const e204Lines = printedDemandLines(scene);
+    expect(e204Lines.map((p) => p.text).sort()).toEqual(["Demand: NEC 2023 Article 220", "Demand: NEC 2023 Article 220 (hospital lighting)", "Demand: Showcase project profile: lighting controls"]);
+    const e101Lines = printedDemandLines(buildSheetSceneFor(model, "sheet-e101", { projectName: "MutinyBIM Showcase" }));
+    expect(e101Lines.map((p) => p.text)).toContain(lp1.footer);
+    for (const line of [...e204Lines, ...e101Lines]) {
+      expect(line.size).toBeGreaterThanOrEqual(1.5);
+      expect(line.at.x).toBeGreaterThan(0);
+      expect(line.at.x).toBeLessThan(scene.paper.x);
+      expect(line.at.y).toBeGreaterThan(0);
+      expect(line.at.y).toBeLessThan(scene.paper.y);
+    }
+    const note = model.elements["note-e204-demand-profiles"];
+    const noteText = JSON.stringify(note);
+    expect(noteText).toContain("All three schedules read panel HP-1");
+    expect(noteText).not.toContain("Both schedules");
   });
 
   it("renders all expected sheets cleanly with resolved callouts and passing normal + egress photometrics", () => {

@@ -4181,11 +4181,11 @@ function buildShowcase(modelId: string): ModelState {
       width: 700,
       paragraphs: [
         { runs: [{ text: "DEMAND PROFILES", bold: true }] },
-        { runs: [{ text: "A demand profile is the set of rules that turns everything connected below a panel into its calculated load. Both schedules read panel HP-1; only the rules differ. Each schedule names the rules it used." }] },
+        { runs: [{ text: "A demand profile is the set of rules that turns everything connected below a panel into its calculated load. All three schedules read panel HP-1; only the rules differ. Each schedule names the rules it used." }] },
         { runs: [{ text: "Left: the NEC 2023 standard method. Right: the same method with the hospital lighting demand steps, so only the lighting line and the total change. Below: a profile saved in this project (the standard method with the lighting line changed, and the reason kept with it). A schedule's Demand figures setting lists every registered rule set and every profile saved in the project." }] },
         { runs: [{ text: "SHOWCASE EXERCISE: A PROJECT PROFILE", bold: true }] },
         { runs: [{ text: "Run the demand-profile example, or read HP-1 with ctx.read(\"electrical.loads\", { panel: \"HP-1\", nec_edition: \"2023\", profile }). Give a profile derived from nec-2023 with one line changed and a reason; the reason prints as that line's citation. Nothing is saved by the read. To keep one, save it as a demand_profile catalog record: its name is what a schedule stores." }] },
-        { runs: [{ text: "A panel can also name its own profile with a reason (Properties, Electrical: Demand profile and Demand profile reason). Panel LP-1 does: its schedule on E-101 prints the profile and the reason. Without a reason the profile is not used, and the schedule says so. Demand facts on the same panel (floor_area=120; laundry_circuits=1) feed a profile that reads them." }] },
+        { runs: [{ text: "A panel can also name its own profile with a reason (Properties, Electrical: Demand profile and Demand profile reason). Panel LP-1 does: its schedule on E-101 prints the profile and the reason. Without a reason the profile is not used, and the schedule says so. Demand facts typed on a panel feed a profile that reads them. They are written like floor_area=120; laundry_circuits=1 (made-up example values; no Showcase panel sets any)." }] },
         { runs: [{ text: "The figures in a project profile are the engineer's decision, not code values. A profile whose values are not yet checked against its source says UNVERIFIED on every schedule that uses it." }] },
       ],
     },
