@@ -1,12 +1,15 @@
-import type { ImportExtrusion, ImportPoint, ImportPort, ImportProduct } from "./types";
+import type { RunSegment } from "../types";
+import type { ImportRuleContext } from "./rule-point";
+import { importedRunPoint } from "./rules";
+import type { ImportPoint, ImportPort, ImportProduct } from "./types";
 import { runSweep, type StraightSweep } from "./shape";
 
 /**
  * Fittings the file draws with length (round 9 I9). Here a fitting sits at the one point where the centre lines of
  * the runs it joins meet, and each run is drawn on to that point. Many tools draw a fitting as the piece it is: an
  * elbow's openings a bend radius apart, each straight piece stopping at the fitting's face, the fitting's kind left
- * unsaid, and its connection points with no place of their own (Revit's IFC2X3 export writes all three). Before any
- * rule runs, this pass reads such a fitting the way a fitting here is:
+ * unsaid, and its connection points with no place of their own (Revit's IFC2X3 export writes all three). This pass
+ * proposes a meeting point for the fitting rule to check against the converted runs:
  *
  * - where each opening joins its straight piece, when the file doesn't say: the end of that piece within the
  *   fitting's box; failing that, for a fitting whose other opening is on a piece's end, the point on this piece's
@@ -82,8 +85,9 @@ function meetingOf(fitting: ImportProduct, port: ImportPort, farPort: ImportPort
   const said = farPort.position ?? port.position;
   const meeting = (end: Meeting["end"], at: ImportPoint | null): Meeting => ({ port, farPort, far, sweep, end, at, out: end === "start" ? mul(axis, -1) : axis });
   if (said) {
-    if (dist(said, sweep.start) <= MEET_MM) return meeting("start", said);
-    if (dist(said, sweep.end) <= MEET_MM) return meeting("end", said);
+    if (port.position && farPort.position && dist(port.position, farPort.position) > MEET_MM) return null;
+    if (dist(said, sweep.start) <= MEET_MM) return meeting("start", sweep.start);
+    if (dist(said, sweep.end) <= MEET_MM) return meeting("end", sweep.end);
     // On the piece's side: between its ends, on its face.
     const v = sub(said, sweep.start);
     const ahead = dot(v, axis);
@@ -142,8 +146,7 @@ interface Reading {
   readonly moves: readonly { readonly meeting: Meeting; readonly to: ImportPoint }[];
 }
 
-function readFitting(fitting: ImportProduct, meetings: readonly Meeting[]): Reading | null {
-  const box = fitting.geometry.bounds;
+function readFitting(meetings: readonly Meeting[]): Reading | null {
   const ends = meetings.filter((m) => m.end !== null);
   const sides = meetings.filter((m) => m.end === null);
   const straightOn = (a: Meeting, b: Meeting): boolean => !!a.at && !!b.at && dot(a.out, b.out) <= -Math.cos((STRAIGHT_DEG * Math.PI) / 180) && len(sub(sub(b.at, a.at), mul(a.out, dot(sub(b.at, a.at), a.out)))) <= MEET_MM;
@@ -153,7 +156,7 @@ function readFitting(fitting: ImportProduct, meetings: readonly Meeting[]): Read
     if (!a.at || !b.at) return null;
     if (straightOn(a, b)) {
       // Facing each other across the fitting, at different sizes.
-      if (sameSection(a.sweep, b.sweep) || dot(sub(b.at, a.at), a.out) < -MEET_MM) return null;
+      if (sameSection(a.sweep, b.sweep)) return null;
       // Each drawn on along its own line, to across from the middle (the lines may be up to 1 mm apart).
       const half = dot(sub(b.at, a.at), a.out) / 2;
       const toA = add(a.at, mul(a.out, half));
@@ -161,12 +164,11 @@ function readFitting(fitting: ImportProduct, meetings: readonly Meeting[]): Read
       return { type: TRANSITION, points: at(mul(add(toA, toB), 0.5), [a, b]), moves: [{ meeting: a, to: toA }, { meeting: b, to: toB }] };
     }
     const n = nearest(a.at, a.out, b.at, b.out);
-    if (!n || n.gap > MEET_MM || n.s < -MEET_MM || n.t < -MEET_MM) return null;
+    if (!n || n.gap > MEET_MM) return null;
     // Each drawn on along its own line, to where it comes nearest the other (so it keeps its slope exactly).
     const toA = add(a.at, mul(a.out, n.s));
     const toB = add(b.at, mul(b.out, n.t));
     const corner = mul(add(toA, toB), 0.5);
-    if (!inBox(box, corner, Math.max(reachOf(a.sweep), reachOf(b.sweep)) + MEET_MM)) return null;
     return { type: BEND, points: at(corner, [a, b]), moves: [{ meeting: a, to: toA }, { meeting: b, to: toB }] };
   }
   if (meetings.length === 2 && sides.length === 1 && ends.length === 1) {
@@ -175,7 +177,7 @@ function readFitting(fitting: ImportProduct, meetings: readonly Meeting[]): Read
     const [branch] = ends as [Meeting];
     if (!branch.at) return null;
     const hit = faceHit(side.sweep, branch.at, branch.out);
-    if (!hit || (side.at && dist(hit, side.at) > MEET_MM) || !inBox(box, hit, reachOf(branch.sweep) + MEET_MM)) return null;
+    if (!hit || (side.at && dist(hit, side.at) > MEET_MM)) return null;
     // The branch drawn on along its own line, to across from the hit.
     const to = add(branch.at, mul(branch.out, dot(sub(hit, branch.at), branch.out)));
     return { type: JUNCTION, points: at(hit, [branch], [side]), moves: [{ meeting: branch, to }] };
@@ -189,14 +191,10 @@ function readFitting(fitting: ImportProduct, meetings: readonly Meeting[]): Read
   return null;
 }
 
-/**
- * The products with each fitting the file draws with length read as a fitting here is (see above), and how many
- * had runs drawn on to them. `isFitting` and `isRun`: whether a product's class takes it as a run fitting, or as a
- * straight run piece.
- */
-export function meetAtFittings(products: readonly ImportProduct[], isFitting: (p: ImportProduct) => boolean, isRun: (p: ImportProduct) => boolean): { readonly products: readonly ImportProduct[]; readonly read: number } {
+/** Proposals only. The original geometry and openings stay as supplied, even if a later rule declines the fitting. */
+export function meetAtFittings(products: readonly ImportProduct[], isFitting: (p: ImportProduct) => boolean, isRun: (p: ImportProduct) => boolean): ReadonlyMap<string, Reading> {
   const fittings = products.filter((p) => unsaid(p.predefinedType) && p.ports.length > 0 && isFitting(p));
-  if (fittings.length === 0) return { products, read: 0 };
+  if (fittings.length === 0) return new Map();
   const owners = new Map<string, { readonly product: ImportProduct; readonly port: ImportPort }>();
   for (const product of products) for (const port of product.ports) owners.set(port.id, { product, port });
   const sweeps = new Map<string, StraightSweep | null>();
@@ -221,8 +219,13 @@ export function meetAtFittings(products: readonly ImportProduct[], isFitting: (p
       meetings.push(meeting);
     }
     if (meetings.length !== fitting.ports.length) continue;
-    const reading = readFitting(fitting, meetings);
+    const reading = readFitting(meetings);
     if (!reading) continue;
+    // Positioned openings still need a local fitting. Check the proposed move to the face of a tap,
+    // not just the distance to the host axis beyond that face.
+    const box = fitting.geometry.bounds;
+    if (reading.moves.some(({ meeting, to }) => !meeting.at || !inBox(box, meeting.at, MEET_MM)
+      || !inBox(box, to, MEET_MM) || dot(sub(to, meeting.at), meeting.out) < -1e-6)) continue;
     readings.set(fitting.sourceId, reading);
     for (const { meeting } of reading.moves) {
       const key = `${meeting.far.sourceId}\n${meeting.end}`;
@@ -230,59 +233,24 @@ export function meetAtFittings(products: readonly ImportProduct[], isFitting: (p
     }
   }
   for (const by of movedBy.values()) if (by.length > 1) for (const id of by) readings.delete(id);
-  if (readings.size === 0) return { products, read: 0 };
-  /** Run ends drawn on, by run: the new point for each end. Connection points given a place, by id. */
-  const runEnds = new Map<string, { start?: ImportPoint; end?: ImportPoint }>();
-  const points = new Map<string, ImportPoint>();
-  let read = 0;
-  for (const reading of readings.values()) {
-    if (reading.moves.length > 0) read += 1;
-    for (const [id, p] of reading.points) points.set(id, p);
-    for (const { meeting, to } of reading.moves) {
-      const ends = runEnds.get(meeting.far.sourceId) ?? {};
-      if (meeting.end) ends[meeting.end] = to;
-      runEnds.set(meeting.far.sourceId, ends);
-    }
-  }
-  const out = products.map((p): ImportProduct => {
-    const reading = readings.get(p.sourceId);
-    const ends = runEnds.get(p.sourceId);
-    const ports = p.ports.some((port) => points.has(port.id)) ? p.ports.map((port) => (points.has(port.id) ? { ...port, position: points.get(port.id) ?? null } : port)) : p.ports;
-    if (reading) return { ...p, predefinedType: reading.type, ports };
-    const sweep = ends ? sweepOf(p) : null;
-    const [only] = p.geometry.extrusions;
-    if (ends && sweep && only) {
-      // Drawn along its line now, so its own stated length no longer says which way it runs (`runSweep`).
-      const { runLength: _drawnAlong, ...rest } = p;
-      return { ...rest, geometry: { ...p.geometry, extrusions: [drawnOn(only, sweep, ends.start ?? sweep.start, ends.end ?? sweep.end)] }, ports };
-    }
-    return ports === p.ports ? p : { ...p, ports };
-  });
-  return { products: out, read };
+  return readings;
 }
 
-/**
- * An extrusion along a straight piece's line, moved and stretched so the line runs from `start` to `end`. One the file
- * pushes along some other edge of its box (a level rectangle drawn as its footprint pushed up, `runSweep`) is drawn afresh: its
- * section square to the line at `start`, width level across it, height up.
- */
-function drawnOn(e: ImportExtrusion, sweep: StraightSweep, start: ImportPoint, end: ImportPoint): ImportExtrusion {
-  const axis = unit(sub(sweep.end, sweep.start));
-  if (Math.abs(dot(unit(e.along), axis)) < 0.99996 && sweep.section.shape === "rect") {
-    const { width, height } = sweep.section;
-    const flat = Math.hypot(axis.x, axis.y);
-    // Across: level and square to the line (east, for a line straight up); up: square to both.
-    const across = flat > 1e-6 ? { x: -axis.y / flat, y: axis.x / flat, z: 0 } : { x: 1, y: 0, z: 0 };
-    const up = { x: axis.y * across.z - axis.z * across.y, y: axis.z * across.x - axis.x * across.z, z: axis.x * across.y - axis.y * across.x };
-    const corner = (i: number, j: number) => add(start, add(mul(across, (i * width) / 2), mul(up, (j * height) / 2)));
-    return { base: [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)], along: sub(end, start), rectangle: { x: width, y: height } };
+/** The fitting rule alone sees these proposed run ends and ports. Commit both ends only with a converted fitting. */
+export function stageFitting(product: ImportProduct, reading: Reading, ctx: ImportRuleContext, hosts: ReadonlySet<string>) {
+  const runs = new Map<string, RunSegment>();
+  for (const { meeting, to } of reading.moves) {
+    const run = ctx.converted(meeting.far.sourceId);
+    const level = ctx.level(meeting.far);
+    // A branch's station is measured from its host's start. Do not move that start after seating a branch.
+    if (!meeting.end || run?.kind !== "run_segment" || !level || (meeting.end === "start" && hosts.has(run.id))) return null;
+    runs.set(meeting.far.sourceId, { ...run, [meeting.end]: importedRunPoint(to, level.elevationMm, run.size) });
   }
-  const shift = sub(start, sweep.start);
-  return {
-    ...e,
-    base: e.base.map((q) => add(q, shift)),
-    along: sub(end, start),
-    ...(e.circle ? { circle: { ...e.circle, centre: add(e.circle.centre, shift) } } : {}),
-    ...(e.holes ? { holes: e.holes.map((hole) => hole.map((q) => add(q, shift))) } : {}),
+  const position = (port: ImportPort): ImportPort => ({ ...port, position: reading.points.get(port.id) ?? port.position });
+  const staged: ImportRuleContext = {
+    ...ctx,
+    converted: (id) => runs.get(id) ?? ctx.converted(id),
+    joinedTo: (port) => ctx.joinedTo(port).map((join) => ({ ...join, port: position(join.port) })),
   };
+  return { product: { ...product, predefinedType: reading.type, ports: product.ports.map(position) }, ctx: staged, runs };
 }

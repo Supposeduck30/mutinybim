@@ -12,7 +12,7 @@ import type { BimElement, ElementId, Level, ModelState, ParamValue, Vec2 } from 
 import { IFC_IMPORT_RULE_POINT, type ImportGroupContext, type ImportRuleContext, type ImportRuleDef, type ImportWrittenValue } from "./rule-point";
 import { reverseClassMap } from "./reverse-map";
 import { joinRuns, partConnectorAt } from "./joins";
-import { meetAtFittings } from "./fitting-meets";
+import { meetAtFittings, stageFitting } from "./fitting-meets";
 import { runSweep } from "./shape";
 import { type FileJoins, SQUARE_DEG, squareNearRuns } from "./square-runs";
 import { closeLinks } from "./links";
@@ -21,7 +21,7 @@ import { importElementId, importedAngledWalls, importedPartPortId, importedUncla
 import { unnamedValuesNote } from "./values";
 import { evidenceText, IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, recordImportObjectEvidence } from "./object-evidence";
 import { openingFieldProbes, wallFieldProbes } from "./field-evidence";
-import type { IfcImportPlan, IfcImportReport, ImportClassLine, ImportFieldProbe, ImportGroup, ImportJoin, ImportObjectEvidenceRow, ImportPipeSlopeReviewRow, ImportPort, ImportProduct, ImportSource } from "./types";
+import type { IfcImportPlan, IfcImportReport, ImportClassLine, ImportFieldProbe, ImportGroup, ImportJoin, ImportObjectEvidenceRow, ImportPipeSlopeReviewRow, ImportPoint, ImportPort, ImportProduct, ImportSource } from "./types";
 
 /**
  * Plan an import (round 9 I9): every product of a linked model asks the
@@ -131,17 +131,10 @@ export function planIfcImport(source: ImportSource, opts: PlanImportOptions): If
   return withModelStatePacks(opts.model, () => planInScope(source, opts));
 }
 
-function planInScope(file: ImportSource, opts: PlanImportOptions): IfcImportPlan {
+function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPlan {
   const registry = opts.registry ?? activeClassRegistry();
   const rules = opts.rules ?? activePackSet().items(IFC_IMPORT_RULE_POINT);
   const map = reverseClassMap(registry, rules);
-  // Fittings the file draws with length, read as a fitting here is: at the point their runs meet (`fitting-meets.ts`).
-  const kindsOf = (p: ImportProduct): readonly string[] => {
-    const answer = map.choose(p);
-    return answer.ok ? (answer.choice.rule.forKinds ?? []) : [];
-  };
-  const met = meetAtFittings(file.products, (p) => kindsOf(p).includes("run_fitting"), (p) => kindsOf(p).includes("run_segment"));
-  const source: ImportSource = met.products === file.products ? file : { ...file, products: met.products };
   const records: BimElement[] = [];
   const byId = new Map<string, BimElement>();
   const converted = new Map<string, ElementId>();
@@ -152,13 +145,13 @@ function planInScope(file: ImportSource, opts: PlanImportOptions): IfcImportPlan
     if (linkedRows && linkedRows.length < IMPORT_OBJECT_EVIDENCE_PER_OUTCOME) recordImportObjectEvidence(linkedRows, product, { outcome: "linked", reason });
   };
   const notes = new Set<string>();
-  if (met.read > 0) notes.add(`${met.read === 1 ? "1 fitting the file draws with length was" : `${met.read} fittings the file draws with length were`} read at the point where the runs ${met.read === 1 ? "it joins" : "they join"} meet, and those runs drawn on to that point`);
   const shared = new Map<string, BimElement | string>();
   const exists = (id: ElementId) => byId.has(id) || opts.model.elements[id] !== undefined;
   /** Source ids a planned record says it came from (a product's, a group's). */
   const sourced = new Set<string>();
   const push = (r: BimElement) => {
     if (exists(r.id)) throw new Error(`[bim-kernel/import] the planned id ${r.id} is already used; the import key must be unique per source`);
+    placeOf?.set(r.id, records.length);
     records.push(r);
     byId.set(r.id, r);
     const from = "provenance" in r ? r.provenance?.ifcGlobalId : undefined;
@@ -407,6 +400,12 @@ function planInScope(file: ImportSource, opts: PlanImportOptions): IfcImportPlan
       linkedEvidence(product, answer.reason);
     }
   }
+  // Only the native fitting rule stages run extensions. Retain the original products for all other rules.
+  const kinds = new Map(chosen.map(({ product, choice }) => [product.sourceId, choice.rule]));
+  const proposals = meetAtFittings(source.products, (p) => kinds.get(p.sourceId)?.id === "kernel.run_fitting", (p) => !!kinds.get(p.sourceId)?.forKinds?.includes("run_segment"));
+  const hosts = new Set<string>();
+  const acceptedPoints = new Map<string, ImportPoint>();
+  let extended = 0;
   // A product's parts (a roof's slabs) go after it, so they can come in with it.
   const wholeOrder = new Map<string, number>();
   for (const c of chosen) for (const part of c.product.parts ?? []) wholeOrder.set(part, c.choice.rule.order ?? 10);
@@ -417,7 +416,8 @@ function planInScope(file: ImportSource, opts: PlanImportOptions): IfcImportPlan
   chosen.sort((a, b) => {
     const [ao, ap] = orderOf(a);
     const [bo, bp] = orderOf(b);
-    return ao - bo || ap - bp;
+    // Settle elbows and transitions before seating taps measured along their runs.
+    return ao - bo || ap - bp || (proposals.get(b.product.sourceId)?.moves.length ?? 0) - (proposals.get(a.product.sourceId)?.moves.length ?? 0);
   });
   // The file's products by id, read once when a rule first names one.
   let productOf: Map<string, ImportProduct> | null = null;
@@ -495,9 +495,12 @@ function planInScope(file: ImportSource, opts: PlanImportOptions): IfcImportPlan
       hostFromShape,
       openingsIn,
     };
+    const proposal = proposals.get(product.sourceId);
+    let staged;
     let result;
     try {
-      result = choice.rule.convert(product, ctx);
+      staged = proposal ? stageFitting(product, proposal, ctx, hosts) : null;
+      result = choice.rule.convert(staged?.product ?? product, staged?.ctx ?? ctx);
     } catch (err) {
       console.error("[bim-kernel/import] an import rule threw; the product stays linked", { rule: choice.rule.id, entity: product.entity, sourceId: product.sourceId, err });
       result = { ok: false as const, reason: `the ${choice.rule.label.toLowerCase()} rule failed on it` };
@@ -512,6 +515,14 @@ function planInScope(file: ImportSource, opts: PlanImportOptions): IfcImportPlan
     for (const r of made.records) push(r);
     const own = made.records[made.records.length - 1];
     if (own) converted.set(product.sourceId, own.id);
+    if (own?.kind === "run_fitting") {
+      if (own.host) hosts.add(own.host.segmentId);
+      if (staged && proposal) {
+        for (const run of staged.runs.values()) replace(run);
+        for (const [id, point] of proposal.points) acceptedPoints.set(id, point);
+        if (staged.runs.size > 0) extended++;
+      }
+    }
     // Counted as the class it lands as: a plain column whose file type a subclass shares is a column, not that subclass.
     const landed = made.landsAs === cls.id ? cls : (registry.getClass(made.landsAs) ?? cls);
     if (own && convertedRows && convertedRows.length < IMPORT_OBJECT_EVIDENCE_PER_OUTCOME) {
@@ -526,11 +537,12 @@ function planInScope(file: ImportSource, opts: PlanImportOptions): IfcImportPlan
     if (!own && linkedRows) linkedEvidence(product, "its conversion did not create an editable element");
     line(landed.id, landed.id, landed.label).converted += 1;
   }
+  if (extended > 0) note(`${extended === 1 ? "1 fitting the file draws with length was" : `${extended} fittings the file draws with length were`} read at the point where the runs ${extended === 1 ? "it joins" : "they join"} meet, and those runs drawn on to that point`);
   const inferred = [...hostedByShape].filter((id) => converted.has(id)).length;
   if (inferred > 0) note(`${inferred === 1 ? "1 door or window" : `${inferred} doors or windows`}: the file doesn't say which wall ${inferred === 1 ? "it is" : "each is"} in, so it was put in the one wall it sits inside; check ${inferred === 1 ? "it" : "them"}`);
   joinRuns({ source, record: planned, replace, converted: convertedRecord, joinedTo, level: levelFor, note, toleranceMm: opts.model.settings.connectorToleranceMm });
   // Runs drawn a hair off plumb or off a 45° heading, set square once joined (`square-runs.ts`).
-  const fileJoins = runEndsJoinedInFile(source.products, converted);
+  const fileJoins = runEndsJoinedInFile(source.products, converted, acceptedPoints);
   const square = squareNearRuns(records, replace, opts.model.settings.connectorToleranceMm, fileJoins);
   if (square.count > 0) note(`${square.count === 1 ? "1 run the file draws" : `${square.count} runs the file draws`} within ${SQUARE_DEG}° of straight up and down, or of a 45° heading in plan, ${square.count === 1 ? "was" : "were"} set square, no end moved more than the model's connector tolerance`);
 
@@ -666,7 +678,7 @@ function planInScope(file: ImportSource, opts: PlanImportOptions): IfcImportPlan
  * Which ends of each converted run the file joins to something (`FileJoins`): a joined connection point at the end
  * of the piece's line it is nearer, or, with no place, both ends (it can't be told which).
  */
-function runEndsJoinedInFile(products: readonly ImportProduct[], converted: ReadonlyMap<string, ElementId>): FileJoins {
+function runEndsJoinedInFile(products: readonly ImportProduct[], converted: ReadonlyMap<string, ElementId>, acceptedPoints: ReadonlyMap<string, ImportPoint>): FileJoins {
   const sourceOf = new Map([...converted].map(([sourceId, id]) => [id as string, sourceId]));
   const productOf = new Map(products.map((p) => [p.sourceId, p]));
   return (r) => {
@@ -675,11 +687,12 @@ function runEndsJoinedInFile(products: readonly ImportProduct[], converted: Read
     const sweep = p ? runSweep(p.geometry, p.runLength) : null;
     for (const port of p?.ports ?? []) {
       if (port.connectedTo.length === 0) continue;
-      if (!port.position || !sweep || typeof sweep === "string") {
+      const position = acceptedPoints.get(port.id) ?? port.position;
+      if (!position || !sweep || typeof sweep === "string") {
         joined.start = joined.end = true;
         continue;
       }
-      const to = (q: { x: number; y: number; z: number }) => Math.hypot(q.x - (port.position?.x ?? 0), q.y - (port.position?.y ?? 0), q.z - (port.position?.z ?? 0));
+      const to = (q: ImportPoint) => Math.hypot(q.x - position.x, q.y - position.y, q.z - position.z);
       joined[to(sweep.start) <= to(sweep.end) ? "start" : "end"] = true;
     }
     return joined;

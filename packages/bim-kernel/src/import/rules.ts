@@ -819,16 +819,14 @@ const runSegment: ImportRuleDef = {
     const words = p.runSizing?.materialWords;
     if (words && size.shape === "pipe") ctx.note(`Pipes the file says are "${words}" came in as ${pipeProductTable().ofSize(size)?.name ?? pipeMaterialRow(size.materialId ?? size.material)?.label ?? size.material}; check their material`);
     const z = level.elevationMm;
-    // Keep the slope of a short run near its required pitch; rounding both ends to tenths can change it.
-    const coordinate = size.shape === "pipe" ? unitPart : round;
     const record: RunSegment = {
       ...base(ctx, p, level),
       kind: "run_segment",
       domain,
       systemId: system.id,
       levelId: level.id,
-      start: { x: coordinate(sweep.start.x), y: coordinate(sweep.start.y), z: coordinate(sweep.start.z - z) },
-      end: { x: coordinate(sweep.end.x), y: coordinate(sweep.end.y), z: coordinate(sweep.end.z - z) },
+      start: importedRunPoint(sweep.start, z, size),
+      end: importedRunPoint(sweep.end, z, size),
       size,
       links: {},
       branches: [],
@@ -837,6 +835,12 @@ const runSegment: ImportRuleDef = {
     return { ok: true, records: [record] };
   },
 };
+
+/** A run end relative to its level. Keep short pipes' slopes when importing or extending them at a fitting. */
+export function importedRunPoint(p: ImportPoint, floor: number, size: RunSize): RunPoint {
+  const coordinate = size.shape === "pipe" ? unitPart : round;
+  return { x: coordinate(p.x), y: coordinate(p.y), z: coordinate(p.z - floor) };
+}
 
 /** How near two points the file states must be to count as one, mm (records are rounded to 0.1 mm on the way in). */
 const MEET_MM = 1;

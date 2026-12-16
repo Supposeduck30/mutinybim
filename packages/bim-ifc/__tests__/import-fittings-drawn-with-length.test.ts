@@ -12,18 +12,18 @@
  */
 import type { RunFitting, RunSegment } from "@permitzip/bim-kernel";
 import type { IfcText } from "./i9-fixtures";
-import { join, linkedReasons, plan, port, start, type P3 } from "./revit-mep-fixtures";
+import { fitting as positionedFitting, join, linkedReasons, plan, port, segment, start, type P3 } from "./revit-mep-fixtures";
 
 const SUPPLY = { "System Classification": "Supply Air", "System Name": "Mechanical Supply Air 1" };
 
 /** A round duct from `a` to `b` of radius `r`, with `ports` connection points that have no place. */
-function duct(t: IfcText, name: string, a: P3, b: P3, r: number, ports = 2): { readonly id: number; readonly ports: number[] } {
+function duct(t: IfcText, name: string, a: P3, b: P3, r: number, ports = 2, system = SUPPLY): { readonly id: number; readonly ports: number[] } {
   const d: P3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
   const l = Math.hypot(...d);
   const u: P3 = [d[0] / l, d[1] / l, d[2] / l];
   const shape = t.body([t.extrude(t.circle(r), l, t.axis3(a, u, Math.abs(u[2]) > 0.9 ? [1, 0, 0] : [-u[1], u[0], 0]))]);
   const id = t.product("Level 1", "IFCDUCTSEGMENT", name, [0, 0, 0], shape, "$");
-  t.pset("Mechanical", [id], SUPPLY);
+  t.pset("Mechanical", [id], system);
   return { id, ports: Array.from({ length: ports }, (_, i) => port(t, id, `Port ${i + 1}`, null)) };
 }
 
@@ -136,5 +136,77 @@ describe("fittings the file draws with length", () => {
     const p = plan(t);
     expect(linkedReasons(p).sort()).toEqual([NOT_READ, "something it joins stays on the linked model", "the run it branches from is cut in two at it in the file, and a branch here sits on one unbroken run"].sort());
     expect(ends(p)).toContainEqual([{ x: 0, y: 0, z: 3000 }, { x: 900, y: 0, z: 3000 }]);
+  });
+});
+
+describe("a proposed join commits only with its fitting", () => {
+  it.each(["size", "system"])("keeps both ends when the elbow rule refuses its %s", (reason) => {
+    const t = start();
+    const a = duct(t, "A", [0, 0, 3000], [900, 0, 3000], 100);
+    const b = duct(t, "B", [1000, 100, 3000], [1000, 1000, 3000], reason === "size" ? 150 : 100, 2,
+      reason === "system" ? { ...SUPPLY, "System Name": "Mechanical Supply Air 2" } : SUPPLY);
+    const elbow = fitting(t, "Elbow", [900, -100, 2900], [1100, 100, 3100], 2);
+    join(t, a.ports[1]!, elbow.ports[0]!);
+    join(t, elbow.ports[1]!, b.ports[0]!);
+    const p = plan(t);
+    expect(fittings(p)).toHaveLength(0);
+    expect(linkedReasons(p)).toEqual([expect.stringContaining(reason)]);
+    expect(ends(p)).toEqual([
+      [{ x: 0, y: 0, z: 3000 }, { x: 900, y: 0, z: 3000 }],
+      [{ x: 1000, y: 100, z: 3000 }, { x: 1000, y: 1000, z: 3000 }],
+    ]);
+    expect(p.report.notes.join(" ")).not.toContain("drawn on to that point");
+  });
+
+  it("seats a tap after an accepted start extension and leaves a declined end untouched", () => {
+    const t = start();
+    const main = duct(t, "Main", [100, 0, 3000], [3900, 0, 3000], 200, 3);
+    const branch = duct(t, "Branch", [2000, 300, 3000], [2000, 1500, 3000], 75);
+    const supply = duct(t, "Supply", [-1000, 0, 3000], [-100, 0, 3000], 150);
+    const out = duct(t, "Out", [4000, 100, 3000], [4000, 1000, 3000], 100);
+    const tap = fitting(t, "Tap", [1900, 150, 2900], [2100, 300, 3100], 2);
+    const transition = fitting(t, "Transition", [-100, -200, 2800], [100, 200, 3200], 2);
+    const elbow = fitting(t, "Elbow", [3900, -200, 2800], [4200, 100, 3200], 2);
+    join(t, main.ports[2]!, tap.ports[0]!);
+    join(t, tap.ports[1]!, branch.ports[0]!);
+    join(t, supply.ports[1]!, transition.ports[0]!);
+    join(t, transition.ports[1]!, main.ports[0]!);
+    join(t, main.ports[1]!, elbow.ports[0]!);
+    join(t, elbow.ports[1]!, out.ports[0]!);
+    const p = plan(t);
+    expect(linkedReasons(p)).toEqual([expect.stringContaining("size")]);
+    const trunk = segments(p)[0]!;
+    expect([trunk.start.x, trunk.end.x]).toEqual([0, 3900]);
+    const accepted = fittings(p);
+    expect(accepted).toHaveLength(2);
+    expect(trunk.links.start?.elementId).toBe(accepted.find(f => f.fittingType === "transition")!.id);
+    expect(trunk.links.end).toBeUndefined();
+    expect(accepted.find(f => f.host)?.host).toMatchObject({ segmentId: trunk.id, s: 2000 });
+    expect(p.report.notes.join(" ")).toContain("2 fittings the file draws with length were");
+  });
+
+  it("cannot shorten a branch that already runs inside the host", () => {
+    const t = start();
+    const main = duct(t, "Main", [0, 0, 3000], [4000, 0, 3000], 200, 3);
+    const out = duct(t, "Branch", [2000, 100, 3000], [2000, 1500, 3000], 75);
+    const tap = fitting(t, "Tap", [1900, 100, 2900], [2100, 300, 3100], 2);
+    join(t, main.ports[2]!, tap.ports[0]!);
+    join(t, tap.ports[1]!, out.ports[0]!);
+    const p = plan(t);
+    expect(fittings(p)).toHaveLength(0);
+    expect(segments(p)[1]!.start.y).toBe(100);
+  });
+
+  it("does not bridge a ten-metre gap at a tiny transition with positioned ports", () => {
+    const t = start();
+    const a = segment(t, "IFCDUCTSEGMENT", "A", [0, 0, 3000], [900, 0, 3000], { r: 100 });
+    const b = segment(t, "IFCDUCTSEGMENT", "B", [10900, 0, 3000], [12000, 0, 3000], { r: 150 });
+    const transition = positionedFitting(t, "IFCDUCTFITTING", "Transition", [910, 0, 3000], [[900, 0, 3000], [10900, 0, 3000]]);
+    t.pset("Mechanical", [a.id, b.id, transition.id], SUPPLY);
+    join(t, a.ports[1]!, transition.ports[0]!);
+    join(t, transition.ports[1]!, b.ports[0]!);
+    const p = plan(t);
+    expect(fittings(p)).toHaveLength(0);
+    expect(segments(p).map(s => [s.start.x, s.end.x])).toEqual([[0, 900], [10900, 12000]]);
   });
 });
