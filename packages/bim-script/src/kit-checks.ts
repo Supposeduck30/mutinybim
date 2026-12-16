@@ -1,6 +1,6 @@
 import { asStair, checkStairArrival, STAIR_ARRIVAL_RULE, type StairArrivalResult } from "@permitzip/bim-pack-architecture";
 import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
-import { ALL_RULES, findingOnLevel, LintEngine, activeLintRules, effectiveLintConfig, inspectLintRules, linkedIndexesFromSources, planRuleSettings, readLintConfig, ruleSettingSources, rulesFor, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity } from "@permitzip/bim-lint";
+import { ALL_RULES, findingOnLevel, LintEngine, activeLintRules, effectiveLintConfig, inspectLintRules, linkedIndexesFromSources, planRuleSettings, readLintConfig, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   DEFAULT_SETTINGS,
   ROUTING_ZONE_KINDS,
@@ -190,6 +190,10 @@ export interface CompactClashFinding {
   readonly message: string;
   /** What the rule reviewed when that is not a model element (a library code, a saved table, a pricing baseline); part of the finding's id. */
   readonly subject?: string;
+  /** The severity the rule itself gave it, when a firm, project or session setting changed it. */
+  readonly severityFrom?: Severity;
+  /** Who changed that severity, lowest layer first. */
+  readonly setBy?: readonly ("firm" | "project" | "session")[];
 }
 
 export interface ClashReport {
@@ -202,6 +206,8 @@ export interface ClashReport {
   readonly linked_models?: number;
   readonly by_severity: { readonly error: number; readonly warning: number; readonly info: number };
   readonly by_rule: Readonly<Record<string, number>>;
+  /** Rules this check skipped because the firm's or the project's stored settings turned them off, with who and why. Absent: none. */
+  readonly turned_off?: readonly RuleTurnedOff[];
   readonly findings?: readonly (CompactClashFinding | Finding)[];
 }
 
@@ -294,6 +300,19 @@ function namedRules(model: ModelState, only: readonly string[] | undefined, rule
     throw new ScriptBuildError(`The "${ruleset}" rule set doesn't run "${off[0]}". Leave ruleset out (onlyRules then searches every rule set) or use ruleset: "issue".`);
   }
   return [...new Set(only)];
+}
+
+/**
+ * The rules a check with these options would run but skips because the firm's
+ * or the project's stored settings turned them off. A check result lists them,
+ * so a rule a setting removed never just disappears from the results.
+ */
+export function clashRulesTurnedOff(model: ModelState, options: RawClashReportOptions = {}): readonly RuleTurnedOff[] {
+  const ruleset: Ruleset = options.ruleset ?? (options.onlyRules ? "issue" : "coordination");
+  const config = readLintConfig({ ruleset, ...(options.skipRules ? { disabled_rules: [...options.skipRules] } : {}) });
+  const types = allowedRules(options.types);
+  const only = options.onlyRules ? new Set(options.onlyRules) : null;
+  return rulesTurnedOff(model, config, activeLintRules().filter((r) => (!types || types.has(r.id)) && (!only || only.has(r.id))));
 }
 
 function allowedRules(types: readonly ClashType[] | undefined): ReadonlySet<string> | null {
@@ -435,11 +454,13 @@ export function compactClashFinding(f: Finding): CompactClashFinding {
     level: f.at.level,
     message: f.message,
     ...(f.subject ? { subject: f.subject } : {}),
+    ...(f.severityFrom ? { severityFrom: f.severityFrom, setBy: f.setBy ?? [] } : {}),
   };
 }
 
 const PARTIAL_CLASH_WARNING = "Clashes with omitted elements can be missed. To check the whole model, use reads: { all: true } without a level or zone filter.";
 const warnedContexts = new WeakSet<ScriptContext>();
+const offReported = new WeakSet<ScriptContext>();
 
 /** Formats clash findings into a summary, compact, or full report for scripts and `bim_run_script`. */
 export function evaluateClashReport(
@@ -470,7 +491,9 @@ export function evaluateClashReport(
     : scope === "all" && options.level
       ? "This report is limited to a level or zone. Remove the level and zone filters to check the whole model."
       : undefined;
+  const turnedOff = clashRulesTurnedOff(model, options);
   const report = {
+    ...(turnedOff.length > 0 ? { turned_off: turnedOff } : {}),
     scope, detail, total: all.length,
     include_linked: effectiveIncludeLinked, linked_models: linkedModels,
     by_severity: bySeverity, by_rule: byRule,
@@ -779,6 +802,11 @@ export const checks = {
       if (slice && !slice.complete && !warnedContexts.has(ctx)) {
         ctx.report("Clash check scope", PARTIAL_CLASH_WARNING);
         warnedContexts.add(ctx);
+      }
+      const turnedOff = clashRulesTurnedOff(model, raw);
+      if (turnedOff.length > 0 && !offReported.has(ctx)) {
+        ctx.report("Rules the stored settings turned off", turnedOff);
+        offReported.add(ctx);
       }
       return spec.maxFindings !== undefined ? all.slice(0, Math.max(1, Math.min(100, Math.round(spec.maxFindings)))) : all;
     });

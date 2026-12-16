@@ -34,9 +34,9 @@ import { resolvePlumbingCodeRulesFromEntry, type ResolvedPlumbingCodeRules } fro
  *    sinks & lavatories; prohibits water closets/urinals, requires return/foot vent
  *    rising above flood-level rim (or connected to a vent stack), and requires cleanout
  *    access on the island loop.
- *  - **Stack venting (IPC 910 / Waste Stack Vent IPC 913)**: unvented fixtures discharging
+ *  - **Stack venting (waste stack vent, IPC 913)**: unvented fixtures discharging
  *    directly into a soil/waste stack continuing full-size upward as a stack vent; checks
- *    max stories/branch intervals (default 1 for IPC 910.1), stack vent diameter >= stack
+ *    max stories/branch intervals (default 1 for IPC 913), stack vent diameter >= stack
  *    diameter, and DFU cap (IPC Table 913.4 or project override).
  *
  * Every threshold is read from `resolvePlumbingCodeRulesFromEntry(projectPlumbingSettings(elements))`
@@ -645,7 +645,7 @@ export function checkIslandVenting(model: Pick<ModelState, "elements">, rulesOve
   return findings;
 }
 
-// ------------------------------------------------------------------ 3. Stack Venting (IPC 910 / 913)
+// ------------------------------------------------------------------ 3. Stack Venting (IPC 913)
 
 /** A vertical drain shorter than this is not a story-high stack (the same height the trap check takes for a stack). */
 export const STACK_MIN_RISE_MM = 1800;
@@ -804,11 +804,11 @@ function isFixtureTail(els: Elements, group: ReadonlySet<string>, stackSegs: rea
 }
 
 /**
- * Checks stack-vented vertical soil/waste stacks (IPC 910 / Waste Stack Vent IPC 913):
+ * Checks stack-vented vertical soil/waste stacks (waste stack vent, IPC 913):
  *  - Detects stacks explicitly marked `vent_method: "stack"` / `stack_vent: true` / `waste_stack_vent: true`,
  *    OR vertical sanitary stacks serving >= 2 unvented fixtures without individual/branch vents.
- *  - Checks max stories/branch intervals (`venting.stackVentMaxStories`, default 1 for IPC 910.1),
- *    stack vent continuation diameter >= stack diameter (IPC 910.4),
+ *  - Checks max stories/branch intervals (`venting.stackVentMaxStories`, default 1 for IPC 913),
+ *    stack vent continuation diameter >= stack diameter (IPC 913.3),
  *    and total DFU within `venting.stackVentMaxDfu` or IPC Table 913.4 limits.
  */
 export function checkStackVenting(model: Pick<ModelState, "elements">, rulesOverride?: ResolvedPlumbingCodeRules): readonly VentingFinding[] {
@@ -914,7 +914,7 @@ export function checkStackVenting(model: Pick<ModelState, "elements">, rulesOver
     const stackMaxIn = Math.max(...stackSegs.map((s) => nominalInOf(s.size)));
     const distinctLevels = new Set<string>(fixtures.map((f) => f.levelId));
 
-    // 1. Max stories / branch intervals for unvented stack venting (IPC 910.1: default 1 story)
+    // 1. Max stories / branch intervals for unvented stack venting (IPC 913: default 1 story)
     if (distinctLevels.size > vr.stackVentMaxStories) {
       findings.push({
         kind: "stack_vent",
@@ -922,13 +922,13 @@ export function checkStackVenting(model: Pick<ModelState, "elements">, rulesOver
         severity: "error",
         elementIds: [anchor.id, ...fixtures.map((f) => f.id)],
         anchorId: anchor.id,
-        message: `Stack-vented stack ${runLabel(els, anchor)} serves unvented fixtures across ${distinctLevels.size} levels (max ${vr.stackVentMaxStories} for stack venting without individual/revent/relief vents; ${code} / IPC 910.1)`,
-        cite: `${code} / IPC 910.1`,
+        message: `Stack-vented stack ${runLabel(els, anchor)} serves unvented fixtures across ${distinctLevels.size} levels (max ${vr.stackVentMaxStories} for stack venting without individual/revent/relief vents; ${code} / IPC 913)`,
+        cite: `${code} / IPC 913`,
         fixHint: "add individual, wet, or branch vents for lower-story fixtures discharging into a multi-story soil/waste stack",
       });
     }
 
-    // 2. Stack vent continuation must be at least the stack diameter (IPC 910.4 / 913.3)
+    // 2. Stack vent continuation must be at least the stack diameter (IPC 913.3)
     for (const sv of stackVentSegs.values()) {
       const svIn = nominalInOf(sv.size);
       if (svIn + 1e-6 < stackMaxIn) {
@@ -938,8 +938,8 @@ export function checkStackVenting(model: Pick<ModelState, "elements">, rulesOver
           severity: "error",
           elementIds: [sv.id, anchor.id],
           anchorId: sv.id,
-          message: `Stack vent ${runLabel(els, sv)} (${Math.round(svIn * 100) / 100}") is smaller than the ${Math.round(stackMaxIn * 100) / 100}" stack it continues (${code} / IPC 910.4 / 913.3)`,
-          cite: `${code} / IPC 910.4`,
+          message: `Stack vent ${runLabel(els, sv)} (${Math.round(svIn * 100) / 100}") is smaller than the ${Math.round(stackMaxIn * 100) / 100}" stack it continues (${code} / IPC 913.3 / 913.3)`,
+          cite: `${code} / IPC 913.3`,
           fixHint: `extend the stack vent full-size (${Math.round(stackMaxIn * 100) / 100}") to the vent terminal`,
         });
       }
@@ -980,7 +980,7 @@ const WET_VENT_SOURCE_RE = /\b(lavator\w*|lav|hand[- ]?sink)\b/i;
  *  - Horizontal bathroom-group wet vent from a dry-vented lavatory on the SAME horizontal
  *    branch / story (IPC 912), OR
  *  - Branch / circuit vent tapping the fixture's horizontal drainage branch (IPC 914 / 915), OR
- *  - Compliant single-story waste/soil stack vent extending full-size upward to a vent (IPC 910 / 913).
+ *  - Compliant single-story waste/soil stack vent extending full-size upward to a vent (IPC 913).
  *
  * Unvented fixtures (especially upper-level fixtures draining into a soil stack with no
  * vent branch tying into the vent stack) are flagged with `unvented_fixture_trap`.
@@ -1093,7 +1093,7 @@ export function checkTrapVenting(model: Pick<ModelState, "elements">, rulesOverr
       if (hasSameFloorVentedLav) continue;
     }
 
-    // IPC 910 / 913 single-story stack venting (only when not on a multi-story unvented stack)
+    // IPC 913 single-story stack venting (only when not on a multi-story unvented stack)
     if (hasSingleStoryStackVent && !joinedMultiStoryStack) continue;
 
     const partName = part.mark.trim() || part.id;

@@ -3,7 +3,7 @@ import { REACH_ZONE_RULES } from "./clearance-reach";
 import { aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/convex";
 import { IndexState, pointInPolygon, type BodyRecord, type Surface } from "./index-state";
 import { findingId, rulesFor, type RuleContext, type RuleDef } from "./rules/registry";
-import { effectiveLintConfig } from "./settings";
+import { effectiveLintConfig, ruleSettingSources, severitySetBy } from "./settings";
 import { activeLintRules } from "./rules";
 import { elementName, elementShape } from "./shapes";
 import type { Finding, LintConfig, LinkedModelIndex, LinkedRef } from "./types";
@@ -407,7 +407,12 @@ export class LintEngine {
       }
     }
 
-    const out = [...found.values()].filter((f) => opts.includeAccepted || !opts.accepted?.has(f.id));
+    let out = [...found.values()].filter((f) => opts.includeAccepted || !opts.accepted?.has(f.id));
+    // A finding whose severity a setting changed says so, and by whom: a departure from the shipped rule is never silent.
+    if (out.some((f) => f.severityFrom !== undefined)) {
+      const sources = ruleSettingSources(model, given.config);
+      out = out.map((f) => (f.severityFrom === undefined ? f : { ...f, setBy: (sources[f.rule] ?? []).filter((s) => severitySetBy(s, f.rule, model, given.config)) }));
+    }
     out.sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     return out;
   }

@@ -50,6 +50,13 @@ export interface Finding {
   /** Plain words, at most 160 characters. */
   readonly message: string;
   readonly fix?: { readonly tool: string; readonly hint: string };
+  /**
+   * The severity the rule itself gave this finding, when a stored or session
+   * setting changed it. Absent: the finding is as the rule reports it.
+   */
+  readonly severityFrom?: Severity;
+  /** Who changed it, lowest layer first ("firm", "project", "session"). Present with `severityFrom`. */
+  readonly setBy?: readonly ("firm" | "project" | "session")[];
   /** The rule's version, so a finding is a ledger `FindingRef` (round 11 F11): a decision against another version re-opens. Absent: "1". */
   readonly ruleVersion?: string;
 }
@@ -83,6 +90,7 @@ export interface LintRuleOverride {
   readonly enabled?: boolean;
   readonly severity?: Severity;
   readonly params?: Readonly<Record<string, number | string | boolean | readonly string[]>>;
+  readonly note?: string;
 }
 export type LintConfig = Omit<z.infer<typeof lintConfigSchema>, "rule_overrides"> & { readonly rule_overrides?: Readonly<Record<string, LintRuleOverride>> };
 

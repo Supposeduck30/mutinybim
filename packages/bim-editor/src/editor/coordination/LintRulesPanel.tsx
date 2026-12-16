@@ -25,11 +25,9 @@ import {
   type RuleSettingSource,
   type Severity,
 } from '@permitzip/bim-lint'
-import { Button, FieldHint, Label, NativeSelect } from '@permitzip/bim-ui'
-import { Badge } from '../../ui/badge'
+import { Badge, Button, FieldHint, Label, NativeSelect, Switch, Textarea } from '@permitzip/bim-ui'
 import { Input } from '../../ui/input'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemHeader, ItemTitle } from '../../ui/item'
-import { Switch } from '../../ui/switch'
 
 /**
  * Inspectable active lint rules panel inside CoordinationPane: every rule, its
@@ -100,6 +98,8 @@ interface RuleSettingsEditorProps {
 function RuleSettingsEditor({ entry, sessionParams, project, disabled, disabledReason, save }: RuleSettingsEditorProps) {
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({})
   const [problem, setProblem] = useState<string | null>(null)
+  // The reason starts empty every time: a saved one is shown, never reused for a new setting.
+  const [noteDraft, setNoteDraft] = useState('')
   const id = (part: string) => `lint-rule-${entry.id}-${part}`
   const title = disabled ? disabledReason : undefined
 
@@ -107,6 +107,11 @@ function RuleSettingsEditor({ entry, sessionParams, project, disabled, disabledR
     const refusal = save(patch, undoLabel)
     setProblem(refusal)
     return refusal === null
+  }
+  /** A change to whether the rule runs or how serious it is carries the reason typed now, or none. */
+  const runDeparture = (patch: RuleSettingPatch, undoLabel: string) => {
+    const note = noteDraft.trim()
+    if (run({ ...patch, ...(note ? { note } : {}) }, undoLabel)) setNoteDraft('')
   }
 
   const commitParam = (param: RuleParamEntry) => {
@@ -122,8 +127,8 @@ function RuleSettingsEditor({ entry, sessionParams, project, disabled, disabledR
   }
 
   return (
-    <div className="mt-2 flex flex-col gap-2 border-t pt-2" data-testid={`lint-rule-settings-${entry.id}`}>
-      <p className="text-[11px] text-muted-foreground">
+    <div className="mt-2 flex flex-col gap-2 border-t border-(--mutiny-border) pt-2" data-testid={`lint-rule-settings-${entry.id}`}>
+      <p className="text-[11px] text-(--mutiny-muted)">
         Project settings are saved in the model. Session overrides still apply until the session ends.
       </p>
       <div className="flex flex-col gap-2">
@@ -137,7 +142,7 @@ function RuleSettingsEditor({ entry, sessionParams, project, disabled, disabledR
             title={title}
             onChange={(e) => {
               const next = e.target.value
-              run({ severity: next === '' ? null : (next as Severity) }, `Set ${entry.id} severity`)
+              runDeparture({ severity: next === '' ? null : (next as Severity) }, `Set ${entry.id} severity`)
             }}
             data-testid={`lint-rule-severity-${entry.id}`}
           >
@@ -157,7 +162,7 @@ function RuleSettingsEditor({ entry, sessionParams, project, disabled, disabledR
             title={title}
             onChange={(e) => {
               const next = e.target.value
-              run({ enabled: next === '' ? null : next === 'on' }, next === 'off' ? `Turn ${entry.id} off for the project` : `Turn ${entry.id} on for the project`)
+              runDeparture({ enabled: next === '' ? null : next === 'on' }, next === 'off' ? `Turn ${entry.id} off for the project` : `Turn ${entry.id} on for the project`)
             }}
             data-testid={`lint-rule-enabled-${entry.id}`}
           >
@@ -168,8 +173,47 @@ function RuleSettingsEditor({ entry, sessionParams, project, disabled, disabledR
         </div>
       </div>
 
+      <div className="flex min-w-0 flex-col gap-1">
+        <Label htmlFor={id('note')} className="text-xs">Reason</Label>
+        <Textarea
+          id={id('note')}
+          className="min-h-14 text-xs"
+          maxLength={240}
+          value={noteDraft}
+          disabled={disabled}
+          title={title}
+          placeholder="The approval, variance or standard that allows it"
+          onChange={(e) => setNoteDraft(e.target.value)}
+          data-testid={`lint-rule-note-${entry.id}`}
+        />
+        <FieldHint className="text-[11px]">
+          Needed to turn off or lower a rule that cites a code clause. Type it before you change Severity or Runs.
+        </FieldHint>
+        {project?.note ? (
+          <p className="text-[11px] text-(--mutiny-muted)" data-testid={`lint-rule-saved-note-${entry.id}`}>
+            Saved reason: {project.note}
+          </p>
+        ) : null}
+        <div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={disabled || project === undefined || noteDraft.trim() === ''}
+            title={title ?? (project === undefined ? 'Set this rule for the project first' : undefined)}
+            onClick={() => {
+              const note = noteDraft.trim()
+              if (run({ note }, `Set the reason for ${entry.id}`)) setNoteDraft('')
+            }}
+            data-testid={`lint-rule-note-save-${entry.id}`}
+          >
+            Save reason
+          </Button>
+        </div>
+      </div>
+
       {entry.parameters.length === 0 ? (
-        <p className="text-[11px] text-muted-foreground" data-testid={`lint-rule-no-params-${entry.id}`}>This rule has no parameters to set.</p>
+        <p className="text-[11px] text-(--mutiny-muted)" data-testid={`lint-rule-no-params-${entry.id}`}>This rule has no parameters to set.</p>
       ) : (
         entry.parameters.map((param) => {
           const projectValue = project?.params?.[param.name]
@@ -181,7 +225,7 @@ function RuleSettingsEditor({ entry, sessionParams, project, disabled, disabledR
                 {param.unit ? <Badge variant="outline" className="text-[10px]">{param.unit}</Badge> : null}
                 {projectValue !== undefined ? <Badge variant="default" className="text-[10px]">Project</Badge> : param.overridden ? <Badge variant="secondary" className="text-[10px]">Firm</Badge> : null}
                 {sessionValue !== undefined && !ruleParamProblem(param.name, param, sessionValue) ? (
-                  <span className="break-all text-[11px] text-muted-foreground">Session uses {valueText(sessionValue) || 'none'}</span>
+                  <span className="break-all text-[11px] text-(--mutiny-muted)">Session uses {valueText(sessionValue) || 'none'}</span>
                 ) : null}
               </div>
               <div className="flex items-center gap-1.5">
@@ -266,7 +310,7 @@ function RuleSettingsEditor({ entry, sessionParams, project, disabled, disabledR
           Reset this rule for the project
         </Button>
         {problem ? (
-          <p className="text-xs text-destructive" role="alert" data-testid={`lint-rule-problem-${entry.id}`}>
+          <p className="text-xs text-(--mutiny-danger)" role="alert" data-testid={`lint-rule-problem-${entry.id}`}>
             {problem}
           </p>
         ) : null}
@@ -372,27 +416,27 @@ export function LintRulesPanel({
   return (
     <section className="flex min-w-0 flex-col gap-3" aria-label="Configured lint rules" data-testid="lint-rules-panel">
       <div
-        className={`flex items-start justify-between gap-3 rounded-md border p-2.5 ${
-          strictProvenance ? 'border-primary/50 bg-primary/5' : 'bg-muted/30'
+        className={`flex items-start justify-between gap-3 rounded-(--mutiny-radius) border border-(--mutiny-border) p-2.5 ${
+          strictProvenance ? 'border-(--mutiny-accent) bg-(--mutiny-subtle)' : 'bg-(--mutiny-subtle)'
         }`}
         data-testid="strict-provenance-row"
         data-strict-active={strictProvenance ? 'true' : 'false'}
       >
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <ShieldCheck className={`size-3.5 ${strictProvenance ? 'text-primary' : 'text-muted-foreground'}`} aria-hidden />
+            <ShieldCheck className={`size-3.5 ${strictProvenance ? 'text-(--mutiny-text)' : 'text-(--mutiny-muted)'}`} aria-hidden />
             <span className="text-xs font-medium">Strict provenance enforcement</span>
             <Badge variant={strictProvenance ? 'default' : 'outline'} data-testid="strict-provenance-status">
               {strictProvenance ? 'On' : 'Off'}
             </Badge>
           </div>
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="mt-1 text-xs text-(--mutiny-muted)">
             {strictProvenance
               ? 'Active: edits to elements or systems governed by an active decision require superseding or explicitly overriding that determination.'
               : 'Refuse edits to elements or systems governed by an active decision unless the edit supersedes or explicitly overrides it.'}
           </p>
           {strictError ? (
-            <p className="mt-1 text-xs text-destructive" role="alert">
+            <p className="mt-1 text-xs text-(--mutiny-danger)" role="alert">
               {strictError}
             </p>
           ) : null}
@@ -418,7 +462,7 @@ export function LintRulesPanel({
       </div>
 
       <div className="relative">
-        <Search className="pointer-events-none absolute top-2.5 left-2.5 size-3.5 text-muted-foreground" aria-hidden />
+        <Search className="pointer-events-none absolute top-2.5 left-2.5 size-3.5 text-(--mutiny-muted)" aria-hidden />
         <Input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -491,7 +535,7 @@ export function LintRulesPanel({
               <ItemContent className="min-w-0 basis-full">
                 <ItemDescription className="line-clamp-none text-xs">{entry.title}</ItemDescription>
                 {paramsText ? (
-                  <p className="mt-0.5 font-mono text-[11px] text-muted-foreground" data-testid={`lint-rule-params-${entry.id}`}>
+                  <p className="mt-0.5 font-mono text-[11px] text-(--mutiny-muted)" data-testid={`lint-rule-params-${entry.id}`}>
                     {sessionParams ? 'In this session' : 'Overrides'}: {paramsText}
                   </p>
                 ) : null}
@@ -512,7 +556,7 @@ export function LintRulesPanel({
           )
         })}
         {filtered.length === 0 ? (
-          <p className="px-2 py-3 text-xs text-muted-foreground">No configured rules match &ldquo;{query}&rdquo;.</p>
+          <p className="px-2 py-3 text-xs text-(--mutiny-muted)">No configured rules match &ldquo;{query}&rdquo;.</p>
         ) : null}
       </ItemGroup>
     </section>

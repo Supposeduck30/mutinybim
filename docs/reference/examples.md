@@ -940,8 +940,9 @@ export default defineScript({
     ctx.label("Set a check rule's severity and a parameter for this project");
     ctx.note({ publicNote: "Label collisions become errors on this project, and the equipment drift check allows 2%. Both are kept in the model, so every check of it agrees." });
     const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
-    building.space(ctx, { level, number: "101", name: "Office", outline: square(2, 2, 12) });
-    building.space(ctx, { level, number: "102", name: "Storage", outline: square(6, 6, 4) });
+    // Room numbers of their own, so it also runs on a model that already has rooms (the Showcase).
+    building.space(ctx, { level, number: "R-901", name: "Office", outline: square(2, 2, 12) });
+    building.space(ctx, { level, number: "R-902", name: "Storage", outline: square(6, 6, 4) });
     const plan = documents.planView(ctx, { level, name: "Level 1 - Rule Settings Plan", scale: 48 });
     const sheet = documents.sheet(ctx, { number: "G-993", name: "CHECK RULE SETTINGS SAMPLE", discipline: "general" });
     documents.place(ctx, sheet, plan, { x: units.mm(300), y: units.mm(250) });

@@ -32,6 +32,7 @@ import {
   ruleOverrideProblems,
   ruleSettingSources,
   rulesFor,
+  rulesTurnedOff,
   storedRuleOverrides,
   type LintConfig,
   type RuleDef,
@@ -349,5 +350,89 @@ describe("stored settings are model records (#1128)", () => {
       ok: false,
       problem: expect.stringContaining("Project"),
     });
+  });
+});
+
+/** A rule whose title cites a code clause, and one that cites none. */
+const clauseRule: RuleDef = {
+  ...heightRule,
+  id: "custom.clause-height",
+  title: "Level above the height IPC 903.5 allows",
+  severity: "error",
+  run: (ctx, el) => heightRule.run({ ...ctx, emit: (f) => ctx.emit({ ...f, rule: "custom.clause-height", severity: "error" }) }, el),
+};
+const CLAUSE_RULES = [...RULES, clauseRule];
+const clauseFindings = (model: ModelState, config: LintConfig = DEFAULT_LINT_CONFIG) => {
+  const engine = new LintEngine(CLAUSE_RULES);
+  engine.build(model, []);
+  return engine.check({ config }).filter((f) => f.rule === clauseRule.id || f.rule === RULE);
+};
+
+describe("a departure from the shipped rule is visible (#1128 licensed review)", () => {
+  it("a finding whose severity a setting changed carries the rule's own severity and who changed it", () => {
+    const m = new Model();
+    m.settings("Firm", { [RULE]: { params: { maxElevationFt: 20 } } });
+    m.settings("Project", { [RULE]: { severity: "error" } });
+    expect(heights(m.head)).toEqual([expect.objectContaining({ severity: "error", severityFrom: "warning", setBy: ["project"] })]);
+    // A session's own severity is named too.
+    expect(heights(m.head, readLintConfig({ rule_overrides: { [RULE]: { severity: "info" } } }))).toEqual([
+      expect.objectContaining({ severity: "info", severityFrom: "warning", setBy: ["project", "session"] }),
+    ]);
+    // Control: a layer that only sets parameters changes no severity, and the finding says nothing.
+    const control = new Model();
+    control.settings("Project", { [RULE]: { params: { maxElevationFt: 20 } } });
+    const [plain] = heights(control.head);
+    expect(plain?.severity).toBe("warning");
+    expect(plain).not.toHaveProperty("severityFrom");
+    expect(plain).not.toHaveProperty("setBy");
+  });
+
+  it("lists the rules the stored settings turned off, with who and why, and not a session's own skips", () => {
+    const m = new Model();
+    expect(rulesTurnedOff(m.head, DEFAULT_LINT_CONFIG, RULES)).toEqual([]);
+    m.settings("Firm", { "clash-soft": { enabled: false, note: "Firm standard FS-2" }, [RULE]: { enabled: false } });
+    m.settings("Project", { [RULE]: { enabled: true }, "clash-hard": { enabled: false, note: "Variance V-12" } });
+    expect(rulesTurnedOff(m.head, DEFAULT_LINT_CONFIG, RULES)).toEqual([
+      { rule: "clash-hard", title: expect.any(String), setBy: "project", note: "Variance V-12" },
+      { rule: "clash-soft", title: expect.any(String), setBy: "firm", note: "Firm standard FS-2" },
+    ]);
+    // The session skipping a rule itself, or naming it, is its own choice.
+    expect(rulesTurnedOff(m.head, { ...DEFAULT_LINT_CONFIG, disabled_rules: ["clash-hard"] }, RULES).map((r) => r.rule)).toEqual(["clash-soft"]);
+    // A rule the ruleset doesn't run isn't listed as turned off.
+    expect(rulesTurnedOff(m.head, { ...DEFAULT_LINT_CONFIG, ruleset: "documents" }, RULES)).toEqual([]);
+  });
+
+  it("turning off or lowering a rule that cites a code clause needs a note; raising it, or a rule that cites none, does not", () => {
+    const m = new Model();
+    const plan = (rules: Record<string, unknown>) => planRuleSettings(m.head, CLAUSE_RULES, { layer: "Project", rules: rules as never });
+    expect(plan({ [clauseRule.id]: { enabled: false } })).toEqual({ ok: false, problem: expect.stringContaining("needs a note saying why") });
+    expect(plan({ [clauseRule.id]: { severity: "warning" } })).toEqual({ ok: false, problem: expect.stringContaining("needs a note saying why") });
+    expect(plan({ [clauseRule.id]: { severity: "warning", note: "  " } })).toMatchObject({ ok: false });
+    expect(plan({ [clauseRule.id]: { severity: "warning", note: "AHJ variance V-12" } })).toMatchObject({ ok: true, entry: { rules: { [clauseRule.id]: { severity: "warning", note: "AHJ variance V-12" } } } });
+    // Controls.
+    expect(plan({ [clauseRule.id]: { severity: "error" } })).toMatchObject({ ok: true });
+    expect(plan({ [clauseRule.id]: { params: { maxElevationFt: 20 } } })).toMatchObject({ ok: true });
+    expect(plan({ [RULE]: { enabled: false } })).toMatchObject({ ok: true });
+  });
+
+  it("a note never outlives the setting it explained", () => {
+    const m = new Model();
+    const save = (rules: Record<string, unknown>) => {
+      const p = planRuleSettings(m.head, CLAUSE_RULES, { layer: "Project", rules: rules as never });
+      if (!p.ok) throw new Error(p.problem);
+      if (p.entry) m.ok({ type: "save_catalog_entry", entry: p.entry } as Command);
+      return storedRuleOverrides(m.head).project[clauseRule.id];
+    };
+    expect(save({ [clauseRule.id]: { enabled: false, note: "Variance V-12" } })).toEqual({ enabled: false, note: "Variance V-12" });
+    // A parameter change keeps the reason for the departure.
+    expect(save({ [clauseRule.id]: { params: { maxElevationFt: 20 } } })).toEqual({ enabled: false, params: { maxElevationFt: 20 }, note: "Variance V-12" });
+    // Turning it back on drops the old reason.
+    expect(save({ [clauseRule.id]: { enabled: null } })).toEqual({ params: { maxElevationFt: 20 } });
+    // And lowering it again cannot reuse it.
+    expect(planRuleSettings(m.head, CLAUSE_RULES, { layer: "Project", rules: { [clauseRule.id]: { severity: "info" } } })).toMatchObject({ ok: false });
+    // A reason can be added to an existing departure on its own.
+    expect(save({ [clauseRule.id]: { severity: "info", note: "Variance V-13" } })).toEqual({ severity: "info", params: { maxElevationFt: 20 }, note: "Variance V-13" });
+    expect(save({ [clauseRule.id]: { note: "Variance V-13, renewed" } })).toEqual({ severity: "info", params: { maxElevationFt: 20 }, note: "Variance V-13, renewed" });
+    expect(clauseFindings(m.head).find((f) => f.rule === clauseRule.id)).toMatchObject({ severity: "info", severityFrom: "error", setBy: ["project"] });
   });
 });

@@ -68,6 +68,7 @@ const EQUIPMENT_DRIFT_PARAMS = {
   numericAbsoluteTolerance: {
     type: "number",
     default: 1e-6,
+    unit: "value's own unit",
     min: 0,
     max: 1_000_000,
     description: "How far a modeled number may differ from its baseline in the value's own unit before it counts as drift. Either tolerance met clears it.",

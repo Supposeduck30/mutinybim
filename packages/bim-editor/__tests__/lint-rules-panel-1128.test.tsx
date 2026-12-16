@@ -216,4 +216,31 @@ describe('LintRulesPanel: project rule settings (#1128)', () => {
     expect(screen.getByTestId(`lint-rule-set-by-${STALE}-session`)).toBeInTheDocument()
     expect(screen.getByTestId(`lint-rule-override-${STALE}`)).toHaveTextContent('Severity: error')
   })
+
+  it('needs a reason to lower a rule that cites a code clause, saves it with the setting, and never reuses it', () => {
+    const CLAUSE = 'dedicated-space-intrusion'
+    const now = mount()
+    fireEvent.click(screen.getByTestId(`lint-rule-edit-${CLAUSE}`))
+    // No reason yet: the planner refuses in words and nothing is saved.
+    fireEvent.change(screen.getByTestId(`lint-rule-severity-${CLAUSE}`), { target: { value: 'warning' } })
+    expect(screen.getByTestId(`lint-rule-problem-${CLAUSE}`)).toHaveTextContent('needs a note saying why')
+    expect(now().submitted).toEqual([])
+
+    fireEvent.change(screen.getByTestId(`lint-rule-note-${CLAUSE}`), { target: { value: 'Electrical engineer approved, memo 14' } })
+    fireEvent.change(screen.getByTestId(`lint-rule-severity-${CLAUSE}`), { target: { value: 'warning' } })
+    expect(projectRules(now().model())).toEqual({ [CLAUSE]: { severity: 'warning', note: 'Electrical engineer approved, memo 14' } })
+    // The field clears; the saved reason is shown, not carried into the next change.
+    expect(screen.getByTestId(`lint-rule-note-${CLAUSE}`)).toHaveValue('')
+    expect(screen.getByTestId(`lint-rule-saved-note-${CLAUSE}`)).toHaveTextContent('Electrical engineer approved, memo 14')
+    fireEvent.change(screen.getByTestId(`lint-rule-severity-${CLAUSE}`), { target: { value: 'info' } })
+    expect(screen.getByTestId(`lint-rule-problem-${CLAUSE}`)).toHaveTextContent('needs a note saying why')
+    expect(projectRules(now().model())).toEqual({ [CLAUSE]: { severity: 'warning', note: 'Electrical engineer approved, memo 14' } })
+
+    // A reason can be updated on its own; back to shipped drops it.
+    fireEvent.change(screen.getByTestId(`lint-rule-note-${CLAUSE}`), { target: { value: 'Memo 14, revised' } })
+    fireEvent.click(screen.getByTestId(`lint-rule-note-save-${CLAUSE}`))
+    expect(projectRules(now().model())).toEqual({ [CLAUSE]: { severity: 'warning', note: 'Memo 14, revised' } })
+    fireEvent.change(screen.getByTestId(`lint-rule-severity-${CLAUSE}`), { target: { value: '' } })
+    expect(projectRules(now().model())).toEqual({})
+  })
 })

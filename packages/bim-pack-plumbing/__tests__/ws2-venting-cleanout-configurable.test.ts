@@ -6,7 +6,7 @@
  *  - `wet-vent-sizing` lint rule (IPC 912 + configurable wet-vent DFU map)
  *  - `circuit-vent-check` (IPC 914 + configurable fixture count & relief vent)
  *  - `island-vent-check` (IPC 916 + configurable fixture/return/cleanout rules)
- *  - `stack-vent-check` (IPC 910 / 913 + configurable story & DFU limits)
+ *  - `stack-vent-check` (IPC 913 + configurable story & DFU limits)
  *  - Water source detection (MTR, WH hot outlet, RPZ) & non-consuming accessory filter (ET, MTR, RPZ, PRV)
  *  - Cleanout overlap deduplication (600 mm clearance)
  */
@@ -426,7 +426,7 @@ describe("WS-2 (#206) close-out: cleanout lint, IPC venting checks, water source
     expect(checkIslandVenting(g.head)).toHaveLength(0);
   });
 
-  test("stack-vent-check (IPC 910/913): detects reduced stack vent diameter and multi-story stack venting; configurable via codeRules", () => {
+  test("stack-vent-check (IPC 913): detects reduced stack vent diameter and multi-story stack venting; configurable via codeRules", () => {
     const b = new TestBuilding();
     const lavDef = fixtureType("Lavatory", 1);
 

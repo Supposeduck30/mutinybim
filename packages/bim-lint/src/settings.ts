@@ -1,6 +1,6 @@
 import { MAX_CHECK_RULE_OVERRIDES, lintSettingsElementId, lintSettingsEntrySchema, storedCheckRuleOverrides, type BimElement, type LintSettingsEntry, type LintSettingsLayer } from "@permitzip/bim-kernel";
 import type { LintConfig, Severity } from "./types";
-import { mergeRuleOverrides, ruleOverrideProblems, type RuleDef, type RuleOverride, type RuleOverrideMap, type RuleParamValue, type RuleSettingSource } from "./rules/registry";
+import { citesCodeClause, inspectLintRules, mergeRuleOverrides, ruleOverrideProblems, severityLowered, type RuleDef, type RuleOverride, type RuleOverrideMap, type RuleParamValue, type RuleSettingSource } from "./rules/registry";
 
 /**
  * Per-rule settings in three layers, lowest first:
@@ -89,6 +89,13 @@ export interface RuleSettingPatch {
   readonly enabled?: boolean | null;
   readonly severity?: Severity | null;
   readonly params?: Readonly<Record<string, RuleParamValue | null>>;
+  /**
+   * Why the rule departs from how it ships: the approval, variance or standard.
+   * Required when a rule whose title cites a code clause is turned off or made
+   * less serious. A patch that changes `enabled` or `severity` without a note
+   * drops the earlier one, so a reason never outlives the setting it explained.
+   */
+  readonly note?: string | null;
 }
 
 export interface RuleSettingsChange {
@@ -123,11 +130,17 @@ function patched(prior: RuleOverride | undefined, patch: RuleSettingPatch): Rule
   }
   const enabled = patch.enabled === null ? undefined : (patch.enabled ?? prior?.enabled);
   const severity = patch.severity === null ? undefined : (patch.severity ?? prior?.severity);
+  // A changed departure needs its own reason: the earlier note goes unless this patch gives one.
+  const departureChanged = patch.enabled !== undefined || patch.severity !== undefined;
+  const given = typeof patch.note === "string" ? patch.note.trim() : undefined;
+  const note = patch.note === null ? undefined : given ? given : departureChanged ? undefined : prior?.note;
   const next: RuleOverride = {
     ...(enabled !== undefined ? { enabled } : {}),
     ...(severity !== undefined ? { severity } : {}),
     ...(Object.keys(params).length > 0 ? { params } : {}),
   };
+  // A note alone sets nothing.
+  if (Object.keys(next).length > 0 && note) return { ...next, note };
   return Object.keys(next).length > 0 ? next : undefined;
 }
 
@@ -168,6 +181,13 @@ export function planRuleSettings(model: { readonly elements: Elements }, rules: 
       delete next[ruleId];
       continue;
     }
+    const departs = merged.enabled === false || severityLowered(rule.severity, merged.severity);
+    if (departs && !merged.note && citesCodeClause(rule.title)) {
+      return {
+        ok: false,
+        problem: `${ruleId} checks a code clause ("${rule.title}"); turning it off or making it less serious needs a note saying why (the approval, variance or standard that allows it)`,
+      };
+    }
     next[ruleId] = merged;
   }
   if (Object.keys(next).length > MAX_CHECK_RULE_OVERRIDES) return { ok: false, problem: `at most ${MAX_CHECK_RULE_OVERRIDES} rules can carry settings in one layer` };
@@ -182,7 +202,50 @@ export function planRuleSettings(model: { readonly elements: Elements }, rules: 
       ...(override.enabled !== undefined ? { enabled: override.enabled } : {}),
       ...(override.severity !== undefined ? { severity: override.severity } : {}),
       ...(override.params ? { params: Object.fromEntries(Object.entries(override.params).map(([k, v]) => [k, Array.isArray(v) ? [...v] : (v as number | string | boolean)])) } : {}),
+      ...(override.note ? { note: override.note } : {}),
     };
   }
   return { ok: true, entry: { type: "lint_settings", name: change.layer, rules: rulesOut, ...(note ? { note } : {}) }, changed };
+}
+
+/** A rule the model's stored settings turned off, though the ruleset runs it. */
+export interface RuleTurnedOff {
+  readonly rule: string;
+  readonly title: string;
+  /** The stored layer whose setting turned it off. */
+  readonly setBy: "firm" | "project";
+  /** Why, as the setting says. */
+  readonly note?: string;
+}
+
+/**
+ * The rules a check of `model` with `config` skips because the firm's or the
+ * project's stored settings turned them off: a departure from the shipped rule
+ * set that a check result has to show, never a rule that silently vanished.
+ * Rules the session itself skips (`disabled_rules`, its own `rule_overrides`)
+ * are the caller's own choice and are not listed.
+ */
+export function rulesTurnedOff(model: { readonly elements: Elements }, config: LintConfig, rules: readonly RuleDef[]): readonly RuleTurnedOff[] {
+  const { firm, project } = storedRuleOverrides(model);
+  if (isEmpty(firm) && isEmpty(project)) return [];
+  const off = new Set(config.disabled_rules);
+  const out: RuleTurnedOff[] = [];
+  for (const rule of rules) {
+    if (off.has(rule.id) || config.rule_overrides?.[rule.id]?.enabled !== undefined) continue;
+    const p = project[rule.id];
+    const f = firm[rule.id];
+    // The project's "on" undoes the firm's "off"; the project's own "off" wins.
+    const layer = p?.enabled === false ? "project" : p?.enabled === undefined && f?.enabled === false ? "firm" : null;
+    if (!layer) continue;
+    if (!inspectLintRules([rule], { ruleset: config.ruleset, disabled_rules: [] })[0]?.inRuleset) continue;
+    const note = (layer === "project" ? p : f)?.note;
+    out.push({ rule: rule.id, title: rule.title, setBy: layer, ...(note ? { note } : {}) });
+  }
+  return out;
+}
+
+/** True when `source` sets a severity on `ruleId` (a layer that only sets parameters didn't change a finding's severity). */
+export function severitySetBy(source: RuleSettingSource, ruleId: string, model: { readonly elements: Elements }, config: Pick<LintConfig, "rule_overrides">): boolean {
+  if (source === "session") return config.rule_overrides?.[ruleId]?.severity !== undefined;
+  return storedRuleOverrides(model)[source][ruleId]?.severity !== undefined;
 }

@@ -135,6 +135,12 @@ export interface RuleDef {
    * rule reference), so say the unit in `unit` and the meaning in plain words.
    */
   readonly params?: Readonly<Record<string, RuleParamDef>>;
+  /**
+   * Where the limits this rule checks against are set, when they are not its
+   * own parameters: a script read or a settings record, in words a person can
+   * follow ("plumbing.getCodeRules(ctx).venting"). Listed with the rule.
+   */
+  readonly limits?: string;
   /** Null when it can run on this model; else why it can't yet (shown as "not available"). */
   available?(ctx: AvailabilityContext): string | null;
   run(ctx: RuleContext, el: BimElement): void;
@@ -182,6 +188,8 @@ export interface RuleOverride {
   readonly enabled?: boolean;
   readonly severity?: Severity;
   readonly params?: Readonly<Record<string, RuleParamValue>>;
+  /** Why the rule departs from how it ships. */
+  readonly note?: string;
 }
 
 /** Map of rule id → override from project or firm settings. */
@@ -221,6 +229,8 @@ export interface RuleConfigEntry {
   readonly params: Readonly<Record<string, RuleParamValue>>;
   /** The parameters the rule declares, each with its default and the value in force. */
   readonly parameters: readonly RuleParamEntry[];
+  /** Where the limits it checks against are set, when they are not its parameters (`RuleDef.limits`). */
+  readonly limits?: string;
   /** The layers that set something on this rule, lowest first. Present when the caller says where settings came from (`inspectLintRules` with layers). */
   readonly setBy?: readonly RuleSettingSource[];
 }
@@ -374,6 +384,7 @@ export function resolveRuleConfig(
     hasOverride,
     params,
     parameters,
+    ...(rule.limits ? { limits: rule.limits } : {}),
     ...(setBy && setBy.length > 0 ? { setBy } : {}),
   };
 }
@@ -415,7 +426,7 @@ export function rulesFor(rules: readonly RuleDef[], config: ExtensibleRuleConfig
         own = {
           ...ctx,
           ...(params ? { params } : {}),
-          ...(severityOverride ? { emit: (f) => ctx.emit({ ...f, severity: severityOverride }) } : {}),
+          ...(severityOverride ? { emit: (f) => ctx.emit({ ...f, severity: severityOverride, ...(f.severity !== severityOverride ? { severityFrom: f.severity } : {}) }) } : {}),
         };
         derived.set(ctx, own);
       }
@@ -428,6 +439,23 @@ export function rulesFor(rules: readonly RuleDef[], config: ExtensibleRuleConfig
     });
   }
   return out;
+}
+
+const SEVERITY_ORDER: Readonly<Record<Severity, number>> = { error: 2, warning: 1, info: 0 };
+
+/** True when `to` is less serious than `from`. */
+export function severityLowered(from: Severity, to: Severity | undefined): boolean {
+  return to !== undefined && SEVERITY_ORDER[to] < SEVERITY_ORDER[from];
+}
+
+/**
+ * True when a rule's title cites a code clause: a code's letters followed by a
+ * section number ("IPC 903.5", "IPC Table 909.1", "NEC 210.8", "NFPA 13"), or "§".
+ * Turning such a rule off or making it less serious is a departure from that
+ * code, so a stored setting that does it has to say why.
+ */
+export function citesCodeClause(title: string): boolean {
+  return /\b[A-Z]{2,}[A-Z0-9-]*\s+(?:\d{4}\s+)?(?:Table\s+)?\d+(?:\.\d+)*\b|§\s*\d/.test(title);
 }
 
 const MAX_ID = 160;

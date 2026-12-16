@@ -141,6 +141,8 @@ export const checkRuleOverrideSchema = z
     enabled: z.boolean().optional(),
     severity: z.enum(CHECK_RULE_SEVERITIES).optional(),
     params: z.record(z.string().min(1).max(60), checkRuleParamValueSchema).optional(),
+    /** Why this rule departs from how it ships: the approval, variance or standard that allows it. Required when a rule that cites a code clause is turned off or made less serious. */
+    note: z.string().trim().min(1).max(240).optional(),
   })
   .strict();
 export type CheckRuleOverride = z.infer<typeof checkRuleOverrideSchema>;

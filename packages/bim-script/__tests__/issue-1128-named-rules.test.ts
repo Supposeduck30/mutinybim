@@ -150,7 +150,8 @@ describe("onlyRules: run the named rules and no others", () => {
     const script = defineScript({
       kind: "layout", parameters: {}, reads: READS,
       run(ctx) {
-        checks.configureRules(ctx, { rules: { "trap-arm-length": { enabled: false } } });
+        // Turning off a rule that cites a code clause needs a reason (#1128 licensed review).
+        checks.configureRules(ctx, { rules: { "trap-arm-length": { enabled: false, note: "Variance from the plumbing official" } } });
         checks.clashes(ctx, { onlyRules: ["trap-arm-length"], scope: "all" });
       },
     });

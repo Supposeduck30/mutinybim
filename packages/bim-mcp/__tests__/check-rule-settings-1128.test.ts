@@ -205,6 +205,33 @@ describe("check rule settings through the core tools (#1128)", () => {
     await client.close();
   });
 
+  it("a departure is visible: a check lists the rules stored settings turned off, and turning off a clause rule needs a reason", async () => {
+    answer = "approve";
+    const { client, call } = await connect();
+    // A rule that cites a code clause can't be turned off without saying why.
+    const bare = await call("bim_run_script", { model_id: "rules-demo", script: { source: script('    checks.configureRules(ctx, { rules: { "trap-arm-length": { enabled: false } } });') } });
+    expect(bare.status).not.toBe("previewed");
+    expect(JSON.stringify(bare)).toMatch(/trap-arm-length checks a code clause .* needs a note saying why/);
+
+    const set = script([
+      '    ctx.note({ publicNote: "QC: departures are listed." });',
+      '    checks.configureRules(ctx, { rules: { "trap-arm-length": { enabled: false, note: "Variance V-12 from the plumbing official" }, "clash-hard": { severity: "warning" } } });',
+    ].join("\n"));
+    const preview = await call("bim_run_script", { model_id: "rules-demo", script: { source: set } });
+    expect(preview.status).toBe("previewed");
+    expect(await call("bim_apply_output", (preview.apply_with as { args: Body }).args)).toMatchObject({ status: "saved" });
+
+    const report = script('    ctx.report("issue", checks.clashReport(ctx, { ruleset: "issue", detail: "summary" }));\n    checks.clashes(ctx, { ruleset: "issue" });');
+    const read = await call("bim_run_script", { model_id: "rules-demo", script: { source: report } });
+    // An earlier test here left the firm's "off" on clash-soft, which is listed too.
+    expect(reported(read, "issue")).toMatchObject({ turned_off: expect.arrayContaining([{ rule: "trap-arm-length", setBy: "project", note: "Variance V-12 from the plumbing official", title: expect.stringMatching(/IPC/) }]) });
+    expect(reported(read, "Rules the stored settings turned off")).toEqual(expect.arrayContaining([expect.objectContaining({ rule: "trap-arm-length", setBy: "project" })]));
+    // Control: the coordination rule set doesn't run that rule, so nothing is listed as turned off there.
+    const coordination = await call("bim_run_script", { model_id: "rules-demo", script: { source: script('    ctx.report("c", checks.clashReport(ctx, { detail: "summary" }));') } });
+    expect(JSON.stringify(reported(coordination, "c"))).not.toContain("trap-arm-length");
+    await client.close();
+  });
+
   it("the opt-in bim_lint_configure tool carries a thread's own rule_overrides, where it used to drop the key", async () => {
     const dir = mkdtempSync(join(tmpdir(), "rule-settings-"));
     const host = createLocalHost({ server: models, repoRoot: REPO_ROOT, approve: "auto" });
@@ -219,6 +246,9 @@ describe("check rule settings through the core tools (#1128)", () => {
       // A later call that names other settings keeps them.
       const kept = bodyOf(await client.callTool({ name: "bim_lint_configure", arguments: { ...target, tolerance_in: 1 } }));
       expect(kept).toMatchObject({ settings: { tolerance_in: 1, rule_overrides: { "clash-hard": { enabled: false } } } });
+      // The check names the rules the model's stored settings turned off, with who and why.
+      const checked = bodyOf(await client.callTool({ name: "bim_lint_check", arguments: { ...target, ruleset: "issue" } }));
+      expect(checked).toMatchObject({ turned_off: expect.arrayContaining([expect.objectContaining({ rule: "trap-arm-length", setBy: "project", note: expect.any(String) })]) });
       const refused = await client.callTool({ name: "bim_lint_configure", arguments: { ...target, rule_overrides: { "clash-hard": { severity: "fatal" } } } });
       expect(JSON.stringify(refused)).toMatch(/rule_overrides/);
       expect(bodyOf(refused).status).not.toBe("saved");
@@ -227,6 +257,11 @@ describe("check rule settings through the core tools (#1128)", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("the example also runs on the Showcase, which already has rooms and project settings", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-rule-settings"] ?? "", { repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase" });
+    expect(result.report?.[0]).toEqual({ label: "Label collisions before and after the project's setting", value: { before: ["warning"], after: ["error"] } });
+  }, 300_000);
 
   it("the example runs through the core tools: the project's setting turns the collision warnings into errors", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["check-rule-settings"] ?? "", { repoRoot: REPO_ROOT, modelId: "check-rule-settings" });

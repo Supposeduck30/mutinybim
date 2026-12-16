@@ -220,6 +220,15 @@ function paramValue(value: RuleParamValue): string {
   return value === "" ? "none" : `\`${String(value)}\``;
 }
 
+/** A rule's `limits` words, with the kit function it names linked to its reference page. */
+function limitsLink(limits: string): string {
+  const fn = /^([A-Za-z]+)\.([A-Za-z]+)\(/.exec(limits);
+  const entry = fn ? KIT_ENTRIES.find((e) => e.name === `${fn[1]}.${fn[2]}`) : undefined;
+  const page = entry ? KIT_PAGES.find((p) => p.ns === nsOf(entry)) : undefined;
+  if (!entry || !page || !fn) return cell(limits);
+  return `[\`${entry.name}\`](script-kit/${page.file}.md#${slug(entry.name)})${cell(limits.slice(fn[0].length - 1).replace(/^\(ctx\)/, ""))}`;
+}
+
 function checkRulesPage(): string {
   const { rules, runsIn } = shippedRules();
   const packs = [...new Set(rules.map((r) => r.pack))];
@@ -255,7 +264,7 @@ function checkRulesPage(): string {
       "",
       "| Rule | Severity | Version | Runs in | Parameters | What it flags |",
       "| --- | --- | --- | --- | --- | --- |",
-      ...inPack.map((r) => `| \`${r.id}\` | ${r.defaultSeverity} | ${r.version} | ${(runsIn.get(r.id) ?? []).map((x) => `\`${x}\``).join(", ") || "only when a session turns it on"} | ${r.parameters.length > 0 ? r.parameters.map((p) => `[\`${p.name}\`](#${slug(r.id)})`).join(", ") : "none"} | ${cell(r.title)} |`),
+      ...inPack.map((r) => `| \`${r.id}\` | ${r.defaultSeverity} | ${r.version} | ${(runsIn.get(r.id) ?? []).map((x) => `\`${x}\``).join(", ") || "only when a session turns it on"} | ${[r.parameters.length > 0 ? r.parameters.map((p) => `[\`${p.name}\`](#${slug(r.id)})`).join(", ") : r.limits ? "" : "none", r.limits ? `limits: ${limitsLink(r.limits)}` : ""].filter(Boolean).join("; ")} | ${cell(r.title)} |`),
       "",
     );
   }
