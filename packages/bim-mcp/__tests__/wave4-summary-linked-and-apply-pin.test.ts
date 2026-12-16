@@ -58,6 +58,7 @@ describe("Wave 4 (B) & (C): bim_model_summary linked_models, ctx.model.linkedMod
   let models: LocalModelServer;
   let client: Client;
   let analysisRuns = 0;
+  let revoked: "read" | "script" | null = null;
   let disposeHost: (() => void) | undefined;
 
   async function call(name: string, args: Body): Promise<Body> {
@@ -80,7 +81,14 @@ describe("Wave 4 (B) & (C): bim_model_summary linked_models, ctx.model.linkedMod
       linkedSurfaces: async () => ({ sources: SAMPLE_LINKED_SOURCES, note: null }),
     });
     disposeHost = () => host.dispose();
-    const server = createBimToolServer({ host, schemas: LOCAL_SCHEMAS, runsWhere: LOCAL_RUNS_WHERE });
+    const server = createBimToolServer({ host: {
+      ...host,
+      withModel: async (extra, args, work) => {
+        if (revoked === "read") throw new Error("No access");
+        return host.withModel(extra, args, work);
+      },
+      authorize: async (extra, ask) => revoked === "script" ? { ok: false as const, reason: "Scripts disabled" } : host.authorize(extra, ask),
+    }, schemas: LOCAL_SCHEMAS, runsWhere: LOCAL_RUNS_WHERE });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     await server.connect(serverTransport);
     client = new Client({ name: "wave4-test-client", version: "0.1.0" });
@@ -163,6 +171,18 @@ describe("Wave 4 (B) & (C): bim_model_summary linked_models, ctx.model.linkedMod
     const args = (preview.apply_with as { args: Body }).args;
     const saved = await call("bim_apply_output", args);
     expect(saved).toMatchObject({ status: "saved", revision: 1, written_back_count: 1 });
+    expect(await call("bim_apply_output", args)).toEqual(saved);
+    try {
+      for (const permission of ["read", "script"] as const) {
+        revoked = permission;
+        const denied = await call("bim_apply_output", args);
+        expect(denied).toMatchObject({ status: "refused", nothing_changed: true });
+        expect(denied).not.toHaveProperty("analyses");
+        expect(denied).not.toHaveProperty("revision");
+      }
+    } finally {
+      revoked = null;
+    }
     expect(await call("bim_apply_output", args)).toEqual(saved);
     expect(analysisRuns).toBe(1);
     expect(await models.head(model_id)).toMatchObject({ revision: 1, elements: { "level-1": { name: "Analyzed-1" } } });
