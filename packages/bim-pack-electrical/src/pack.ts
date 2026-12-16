@@ -21,7 +21,8 @@ import { electricalSourcesFor } from "./connections/sources";
 import { DESIGN_LIMIT_DEFAULT_POINT } from "@permitzip/bim-kernel/policy";
 import { ELECTRICAL_DESIGN_LIMIT_DEFAULTS } from "./design-limits";
 import { electricalEngineFor, DEMAND_RULE_SET_POINT, NODE_DEMAND_PROFILE_KEY, NODE_DEMAND_REASON_KEY } from "./fields/rules-registry";
-import { NODE_DEMAND_FACTS_KEY } from "./connections/rules";
+import { NODE_DEMAND_ZONE_KEY } from "./connections/demand-area";
+import { NODE_DEMAND_AREA_KEY, NODE_DEMAND_FACTS_KEY } from "./connections/rules";
 import { DISTRIBUTION_FORM_ROWS } from "./schedules/distribution-forms";
 import { electricalAdapter, freePositionGroups } from "./connections/adapter";
 import { existingCircuitRefusal } from "./connections/panel";
@@ -88,6 +89,25 @@ export const ELECTRICAL_NODE_DEMAND_PARAMETER_SET: PackParameterSet = {
       maxLength: 240,
       group: "Electrical",
       description: "Why this equipment departs from the schedule's demand rules. Printed on its schedule.",
+    },
+    {
+      key: NODE_DEMAND_ZONE_KEY,
+      label: "Demand area zone ID",
+      classes: ["mep.electrical_equipment"],
+      valueType: "text",
+      maxLength: 200,
+      group: "Electrical",
+      description: "Zone of selected spaces served by this panel. Check room uses, gross versus net area and exclusions before issue. Clear the zone to use a manual area.",
+    },
+    {
+      key: NODE_DEMAND_AREA_KEY,
+      label: "Manual demand floor area",
+      classes: ["mep.electrical_equipment"],
+      valueType: "quantity",
+      kind: "area",
+      unit: "m2",
+      group: "Electrical",
+      description: "Positive floor area in square metres for the dwelling served. A linked zone takes precedence. Check the area basis before issue.",
     },
     {
       key: NODE_DEMAND_FACTS_KEY,

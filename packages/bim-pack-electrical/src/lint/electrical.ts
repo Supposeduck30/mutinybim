@@ -1,6 +1,7 @@
 import { NEC_IGNITABLE_MATERIAL } from "@permitzip/bim-calc";
 import { faultCurrentAt } from "../calc/fault-current";
 import { fedFromTextMismatch, fedFromTextUnlinked } from "../connections/fed-from";
+import { electricalEngineForNode, electricalNodeDisplayReport, NODE_DEMAND_PROFILE_KEY } from "../fields/rules-registry";
 import { distributionOf } from "../connections/systems";
 import { electricalDiagramGraph } from "../diagrams/electrical-graph";
 import { containsPoint, evaluateDiagram, lengthText, linkServing, pinnedUse, spaceLabel, spaceOutlines, spacesOnLevel, unitSystemOf, type BimElement, type PartInstance, type Space } from "@permitzip/bim-kernel";
@@ -308,8 +309,40 @@ const disconnectRules: readonly RuleDef[] = [
   },
 ];
 
+/** A schedule can choose a method even if the panel itself has no override.
+ * Report each scope once and leave the area policy to the licensed reviewer. */
+const demandAreaReview: RuleDef = {
+  id: "electrical.demand_area_review",
+  version: 1,
+  pack: "electrical",
+  severity: "warning",
+  title: "Review the floor area used for demand before issue",
+  scope: "element",
+  kinds: ["part", "view"],
+  run: (ctx, el) => {
+    const def = el.kind === "view" ? el.props?.formSchedule : undefined;
+    const id = el.kind === "part" && el.values[NODE_DEMAND_PROFILE_KEY] ? el.id : def?.elementId;
+    if (!id) return;
+    const node = ctx.model.elements[id];
+    if (node?.kind !== "part" || ("deleted" in node && node.deleted)) return;
+    const { engine, override } = electricalEngineForNode(def?.rules, ctx.model, id);
+    if (!engine.rules.areaUpstreamRulesId || (def && override?.used)) return;
+    const { report, refused } = electricalNodeDisplayReport(ctx.model, id, def?.rules);
+    if (!report) return;
+    const area = report.demand.areaBasis;
+    if (!area && !refused) return;
+    ctx.emit({
+      rule: "electrical.demand_area_review",
+      severity: "warning",
+      elementIds: def ? [node.id, el.id] : [node.id],
+      at: atOf(ctx, id),
+      message: clip(`${report.name}: ${refused ? `Check the floor area before issue. ${refused}` : area?.review}`),
+    });
+  },
+};
+
 /** Distribution, then NEC 240.24(D), then fault current, then local equipment disconnects (the order the Coordination panel groups them). */
-export const electricalRules: readonly RuleDef[] = [...distributionRules, ...ignitableMaterialRules, ...faultCurrentRules, ...disconnectRules];
+export const electricalRules: readonly RuleDef[] = [...distributionRules, ...ignitableMaterialRules, ...faultCurrentRules, ...disconnectRules, demandAreaReview];
 
 export const processRules: readonly RuleDef[] = [
   {

@@ -170,6 +170,8 @@ export interface DemandFactLoad {
   readonly fact: string;
   /** Load, in the load unit, for each one of the fact's unit. */
   readonly perUnit: number;
+  /** When true this load cannot be inferred from modeled devices or omitted. */
+  readonly requiredPositive?: boolean;
   readonly replaces?: readonly string[];
   readonly continuous?: boolean;
   readonly cite: readonly DemandProfileCite[];
@@ -509,7 +511,7 @@ const storedProfile = z.object({
   continuous: z.object({ factor: finite, classes: z.array(text) }),
   facts: z.array(z.object({ ...measure.shape, name, label: text, default: finite.nonnegative().optional() })).optional(),
   tables: z.array(z.object({ name, label: text, key: measure, value: measure, match: z.enum(["exact", "floor"]), rows: z.array(z.object({ key: finite, value: finite })), cite })).optional(),
-  factLoads: z.array(z.object({ ...load, fact: text, perUnit: finite, replaces: z.array(text).optional() })).optional(),
+  factLoads: z.array(z.object({ ...load, fact: text, perUnit: finite, requiredPositive: z.boolean().optional(), replaces: z.array(text).optional() })).optional(),
   fixedLoads: z.array(z.object({ ...load, value: finite, quantity: units.optional(), quantityFact: text.optional() })).optional(),
   lines: z.array(z.discriminatedUnion("kind", [
     z.object({ ...named, kind: z.literal("classes").optional(), classes: z.array(text), rule, minUnitValue: finite.optional(), unitsFact: text.optional(), basis: z.string().optional() }),
@@ -780,6 +782,10 @@ export function evaluateDemandProfile(profile: DemandProfile, input: DemandProfi
   for (const f of profile.factLoads ?? []) {
     const value = facts.get(f.fact);
     if (value === undefined || !(value > 0)) {
+      if (f.requiredPositive) {
+        const fact = profile.facts?.find((item) => item.name === f.fact);
+        throw new DemandProfileError(`Enter a positive ${f.fact}${fact ? ` (${fact.unit})` : ""} for ${f.label}.`);
+      }
       if (f.replaces?.length) notes.push(`${f.label}: ${f.fact} was not given, so the modelled ${f.replaces.join(" and ")} loads were used instead.`);
       continue;
     }

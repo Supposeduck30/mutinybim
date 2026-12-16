@@ -4,7 +4,8 @@ import { linkConstruction } from "../catalog/feeder-types";
 import { acrossFeeder, demandLoads, EMPTY_INVENTORY, inventoryMonoid, memberInventory, scaleInventory, type Inventory } from "./inventory";
 import { electricalLoadOf, type MemberLoad } from "./loads";
 import { estimatesAt, type EstimateShare, type NodeEstimates } from "./estimates";
-import { NODE_DEMAND_FACTS_KEY, type DemandResult, type ElectricalRules } from "./rules";
+import { resolveLinkedArea, type LinkedDemandArea } from "./demand-area";
+import { NODE_DEMAND_AREA_KEY, NODE_DEMAND_FACTS_KEY, type DemandResult, type ElectricalRules } from "./rules";
 import { equipmentNameplate } from "./equipment";
 import { fedFromTextMismatch } from "./fed-from";
 import { PHASE_UNBALANCE_LIMIT, phaseUnbalance } from "./balance";
@@ -58,6 +59,8 @@ export interface NodeLoads {
   readonly estimates?: NodeEstimates;
   /** The node's own demand facts as written on it (absent: none). */
   readonly facts?: string;
+  readonly linkedArea?: LinkedDemandArea;
+  readonly manualAreaM2?: number;
 }
 
 interface CacheEntry {
@@ -152,7 +155,7 @@ export class ElectricalLoadEngine {
   demand(loads: NodeLoads): DemandResult {
     const known = this.demands.get(loads);
     if (known) return known;
-    const result = this.rules.demand({ node: loads.info.name, system: loads.info.system, loads: demandLoads(loads.inventory), ...(loads.facts ? { nodeFacts: loads.facts } : {}) });
+    const result = this.rules.demand({ node: loads.info.name, system: loads.info.system, loads: demandLoads(loads.inventory), ...(loads.facts ? { nodeFacts: loads.facts } : {}), ...(loads.linkedArea ? { linkedArea: loads.linkedArea } : {}), ...(loads.manualAreaM2 !== undefined ? { manualAreaM2: loads.manualAreaM2 } : {}) });
     this.demands.set(loads, result);
     this.stats.demands += 1;
     return result;
@@ -196,7 +199,13 @@ export class ElectricalLoadEngine {
       const estimates = estimatesAt(elements, nodeId, hotConductors(info.system), deps);
       const linked = combineNode(undefined, links.map((l) => l.inventory), inventoryMonoid);
       const written = part.values[NODE_DEMAND_FACTS_KEY];
-      const facts = typeof written === "string" && written.trim() !== "" ? { facts: written } : {};
+      const linkedArea = this.rules.areaUpstreamRulesId ? resolveLinkedArea(elements, part, deps) : null;
+      const manual = part.values[NODE_DEMAND_AREA_KEY];
+      const facts = {
+        ...(typeof written === "string" && written.trim() !== "" ? { facts: written } : {}),
+        ...(linkedArea ? { linkedArea } : {}),
+        ...(manual != null ? { manualAreaM2: typeof manual === "number" ? manual : Number.NaN } : {}),
+      };
       const value: NodeLoads = estimates && estimates.va > 0 ? { nodeId: part.id, info, inventory: inventoryMonoid.add(linked, estimates.inventory), links, estimates, ...facts } : { nodeId: part.id, info, inventory: linked, links, ...facts };
       this.cache.set(nodeId, { deps, children, servedBy, value });
       this.checked.add(nodeId);

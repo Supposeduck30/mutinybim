@@ -8,8 +8,9 @@
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { NEC_EDITIONS, NEC_LIGHTING_OCCUPANCIES, evaluateDemandProfile, type DemandRule, necDemandProfile, necDwellingOptionalProfile, necEdition } from "@permitzip/bim-calc";
-import { DEMAND_PROFILE_ROW, demandProfileEntryFromLibrary, type LibraryDemandProfile, ELECTRICAL_SCRIPT_READS, ElectricalLoadEngine, electricalEngineForNode, electricalNodeDisplayReport, registeredElectricalRules, demandLoad, necElectricalRules, necRuleSets, necRulesFor, profileElectricalRules, resolveModelElectricalRules, type LoadClass } from "@permitzip/bim-pack-electrical";
-import { builtinFormTemplate, commandSchema, evaluateFormSchedule, fieldText, withUpgradePolicy } from "@permitzip/bim-kernel";
+import { DEMAND_PROFILE_ROW, demandProfileEntryFromLibrary, type LibraryDemandProfile, ELECTRICAL_LINT_RULES, ELECTRICAL_NODE_DEMAND_PARAMETER_SET, ELECTRICAL_SCRIPT_READS, ElectricalLoadEngine, electricalEngineForNode, electricalNodeDisplayReport, registeredElectricalRules, demandLoad, necElectricalRules, necRuleSets, necRulesFor, profileElectricalRules, resolveModelElectricalRules, type LoadClass } from "@permitzip/bim-pack-electrical";
+import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
+import { asElementId, type BimElement, builtinFormTemplate, commandSchema, evaluateFormSchedule, fieldText, withUpgradePolicy } from "@permitzip/bim-kernel";
 import { Building, distributionType, loadType, referenceBuilding, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
 type Load = { class: LoadClass; va: number; quantity: number; label: string; continuous?: boolean };
@@ -154,9 +155,9 @@ describe("registered rule sets", () => {
     expect(rules.id).toBe("nec-2023-dwelling-optional");
     expect(rules.label).toBe("NEC 2023 220.82 optional method, one dwelling unit (UNVERIFIED)");
     expect(rules.placeholder).toBe(false);
-    const out = rules.demand({ node: "MP", system: { lineToLine: 240, lineToNeutral: 120, phases: 1, wires: 3 }, loads: [{ label: "Range", loadClass: "other", va: 12_000, quantity: 1, continuous: false }, { label: "Heat pump", loadClass: "hvac", va: 5_800, quantity: 1, continuous: false }, { label: "Heat", loadClass: "heating", va: 9_600, quantity: 1, continuous: true }] });
-    // General: 12,000 + 2 x 1,500 + 1,500 = 16,500 → 10,000 + 6,500 x 40% = 12,600. HVAC: 5,800 + 9,600 x 65% = 12,040.
-    expect(out.demandVa).toBeCloseTo(12_600 + 12_040, 6);
+    const out = rules.demand({ node: "MP", manualAreaM2: 100, system: { lineToLine: 240, lineToNeutral: 120, phases: 1, wires: 3 }, loads: [{ label: "Range", loadClass: "other", va: 12_000, quantity: 1, continuous: false }, { label: "Heat pump", loadClass: "hvac", va: 5_800, quantity: 1, continuous: false }, { label: "Heat", loadClass: "heating", va: 9_600, quantity: 1, continuous: true }] });
+    // General: 100 m² × 33 + 12,000 + 3 × 1,500 = 19,800 → 10,000 + 9,800 × 40% = 13,920. HVAC: 5,800 + 9,600 x 65% = 12,040.
+    expect(out.demandVa).toBeCloseTo(13_920 + 12_040, 6);
     expect(out.sizingVa).toBeCloseTo(out.demandVa, 6);
     expect(out.minimumDeviceA).toBe(110);
     expect(out.notes.some((n) => n.includes("not yet checked against its source"))).toBe(true);
@@ -204,7 +205,7 @@ describe("profile selection across direct and script callers", () => {
   });
 
   it("identifies the selected unverified rules even on the feeder proposal", () => {
-    expect(read("electrical.feeder_proposal", optional)).toMatchObject({
+    expect(read("electrical.feeder_proposal", { ...optional, facts: { floor_area: 100 } })).toMatchObject({
       rules: { id: "nec-2023-dwelling-optional", label: expect.stringContaining("UNVERIFIED") },
     });
   });
@@ -273,12 +274,14 @@ describe("profile selection across direct and script callers", () => {
     const panel = distributionType("Panelboard", "120/240 V", 240, "1", 24, 225, "MLO", { voltage_system: "120/240 1PH 3W" });
     b.ok({ type: "place_part", partId: "mp", typeId: "mp-type", partType: panel, levelId: "lvl-1", position: { x: 0, y: 0 }, values: { panel_name: "MP" } });
     const form = (rules: string) => evaluateFormSchedule(b.head, { kind: "panel", elementId: "mp", template: builtinFormTemplate("panel"), rules });
+    expect(form("nec-2023-dwelling-optional").footer).toContain("positive floor_area");
+    withUpgradePolicy(() => true, () => b.ok({ type: "set_element_values", elementIds: ["mp"], values: { "electrical.demand_floor_area_m2": 100 } } as never));
     const optionalForm = form("nec-2023-dwelling-optional");
-    // No circuits are connected. Two small-appliance allowances and one laundry allowance add 3 × 1.5 kVA.
-    expect(optionalForm.summary?.rows[0]?.[1]).toBe("4.50");
+    // No circuits are connected. Floor area adds 3.3 kVA to three 1.5 kVA allowances.
+    expect(optionalForm.summary?.rows[0]?.[1]).toBe("7.80");
     expect(optionalForm.summary?.headings[1]).toBe("BASIS (kVA)");
     expect(optionalForm.totals).toContainEqual({ label: "TOTAL CONNECTED LOAD", value: "0.00 kVA   0 A" });
-    expect(optionalForm.totals).toContainEqual({ label: "PROFILE BASIS", value: "4.50 kVA" });
+    expect(optionalForm.totals).toContainEqual({ label: "PROFILE BASIS", value: "7.80 kVA" });
     expect(optionalForm.footer).toContain("UNVERIFIED");
     const standard = form("nec-2023");
     expect(standard.summary?.headings[1]).toBe("CONNECTED (kVA)");
@@ -300,13 +303,13 @@ describe("profile selection across direct and script callers", () => {
       b.ok({ type: "place_part", partId: id, typeId: id + "-type", partType, levelId: "lvl-1", position: { x: (i + 1) * 1000, y: 0 }, values: { voltage: 240, load_va: va, load_class: cls } });
       b.ok({ type: "create_service_link", linkId: "c-" + i, sourceId: "mp", members: [{ elementId: id }] });
     }
-    const ask = (id: string) => ELECTRICAL_SCRIPT_READS.find((entry) => entry.id === id)!.run(b.head, { ...optional, panel: "MP" });
-    const basis = { demandVa: 24_640, continuousVa: 6_240, sizingVa: 24_640 };
+    const ask = (id: string) => ELECTRICAL_SCRIPT_READS.find((entry) => entry.id === id)!.run(b.head, { ...optional, panel: "MP", facts: { floor_area: 100 } });
+    const basis = { demandVa: 25_960, continuousVa: 6_240, sizingVa: 25_960 };
     expect(ask("electrical.loads")).toMatchObject({ demand: basis });
-    // Preserve the two existing paths pending licensed review. Both round to the same 110 A device.
+    // Preserve the two existing paths pending licensed review. The feeder uses 125% of the continuous share.
     expect(ask("electrical.feeder_proposal")).toMatchObject({
-      entry: { ratingA: 110 },
-      loadBasis: { ...basis, feederSizingVa: expect.closeTo(26_200, 6), notes: expect.arrayContaining([expect.stringContaining("not yet checked")]) },
+      entry: { ratingA: 125 },
+      loadBasis: { ...basis, feederSizingVa: expect.closeTo(27_520, 6), notes: expect.arrayContaining([expect.stringContaining("not yet checked")]) },
     });
   });
 
@@ -419,7 +422,7 @@ describe("a demand profile saved in the project", () => {
     // Keep the physical totals, never imply a rejected profile sized a feeder.
     expect(form.totals).toEqual(schedule(b, "").totals.filter((row) => row.label !== "TOTAL DEMAND LOAD" && row.label !== "AVAILABLE CAPACITY"));
     expect(form.summary).toBeNull();
-    save(b, { ...entry, facts: { laundry_circuits: 1 } });
+    save(b, { ...entry, facts: { floor_area: 100, laundry_circuits: 1 } });
     expect(schedule(b, entry.name).footer).toContain("UNVERIFIED");
   });
 
@@ -727,7 +730,79 @@ describe("a panel that gives its own demand facts", () => {
     const withFacts = read(b, { panel: "H1", nec_edition: "2023", method: "dwelling_optional" });
     expect(withFacts.rules.id).toBe("nec-2023-dwelling-optional");
     expect(withFacts.demand.notes.join(" ")).toContain("(set on H1)");
-    expect(withFacts.demand.connectedVa).not.toBeCloseTo(without.demand.connectedVa, 3);
+    expect(without.refused).toContain("positive floor_area");
+    expect(withFacts.demand.connectedVa).toBe(69_100);
+  });
+});
+
+describe("area served by a panel", () => {
+  const id = asElementId;
+  const set = (b: Building, values: Record<string, string | number | null>) => withUpgradePolicy(() => true, () => b.ok({ type: "set_element_values", elementIds: ["h1"], values } as never));
+  const select = (b: Building) => set(b, { "electrical.demand_profile": "nec-2023-dwelling-optional", "electrical.demand_profile_reason": "Synthetic test" });
+  const read = (b: Building, name: string, more: Record<string, unknown> = {}) => ELECTRICAL_SCRIPT_READS.find((r) => r.id === name)!.run(b.head, { panel: "H1", nec_edition: "2023", ...more });
+  const report = (b: Building) => electricalNodeDisplayReport(b.head, "h1", "nec-2023");
+  const form = (b: Building) => evaluateFormSchedule(b.head, { kind: "panel", elementId: "h1", template: builtinFormTemplate("panel"), rules: "nec-2023" });
+  const warnings = (b: Building) => {
+    const lint = new LintEngine(ELECTRICAL_LINT_RULES.filter((r) => r.id === "electrical.demand_area_review"));
+    lint.build(b.head, []);
+    return lint.check({ config: DEFAULT_LINT_CONFIG }).map((item) => item.message);
+  };
+  const assign = (b: Building, width: number, category?: string) => {
+    const base = { version: 1, authoredRev: {} };
+    const unit: BimElement = { ...base, kind: "zone", id: id("unit"), name: "A", purpose: "electrical_load_region", spaceIds: [id("k")] };
+    const k: BimElement = {
+      ...base, id: id("k"), kind: "space", origin: { kind: "drawn" }, levelId: id("lvl-1"), number: "1", name: "Kitchen",
+      ...(category ? { use: { libraryId: "test", useId: category } } : {}),
+      bounds: { kind: "outline", outline: [{ x: 0, y: 0 }, { x: width, y: 0 }, { x: 0, y: 4000 }] },
+    };
+    b.head = { ...b.head, elements: { ...b.head.elements, unit: b.head.elements.unit ?? unit, k } };
+  };
+
+  it("exposes the two fields and requires a positive area, while retaining physical load", () => {
+    const parameters = ELECTRICAL_NODE_DEMAND_PARAMETER_SET.parameters;
+    expect(parameters).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: "electrical.demand_floor_area_m2", kind: "area", unit: "m2", valueType: "quantity" }),
+      expect.objectContaining({ key: "electrical.demand_area_zone", valueType: "text" }),
+    ]));
+    const b = referenceBuilding();
+    expect(warnings(b)).toEqual([]);
+    select(b);
+    for (const area of [null, 0, -1]) {
+      if (area !== null) set(b, { "electrical.demand_floor_area_m2": area });
+      expect(read(b, "electrical.feeder_proposal")).toMatchObject({ refused: expect.stringContaining("floor_area") });
+      expect(report(b).report?.connectedVa).toBe(60_500);
+      expect(form(b).totals.some((r) => r.label === "TOTAL DEMAND LOAD")).toBe(false);
+      expect(warnings(b)).toEqual([expect.stringContaining("before issue")]);
+    }
+    set(b, { "electrical.demand_floor_area_m2": 100 });
+    expect(report(b).report?.demand.areaBasis).toMatchObject({ source: "manual", areaM2: 100 });
+    expect(form(b).footer).toContain("manual entry");
+    expect(warnings(b)).toEqual([expect.stringContaining("gross vs net")]);
+  });
+
+  it("resolves selected spaces, refreshes a cached profile and refuses a broken link even with manual area", () => {
+    const b = referenceBuilding();
+    select(b);
+    set(b, { "electrical.demand_floor_area_m2": 100, "electrical.demand_area_zone": "unit" });
+    expect(read(b, "electrical.loads")).toMatchObject({ refused: expect.stringContaining("unit") });
+    expect(read(b, "electrical.feeder_proposal")).toMatchObject({ refused: expect.stringContaining("unit") });
+    expect(read(b, "electrical.loads", { method: "dwelling_optional", facts: { floor_area: 50 } })).toMatchObject({ demand: { areaBasis: { source: "read", areaM2: 50 } } });
+    assign(b, 3000);
+    const first = report(b).report!;
+    expect(first.demand.areaBasis).toMatchObject({ areaM2: 6, source: "zone", zoneId: "unit", spaces: [{ id: "k", category: "" }] });
+    expect(warnings(b)).toEqual([expect.stringContaining("use category")]);
+    expect(form(b).footer).toContain("selected spaces");
+    assign(b, 5000, "kitchen");
+    const next = report(b).report!;
+    expect(next.demand.areaBasis?.spaces).toEqual([{ id: "k", areaM2: 10, category: "kitchen" }]);
+    expect(next.demand.connectedVa - first.demand.connectedVa).toBeCloseTo(4 * 33, 6);
+    expect(next.demand.demandVa - first.demand.demandVa).toBeCloseTo(4 * 33 * 0.4, 6);
+    expect(read(b, "electrical.feeder_proposal")).toMatchObject({ loadBasis: { areaBasis: { source: "zone", areaM2: 10 } } });
+    expect(warnings(b)).toEqual([expect.stringContaining("exclusions")]);
+    const board = new ElectricalLoadEngine(necElectricalRules("2023")).report(b.head, "mdp")!;
+    const limit = next.capacity.limits.find((l) => l.kind === "upstream")!;
+    expect(limit.amps - next.capacity.loadA).toBeCloseTo(board.capacity.headroomA!, 6);
+    expect(read(b, "electrical.check", { method: "dwelling_optional", facts: { floor_area: 50 } })).toMatchObject({ refused: expect.stringContaining("one served area") });
   });
 });
 

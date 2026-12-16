@@ -139,8 +139,15 @@ describe("optional dwelling method (unverified)", () => {
     expect(r.notes.some((n) => n.includes("stands in for 9360 VA of modelled receptacle load"))).toBe(true);
   });
 
-  it("uses the modelled lighting and receptacles, and says so, when the floor area is not given", () => {
-    const r = evaluateDemandProfile(necDwellingOptionalProfile(nec), { loads: house });
+  it.each(NEC_EDITIONS)("requires a positive floor area even with modeled devices (%s)", (year) => {
+    const profile = necDwellingOptionalProfile(necEdition(year));
+    const invalid: Record<string, number>[] = [{}, { floor_area: 0 }, { floor_area: -1 }];
+    for (const facts of invalid) {
+      expect(() => evaluateDemandProfile(profile, { loads: house, facts })).toThrow(/floor_area/);
+    }
+    // A project may explicitly retain the general evaluator's optional replacement behavior.
+    const custom = { ...profile, factLoads: profile.factLoads!.map((row) => ({ ...row, requiredPositive: false })) };
+    const r = evaluateDemandProfile(custom, { loads: house });
     expect(rowOf(r, "general")!.connected).toBeCloseTo(1_093 + 9_360 + 34_900 + 4_500, 6);
     expect(r.notes.some((n) => n.includes("floor_area was not given"))).toBe(true);
   });
@@ -270,6 +277,7 @@ describe("generic rules, refusals and overrides", () => {
   it("keeps an override of an unverified profile unverified", () => {
     const project = overrideDemandProfile(necDwellingOptionalProfile(nec), { id: "project.house", label: "House demand", version: "1", overrides: [{ line: "general", rule: { kind: "full" }, reason: "Owner asked for no diversity" }] });
     expect(project.verification.status).toBe("unverified");
-    expect(evaluateDemandProfile(project, { loads: [load("other", 20_000)] }).unverified).toBe(true);
+    expect(() => evaluateDemandProfile(project, { loads: [load("other", 20_000)] })).toThrow(/floor_area/);
+    expect(evaluateDemandProfile(project, { loads: [load("other", 20_000)], facts: { floor_area: 100 } }).unverified).toBe(true);
   });
 });

@@ -111,9 +111,9 @@ export function necDwellingOptionalProfileId(nec: NecEdition): string {
  * The optional method for one dwelling unit (220.82), UNVERIFIED.
  *
  * General loads are pooled and take 100% of the first 10 kVA and 40% of the
- * rest. General lighting and receptacles come from the floor area when
- * `floor_area` is given (square metres) (the modelled lighting and receptacle loads are
- * then left out); two small-appliance circuits and one laundry circuit are
+ * rest. General lighting and receptacles require a positive `floor_area`
+ * in square metres. Modeled devices cannot establish a dwelling's floor
+ * area. Two small-appliance circuits and one laundry circuit are
  * added at 1500 VA each (`small_appliance_circuits`, `laundry_circuits`
  * change the counts). Heating and air conditioning take the larger of
  * cooling at 100%, or heat-pump compressors (class hvac) at 100% plus
@@ -127,7 +127,7 @@ export function necDwellingOptionalProfile(nec: NecEdition): DemandProfile {
     schema: DEMAND_PROFILE_SCHEMA,
     id: necDwellingOptionalProfileId(nec),
     label: `NEC ${nec.edition} 220.82 optional method, one dwelling unit`,
-    version: `${NEC_PACK_VERSION}-unverified.2`,
+    version: `${NEC_PACK_VERSION}-unverified.3`,
     verification: { status: "unverified", note: necDwellingOptionalUnverified(nec) },
     loadUnit: VA,
     facts: [
@@ -137,7 +137,7 @@ export function necDwellingOptionalProfile(nec: NecEdition): DemandProfile {
     ],
     // This unverified profile reports demand unchanged. Feeder sizing applies its own continuous factor.
     continuous: { factor: 1, classes: [] },
-    factLoads: [{ key: "general_lighting_area", class: "general_lighting", label: "General lighting and receptacles by floor area", fact: "floor_area", perUnit: 33, replaces: ["lighting", "receptacle"], cite: [clauseCite(nec, "220.82(B)(1)", "33 VA per square metre (3 VA per square foot)")] }],
+    factLoads: [{ key: "general_lighting_area", class: "general_lighting", label: "General lighting and receptacles by floor area", fact: "floor_area", perUnit: 33, requiredPositive: true, replaces: ["lighting", "receptacle"], cite: [clauseCite(nec, "220.82(B)(1)", "33 VA per square metre (3 VA per square foot)")] }],
     fixedLoads: [
       { key: "small_appliance_circuits", class: "small_appliance", label: "Small-appliance branch circuits", value: 1500, quantity: 2, quantityFact: "small_appliance_circuits", cite: [clauseCite(nec, "220.82(B)(2)", "1500 VA for each 2-wire, 20 A small-appliance circuit")] },
       { key: "laundry_circuits", class: "laundry", label: "Laundry branch circuit", value: 1500, quantity: 1, quantityFact: "laundry_circuits", cite: [clauseCite(nec, "220.82(B)(2)", "1500 VA for each laundry circuit")] },

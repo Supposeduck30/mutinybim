@@ -132,7 +132,9 @@ function summaryOf(model: Pick<ModelState, "elements">, def: FormScheduleDefinit
   }
   // A saved profile that can't be used keeps its own words (what is wrong with it), not the general no-edition line.
   const footer = !report.rules.placeholder ? `Demand: ${report.rules.label}` : refused ? report.rules.label : "Connected loads only: no code edition chosen for demand factors";
-  return { summary, totals, footer: override ? `${footer}${/[.!?]$/.test(footer) ? "" : "."} ${override.says}` : footer };
+  const choice = override ? `${footer}${/[.!?]$/.test(footer) ? "" : "."} ${override.says}` : footer;
+  const area = report.demand.areaBasis;
+  return { summary, totals, footer: area ? `${choice} · ${area.review}` : choice };
 }
 
 function evaluateDistribution(model: Pick<ModelState, "elements">, def: FormScheduleDefinition): EvaluatedForm {
