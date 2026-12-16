@@ -15,7 +15,7 @@ import {
   type VoltageSystem,
 } from "../connections/systems";
 import { feederTypeByMark, type FeederTypeRow } from "./feeder-types";
-import { electricalEngineFor, electricalEngineForNode } from "./rules-registry";
+import { electricalEngineFor, electricalNodeDisplayReport } from "./rules-registry";
 
 /**
  * Field paths: the one place that says what a value printed on a drawing reads
@@ -445,11 +445,11 @@ function linkLoadVa(elements: Elements, link: ServiceLink, opts: FieldOptions): 
 }
 
 /** The conductors a link prints: the engineer's set, else the rules' minimum for its breaker, else none. */
-function linkConductors(link: ServiceLink, opts: FieldOptions): { readonly set: ConductorSet; readonly chosen: boolean } | null {
+function linkConductors(elements: Elements, link: ServiceLink, opts: FieldOptions): { readonly set: ConductorSet; readonly chosen: boolean } | null {
   const chosen = link.electrical?.conductors;
   if (chosen) return { set: chosen, chosen: true };
   const rating = link.electrical?.ratingA;
-  const rules = electricalEngineFor(opts.rules).rules;
+  const rules = electricalEngineFor(opts.rules, { elements }).rules;
   if (rating === undefined || !rules.conductorsFor) return null;
   const min = rules.conductorsFor(rating, "cu");
   return min ? { set: { sets: 1, phaseSize: min.phaseSize, ...(min.groundSize ? { groundSize: min.groundSize } : {}), material: "cu" }, chosen: false } : null;
@@ -486,7 +486,7 @@ function linkField(elements: Elements, link: ServiceLink, field: string, opts: F
     }
     case "conductors":
     case "wire": {
-      const c = linkConductors(link, opts);
+      const c = linkConductors(elements, link, opts);
       if (!c) return EMPTY;
       const p = linkPoles(elements, link);
       const s = linkSystem(elements, link);
@@ -494,11 +494,11 @@ function linkField(elements: Elements, link: ServiceLink, field: string, opts: F
       return { text: scheduleConductorText(c.set, p, neutral) };
     }
     case "wire_size": {
-      const c = linkConductors(link, opts);
+      const c = linkConductors(elements, link, opts);
       return c ? { text: `#${c.set.phaseSize}` } : EMPTY;
     }
     case "material": {
-      const c = linkConductors(link, opts);
+      const c = linkConductors(elements, link, opts);
       return c ? { text: c.set.material.toUpperCase() } : EMPTY;
     }
     case "conductors_chosen":
@@ -556,8 +556,7 @@ function computedDistributionField(elements: Elements, part: PartInstance, info:
     default:
       break;
   }
-  const { engine } = electricalEngineForNode(opts.rules, { elements }, part.id);
-  const report = engine.report({ elements }, part.id);
+  const { report } = electricalNodeDisplayReport({ elements }, part.id, opts.rules);
   if (!report) return null;
   switch (field) {
     case "connected_va":

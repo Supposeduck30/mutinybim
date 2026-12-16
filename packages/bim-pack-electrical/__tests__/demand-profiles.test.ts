@@ -9,8 +9,8 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { NEC_EDITIONS, NEC_LIGHTING_OCCUPANCIES, evaluateDemandProfile, type DemandRule, necDemandProfile, necDwellingOptionalProfile, necEdition } from "@permitzip/bim-calc";
 import { ELECTRICAL_SCRIPT_READS, ElectricalLoadEngine, registeredElectricalRules, demandLoad, necElectricalRules, necRuleSets, necRulesFor, profileElectricalRules, resolveModelElectricalRules, type LoadClass } from "@permitzip/bim-pack-electrical";
-import { builtinFormTemplate, commandSchema, evaluateFormSchedule, withUpgradePolicy } from "@permitzip/bim-kernel";
-import { Building, distributionType, loadType, referenceBuilding } from "../../bim-kernel/__tests__/fixtures/electrical-building";
+import { builtinFormTemplate, commandSchema, evaluateFormSchedule, fieldText, withUpgradePolicy } from "@permitzip/bim-kernel";
+import { Building, distributionType, loadType, referenceBuilding, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
 type Load = { class: LoadClass; va: number; quantity: number; label: string; continuous?: boolean };
 const load = (cls: LoadClass, va: number, quantity = 1, continuous?: boolean): Load => ({ class: cls, va, quantity, label: `${cls} ${va}`, ...(continuous === undefined ? {} : { continuous }) });
@@ -60,6 +60,14 @@ describe("the limits of a panel inventory", () => {
   });
   const loads = [1_000, 900, 800, 100].map((va) => load("kitchen", va));
   const exact = loads.map(({ va, ...l }) => ({ ...l, value: va }));
+
+  it("passes fractional quantities to the profile for refusal instead of dropping the load", () => {
+    const rules = profileElectricalRules("2023", base);
+    const input = { node: "P", system: { lineToLine: 240, lineToNeutral: 120, phases: 1, wires: 3 } } as const;
+    const demand = (quantity: number) => rules.demand({ ...input, loads: [{ label: "Unit", loadClass: "other", va: 500, continuous: false, quantity }] });
+    expect(demand(2).connectedVa).toBe(1_000);
+    expect(() => demand(0.5)).toThrow(/whole count/);
+  });
 
   it("preserves largest-three evaluation for exact units and refuses a lossy panel adapter", () => {
     const profile = custom(3);
@@ -386,6 +394,88 @@ describe("a demand profile saved in the project", () => {
     const footer = schedule(b, "project.h1").footer;
     expect(footer).toContain("H1 lab demand can't be used");
     expect(footer).toContain("Connected loads only");
+  });
+
+  it("uses the saved profile's edition for the same feeder fields as its base", () => {
+    const b = referenceBuilding();
+    save(b, derived());
+    for (const field of ["wire_size", "material", "conductors"]) {
+      const standard = fieldText(b.head.elements, "f-h1", field, { rules: "nec-2023" });
+      expect(standard).not.toBe("");
+      expect(fieldText(b.head.elements, "f-h1", field, { rules: "project.h1" })).toBe(standard);
+    }
+  });
+
+  it("keeps a saved profile with invalid count facts from breaking panel schedules", () => {
+    const b = referenceBuilding();
+    const entry = { ...derived(), profile: { ...derived().profile, base: "nec-2023-dwelling-optional", overrides: [] }, facts: { laundry_circuits: 1.5 } };
+    expect(commandSchema.safeParse({ type: "save_catalog_entry", entry }).success).toBe(true);
+    save(b, entry);
+    expect(read(b, "electrical.loads", { panel: "H1", profile: entry.name })).toMatchObject({ refused: expect.stringContaining("whole count") });
+    const form = schedule(b, entry.name);
+    expect(form.footer).toContain("whole count");
+    expect(fieldText(b.head.elements, "h1", "rules", { rules: entry.name })).toContain("whole count");
+    expect(form.footer).toContain("Connected loads only");
+    expect(form.totals).toEqual(schedule(b, "").totals);
+    save(b, { ...entry, facts: { laundry_circuits: 1 } });
+    expect(schedule(b, entry.name).footer).toContain("UNVERIFIED");
+  });
+
+  it.each([
+    { problem: "whole count", profile: { ...derived().profile, base: "nec-2023-dwelling-optional", overrides: [] }, facts: { laundry_circuits: 1.5 } },
+    { problem: "overrides.0.by", profile: { ...derived().profile, overrides: [{ ...derived().profile.overrides[0]!, by: 2 }] } },
+    { problem: "missing.base", profile: { ...derived().profile, base: "missing.base" } },
+  ])("keeps horsepower-only motors in connected totals after a profile refusal ($problem)", ({ problem, ...change }) => {
+    const b = referenceDistribution();
+    save(b, { type: "connection_type", designator: "M.10", description: "Pump", connection: "Hardwired", comments: "", continuous: false, loadVa: 0, motorHp: 10, voltage: 480, poles: 3, loadClass: "motor" });
+    b.place("pump", "mech3", { voltage: 480, connection_type: "M.10" }, "P-1");
+    b.ok({ type: "create_service_link", linkId: "c-pump", sourceId: "h1", members: [{ elementId: "pump" }] });
+    const entry = { ...derived(), ...change };
+    save(b, entry);
+    expect(read(b, "electrical.loads", { panel: "H1", profile: entry.name })).toMatchObject({ refused: expect.stringContaining(problem) });
+    const connected = (rules: string) => fieldText(b.head.elements, "h1", "connected_va", { rules });
+    const expected = connected("nec-2023");
+    expect(Number(expected.replace(/,/g, ""))).toBeGreaterThan(0);
+    const form = schedule(b, entry.name);
+    expect(form.footer).toContain(problem);
+    expect(form.footer).toContain("Connected loads only");
+    expect(form.grid).toEqual(schedule(b, "nec-2023").grid);
+    expect(connected(entry.name)).toBe(expected);
+    expect(form.totals.find((t) => t.label === "TOTAL CONNECTED LOAD")).toEqual(schedule(b, "nec-2023").totals.find((t) => t.label === "TOTAL CONNECTED LOAD"));
+  });
+
+  it("keeps the refusal visible when a project profile shares the fallback id", () => {
+    const b = referenceDistribution();
+    const name = "connected-only";
+    save(b, { ...derived(), name, profile: { ...derived().profile, id: name, base: "nec-2023-dwelling-optional", overrides: [] }, facts: { laundry_circuits: 1.5 } });
+    expect(schedule(b, name).footer).toContain("whole count");
+    expect(schedule(b, "").footer).toContain("no code edition chosen");
+  });
+
+  it("does not activate a reserved project record through a catalog alias", () => {
+    const b = referenceBuilding();
+    const name = "nec-2023-hospital";
+    save(b, { ...derived(), name, profile: { ...derived().profile, id: name } });
+    const alias = name.toUpperCase();
+    expect(read(b, "electrical.loads", { panel: "H1", profile: alias })).toMatchObject({ refused: expect.stringContaining("registered") });
+    expect(schedule(b, name).footer).toContain("hospital lighting");
+    expect(schedule(b, alias).footer).toContain("Connected loads only");
+    expect(fieldText(b.head.elements, "h1", "rules", { rules: alias })).toBe(fieldText(b.head.elements, "h1", "rules", {}));
+  });
+
+  it("refuses ambiguous saved names and keeps registered bases intact for derived profiles", () => {
+    const b = referenceBuilding();
+    const base = "nec-2023-hospital";
+    const input = { panel: "H1", nec_edition: "2023" };
+    const hospital = read(b, "electrical.loads", { ...input, occupancy: "hospital" });
+    save(b, { ...derived(), name: base, profile: { ...derived(0.2).profile, id: base } });
+    for (const id of ["electrical.loads", "electrical.check", "electrical.feeder_proposal"]) {
+      expect(read(b, id, { ...input, profile: base })).toMatchObject({ refused: expect.stringContaining("registered") });
+    }
+    save(b, { ...derived(), profile: { ...derived().profile, base, overrides: [] } });
+    const child = read(b, "electrical.loads", { ...input, profile: "project.h1" });
+    expect(child.demand.demandVa).toBeCloseTo(hospital.demand.demandVa, 6);
+    expect(schedule(b, "project.h1").totals).toEqual(schedule(b, base).totals);
   });
 
   it("a registered rule set keeps its id: a record named like one doesn't replace it", () => {

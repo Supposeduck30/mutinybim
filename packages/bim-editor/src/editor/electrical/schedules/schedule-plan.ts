@@ -44,6 +44,13 @@ export interface RuleChoiceRow {
 
 const NO_RULES: RuleChoiceRow = { value: 'none', label: 'Connected loads only' }
 
+// A saved profile can be named 'none'. Escape the picker sentinel and the
+// escape prefix itself so each ID round-trips without changing stored rules.
+const RULE_PREFIX = 'rule:'
+function ruleValue(id: string): RuleChoice {
+  return id === NO_RULES.value || id.startsWith(RULE_PREFIX) ? RULE_PREFIX + id : id
+}
+
 /**
  * What a schedule can compute demand under: connected loads only, then every
  * demand rule set the add-ons in force register (each NEC edition, its
@@ -52,11 +59,12 @@ const NO_RULES: RuleChoiceRow = { value: 'none', label: 'Connected loads only' }
  * menu never lags what a schedule can store.
  */
 export function ruleChoices(model?: Pick<ModelState, 'elements'>): readonly RuleChoiceRow[] {
-  return [NO_RULES, ...registeredElectricalRules(model).map((r) => ({ value: r.id, label: r.label }))]
+  return [NO_RULES, ...registeredElectricalRules(model).map((r) => ({ value: ruleValue(r.id), label: r.label }))]
 }
 
 export function ruleChoiceOf(rules: string | undefined, model?: Pick<ModelState, 'elements'>): RuleChoice {
-  return ruleChoices(model).find((r) => r.value === rules)?.value ?? 'none'
+  const value = rules ? ruleValue(rules) : NO_RULES.value
+  return ruleChoices(model).some((r) => r.value === value) ? value : NO_RULES.value
 }
 
 /** The definition with `rules` set, or dropped for connected loads only. */
@@ -70,7 +78,8 @@ export function withRules(def: FormScheduleDefinition, rule: RuleChoice): FormSc
     ...(def.templateSource ? { templateSource: def.templateSource } : {}),
     ...(def.graphics ? { graphics: def.graphics } : {}),
   }
-  return rule === 'none' ? rest : { ...rest, rules: rule }
+  if (rule === NO_RULES.value) return rest
+  return { ...rest, rules: rule.startsWith(RULE_PREFIX) ? rule.slice(RULE_PREFIX.length) : rule }
 }
 
 /** "Panel L1 schedule", "Feeder schedule", made unique against the model's views ("… 2"). Panel and switchboard names come from the same generator that keeps an existing view in step with its equipment. */

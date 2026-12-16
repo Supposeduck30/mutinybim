@@ -3,7 +3,7 @@ import { DemandProfileError, NEC_EDITIONS, NEC_LIGHTING_OCCUPANCIES, PERMITZIP_D
 import { CONDUIT_TYPES, QUANTITIES, QUANTITY_KEYS, bagSummary, connectionTypeSummary, connectionTypes, readActiveCodeAdoptions, type ModelState } from "@permitzip/bim-kernel";
 import { circuitTemplateOf, circuitTemplates } from "./catalog/circuit-templates";
 import { demandProfileEntries, demandProfileEntryOf, type DemandProfileEntry } from "./catalog/demand-profiles";
-import { electricalEngineForNode, electricalRulesById, type NodeDemandOverride } from "./fields/rules-registry";
+import { electricalEngineForNode, electricalRulesById, hasRegisteredElectricalRules, type NodeDemandOverride } from "./fields/rules-registry";
 import { feederTypeText, feederTypes } from "./catalog/feeder-types";
 import { NEC_DEMAND_METHODS, demandChoiceProblem, electricalRulesForProfile, necElectricalRules, necRulesFor, profileElectricalRules, type NecDemandMethod } from "./calc/aggregation-rules";
 import { proposeFeederType } from "./calc/feeder-type";
@@ -68,7 +68,7 @@ function rulesForChoice(model: Pick<ModelState, "elements">, nec: NecEdition, ch
   const given = choice.facts && Object.keys(choice.facts).length > 0 ? { facts: choice.facts } : {};
   if (choice.profile) {
     if (choice.method || choice.occupancy) throw new DemandProfileError("Give a profile, or a method and occupancy, not both: the profile already says how each class is counted.");
-    const saved = demandProfileEntries(model).map((r) => r.entry);
+    const saved = demandProfileEntries(model).map((r) => r.entry).filter((entry) => !hasRegisteredElectricalRules(entry.name));
     if (typeof choice.profile !== "string") return electricalRulesForProfile(nec, choice.profile as unknown as StoredDemandProfile, { ...given, project: saved.map((e) => e.profile) });
     const entry = savedProfile(model, choice.profile);
     // Facts given with the read win over the panel's own, which win over the ones saved with the profile.
@@ -79,9 +79,12 @@ function rulesForChoice(model: Pick<ModelState, "elements">, nec: NecEdition, ch
   return profileElectricalRules(nec, necDwellingOptionalProfile(nec), given);
 }
 
+const reservedName = (name: string) => `"${name}" is a registered rule set. Give the saved profile a different name.`;
+
 /** A demand profile saved in the model, by name; refused in words, with the names there are. */
 function savedProfile(model: Pick<ModelState, "elements">, name: string): DemandProfileEntry {
   const entry = demandProfileEntryOf(model.elements, name);
+  if (entry && (hasRegisteredElectricalRules(name) || hasRegisteredElectricalRules(entry.name))) throw new DemandProfileError(reservedName(entry.name));
   if (entry) return entry;
   throw new DemandProfileError(`No demand profile "${name}" is saved in this model. Saved here: ${demandProfileEntries(model).map((r) => r.entry.name).join(", ") || "none yet"}. Save one with a demand_profile catalog record, or give the profile itself.`);
 }
@@ -218,7 +221,7 @@ export function electricalCatalog(model: ModelState, kind: "all" | "connection_t
     ...(kind === "all" || kind === "connection_types" ? { connection_types: connectionTypes(model).map((r) => ({ ...r.entry, summary: connectionTypeSummary(r.entry), ...(r.entry.quantities ? { loads: bagSummary(r.entry.quantities) } : {}) })), quantity_units: Object.fromEntries(QUANTITY_KEYS.map((k) => [k, QUANTITIES[k].unit])) } : {}),
     ...(kind === "all" || kind === "feeder_types" ? { feeder_types: feederTypes(model).map((r) => ({ ...r.entry, schedule: feederTypeText(r.entry) })) } : {}),
     ...(kind === "all" || kind === "templates" ? { room_templates: circuitTemplates(model).map((r) => r.entry) } : {}),
-    ...(kind === "all" || kind === "demand_profiles" ? { demand_profiles: demandProfileEntries(model).map((r) => ({ ...r.entry, rules: electricalRulesById(r.entry.name, model).label })) } : {}),
+    ...(kind === "all" || kind === "demand_profiles" ? { demand_profiles: demandProfileEntries(model).map((r) => ({ ...r.entry, rules: hasRegisteredElectricalRules(r.entry.name) ? reservedName(r.entry.name) : electricalRulesById(r.entry.name, model).label })) } : {}),
   };
 }
 

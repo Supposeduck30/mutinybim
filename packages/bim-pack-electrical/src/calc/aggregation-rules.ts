@@ -222,7 +222,7 @@ function profileDemand(nec: NecEdition, profile: DemandProfile, input: DemandInp
   const merged = { ...options.savedFacts, ...ownFacts, ...options.facts };
   const facts = Object.keys(merged).length > 0 ? merged : undefined;
   const fromNode = new Set(Object.keys(ownFacts).filter((name) => !(options.facts && name in options.facts)));
-  const loads = input.loads.filter((l) => l.va > 0 && l.quantity >= 1).map((l) => ({ class: l.loadClass, value: l.va, quantity: l.quantity, continuous: l.continuous, label: l.label.slice(0, 120) }));
+  const loads = input.loads.map((l) => ({ class: l.loadClass, value: l.va, quantity: l.quantity, continuous: l.continuous, label: l.label.slice(0, 120) }));
   // A profile can supply fixed or fact-derived loads without any modelled devices.
   const out = evaluateDemandProfile(profile, { loads, ...(facts ? { facts } : {}) });
   const lines: DemandLine[] = out.rows.map((r) => ({ key: r.key, label: r.label, units: r.units, connectedVa: r.connected, demandVa: r.demand, factor: r.factor, basis: r.basis, cite: r.cite.map((c) => c.text) }));

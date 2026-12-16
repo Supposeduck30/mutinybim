@@ -4,7 +4,7 @@ import { CONNECTED_LOAD_ONLY, type ElectricalRules } from "../connections/rules"
 import { defineExtensionPoint, activePackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import type { ModelState } from "@permitzip/bim-kernel";
 import { DEMAND_RULE_MAX_DEPTH, DemandProfileError, isDerivedDemandProfile } from "@permitzip/bim-calc";
-import { electricalRulesForProfile } from "../calc/aggregation-rules";
+import { electricalRulesForProfile, necElectricalRules } from "../calc/aggregation-rules";
 import { demandProfileEntries, demandProfileEntryLabel, demandProfileEntryOf, type DemandProfileEntry } from "../catalog/demand-profiles";
 
 /**
@@ -39,6 +39,23 @@ function ruleTable(set: PackSet = activePackSet()): RuleTable {
 
 type Model = Pick<ModelState, "elements">;
 
+/** Registered rule IDs are reserved in both printed schedules and script reads. */
+export function hasRegisteredElectricalRules(id: string): boolean {
+  return ruleTable().byId.has(id);
+}
+
+function unavailableProfile(entry: DemandProfileEntry, error: DemandProfileError): ElectricalRules {
+  // A refusal disables profile demand factors. The saved edition still supplies
+  // the motor, conductor and ampacity tables used by the panel and feeder fields.
+  return {
+    ...necElectricalRules(entry.edition),
+    id: entry.name,
+    label: `${demandProfileEntryLabel(entry)} can't be used (${error.message}) Connected loads only`,
+    placeholder: true,
+    demand: CONNECTED_LOAD_ONLY.demand,
+  };
+}
+
 /**
  * A project profile's rules, kept per saved record. A record is immutable, so
  * the rules stand until the record, or a project profile it derives from, is
@@ -55,8 +72,9 @@ const PROJECT_RULES = new WeakMap<DemandProfileEntry, ProjectRules>();
 function chainOf(model: Model, entry: DemandProfileEntry): DemandProfileEntry[] {
   const chain = [entry];
   for (let at = entry; isDerivedDemandProfile(at.profile) && chain.length <= DEMAND_RULE_MAX_DEPTH + 8; ) {
+    if (hasRegisteredElectricalRules(at.profile.base)) break;
     const base = demandProfileEntryOf(model.elements, at.profile.base);
-    if (!base || chain.includes(base)) break;
+    if (!base || hasRegisteredElectricalRules(base.name) || chain.includes(base)) break;
     chain.push(base);
     at = base;
   }
@@ -65,7 +83,9 @@ function chainOf(model: Model, entry: DemandProfileEntry): DemandProfileEntry[] 
 
 function projectRules(model: Model, id: string): ProjectRules | null {
   const entry = demandProfileEntryOf(model.elements, id);
-  if (!entry) return null;
+  // Catalog keys fold case and whitespace. An alias must not revive a
+  // reserved project record that the picker and named reads both reject.
+  if (!entry || hasRegisteredElectricalRules(entry.name)) return null;
   const chain = chainOf(model, entry);
   const known = PROJECT_RULES.get(entry);
   if (known && known.chain.length === chain.length && known.chain.every((e, i) => e === chain[i])) return known;
@@ -75,7 +95,7 @@ function projectRules(model: Model, id: string): ProjectRules | null {
   } catch (error) {
     if (!(error instanceof DemandProfileError)) throw error;
     // A saved profile that can't be used prints that on the schedule, with connected loads only, never a silent other answer.
-    rules = { ...CONNECTED_LOAD_ONLY, id, label: `${demandProfileEntryLabel(entry)} can't be used (${error.message}) Connected loads only` };
+    rules = unavailableProfile(entry, error);
   }
   const made: ProjectRules = { chain, rules, engine: null };
   PROJECT_RULES.set(entry, made);
@@ -163,7 +183,7 @@ export function electricalEngineForNode(id: string | null | undefined, model: Mo
   const reason = typeof given === "string" && given.trim() !== "" ? given.trim() : null;
   const mark = distributionOf(model.elements, node)?.name || node.mark || node.id;
   const unused = (says: string): NodeDemandEngine => ({ engine: fallback(), override: { profile, reason, node: mark, used: false, says } });
-  if (!ruleTable().byId.has(profile) && !demandProfileEntryOf(model.elements, profile)) return unused(`${mark} names demand profile ${profile}, which is not registered or saved in this model, so it is not used.`);
+  if (!ruleTable().byId.has(profile) && !projectRules(model, profile)) return unused(`${mark} names demand profile ${profile}, which is not registered or saved in this model, so it is not used.`);
   if (!reason) return unused(`${mark} names demand profile ${profile} without a reason, so it is not used. Give the reason on ${mark} (${NODE_DEMAND_REASON_KEY}).`);
   return { engine: electricalEngineFor(profile, model), override: { profile, reason, node: mark, used: true, says: `Set on ${mark}: ${reason}` } };
 }
@@ -172,4 +192,27 @@ export function electricalEngineForNode(id: string | null | undefined, model: Mo
 export function nodeOverrideEngine(model: Model, nodeId: string): ElectricalLoadEngine | null {
   const own = electricalEngineForNode(null, model, nodeId);
   return own.override?.used ? own.engine : null;
+}
+
+/** A saved rule may fail only once it sees a particular panel's loads or facts.
+ * Keep that panel printable without changing the rule for other panels. */
+function displayReport(engine: ElectricalLoadEngine, model: Model, nodeId: string, id: string | null | undefined) {
+  try {
+    return engine.report(model, nodeId);
+  } catch (error) {
+    if (!(error instanceof DemandProfileError) || !id || hasRegisteredElectricalRules(id)) throw error;
+    const entry = demandProfileEntryOf(model.elements, id);
+    if (!entry) throw error;
+    return new ElectricalLoadEngine(unavailableProfile(entry, error)).report(model, nodeId);
+  }
+}
+
+export function electricalDisplayReport(model: Model, nodeId: string, id?: string | null) {
+  return displayReport(electricalEngineFor(id, model), model, nodeId, id);
+}
+
+/** The same, under the profile the node names for itself when that holds. */
+export function electricalNodeDisplayReport(model: Model, nodeId: string, id?: string | null) {
+  const { engine, override } = electricalEngineForNode(id, model, nodeId);
+  return { report: displayReport(engine, model, nodeId, override?.used ? override.profile : id), override };
 }

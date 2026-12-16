@@ -771,7 +771,8 @@ export function evaluateDemandProfile(profile: DemandProfile, input: DemandProfi
     byClass.set(loadClass, list);
   };
   for (const [i, l] of input.loads.entries()) {
-    if (!(l.value > 0) || !(l.quantity >= 1)) continue;
+    if (!Number.isSafeInteger(l.quantity) || l.quantity < 0) throw new DemandProfileError(`Load ${i + 1} needs a whole count of zero or more.`);
+    if (!(l.value > 0) || l.quantity === 0) continue;
     add(l.class, { value: l.value, quantity: l.quantity, continuous: l.continuous ?? continuousByDefault.has(l.class), label: l.label ?? `${l.class} ${i + 1}` });
   }
 

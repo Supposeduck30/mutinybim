@@ -140,6 +140,13 @@ describe("ranked, larger-of and counts from a fact", () => {
     expect(validateDemandProfile(profile)).toEqual(["a needs a count for area", "f needs a count for area"]);
   });
 
+  it.each([0.5, 1.5, -1, Number.MAX_SAFE_INTEGER + 1])("refuses a modelled quantity of %p before counting loads", (quantity) => {
+    const evaluate = (n: number) => evaluateDemandProfile(water, { loads: [load("sink", 2.5, n)] });
+    expect(evaluate(0).connected).toBe(0);
+    expect(evaluate(2).connected).toBe(5);
+    expect(() => evaluate(quantity)).toThrow(/whole count/);
+  });
+
   it("refuses fractional count facts and defaults", () => {
     const beds = { name: "beds", label: "Beds", kind: "count", unit: "ea" } as const;
     const profile = power({ kind: "full" }, { facts: [beds] });

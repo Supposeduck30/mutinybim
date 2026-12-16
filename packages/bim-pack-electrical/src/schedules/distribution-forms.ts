@@ -6,7 +6,7 @@ import { distributionOf, hotConductors, PHASE_NAMES, type DistributionInfo } fro
 import { feederTypeField } from "../fields/electrical-resolver";
 import { feederTypeRows } from "../fields/feeder-types";
 import { CONNECTED_LOAD_ONLY } from "../connections/rules";
-import { electricalEngineFor, electricalEngineForNode } from "../fields/rules-registry";
+import { electricalEngineFor, electricalNodeDisplayReport } from "../fields/rules-registry";
 import { CONNECTION_TYPES_TEMPLATE, EQUIPMENT_CONNECTIONS_TEMPLATE, FEEDER_TEMPLATE, LIGHTING_CONTROLS_TEMPLATE, PANEL_TEMPLATE, SWITCHBOARD_TEMPLATE } from "./distribution-templates";
 import { PHOTOMETRIC_FORM_ROWS } from "../photometrics/schedules";
 import { readControlEmergencyMode, readControlProtocol, readSwitchLeg } from "../controls/values";
@@ -110,8 +110,7 @@ function circuitDescription(elements: Elements, link: ServiceLink, fallbackToMem
 
 function summaryOf(model: Pick<ModelState, "elements">, def: FormScheduleDefinition, nodeId: string, spareCount: number, spaceCount: number) {
   // A panel that names its own demand profile, with a reason, is calculated under it whatever the schedule asks for.
-  const { engine, override } = electricalEngineForNode(def.rules, model, nodeId);
-  const report = engine.report(model, nodeId);
+  const { report, override } = electricalNodeDisplayReport(model, nodeId, def.rules);
   const s = def.template.summary;
   if (!report) return { summary: null, totals: [], footer: "" };
   // A profile can add allowances or replace modeled loads. Keep connected and phase totals physical.
@@ -133,7 +132,7 @@ function summaryOf(model: Pick<ModelState, "elements">, def: FormScheduleDefinit
     totals.push({ label: "SPARES / SPACES", value: `${spareCount} / ${spaceCount}` });
   }
   // A saved profile that can't be used keeps its own words (what is wrong with it), not the general no-edition line.
-  const footer = !report.rules.placeholder ? `Demand: ${report.rules.label}` : report.rules.id === CONNECTED_LOAD_ONLY.id ? "Connected loads only: no code edition chosen for demand factors" : report.rules.label;
+  const footer = !report.rules.placeholder ? `Demand: ${report.rules.label}` : report.rules.id === CONNECTED_LOAD_ONLY.id && report.rules.label === CONNECTED_LOAD_ONLY.label ? "Connected loads only: no code edition chosen for demand factors" : report.rules.label;
   return { summary, totals, footer: override ? `${footer}${/[.!?]$/.test(footer) ? "" : "."} ${override.says}` : footer };
 }
 

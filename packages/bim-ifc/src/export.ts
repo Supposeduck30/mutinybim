@@ -1190,7 +1190,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
         bag.set("MutinyBIM_Placement", { kind: "text", name: "State", value: "PLACED" });
       }
       if (type) {
-        const t = writeType(`${type.id}|${cls.entity}`, cls.typeEntity ?? "IfcBuildingElementProxyType", cls.predefinedType, type.definition.typeName, type.definition.familyName, (() => {
+        const t = writeType(`${type.id}|${cls.entity}`, cls.typeEntity ?? "IfcBuildingElementProxyType", cls.typePredefinedType ?? cls.predefinedType, type.definition.typeName, type.definition.familyName, (() => {
           const tb = new PropertyBag();
           partValues(tb, type.definition, type.definition.typeValues, "type");
           return tb;
