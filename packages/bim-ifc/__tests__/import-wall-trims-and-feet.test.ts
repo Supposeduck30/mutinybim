@@ -171,6 +171,24 @@ describe("a wall whose foot is cut", () => {
     expect(wallClass(plan)?.linked).toEqual([expect.objectContaining({ reason: "its foot isn't the same across its thickness (sloped across it, or cut under part of it)" })]);
   });
 
+  it("two cuts that spare a strip between them leave a rib, unlike two cuts that meet", () => {
+    // All four probe lines fall inside the cuts. Only the middle 20 mm keeps the original foot or top.
+    for (const side of [-1, 1]) {
+      const strip = (y0: number, y1: number): Cut => ({
+        at: [0, 0, side < 0 ? 500 : 2700],
+        n: [0, 0, side],
+        bound: inPlan([[0, y0], [4000, y0], [4000, y1], [0, y1]]),
+      });
+      const { plan, wall } = one([strip(-120, -10), strip(10, 120)]);
+      expect(wall).toBeUndefined();
+      const reason = side < 0
+        ? "its foot isn't the same across its thickness (sloped across it, or cut under part of it)"
+        : "its top isn't the same across its thickness (sloped across it, or cut over part of it)";
+      expect(wallClass(plan)?.linked).toEqual([expect.objectContaining({ reason })]);
+      expect(one([strip(-120, 0), strip(0, 120)]).wall).toBeDefined();
+    }
+  });
+
   it("a thin middle layer lower than the layers cut to the roof beside it stays linked", () => {
     // Three layer solids; the outer two cut by a sloping plane, the middle 40 mm one stopping at 2000.
     const t = IfcText.start();
