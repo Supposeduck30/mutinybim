@@ -17,6 +17,7 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "Part definition": { stage: "model" },
   "Rooftop unit": { stage: "model", packs: ["mechanical"] },
   "Water heater": { stage: "model", packs: ["plumbing_gas"] },
+  "Add or edit a feeder type in a feeder schedule": { stage: "document", packs: ["electrical"] },
   "Electrical panel and panel schedule": { stage: "document", packs: ["electrical"] },
   "What is on each circuit of a panel": { stage: "check", packs: ["electrical"] },
   "Drains with slope": { stage: "model", packs: ["plumbing_gas"] },

@@ -503,13 +503,13 @@ export default defineScript({
 
 ## ctx.calc
 
-Runs one calculation on the model as the script has it so far, and returns its values (each with key, value, unit and citations) or the reason it can't. Use the answer to decide edits: a pipe size, a slope, a breaker. Name the code edition (necEdition, plumbingEdition, fuelGasEdition). Name model-reading calculations in `reads.calc` so the host includes what they need. The run stops if the slice is incomplete.
+Runs one calculation on the model as the script has it so far, and returns its values (each with key, value, unit and citations) or the reason it can't. Use the answer to decide edits: a pipe size, a slope, a breaker. Name the code edition (necEdition, plumbingEdition, fuelGasEdition; nec_edition, plumbing_edition and fuel_gas_edition, the names a refusal gives, work too). Name model-reading calculations in `reads.calc` so the host includes what they need. The run stops if the slice is incomplete.
 
 ```ts
-calc(request: { calc: string; inputs: unknown; necEdition?: "2020" | "2023"; plumbingEdition?: string; fuelGasEdition?: string; editions?: Record<string, string>; jurisdiction?: string; state?: string }): { ok: true; run: CalcRun } | { ok: false; reason: string }
+calc(request: { calc: string; inputs: unknown; necEdition?: "2020" | "2023"; nec_edition?: "2020" | "2023"; plumbingEdition?: string; plumbing_edition?: string; fuelGasEdition?: string; fuel_gas_edition?: string; editions?: Record<string, string>; jurisdiction?: string; state?: string }): { ok: true; run: CalcRun } | { ok: false; reason: string }
 ```
 
-Topics: calculation, size a drain, pipe size, duct size, voltage drop, service size, pressure, calc
+Topics: calculation, calculate, code edition, NEC edition, plumbing edition, fuel gas edition, size a drain, pipe size, duct size, voltage drop, service size, pressure, calc
 
 <details><summary>Example script</summary>
 

@@ -7,9 +7,9 @@
  * nameplates, and the Check list. The reference building is the analysis's
  * "small commercial building" (fixtures/electrical-building.ts).
  */
-import { builtinPartType, catalogElementId, connectionTypes, executeCommand, partTypeIssues, resolveField, type Command, type ConnectionTypeEntry, type ModelState, type PartTypeDefinition, type Room } from "@permitzip/bim-kernel";
+import { builtinPartType, catalogElementId, connectionTypes, executeCommand, partTypeIssues, resolveField, withUpgradePolicy, type Command, type ConnectionTypeEntry, type ModelState, type PartTypeDefinition, type Room } from "@permitzip/bim-kernel";
 import { feederTypeText, feederTypes, linkConstruction, type CircuitTemplateEntry, type FeederTypeEntry } from "../src/catalog";
-import { CONNECTED_LOAD_ONLY, ElectricalLoadEngine, distributionOf, effectiveBranchPoles, electricalCheck, electricalDiagramGraph, equipmentConnectionOf, feederTypeInfoOf, panelSchedule, phaseState, planCircuitTemplate, planRebalance, suggestUnits, uncircuitedLoads, type ElectricalRules } from "@permitzip/bim-pack-electrical";
+import { CONNECTED_LOAD_ONLY, ElectricalLoadEngine, distributionOf, effectiveBranchPoles, electricalCheck, electricalDiagramGraph, equipmentConnectionOf, feederTypeByMark, feederTypeField, feederTypeInfoOf, panelSchedule, phaseState, planCircuitTemplate, planRebalance, suggestUnits, uncircuitedLoads, type ElectricalRules } from "@permitzip/bim-pack-electrical";
 import { Building, referenceBuilding, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
 const positionsOf = (b: Building, id: string) => {
@@ -197,6 +197,46 @@ describe("connection types", () => {
 });
 
 describe("feeder types", () => {
+  it("looks up a feeder row by catalog key before and after creating its type", () => {
+    const b = referenceDistribution();
+    b.ok({ type: "edit_service_link", linkId: "f-t1", electrical: { feederType: "f225" } });
+    expect(feederTypeByMark(b.head.elements, "F225")?.feederIds).toHaveLength(2);
+    b.ok({ type: "save_catalog_entry", entry: F225 });
+    expect(feederTypeByMark(b.head.elements, "f225")).toMatchObject({ from: "catalog", mark: "F225", conductors: F225.conductors });
+    expect(feederTypeByMark(b.head.elements, "F225A")).toBeNull();
+  });
+
+  it("counts the actual breaker poles for a mark without a catalog entry and flags mixed poles", () => {
+    const b = referenceDistribution();
+    b.place("p1", "panel480single", { panel_name: "P1" });
+    b.ok({ type: "create_service_link", linkId: "f-p1", sourceId: "mdp", positions: [7, 9], members: [{ elementId: "p1" }],
+      electrical: { feederType: "TEMP", conductors: F225.conductors } });
+    expect(feederTypeField(b.head.elements, "TEMP", "conductors").text).toBe("3#4/0, #4 G");
+    b.ok({ type: "edit_service_link", linkId: "f-h1", electrical: { feederType: "temp", conductors: F225.conductors } });
+    expect(feederTypeField(b.head.elements, "TEMP", "conductors").text).toBe("Check feeder poles");
+  });
+
+  it("prints the saved pole count plus the same-size neutral in a feeder schedule", () => {
+    const b = referenceDistribution();
+    b.ok({ type: "save_catalog_entry", entry: F225 });
+    expect(feederTypeField(b.head.elements, "F225", "conductors").text).toBe("4#4/0, #4 G");
+    b.ok({ type: "save_catalog_entry", entry: { ...F225, poles: 2 } });
+    expect(feederTypeField(b.head.elements, "F225", "conductors").text).toBe("3#4/0, #4 G");
+  });
+
+  it("resolves, protects and renames the adapter's feeder type ahead of legacy data", () => {
+    const b = referenceDistribution();
+    b.ok({ type: "save_catalog_entry", entry: F225 });
+    const link = b.el("f-h1");
+    if (link.kind !== "service_link") throw Error("Missing feeder");
+    const active = { ...link, electrical: { feederType: "OLD" }, design: { electrical: { feederType: "F225" } } };
+    b.head = { ...b.head, elements: { ...b.head.elements, [link.id]: active } };
+    expect(linkConstruction(b.head.elements, active)).toMatchObject({ conductorsFrom: "feeder_type", feederType: F225 });
+    expect(b.refused({ type: "delete_catalog_entry", entryType: "feeder_type", name: "F225" })).toMatch(/is used by/);
+    withUpgradePolicy(() => true, () => b.ok({ type: "save_catalog_entry", entry: { ...F225, mark: "NEW" }, replaces: "F225" }));
+    expect(b.el(link.id)).toMatchObject({ electrical: { feederType: "OLD" }, design: { electrical: { feederType: "NEW" } } });
+  });
+
   it("a feeder naming F225 gets its conductors from the catalog, which set a capacity limit; editing F225 updates the report", () => {
     const b = referenceDistribution();
     b.ok({ type: "save_catalog_entry", entry: F225 });
@@ -209,6 +249,39 @@ describe("feeder types", () => {
     const cs = b.ok({ type: "save_catalog_entry", entry: { ...F225, conductors: { ...F225.conductors, phaseSize: "1/0" } } });
     engine.advance(b.head, cs.elements.map((e) => e.id));
     expect(engine.report(b.head, "h1")?.capacity.limits.find((l) => l.kind === "feeder_conductors")?.amps).toBe(120);
+  });
+
+  it("refreshes load and supply caches when the active feeder type changes over a stale legacy mark", () => {
+    const b = referenceDistribution();
+    b.ok({ type: "save_catalog_entry", entry: F225 });
+    b.ok({ type: "edit_service_link", linkId: "f-h1", electrical: { feederType: "OLD", ratingA: 100, lengthFt: 10 } });
+    withUpgradePolicy(() => true, () => b.ok({
+      type: "edit_service_link", linkId: "f-h1", design: { electrical: { feederType: "F225", ratingA: 225, lengthFt: 50 } },
+    }));
+    expect(b.el("f-h1")).toMatchObject({ electrical: { feederType: "OLD" }, design: { electrical: { feederType: "F225" } } });
+    const rules: ElectricalRules = { ...CONNECTED_LOAD_ONLY, conductorAmpacity: (c) => ({ amps: c.phaseSize === "4/0" ? 230 : 120, basis: "test", cite: [] }) };
+    const engine = new ElectricalLoadEngine(rules);
+    const feeder = () => engine.loads(b.head, "mdp")?.links.find((l) => l.linkId === "f-h1");
+    const before = engine.report(b.head, "h1");
+    expect(feeder()).toMatchObject({ feederType: "F225", ratingA: 225, lengthFt: 50, conductors: F225.conductors });
+    expect(before?.supplyFrom).toMatchObject({ feederType: "F225", text: "MDP via 225 A 3-pole breaker (F225)" });
+    expect(before?.capacity.limits.find((l) => l.kind === "feeding_breaker")?.amps).toBe(225);
+    expect(before?.capacity.limits.find((l) => l.kind === "feeder_conductors")?.amps).toBe(230);
+
+    const conductors = { ...F225.conductors, phaseSize: "1/0" };
+    const change = b.ok({ type: "save_catalog_entry", entry: { ...F225, conductors } });
+    engine.advance(b.head, change.elements.map((el) => el.id));
+    const after = engine.report(b.head, "h1");
+    expect(feeder()?.conductors).toEqual(conductors);
+    expect(after?.capacity.limits.find((l) => l.kind === "feeder_conductors")?.amps).toBe(120);
+    expect(after).toEqual(new ElectricalLoadEngine(rules).report(b.head, "h1"));
+
+    const clear = withUpgradePolicy(() => true, () => b.ok({
+      type: "edit_service_link", linkId: "f-h1", electrical: { feederType: null, ratingA: null, lengthFt: null },
+    }));
+    engine.advance(b.head, clear.elements.map((el) => el.id));
+    expect(feeder()).toMatchObject({ feederType: null, ratingA: null, lengthFt: null, conductors: null });
+    expect(engine.report(b.head, "h1")?.supplyFrom).toMatchObject({ feederType: null, ratingA: null, conductors: null, text: "MDP" });
   });
 
   it("prints as a feeder schedule line and lists in natural order", () => {

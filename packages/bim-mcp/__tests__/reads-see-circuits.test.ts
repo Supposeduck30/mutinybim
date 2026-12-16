@@ -57,7 +57,7 @@ describe("core reads see circuits (#302)", () => {
     expect(listed.count).toBe(2);
     const byName = Object.fromEntries(listed.rows.map((r) => [r.name, r]));
     expect(Object.keys(byName).sort()).toEqual(["LP-1-1", "LP-1-3"]);
-    expect(byName["LP-1-1"]).toMatchObject({ role: "branch circuit", source: "panel LP-1", positions: "slot 1", members: 5, description: "Bedroom receptacles", breaker_a: 20, connected_load_va: 900 });
+    expect(byName["LP-1-1"]).toMatchObject({ role: "branch circuit", source: "panel LP-1", positions: "slot 1", members: 5, description: "Bedroom receptacles", breaker_a: 20, connected_load_complete: true, connected_load_va: 900 });
     expect(byName["LP-1-3"]).toMatchObject({ role: "branch circuit", source: "panel LP-1", positions: "slot 3", members: 6, description: "Living room receptacles", connected_load_va: 1080 });
     for (const r of listed.rows) expect(typeof r.id).toBe("string");
     // Members by count only: the ids are one bim_query_elements away, and the summary stays small.
@@ -78,7 +78,7 @@ describe("core reads see circuits (#302)", () => {
     const [found] = await rows({ kinds: ["service_link"] }).then((rs) => rs.filter((r) => r.facts.name === "LP-1-3"));
     const link = links().find((l) => l.id === found?.id);
     if (link?.kind !== "service_link") throw new Error("no LP-1-3");
-    expect(found?.facts).toMatchObject({ role: "branch circuit", source: "panel LP-1", positions: "slot 3", members: 6, connected_load_va: 1080, breaker_a: 20 });
+    expect(found?.facts).toMatchObject({ role: "branch circuit", source: "panel LP-1", positions: "slot 3", members: 6, connected_load_complete: true, connected_load_va: 1080, breaker_a: 20 });
     expect(String(found?.facts.member_ids).split(", ")).toEqual(link.members.map((m) => m.elementId));
   }, 60_000);
 

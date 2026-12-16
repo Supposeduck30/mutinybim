@@ -120,7 +120,7 @@ A pipe size: nominal diameter and material.
 pipe(nominal: Measure, material: PipeMaterial): RunSize
 ```
 
-Topics: pipe, piping, size, water
+Topics: pipe size, pipe, piping, size, water
 
 <details><summary>Example script</summary>
 
@@ -309,7 +309,7 @@ A duct, pipe or conduit run through the points in order; the kernel places elbow
 along(ctx: ScriptContext, spec: RouteSpec): RouteHandle
 ```
 
-Topics: route, duct, pipe, run, slope, drain, sanitary, gravity, pumped, force main, sump pump, lifted discharge, passthrough, conduit, rise, 60 degree, 22.5 degree, offset, cap, end cap, close the end, shortest straight piece, minimum straight length, short stub, trap arm, close nipple
+Topics: draw a pipe, route, duct, pipe, run, slope, drain, sanitary, gravity, pumped, force main, sump pump, lifted discharge, passthrough, conduit, rise, 60 degree, 22.5 degree, offset, cap, end cap, close the end, shortest straight piece, minimum straight length, short stub, trap arm, close nipple
 
 <details><summary>Example script</summary>
 
@@ -329,13 +329,13 @@ export default defineScript({
 
 ## routes.conduit
 
-A conduit size: trade size and type (`"emt" | "rmc" | "imc" | "pvc" | "fmc"`). Route it with `routes.along({ domain: "conduit", system: { kind: "power" } })` (also lighting, data, fire alarm, and site electric `civil.electric_site` / telecom `civil.telecom`). The Electrical add-on refuses a trade size the type isn't listed in (EMT and IMC 1/2" to 4", RMC and PVC to 6", FMC 1/2" to 4"), bends any angle up to 90° at the NEC Chapter 9 Table 2 radius for the size (`fittings: { elbow_round: { family: "conduit.bend", params: { method: "one_shot" } } }` for one-shot and full shoe benders; `"other"`, the larger radius, by default), refuses a run bending more than 360° in all (pull points), and refuses branches: end a run at a box and route on from it. `ctx.read("electrical.conduit_products", { type })` lists sizes, outside diameters and bend radii. Built-in values need checking for permit work.
+A conduit size: trade size and type (`"emt" | "rmc" | "imc" | "pvc" | "fmc"`). Route it with `routes.along({ domain: "conduit", system: { kind: "power" } })` (also lighting, data, fire alarm, and site electric `civil.electric_site` / telecom `civil.telecom`). The Electrical add-on refuses a trade size the type isn't listed in (EMT and IMC 1/2" to 4", RMC and PVC to 6", FMC 1/2" to 4"), bends any angle up to 90° at the NEC Chapter 9 Table 2 radius for the size (`fittings: { elbow_round: { family: "conduit.bend", params: { method: "one_shot" } } }` for one-shot and full shoe benders; `"other"`, the larger radius, by default), refuses a run bending more than 360° in all (pull points), and refuses branches: end a run at a box and route on from it. `ctx.read("electrical.conduit_products", { type })` lists sizes, OD sources, bend radii and full internal areas in square inches. PVC shows both Schedule 40 and Schedule 80. Select the matching area explicitly. Built-in values need checking for permit work.
 
 ```ts
 conduit(tradeSize: Measure, type: ConduitType): RunSize
 ```
 
-Topics: conduit, raceway, emt, rmc, imc, pvc, fmc, trade size, bend, bend radius, one shot, pull point, 360 degrees, site electric, telecom, stub-up
+Topics: conduit, raceway, internal area, outside diameter, Schedule 40, Schedule 80, emt, rmc, imc, pvc, fmc, trade size, bend, bend radius, one shot, pull point, 360 degrees, site electric, telecom, stub-up
 
 <details><summary>Example script</summary>
 
@@ -345,14 +345,14 @@ Topics: conduit, raceway, emt, rmc, imc, pvc, fmc, trade size, bend, bend radius
  * Site conduit and a buried duct bank (synthetic "Sample Warehouse" site).
  *
  * The script reads the Electrical add-on's conduit table (trade sizes, outside
- * diameters and NEC Chapter 9 Table 2 bend radii), then routes:
+ * diameters, full internal areas and NEC Chapter 9 Table 2 bend radii), then routes:
  * - a 2 x 3 duct bank of 4" PVC, 3 ft below grade, from a pad-mounted
  *   transformer location to the building, turning 60° and 30° on the way;
  *   every way bends at its own minimum radius;
  * - one way's 90° stub-up into the building's electrical room;
  * - a 3/4" EMT branch circuit run overhead inside, bent with a one-shot
  *   bender, with a 30° kick around a column.
- * It puts a site power plan of the routes on sheet E-102.
+ * It puts a site power plan of the routes on sheet E-105.
  *
  * Built-in values (trade sizes, bend radii, 360° between pull points) need
  * checking for permit work. Run it: `npm run example -- duct-bank`.
@@ -368,23 +368,28 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
-    const table = ctx.read<{ products: readonly { type: string; sizes: readonly { trade: string; outsideDiameterMm: number | null; bendRadiusMm: { oneShot: number | null; other: number | null } }[] }[] }>("electrical.conduit_products", { type: "pvc" });
-    const pvc4 = table.products[0]?.sizes.find((s) => s.trade === '4"');
-    ctx.report("4 in. PVC", pvc4 ?? "not tabulated");
+    // The route stores generic PVC. Compare both internal areas before specifying a schedule.
+    const table = ctx.read<{ products: readonly {
+      outsideDiameterSource: string | null; internalAreaSource: string | null;
+      sizes: readonly { trade: string; outsideDiameterMm: number | null; internalAreas: readonly { type: string; totalIn2: number }[] }[];
+    }[] }>("electrical.conduit_products", { type: "pvc" });
+    const pvc = table.products[0];
+    const pvc4 = pvc?.sizes.find((s) => s.trade === '4"');
+    ctx.report("4 in. PVC", { size: pvc4, outsideDiameterSource: pvc?.outsideDiameterSource, internalAreaSource: pvc?.internalAreaSource });
 
     // The duct bank: 2 rows x 3 columns of 4" PVC at 7.5 in. centres, its centre 3 ft below grade.
     const service = { id: "site-power", kind: "power", name: "Site power" } as const;
     const bank = routes.ductBank(ctx, {
-      id: "db-1", level, size: routes.conduit(units.in(4), "pvc"), system: service,
+      id: "db-2", level, size: routes.conduit(units.in(4), "pvc"), system: service,
       rows: 2, columns: 3, spacing: units.in(7.5), height: ft(-3),
       points: [at(-60, -40), at(-60, -10), at(-30, 7.32), at(-10, 7.32)],
     });
-    ctx.report("Duct bank DB-1", { ways: bank.ways.length, width: bank.width, depth: bank.depth });
+    ctx.report("Duct bank DB-2", { ways: bank.ways.length, width: bank.width, depth: bank.depth });
 
     // Way r1c2 rises into the electrical room: a 90° bend up to 1 ft above the floor.
     const riser = bank.ways.find((w) => w.row === 1 && w.column === 2);
     if (riser) {
-      routes.along(ctx, { id: "db-1-stub", level, domain: "conduit", size: routes.conduit(units.in(4), "pvc"), system: service,
+      routes.along(ctx, { id: "db-2-stub", level, domain: "conduit", size: routes.conduit(units.in(4), "pvc"), system: service,
         from: routes.atRunEnd(riser.segment(3), "end"), points: [at(-4, 7.32), { ...at(-4, 7.32), height: ft(1) }] });
     }
 
@@ -397,9 +402,10 @@ export default defineScript({
     });
 
     const plan = documents.planView(ctx, { level, name: "Site power plan", scale: 96, discipline: "electrical" });
-    const sheet = documents.sheet(ctx, { number: "E-102", name: "Site power and duct bank" });
+    const sheet = documents.sheet(ctx, { number: "E-105", name: "Site power and duct bank" });
     documents.place(ctx, sheet, plan, { x: units.mm(300), y: units.mm(280) });
-    ctx.label(`Duct bank DB-1 (${bank.ways.length} ways of 4" PVC), a stub-up and a 3/4" EMT run`);
+    ctx.note({ publicNote: "Compare Schedule 40 and 80 internal areas and demonstrate 4-inch PVC spacing in the sample warehouse duct bank." });
+    ctx.label(`Duct bank DB-2 (${bank.ways.length} ways of 4" PVC), a stub-up and a 3/4" EMT run`);
   },
 });
 ```
@@ -424,14 +430,14 @@ Topics: duct bank, ductbank, underground, below grade, buried, encased, conduit,
  * Site conduit and a buried duct bank (synthetic "Sample Warehouse" site).
  *
  * The script reads the Electrical add-on's conduit table (trade sizes, outside
- * diameters and NEC Chapter 9 Table 2 bend radii), then routes:
+ * diameters, full internal areas and NEC Chapter 9 Table 2 bend radii), then routes:
  * - a 2 x 3 duct bank of 4" PVC, 3 ft below grade, from a pad-mounted
  *   transformer location to the building, turning 60° and 30° on the way;
  *   every way bends at its own minimum radius;
  * - one way's 90° stub-up into the building's electrical room;
  * - a 3/4" EMT branch circuit run overhead inside, bent with a one-shot
  *   bender, with a 30° kick around a column.
- * It puts a site power plan of the routes on sheet E-102.
+ * It puts a site power plan of the routes on sheet E-105.
  *
  * Built-in values (trade sizes, bend radii, 360° between pull points) need
  * checking for permit work. Run it: `npm run example -- duct-bank`.
@@ -447,23 +453,28 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
-    const table = ctx.read<{ products: readonly { type: string; sizes: readonly { trade: string; outsideDiameterMm: number | null; bendRadiusMm: { oneShot: number | null; other: number | null } }[] }[] }>("electrical.conduit_products", { type: "pvc" });
-    const pvc4 = table.products[0]?.sizes.find((s) => s.trade === '4"');
-    ctx.report("4 in. PVC", pvc4 ?? "not tabulated");
+    // The route stores generic PVC. Compare both internal areas before specifying a schedule.
+    const table = ctx.read<{ products: readonly {
+      outsideDiameterSource: string | null; internalAreaSource: string | null;
+      sizes: readonly { trade: string; outsideDiameterMm: number | null; internalAreas: readonly { type: string; totalIn2: number }[] }[];
+    }[] }>("electrical.conduit_products", { type: "pvc" });
+    const pvc = table.products[0];
+    const pvc4 = pvc?.sizes.find((s) => s.trade === '4"');
+    ctx.report("4 in. PVC", { size: pvc4, outsideDiameterSource: pvc?.outsideDiameterSource, internalAreaSource: pvc?.internalAreaSource });
 
     // The duct bank: 2 rows x 3 columns of 4" PVC at 7.5 in. centres, its centre 3 ft below grade.
     const service = { id: "site-power", kind: "power", name: "Site power" } as const;
     const bank = routes.ductBank(ctx, {
-      id: "db-1", level, size: routes.conduit(units.in(4), "pvc"), system: service,
+      id: "db-2", level, size: routes.conduit(units.in(4), "pvc"), system: service,
       rows: 2, columns: 3, spacing: units.in(7.5), height: ft(-3),
       points: [at(-60, -40), at(-60, -10), at(-30, 7.32), at(-10, 7.32)],
     });
-    ctx.report("Duct bank DB-1", { ways: bank.ways.length, width: bank.width, depth: bank.depth });
+    ctx.report("Duct bank DB-2", { ways: bank.ways.length, width: bank.width, depth: bank.depth });
 
     // Way r1c2 rises into the electrical room: a 90° bend up to 1 ft above the floor.
     const riser = bank.ways.find((w) => w.row === 1 && w.column === 2);
     if (riser) {
-      routes.along(ctx, { id: "db-1-stub", level, domain: "conduit", size: routes.conduit(units.in(4), "pvc"), system: service,
+      routes.along(ctx, { id: "db-2-stub", level, domain: "conduit", size: routes.conduit(units.in(4), "pvc"), system: service,
         from: routes.atRunEnd(riser.segment(3), "end"), points: [at(-4, 7.32), { ...at(-4, 7.32), height: ft(1) }] });
     }
 
@@ -476,9 +487,10 @@ export default defineScript({
     });
 
     const plan = documents.planView(ctx, { level, name: "Site power plan", scale: 96, discipline: "electrical" });
-    const sheet = documents.sheet(ctx, { number: "E-102", name: "Site power and duct bank" });
+    const sheet = documents.sheet(ctx, { number: "E-105", name: "Site power and duct bank" });
     documents.place(ctx, sheet, plan, { x: units.mm(300), y: units.mm(280) });
-    ctx.label(`Duct bank DB-1 (${bank.ways.length} ways of 4" PVC), a stub-up and a 3/4" EMT run`);
+    ctx.note({ publicNote: "Compare Schedule 40 and 80 internal areas and demonstrate 4-inch PVC spacing in the sample warehouse duct bank." });
+    ctx.label(`Duct bank DB-2 (${bank.ways.length} ways of 4" PVC), a stub-up and a 3/4" EMT run`);
   },
 });
 ```
@@ -487,13 +499,13 @@ export default defineScript({
 
 ## routes.branch
 
-The kernel places a tap, tee or wye where the branch leaves the trunk (level run, sloped drain, or round/rectangular vertical riser). For a side branch on a level trunk, put the first point within its drawn width in plan (on single-line pipe, on the centreline). With `face: "top" | "bottom"`, pass `height` below/above the face plus horizontal waypoints to drop/rise straight out of the trunk face and turn horizontally with a 90° elbow (or omit `points` when connecting directly to a vertically aligned `to` connector); pass `offset` to shift across the face from centreline. For a pipe side branch, use `angleDeg: 45` for a lateral wye or `angleDeg: 90` for a square takeoff. A 45° wye enters the trunk pointing downstream, so draw its first leg heading back upstream at 45° to the trunk (a leg drawn that way is taken as a wye without `angleDeg`); a leg aimed any other way is refused with the point to aim at. Pick SMACNA duct tee families via `fittings: { branch_rect: { family: "duct.tee.rect_vanes" | "duct.tee.bullhead" | "duct.wye.pants" | "duct.tee.rect" } }`. Pass `pumped: true` for pressurized/lifted discharge on gravity systems.
+The kernel places a tap, tee or wye where the branch leaves the trunk (level run, sloped drain, or round/rectangular vertical riser). For a side branch on a level trunk, put the first point within its drawn width in plan (on single-line pipe, on the centreline). With `face: "top" | "bottom"`, pass `height` below/above the face plus horizontal waypoints to drop/rise straight out of the trunk face and turn horizontally with a 90° elbow (or omit `points` when connecting directly to a vertically aligned `to` connector); pass `offset` to shift across the face from centreline. For a pipe side branch, use `angleDeg: 45` for a lateral wye or `angleDeg: 90` for a square takeoff. A 45° wye enters the trunk pointing downstream, so draw its first leg heading back upstream at 45° to the trunk (a leg drawn that way is taken as a wye without `angleDeg`); a leg aimed any other way is refused with the point to aim at. A branch is on its trunk's system, except where the branch's service names the trunk's: a `vent` run may leave (or end on) a sanitary, grease waste or indirect waste pipe, which is how an air admittance valve (AAV) joins the trap arm it vents: `routes.branch({ trunk: <trap arm>, face: "top", system: { id, kind: "vent" }, to: routes.atConnector(<valve>, "vent_in"), … })`, as the `aav-trap-arm` example does. The same allowance lets a vent run continue from the open top of a drainage stack (the stack vent): `routes.along({ system: { id, kind: "vent" }, from: routes.atRunEnd(<stack segment>, "end"), … })`, through a reducer when the vent is smaller. `routes.connectInto` joins a vent run's open end to a drain when the drain is named (`into: <segment id>`); `into: "nearest"` keeps to the end's own system. Two plumbing checks report on the result: a vent taken off the side or bottom of a horizontal drain is flagged (take it off the top), and every connected air admittance valve is listed as not verified. A sanitary run onto the valve's vent connector stays refused. Afterwards `checks.openEnds` lists no open vent inlet, `plumbing.sizeSystem` on the vent system reads the fixture units vented, and the vent riser starts at the valve instead of printing NO SOURCE CONNECTED. Pick SMACNA duct tee families via `fittings: { branch_rect: { family: "duct.tee.rect_vanes" | "duct.tee.bullhead" | "duct.wye.pants" | "duct.tee.rect" } }`. Pass `pumped: true` for pressurized/lifted discharge on gravity systems.
 
 ```ts
 branch(ctx: ScriptContext, spec: Omit<RouteSpec, "points" | "turnAtStart"> & { trunk: string; face?: "top" | "bottom"; offset?: Measure; angleDeg?: 45 | 90; points?: RouteSpec["points"] }): RouteHandle
 ```
 
-Topics: branch, tee, tap, wye, combo wye, 45 degree, angleDeg, takeoff, vertical drop, top face, bottom face, bottom tap, top tap, face tap, rooftop duct, SMACNA, turning vanes, bullhead tee, pants wye, twin-elbow, rectangular riser, pumped, force main
+Topics: branch, tee, tap, wye, combo wye, 45 degree, angleDeg, takeoff, vertical drop, top face, bottom face, bottom tap, top tap, face tap, rooftop duct, SMACNA, turning vanes, bullhead tee, pants wye, twin-elbow, rectangular riser, pumped, force main, vent off sanitary, vent off sanitary pipe, vent takeoff, air admittance valve, AAV, trap arm, island sink vent, branch it on that system, continue it on that system, stack vent, vent_in, NO SOURCE CONNECTED
 
 <details><summary>Example script</summary>
 

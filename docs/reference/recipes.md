@@ -39,6 +39,18 @@ A tank water heater with cold, hot and gas connectors, placed and piped.
 
 Uses: `parts.part`, `PartBuilder.revolve`, `PartBuilder.cylinder`, `PartBuilder.connector`, `equipment.place`, `routes.along`, `routes.branch`
 
+## Add or edit a feeder type in a feeder schedule
+
+Task: electrical
+
+Edit the shared catalog record by mark. Feeder schedules read the type, count its links and leave individual conductor overrides in place.
+
+1. Read ctx.read("electrical.catalog", { kind: "feeder_types" }) for the available marks. Read the original service_catalog entry before changing it.
+2. Use ctx.edit with save_catalog_entry and type "feeder_type" to add a mark or update its entry. Preserve conduitBelowGrade and basis on unrelated edits.
+3. Use documents.formSchedule with kind "feeder" for a new schedule. On a placed schedule, Edit template can show {description} as remarks.
+
+Uses: `ctx.read`, `ctx.edit`, `documents.formSchedule`
+
 ## Electrical panel and panel schedule
 
 Task: electrical
@@ -455,8 +467,9 @@ Find every sheet with human felt-tip marker redlines, render the sheet PNG image
 1. Read sheets, viewports, views, and drawing_items (reads: { levels: true, kinds: ["sheet", "viewport", "view", "drawing_item"] }).
 2. Call markups.renderAllMarkedSheets(ctx) to queue full-sheet and zoomed-crop PNG renders with vivid markups over crisp monochrome linework, and call markups.list(ctx, sheetId) for exact viewport model coordinates (ft).
 3. Inspect the returned PNG images directly, model the requested revisions (routes, equipment, tags), and yellow-line the handled strokes with markups.markAddressed(ctx, ids, { note }).
+4. Each markup's note prints beside it in black wherever markups are drawn (editor, sheet image, check-set PDF). A stroke with no note prints as bare ink: find those with markups.list(ctx, sheetId).filter((m) => !m.note) and write plain words with markups.setNote(ctx, ids, note), giving every stroke of one hand-drawn mark the same note.
 
-Uses: `markups.sheetsWithMarkups`, `markups.list`, `markups.renderSheet`, `markups.renderAllMarkedSheets`, `markups.markAddressed`
+Uses: `markups.sheetsWithMarkups`, `markups.list`, `markups.renderSheet`, `markups.renderAllMarkedSheets`, `markups.setNote`, `markups.markAddressed`
 
 ## Civil LandXML grading and cut/fill
 

@@ -199,7 +199,7 @@ export const plumbingCodeRulesSchema = z
         islandVentRequireReturnVent: z.boolean().optional(),
         /** Island fixture venting (IPC 916.2/916.3): require cleanouts on the island loop / foot vent (default true). */
         islandVentRequireCleanout: z.boolean().optional(),
-        /** Stack venting (IPC 910.1): max stories / branch intervals for unvented stack-vented groups (default 1). */
+        /** Optional firm or jurisdiction limit on the stories a waste stack vent's unvented fixtures may span. Not an IPC requirement; no limit when unset. */
         stackVentMaxStories: z.number().int().positive().max(100).optional(),
         /** Optional max DFU cap on a stack-vented vertical drain (overrides IPC Table 913.4 by-size table when set). */
         stackVentMaxDfu: z.number().finite().positive().max(10_000).optional(),
@@ -273,7 +273,7 @@ export interface ResolvedPlumbingCodeRules {
     readonly islandVentProhibitWaterCloset: boolean;
     readonly islandVentRequireReturnVent: boolean;
     readonly islandVentRequireCleanout: boolean;
-    readonly stackVentMaxStories: number;
+    readonly stackVentMaxStories: number | null;
     readonly stackVentMaxDfu: number | null;
     readonly trapToVentMaxFtByTrapIn: Readonly<Record<string, number>>;
     readonly trapArmMaxFallDiameters: number;
@@ -322,7 +322,7 @@ export const DEFAULT_PLUMBING_CODE_RULES: ResolvedPlumbingCodeRules = {
     islandVentProhibitWaterCloset: true,
     islandVentRequireReturnVent: true,
     islandVentRequireCleanout: true,
-    stackVentMaxStories: 1,
+    stackVentMaxStories: null,
     stackVentMaxDfu: null,
     // IPC Table 909.1 (the same rows as `ipcTables.TABLE_909_1` in bim-calc; a test holds the two together).
     trapToVentMaxFtByTrapIn: { "1.25": 5, "1.5": 6, "2": 8, "3": 12, "4": 16 },
