@@ -52,12 +52,10 @@ export function revitSystemGroup(system: { readonly name: string; readonly class
 }
 
 /**
- * Revit's material words for a pipe, as the material id the pipe catalogs use. Revit's pipe types say "Plastic",
- * "Carbon Steel" or "Copper"; "Plastic" is taken as PVC (the plastic Revit's own pipe types are, schedule 40), and
- * the importer says so. A word not listed here is left for the importer to match by name, or to say it doesn't.
+ * Specific material words only. "Plastic" alone does not identify a polymer, even with a schedule.
+ * Keep unrecognized names for the active catalog to resolve or report as unmatched.
  */
 const PIPE_MATERIALS: Readonly<Record<string, string>> = {
-  plastic: "pvc",
   pvc: "pvc",
   cpvc: "cpvc",
   abs: "abs",

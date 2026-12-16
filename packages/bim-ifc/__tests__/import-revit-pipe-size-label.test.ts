@@ -1,17 +1,8 @@
 /**
  * @jest-environment node
  *
- * A pipe's nominal size from the size label Revit writes in its "Dimensions" set ("15 mmø" in a metric project, the
- * DN; `1 1/2"ø` in an imperial one; IFC2X3 files may leave the ø as the escape `\X\F8`). It settles a body that is
- * both a listed outside diameter and a listed nominal size: Revit's "Copper - A" draws a ½ in pipe 12.7 mm across,
- * which is exactly the outside diameter of ⅜ in copper tube.
- *
- * With no label, the body is read as the outside diameter IFC says it is: 12.7 mm copper is ⅜ in. A label of several
- * sizes (a fitting's) or a DN with no inch size settles nothing. A label is another tool's words, so it is kept only
- * when its size is listed for the material and the body is drawn at that size's outside diameter (or at the nominal
- * size): else the pipe would be drawn here at another width than the file's, and it stays linked.
- *
- * Fails before the fix: the ½ in pipes came in as ⅜ in.
+ * A Revit size label can confirm a catalog outside diameter. A label of DN 15 on a 12.7 mm copper body
+ * contradicts its listed outside diameter of 15.875 mm. With no label 12.7 mm is the listed OD for ⅜ in.
  */
 import type { RunSegment } from "@permitzip/bim-kernel";
 import { linkedReasons, material, plan, segment, start } from "./revit-mep-fixtures";
@@ -20,11 +11,11 @@ const COLD = { "System Classification": "Domestic Cold Water", "System Name": "D
 const nominals = (p: ReturnType<typeof plan>) => p.records.filter((r): r is RunSegment => r.kind === "run_segment").map((r) => (r.size.shape === "pipe" ? r.size.nominalMm : null));
 
 describe("a pipe's Revit size label", () => {
-  it("settles a body that is both a listed outside diameter and a listed nominal size", () => {
+  it("matches DN and inch labels to the listed outside diameter", () => {
     const t = start();
     const labels = ["15 mmø", "15 mm\\X\\F8", '1/2"ø'];
     const ids = labels.map((label, i) => {
-      const a = segment(t, "IFCPIPESEGMENT", `½ in ${i}`, [0, i * 1000, 3000], [3000, i * 1000, 3000], { r: 6.35 });
+      const a = segment(t, "IFCPIPESEGMENT", `½ in ${i}`, [0, i * 1000, 3000], [3000, i * 1000, 3000], { r: 15.875 / 2 });
       t.pset("Dimensions", [a.id], { Size: label });
       return a.id;
     });
@@ -35,6 +26,17 @@ describe("a pipe's Revit size label", () => {
     const p = plan(t);
     expect(linkedReasons(p)).toEqual([]);
     expect(nominals(p)).toEqual([12.7, 12.7, 12.7, 9.525]);
+  });
+
+  it("does not widen a nominal-diameter body to the labelled product's outside diameter", () => {
+    const t = start();
+    const a = segment(t, "IFCPIPESEGMENT", "½ in", [0, 0, 3000], [3000, 0, 3000], { r: 12.7 / 2 });
+    t.pset("Dimensions", [a.id], { Size: "15 mmø" });
+    t.pset("Mechanical", [a.id], COLD);
+    material(t, "Copper", [a.id]);
+    const p = plan(t);
+    expect(nominals(p)).toEqual([]);
+    expect(linkedReasons(p)).toEqual(["the size its label gives doesn't match how wide the file draws it"]);
   });
 
   it("reads an imperial label with a whole and a fraction, and leaves a fitting's label of several sizes and an unknown DN unread", () => {

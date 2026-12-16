@@ -35,15 +35,12 @@ function namedMaterial(name: string): MaterialMatch | null {
   return names.get(nameKey(name)) ?? null;
 }
 
-/** How near a body's diameter must be to a listed nominal size to be read as drawn at it, mm. */
-const DRAWN_NOMINAL_MM = 0.1;
 /** How near a size label's nominal size must be to a listed one, mm (a label's inches, times 25.4). */
 const LABEL_NOMINAL_MM = 0.01;
+/** Use the existing outside-diameter match tolerance for bare and labelled geometry alike. */
+const OUTSIDE_MM = 1;
 
-/**
- * A stated nominal diameter wins. A bare shape gives an outside diameter, which has to identify one listed size; when
- * it is no listed outside diameter, it may be exactly one listed nominal size (a body drawn at its nominal size).
- */
+/** A stated nominal diameter wins. Otherwise preserve the drawn outside diameter of a listed size. */
 export function importedPipeSize(p: ImportProduct, outsideMm: number): RunSize | string {
   const stated = p.runSizing;
   const exactId = stated?.materialId?.trim() || stated?.material?.trim();
@@ -58,20 +55,17 @@ export function importedPipeSize(p: ImportProduct, outsideMm: number): RunSize |
   const selection = { material: material.fallback, ...(materialId !== undefined ? { materialId } : {}), ...(spec !== undefined ? { spec } : {}) };
   let nominalMm = stated?.nominalMm;
   if (nominalMm !== undefined && stated?.nominalFromLabel) {
-    // A size label is another tool's words for the size: kept only when the material lists that size, and the body is
-    // drawn at its outside diameter (or at the nominal size itself), so the pipe here is as wide as the file draws it.
+    // Nominal and outside diameter differ. Never enlarge a body to fit an inferred catalog product.
     const nominal = nominalMm;
     const product = pipeProductTable().ofSize(selection);
     const listed = product?.sizes.find((size) => Math.abs(size.nominalIn * 25.4 - nominal) < LABEL_NOMINAL_MM);
     if (!listed) return `the size its label gives isn't one this model lists for ${product?.name ?? material.label}`;
-    if (Math.abs(listed.odMm - outsideMm) >= 1 && Math.abs(nominal - outsideMm) >= DRAWN_NOMINAL_MM) return "the size its label gives doesn't match how wide the file draws it";
+    if (Math.abs(listed.odMm - outsideMm) >= OUTSIDE_MM) return "the size its label gives doesn't match how wide the file draws it";
   }
   if (nominalMm === undefined) {
     const product = pipeProductTable().ofSize(selection);
-    const listed = product?.sizes.filter((size) => Math.abs(size.odMm - outsideMm) < 1);
-    // A body no listed outside diameter fits may be drawn at its nominal size (some tools draw every pipe so): one listed nominal size it is exactly.
-    const drawnNominal = listed?.length === 0 ? product?.sizes.filter((size) => Math.abs(size.nominalIn * 25.4 - outsideMm) < DRAWN_NOMINAL_MM) : undefined;
-    const only = listed?.length === 1 ? listed[0] : drawnNominal?.length === 1 ? drawnNominal[0] : undefined;
+    const listed = product?.sizes.filter((size) => Math.abs(size.odMm - outsideMm) < OUTSIDE_MM);
+    const only = listed?.length === 1 ? listed[0] : undefined;
     if (!only) return "the file doesn't give a nominal diameter and its outside diameter doesn't identify a size in its material";
     nominalMm = Number((only.nominalIn * 25.4).toPrecision(15));
   }

@@ -3,7 +3,7 @@
  *
  * A pipe the file associates no IFC material with, whose own Revit property sets name one ("Material" in
  * "Mechanical", or in "PSet_Revit_Type_Mechanical" from an older export), comes in in that material: Revit's words
- * ("Plastic", "Carbon Steel", "Copper") as this model's material, and the report says which word became which. A word
+ * ("PVC", "Carbon Steel", "Copper") as this model's material, and the report says which word became which. A word
  * this model has no material for stays linked and names it; a material the file does associate wins.
  *
  * Fails before the fix: every such pipe stayed linked as "the file doesn't say what material it is made of".
@@ -21,7 +21,7 @@ describe("a pipe's material from its Revit properties", () => {
   it("Revit's words become this model's materials, and the report says so", () => {
     const t = start();
     const a = segment(t, "IFCPIPESEGMENT", "Waste", [0, 0, 3000], [3000, 0, 3000], { r: R_1_5 });
-    t.pset("Mechanical", [a.id], { ...SANITARY, Material: "Plastic", "Pipe Segment": "Plastic - Schedule 40" });
+    t.pset("Mechanical", [a.id], { ...SANITARY, Material: "PVC", "Pipe Segment": "PVC - Schedule 40" });
     const b = segment(t, "IFCPIPESEGMENT", "Heating", [0, 2000, 3000], [3000, 2000, 3000], { r: R_1_5 });
     t.pset("PSet_Revit_Mechanical", [b.id], { "System Type": "Hydronic Supply", "System Name": "Unit A Hydronic Supply In" });
     t.pset("PSet_Revit_Type_Mechanical", [b.id], { Material: "Carbon Steel", Class: "Schedule 40" });
@@ -32,9 +32,18 @@ describe("a pipe's material from its Revit properties", () => {
       expect.objectContaining({ shape: "pipe", material: "steel", nominalMm: 38.1 }),
     ]);
     expect(p.report.notes).toEqual(expect.arrayContaining([
-      expect.stringMatching(/^Pipes the file says are "Plastic" came in as PVC DWV, schedule 40; check their material$/),
+      expect.stringMatching(/^Pipes the file says are "PVC" came in as PVC DWV, schedule 40; check their material$/),
       expect.stringMatching(/^Pipes the file says are "Carbon Steel" came in as Steel pipe, schedule 40; check their material$/),
     ]));
+  });
+
+  it("keeps generic plastic linked even with schedule and correct outside diameter", () => {
+    const t = start();
+    const a = segment(t, "IFCPIPESEGMENT", "Waste", [0, 0, 3000], [3000, 0, 3000], { r: R_1_5 });
+    t.pset("Mechanical", [a.id], { ...SANITARY, Material: "Plastic", "Pipe Segment": "Plastic - Schedule 40" });
+    const p = plan(t);
+    expect(sizes(p)).toEqual([]);
+    expect(linkedReasons(p)).toEqual(['no material or product in this model matches its material "Plastic"']);
   });
 
   it("a word this model has no material for stays linked and names it; a material the file associates wins", () => {
