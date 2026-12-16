@@ -71,6 +71,15 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(named.map((l) => l.id)).toEqual(["level-1"]);
   }, 120_000);
 
+  it("service-runs distinguishes an assigned span from an unassigned feeder without claiming coverage", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["service-runs"] ?? "", {
+      repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase",
+    });
+    expect(result.steps).toBe(0);
+    expect(result.model.elements["hp1-raceway-s1"]).toMatchObject({ kind: "run_segment", size: { shape: "conduit", conduitType: "emt", tradeSizeMm: 63.5 } });
+    expect(result.report).toEqual([{ label: "Assigned spans only", value: { hp1: ["hp1-raceway-s1"], transformer: [] } }]);
+  }, 120_000);
+
   it("draco-coffee-table finds the compressed Showcase asset without editing the model", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["draco-coffee-table"] ?? "", {
       repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase",

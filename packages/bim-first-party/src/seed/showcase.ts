@@ -5274,6 +5274,18 @@ function buildShowcase(modelId: string): ModelState {
     })),
   ]);
 
+  // Short coordination span above MDP and HP-1. No drops or endpoint connections are implied.
+  // Leave the transformer feeder unassigned so the distinction is visible in the service-runs example.
+  m = runCmds(m, [
+    {
+      type: "route_run", idPrefix: "hp1-raceway", levelId: "L1", domain: "conduit",
+      size: { shape: "conduit", tradeSizeMm: 2.5 * IN, conduitType: "emt" },
+      system: { id: "sys-hp1-raceway", kind: "power", name: "HP-1 feeder" },
+      elevationMm: Math.round(8 * FT), points: [pt(FT, 4.2 * FT), pt(FT, 7.1 * FT)],
+    },
+    { type: "edit_service_link", linkId: "fdr-hp1", realizedBy: ["hp1-raceway-s1"] },
+  ]);
+
   const showcaseFireFlow = computeIsoFireFlow({ areaFt2: 18_000, constructionType: "IIB", sprinklerReductionPct: 50 });
   const showcaseUtilityDemand = computeUtilityDemand({
     uses: [
