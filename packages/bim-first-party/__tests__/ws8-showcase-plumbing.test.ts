@@ -88,13 +88,13 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
       "backflow-protection-missing",
       "backflow-protection-insufficient",
       // DWV and venting (IPC 708, 901, 912 to 916) and the venting layout rules of #1128 (IPC 904.5, 905, 909, 912, 918).
-      // stack-vent-check is not in this list: on main it already reads each lavatory's drop as a stack-vented
-      // stack (7 findings here, before and after #1128). That rule's own fix is tracked apart from this one.
       "cleanout-required-missing",
       "wet-vent-sizing",
       "circuit-vent-check",
       "island-vent-check",
       "unvented-fixture-trap",
+      // Stack venting (IPC 910 / 913): the lavatory and sink drops are fixture drains and the water closets are wet vented (#1147).
+      "stack-vent-check",
       ...VENT_LAYOUT_RULES,
     ]);
     const plumbingHits = findings.filter((f) => plumbingRuleIds.has(f.rule));
