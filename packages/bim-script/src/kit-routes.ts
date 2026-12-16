@@ -248,6 +248,24 @@ const TRIM_EXTEND_OPTIONS = knownOptionKeys<TrimExtendRunsOptions>({
   mode: true, primaryId: true, targetIds: true, keepSide: true, id: true,
 });
 
+export interface ResizeRunsOptions {
+  /** The straight pieces that take the new size (a run's `segment(n)` ids). */
+  readonly segments: readonly string[];
+  readonly size: RunSize;
+  /** With one segment: only the stretch between these distances from its start. */
+  readonly from?: Measure;
+  readonly to?: Measure;
+  /** The transition placed where a neighbour keeps its size; absent: the system's default. */
+  readonly transition?: Extract<Command, { type: "resize_stretch" }>["transition"];
+  /** Pipe: slide hosted fittings (branch tees and wyes, valves, cleanouts) the least they need to clear the fittings beside them at the new size. */
+  readonly slideHosted?: boolean;
+  readonly id?: string;
+}
+
+const RESIZE_OPTIONS = knownOptionKeys<ResizeRunsOptions>({
+  segments: true, size: true, from: true, to: true, transition: true, slideHosted: true, id: true,
+});
+
 export interface AlignElementsOptions {
   readonly referenceId: string;
   readonly elementIds: readonly string[];
@@ -342,6 +360,28 @@ export const routes = {
         },
       }),
     );
+  },
+
+  /**
+   * Give straight pieces of a run a new size in one edit (`resize_stretch`): the
+   * elbows between them follow and a transition is placed where a neighbour
+   * keeps its size. When a hosted pipe fitting would end up too close to the
+   * fitting beside it, the edit is refused and says which fitting to slide,
+   * which way and how far; `slideHosted: true` slides it that distance, with
+   * its branch following, and refuses when the branch runs straight to a fixture.
+   */
+  resize(ctx: ScriptContext, opts: ResizeRunsOptions): void {
+    assertKnownOptions(opts, RESIZE_OPTIONS, "routes.resize");
+    ctx.edit({
+      type: "resize_stretch",
+      idPrefix: opts.id ?? ctx.id("resize"),
+      segmentIds: [...opts.segments],
+      size: opts.size,
+      ...(opts.from !== undefined ? { fromMm: mm(opts.from, "Stretch start") } : {}),
+      ...(opts.to !== undefined ? { toMm: mm(opts.to, "Stretch end") } : {}),
+      ...(opts.transition !== undefined ? { transition: opts.transition } : {}),
+      ...(opts.slideHosted !== undefined ? { slideHosted: opts.slideHosted } : {}),
+    });
   },
 
   /**
