@@ -1167,7 +1167,9 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const sectionName = typeof section === "string" && section.trim() ? section.trim() : undefined;
     const pipe = entity === "IfcPipeSegment" || general.includes("IfcPipeSegment");
     // A nominal size the file states: its own (the IFC set, ours), else the size label Revit writes (`revitNominalMm`).
-    const nominalMm = pipe ? (runNominalMm(e.id, type) ?? revitNominalMm(sets)) : undefined;
+    const fileNominalMm = pipe ? runNominalMm(e.id, type) : undefined;
+    const labelNominalMm = pipe && fileNominalMm === undefined ? revitNominalMm(sets) : undefined;
+    const nominalMm = fileNominalMm ?? labelNominalMm;
     const storedRun = pipe ? sets.MutinyBIM_Run : undefined;
     const fittingMake = fittingMakeOf(sets, ownSets?.values ?? []);
     const lineFace = lineFaceOf(sets[PLACEMENT_SET]);
@@ -1184,6 +1186,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const revitMaterial = pipe && fileMaterial === null && typeof storedRun?.material !== "string" && typeof storedRun?.materialId !== "string" ? revitPipeMaterialOf(sets) : null;
     const runSizing = nominalMm !== undefined || storedRun || revitMaterial?.material ? {
       ...(nominalMm !== undefined ? { nominalMm } : {}),
+      ...(labelNominalMm !== undefined ? { nominalFromLabel: true } : {}),
       ...(typeof storedRun?.material === "string" ? { material: storedRun.material } : {}),
       ...(typeof storedRun?.materialId === "string" ? { materialId: storedRun.materialId } : {}),
       ...(typeof storedRun?.spec === "string" ? { spec: storedRun.spec } : {}),

@@ -268,6 +268,11 @@ export interface ImportProduct {
      * names it.
      */
     readonly materialWords?: string;
+    /**
+     * `nominalMm` was read from a size label another tool writes, not from a nominal diameter the file states: it is
+     * kept only when it is a size listed for the material that fits the body as drawn (`importedPipeSize`).
+     */
+    readonly nominalFromLabel?: boolean;
   };
   /**
    * The length the file states for a straight run piece, mm, apart from its shape (a base quantity, or another

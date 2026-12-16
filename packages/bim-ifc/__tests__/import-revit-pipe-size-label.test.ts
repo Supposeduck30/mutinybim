@@ -7,7 +7,9 @@
  * which is exactly the outside diameter of ⅜ in copper tube.
  *
  * With no label, the body is read as the outside diameter IFC says it is: 12.7 mm copper is ⅜ in. A label of several
- * sizes (a fitting's) or a DN with no inch size settles nothing.
+ * sizes (a fitting's) or a DN with no inch size settles nothing. A label is another tool's words, so it is kept only
+ * when its size is listed for the material and the body is drawn at that size's outside diameter (or at the nominal
+ * size): else the pipe would be drawn here at another width than the file's, and it stays linked.
  *
  * Fails before the fix: the ½ in pipes came in as ⅜ in.
  */
@@ -51,17 +53,26 @@ describe("a pipe's Revit size label", () => {
     expect(nominals(p)).toEqual([38.1, 19.05, 19.05]);
   });
 
-  it("reads a copper pipe labelled DN 6 and drawn 6.35 across as ⅛ in, whose tube is 6.35 (¼ in) outside", () => {
-    // Revit's DN 6 is ⅛ in; ⅛ in copper tube is ¼ in outside. The label, Revit's own nominal diameter (6 mm) and the body
-    // read as an outside diameter all agree. Only a guess that the file draws every copper pipe at its nominal size
-    // would make it ¼ in, against what the file states.
+  it("keeps a pipe linked when its label names a size its material doesn't list, or one the body isn't drawn at", () => {
+    // Revit's DN 6 is ⅛ in, and ⅛ in copper tube is 6.35 outside, as drawn; but this model lists no ⅛ in copper, so
+    // here it would be drawn at 3.175. A 1 in plastic (PVC) pipe drawn 33.4 across: PVC here starts at 1¼ in. A ¾ in
+    // copper label on a body 28.575 across (1 in copper) is neither the listed outside diameter nor the nominal size.
     const t = start();
     const a = segment(t, "IFCPIPESEGMENT", "⅛ in", [0, 0, 3000], [3000, 0, 3000], { r: 6.35 / 2 });
     t.pset("PSet_Revit_Dimensions", [a.id], { Size: "6 mm\\X\\F8" });
-    t.pset("Mechanical", [a.id], COLD);
-    material(t, "Copper", [a.id]);
+    const b = segment(t, "IFCPIPESEGMENT", "¾ in", [0, 1000, 3000], [3000, 1000, 3000], { r: 28.575 / 2 });
+    t.pset("Dimensions", [b.id], { Size: "20 mmø" });
+    material(t, "Copper", [a.id, b.id]);
+    const c = segment(t, "IFCPIPESEGMENT", "1 in", [0, 2000, 3000], [3000, 2000, 3000], { r: 33.4 / 2 });
+    t.pset("Dimensions", [c.id], { Size: "25 mmø" });
+    material(t, "PVC", [c.id]);
+    t.pset("Mechanical", [a.id, b.id, c.id], COLD);
     const p = plan(t);
-    expect(linkedReasons(p)).toEqual([]);
-    expect(nominals(p)).toEqual([3.175]);
+    expect(nominals(p)).toEqual([]);
+    expect(linkedReasons(p).sort()).toEqual([
+      "the size its label gives doesn't match how wide the file draws it",
+      "the size its label gives isn't one this model lists for Copper tube, type L",
+      "the size its label gives isn't one this model lists for PVC DWV, schedule 40",
+    ]);
   });
 });

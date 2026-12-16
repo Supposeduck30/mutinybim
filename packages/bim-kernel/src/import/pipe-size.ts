@@ -37,6 +37,8 @@ function namedMaterial(name: string): MaterialMatch | null {
 
 /** How near a body's diameter must be to a listed nominal size to be read as drawn at it, mm. */
 const DRAWN_NOMINAL_MM = 0.1;
+/** How near a size label's nominal size must be to a listed one, mm (a label's inches, times 25.4). */
+const LABEL_NOMINAL_MM = 0.01;
 
 /**
  * A stated nominal diameter wins. A bare shape gives an outside diameter, which has to identify one listed size; when
@@ -55,6 +57,15 @@ export function importedPipeSize(p: ImportProduct, outsideMm: number): RunSize |
   const materialId = material.id !== material.fallback ? material.id : undefined;
   const selection = { material: material.fallback, ...(materialId !== undefined ? { materialId } : {}), ...(spec !== undefined ? { spec } : {}) };
   let nominalMm = stated?.nominalMm;
+  if (nominalMm !== undefined && stated?.nominalFromLabel) {
+    // A size label is another tool's words for the size: kept only when the material lists that size, and the body is
+    // drawn at its outside diameter (or at the nominal size itself), so the pipe here is as wide as the file draws it.
+    const nominal = nominalMm;
+    const product = pipeProductTable().ofSize(selection);
+    const listed = product?.sizes.find((size) => Math.abs(size.nominalIn * 25.4 - nominal) < LABEL_NOMINAL_MM);
+    if (!listed) return `the size its label gives isn't one this model lists for ${product?.name ?? material.label}`;
+    if (Math.abs(listed.odMm - outsideMm) >= 1 && Math.abs(nominal - outsideMm) >= DRAWN_NOMINAL_MM) return "the size its label gives doesn't match how wide the file draws it";
+  }
   if (nominalMm === undefined) {
     const product = pipeProductTable().ofSize(selection);
     const listed = product?.sizes.filter((size) => Math.abs(size.odMm - outsideMm) < 1);
