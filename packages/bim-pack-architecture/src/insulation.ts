@@ -61,7 +61,8 @@ function typeIssue(elements: Elements, el: BimElement): string | null {
   const type = typeof el.typeId === "string" && el.typeId ? elements[el.typeId] : undefined;
   if (isLiveElement(type) && (el.kind === "part"
     ? type.kind === "part_type"
-    : type.kind === "element_type" && (!type.forKinds || type.forKinds.includes(el.kind)))) return null;
+    : type.kind === "element_type" && (type.forKinds === undefined ||
+      (Array.isArray(type.forKinds) && type.forKinds.every(kind => typeof kind === "string") && type.forKinds.includes(el.kind))))) return null;
   return `Include the referenced type ${el.typeId} for ${el.id}.`;
 }
 
