@@ -184,7 +184,7 @@ export interface DemandFixedLoad {
   readonly label: string;
   /** Load of one, in the load unit. */
   readonly value: number;
-  /** Default 1. `quantityFact` names a declared fact that overrides it when given. */
+  /** Default 1. `quantityFact` names a declared fact that overrides it when given; a smaller given count is noted in the result. */
   readonly quantity?: number;
   readonly quantityFact?: string;
   readonly continuous?: boolean;
@@ -834,6 +834,8 @@ export function evaluateDemandProfile(profile: DemandProfile, input: DemandProfi
   for (const f of profile.fixedLoads ?? []) {
     const given = f.quantityFact ? facts.get(f.quantityFact) : undefined;
     const quantity = given ?? f.quantity ?? 1;
+    // The profile's default count may be a minimum its cited rule sets; a smaller count is reported, never refused here.
+    if (given !== undefined && f.quantity !== undefined && given < f.quantity) notes.push(`${f.label}: ${f.quantityFact} is ${given}, fewer than the ${f.quantity} this profile assumes by default. Check the count against the cited rule.`);
     if (quantity >= 1) add(f.class, { value: f.value, quantity, continuous: f.continuous ?? continuousByDefault.has(f.class), label: f.label });
   }
 
