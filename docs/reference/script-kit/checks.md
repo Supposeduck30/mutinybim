@@ -22,7 +22,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 ## checks.insulationPenetration
 
-Check one selected insulation proxy against one solid of any material. Use convex uncut flat or shed roofs or flat slabs, or a dimensioned rectangular counterpart beam. Use 3 to 64 corners without redundant points. Class-specific beam bodies are unsupported. Include both IDs, levels, referenced beam types and any registered cutter kinds in reads. Reports collision only when the minimum projection overlap across separating axes exceeds tolerance (default 1 mm, plus 0.000001 mm for rounding). Shared faces and overlapping bounds alone are clear. Missing or unsupported geometry returns not_verified. Reports both IDs, penetrationMm and toleranceMm. No edits or automatic selection.
+Check one selected insulation proxy against one solid of any material. Use convex uncut flat or shed roofs or flat slabs, or a dimensioned rectangular counterpart beam. Use 3 to 64 corners without redundant points. Class-specific beam bodies are unsupported. Read both IDs and their referenced types. Use reads.levels for the complete level list. A legacy partition must identify one level unambiguously. If an add-on registers cutters for either solid, read the complete model without a level or zone filter. Reports collision only when the minimum projection overlap across separating axes exceeds tolerance (default 1 mm, plus 0.000001 mm for rounding). Shared faces and overlapping bounds alone are clear. Missing or unsupported geometry returns not_verified. Reports both IDs, penetrationMm and toleranceMm. No edits or automatic selection.
 
 ```ts
 insulationPenetration(ctx: ScriptContext, spec: InsulationPenetrationSpec): InsulationPenetrationResult
@@ -42,7 +42,7 @@ const liningId = "deck-roof-east";
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, ids: ["roof-east-flat", "deck-roof-east"] },
+  reads: { levels: true, ids: ["roof-east-flat", "deck-roof-east", "type-slab-concrete"] },
   parameters: {},
   run(ctx) {
     // Explicit proxy roles for this exercise only. The deck and roof stay unchanged.
@@ -65,7 +65,7 @@ export default defineScript({
 
 ## checks.insulationFit
 
-Check a selected insulation and lining pair over a convex plan outline on the insulation top or underside. Use uncut convex flat slabs or flat or shed roof proxies. Use 3 to 64 corners without redundant points per outline. Include IDs, levels and registered cutters in reads. Give expectedGap (zero for contact) and tolerance as lengths. Fit requires full coverage and every signed gap along the outward normal within tolerance. A negative gap places the lining face behind the selected plane. Use checks.insulationPenetration for solid overlap. Reports IDs, fullCoverage, coverage fraction, interfaceAreaM2, coveredAreaM2 and minGapMm/maxGapMm on the common area. Partial coverage is a mismatch. Missing intent returns measurements with status not_verified. Invalid inputs and unsupported geometry also return not_verified.
+Check a selected insulation and lining pair over a convex plan outline on the insulation top or underside. Use uncut convex flat slabs or flat or shed roof proxies. Use 3 to 64 corners without redundant points per outline. Read both IDs and their referenced types. Use reads.levels for the complete level list. A legacy partition must identify one level unambiguously. If an add-on registers cutters for either solid, read the complete model without a level or zone filter. Give expectedGap (zero for contact) and tolerance as lengths. Fit requires full coverage and every signed gap along the outward normal within tolerance. A negative gap places the lining face behind the selected plane. Use checks.insulationPenetration for solid overlap. Reports IDs, fullCoverage, coverage fraction, interfaceAreaM2, coveredAreaM2 and minGapMm/maxGapMm on the common area. Partial coverage is a mismatch. Missing intent returns measurements with status not_verified. Invalid inputs and unsupported geometry also return not_verified.
 
 ```ts
 insulationFit(ctx: ScriptContext, spec: InsulationFitSpec): InsulationFitResult
@@ -85,7 +85,7 @@ const liningId = "deck-roof-east";
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, ids: ["roof-east-flat", "deck-roof-east"] },
+  reads: { levels: true, ids: ["roof-east-flat", "deck-roof-east", "type-slab-concrete"] },
   parameters: {},
   run(ctx) {
     // Explicit proxy roles for this exercise only. The deck and roof stay unchanged.

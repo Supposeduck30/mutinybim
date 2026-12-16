@@ -548,18 +548,23 @@ export interface SetRoutingZoneRulesResult {
   readonly ruleIds: readonly string[];
 }
 
+// A level or zone read may omit a cutter hosted from elsewhere even with
+// reads.all or reads.kinds. Levels are global, cutters need a complete slice.
+function insulationReads(ctx: ScriptContext) {
+  const slice = sliceOf(ctx);
+  return (kind: string) => !slice || slice.complete === true || (kind === "level" && sliceHoldsAll(slice, kind));
+}
+
 export const checks = {
   /** Check a selected insulation proxy against one solid, without inferring material or intent. */
   insulationPenetration(ctx: ScriptContext, spec: InsulationPenetrationSpec): InsulationPenetrationResult {
-    const slice = sliceOf(ctx);
     return onWorking(ctx, "checks.insulationPenetration", model =>
-      checkInsulationPenetration(model.elements, spec, kind => !slice || sliceHoldsAll(slice, kind)));
+      checkInsulationPenetration(model.elements, spec, insulationReads(ctx)));
   },
   /** Check an explicit contact or air gap over the requested planar patch. */
   insulationFit(ctx: ScriptContext, spec: InsulationFitSpec): InsulationFitResult {
-    const slice = sliceOf(ctx);
     return onWorking(ctx, "checks.insulationFit", model =>
-      checkInsulationFit(model.elements, spec, kind => !slice || sliceHoldsAll(slice, kind)));
+      checkInsulationFit(model.elements, spec, insulationReads(ctx)));
   },
   /**
    * Segments and fittings that reach no equipment: by default no part joined

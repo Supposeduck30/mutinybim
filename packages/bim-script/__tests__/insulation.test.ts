@@ -1,6 +1,9 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { canonicalJson } from "@permitzip/bim-kernel";
+import { canonicalJson, HOST_VOID_POINT, sliceModel as sliceArea, type BimElement } from "@permitzip/bim-kernel";
+import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet } from "@permitzip/bim-kernel/packs";
+import type { ScriptReads } from "@permitzip/bim-library";
+import { ARCHITECTURE_PACK } from "@permitzip/bim-pack-architecture";
 import { twoLevels, type Log } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { checks, defineScript, runScript, sliceModel, units, type ScriptContext } from "../src";
 
@@ -33,14 +36,19 @@ function layers(gap: number, shift = 0) {
   return m;
 }
 
-async function inspect(m: Log, read: (ctx: ScriptContext) => unknown) {
+async function inspect(
+  m: Log, read: (ctx: ScriptContext) => unknown, reads: ScriptReads = { all: true },
+  { packs, scoped }: { packs?: PackSet; scoped?: boolean } = {},
+) {
   const before = canonicalJson(m.head);
   const script = defineScript({
-    kind: "layout", reads: { all: true }, parameters: {},
+    kind: "layout", reads, parameters: {},
     run(ctx) { ctx.report("Inspection", read(ctx)); },
   });
-  const slice = sliceModel(m.head, script.manifest.reads);
-  const out = await runScript(script, { slice, values: {}, scriptHash: "sha256:insulation" });
+  const declared = sliceModel(m.head, script.manifest.reads);
+  // As in MCP, reading everything inside an area cannot certify the whole model.
+  const slice = scoped ? { ...declared, complete: undefined } : declared;
+  const out = await runScript(script, { slice, values: {}, scriptHash: "sha256:insulation", packs });
   expect(out).toMatchObject({ kind: "edits", steps: 0, batches: [] });
   expect(canonicalJson(m.head)).toBe(before);
   return out.report?.[0]?.value;
@@ -57,22 +65,61 @@ function member(material: string) {
   return m;
 }
 
+const beamIds = { insulationId: "layer", counterpartId: "member" };
+const beamCheck = (ctx: ScriptContext) => checks.insulationPenetration(ctx, beamIds);
+const plateChecks = (ctx: ScriptContext) => [
+  checks.insulationPenetration(ctx, pair),
+  checks.insulationFit(ctx, { ...fit, expectedGap: mm(0) }),
+];
+const unverified = { status: "not_verified", reason: expect.any(String) };
+const collision = { status: "collision", penetrationMm: 12 };
+const contact = [{ status: "clear" }, { status: "fit" }];
+
+function atPartition(m: Log, id: "member" | "lining", level: string, keepPlacement = false) {
+  const el = m.head.elements[id];
+  if ((el?.kind !== "beam" && el?.kind !== "slab") || !el.partition) throw new Error("Missing partition");
+  const placed = { ...el, placement: keepPlacement ? el.placement : undefined, partition: { ...el.partition, level } };
+  m.head = { ...m.head, elements: { ...m.head.elements, [id]: placed } };
+}
+
 it.each(["wood_oak", "steel", "gypsum_partition"])("measures penetration independently of the selected %s material", async material => {
-  const ids = { insulationId: "layer", counterpartId: "member" };
-  expect(await inspect(member(material), ctx => checks.insulationPenetration(ctx, ids)))
-    .toMatchObject({ ...ids, status: "collision", penetrationMm: 12, toleranceMm: 1 });
+  expect(await inspect(member(material), beamCheck)).toMatchObject({ ...beamIds, ...collision, toleranceMm: 1 });
 });
 
-it("uses a legacy beam's named partition level and refuses an unresolved elevation", async () => {
+it("prefers a legacy beam's exact level name and accepts an ID or unique normalized name", async () => {
   const m = member("steel");
-  const beam = m.head.elements.member;
-  if (beam?.kind !== "beam" || !beam.partition) throw new Error("Missing beam partition");
-  for (const [level, status] of [["Level 2", "collision"], ["unknown", "not_verified"]] as const) {
-    const legacy = { ...beam, placement: undefined, partition: { ...beam.partition, level } };
-    m.head = { ...m.head, elements: { ...m.head.elements, member: legacy } };
-    expect(await inspect(m, ctx => checks.insulationPenetration(ctx, { ...pair, counterpartId: "member" })))
-      .toMatchObject({ status });
+  atPartition(m, "member", "unknown");
+  expect(await inspect(m, beamCheck)).toMatchObject(unverified);
+  atPartition(m, "member", "level-2");
+  expect(await inspect(m, beamCheck)).toMatchObject(collision);
+  m.ok({ type: "create_level", levelId: "L3", name: "Level 02", elevationMm: 7000 });
+  for (const level of ["L2", "Level 2"]) {
+    atPartition(m, "member", level);
+    expect(await inspect(m, beamCheck)).toMatchObject(collision);
   }
+  atPartition(m, "member", "Level 02");
+  expect(await inspect(m, beamCheck)).toMatchObject({ status: "clear", penetrationMm: 0 });
+});
+
+it.each([["level-2", "Level 02"], ["L2", "L2"], ["L2", "L 02"]])("requires explicit placement for partition %s with competing level %s", async (level, other) => {
+  const m = member("steel");
+  m.ok({ type: "create_level", levelId: "L3", name: other, elevationMm: 7000 });
+  const partial = { ids: ["layer", "member", "L2"] };
+  atPartition(m, "member", level, true);
+  expect(await inspect(m, beamCheck)).toMatchObject(collision);
+  expect(await inspect(m, beamCheck, partial)).toMatchObject(collision);
+  atPartition(m, "member", level);
+  expect(await inspect(m, beamCheck)).toMatchObject(unverified);
+  expect(await inspect(m, beamCheck, partial)).toMatchObject(unverified);
+});
+
+it("requires a unique level for a legacy slab too", async () => {
+  const m = layers(0);
+  m.ok({ type: "create_level", levelId: "L3", name: "Level 02", elevationMm: 7000 });
+  atPartition(m, "lining", "Level 2");
+  expect(await inspect(m, plateChecks)).toMatchObject(contact);
+  atPartition(m, "lining", "level-2");
+  expect(await inspect(m, plateChecks)).toMatchObject([unverified, unverified]);
 });
 
 it("accepts shared faces and treats the penetration tolerance as inclusive", async () => {
@@ -131,7 +178,7 @@ it("rejects a single touching corner despite complete coverage", async () => {
 
 it("rejects full contact when a 550 mm shift leaves only a 50 mm strip in contact", async () => {
   expect(await inspect(layers(0, 550), ctx => [
-    checks.insulationFit(ctx, { ...fit, expectedGap: mm(0) }),
+    checks.insulationFit(ctx, { ...fit, interface: { face: "underside", outline: patch().reverse() }, expectedGap: mm(0) }),
     checks.insulationFit(ctx, { ...fit, interface: { face: "underside", outline: patch(550, 600) }, expectedGap: mm(0) }),
   ])).toMatchObject([
     { status: "mismatch", fullCoverage: false, coverage: expect.closeTo(1 / 12, 6), interfaceAreaM2: 1.2, coveredAreaM2: expect.closeTo(0.1) },
@@ -158,18 +205,64 @@ it("keeps missing, unsupported and degenerate inputs unverified", async () => {
   expect(results).toMatchObject(Array(8).fill({ status: "not_verified", reason: expect.any(String) }));
 });
 
+it.each(["lining", "member"])("does not guess a stored vertical justification for %s", async id => {
+  const m = id === "member" ? member("steel") : layers(0);
+  const el = m.head.elements[id];
+  if ((el?.kind !== "beam" && el?.kind !== "slab") || !el.placement) throw new Error("Missing placement");
+  const unknown = { ...el, placement: { ...el.placement, vertical: "future" } } as unknown as BimElement;
+  m.head = { ...m.head, elements: { ...m.head.elements, [id]: unknown } };
+  if (id === "member") expect(await inspect(m, beamCheck)).toMatchObject(unverified);
+  else expect(await inspect(m, plateChecks)).toMatchObject([unverified, unverified]);
+});
+
+it("requires a referenced slab type even when the instance has a thickness", async () => {
+  const m = layers(0);
+  const typeId = "test.lining";
+  m.ok({ type: "create_element_type", typeId, name: "Lining", forKinds: ["slab"], size: { thicknessMm: 15 } });
+  m.ok({ type: "set_element_type", elementIds: ["lining"], typeId });
+  const ids = ["layer", "lining", "L2"];
+  expect(await inspect(m, plateChecks, { ids: [...ids, typeId] })).toMatchObject(contact);
+  expect(await inspect(m, plateChecks, { ids })).toMatchObject([unverified, unverified]);
+});
+
+it("does not certify a scoped roof when a registered hatch can be outside the read area", async () => {
+  const m = layers(0);
+  const profile = rectangle(100, 300).map(({ x, y }) => ({ x, y: 500 + y / 2 }));
+  const pack = definePack({ id: "zz", name: "Hatch", version: "1.0.0", kernel: "^" + PACK_CONTRACT_VERSION }, [
+    contribute(HOST_VOID_POINT, [{
+      kind: "zz.hatch", label: "Hatch", hostKinds: ["architecture.roof"],
+      voidOf: (el, host) => ({ elementId: el.id, hostId: host.id, role: "open", profile }),
+    }]),
+  ]);
+  const packs = PackSet.create([ARCHITECTURE_PACK, pack]);
+  const all = { all: true };
+  expect(await inspect(m, plateChecks, all, { packs })).toMatchObject(contact);
+  const hatch = {
+    id: "hatch", kind: "zz.hatch", version: 1, authoredRev: {}, hostId: "layer",
+    partition: { level: "Level 1", discipline: "architecture", zone: "Z1" },
+  } as unknown as BimElement;
+  m.head = { ...m.head, elements: { ...m.head.elements, hatch } };
+  expect(await inspect(m, plateChecks, all, { packs })).toMatchObject([unverified, unverified]);
+  m.head = sliceArea(m.head, { areas: [{ level: "Level 2" }] });
+  expect(m.head.elements.hatch).toBeUndefined();
+  expect(await inspect(m, plateChecks, all, { scoped: true })).toMatchObject(contact);
+  const named = { ids: ["layer", "lining"], levels: true, kinds: ["zz.hatch"] };
+  for (const reads of [all, named]) {
+    expect(await inspect(m, plateChecks, reads, { packs, scoped: true })).toMatchObject([unverified, unverified]);
+  }
+});
+
 it("does not certify a fallback section or malformed roof", async () => {
   const m = member("steel");
   const beam = m.head.elements.member;
   const layer = m.head.elements.layer;
   if (beam?.kind !== "beam" || !layer) throw new Error("Missing synthetic beam or roof");
-  const ids = { insulationId: "layer", counterpartId: "member" };
   const unconfirmed = { ...beam, classId: "struct.beam_steel", sectionName: "unknown", widthMm: undefined, depthMm: undefined };
   m.head = { ...m.head, elements: { ...m.head.elements, member: unconfirmed } };
-  expect(await inspect(m, ctx => checks.insulationPenetration(ctx, ids))).toMatchObject({ status: "not_verified" });
+  expect(await inspect(m, beamCheck)).toMatchObject(unverified);
   // Simulate an incomplete stored record, missing the slope direction.
   const malformed = { ...layer };
   Object.assign(malformed, { slope: { rise: 0.4 } });
   m.head = { ...m.head, elements: { ...m.head.elements, member: beam, layer: malformed } };
-  expect(await inspect(m, ctx => checks.insulationPenetration(ctx, ids))).toMatchObject({ status: "not_verified" });
+  expect(await inspect(m, beamCheck)).toMatchObject(unverified);
 });

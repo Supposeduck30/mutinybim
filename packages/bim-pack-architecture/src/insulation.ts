@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  activeClassRegistry, classSolidsFace, elementLevel, flatSlabTopOffsetMm, hostedIds, HOST_VOID_POINT,
-  isLiveElement, kindRowOf, tiltedZ, type BimElement, type ModelState,
+  activeClassRegistry, classSolidsFace, elementsOfKind, flatSlabTopOffsetMm, hostedIds, HOST_VOID_POINT,
+  isLiveElement, kindRowOf, normalizeLevelName, resolveLevelRef, tiltedZ,
+  type Beam, type BimElement, type Level, type ModelState, type Slab,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { convexBoundary, elementShape, penetration, planarGap, plateSolid, type Convex, type PlanarGap, type PlanarPlate } from "@permitzip/bim-lint";
@@ -54,19 +55,55 @@ export interface InsulationFitResult extends Partial<PlanarGap> {
   readonly reason?: string;
 }
 
-/** A scoped read cannot prove an uncut face if it omitted any registered cutter kind. */
-function uncut(elements: Elements, el: BimElement, holdsAll: HoldsAll): boolean {
-  const cuts = activePackSet().items(HOST_VOID_POINT).filter(row => row.hostKinds.includes(el.kind));
-  return cuts.every(row => holdsAll(row.kind) && !hostedIds(elements, el.id).some(id => elements[id]?.kind === row.kind));
+/** A type can determine the class body even when the element stores its dimensions. */
+function readIssue(elements: Elements, el: BimElement | undefined, holdsAll: HoldsAll): string | null {
+  if (!isLiveElement(el)) return "Read both selected elements.";
+  if ("typeId" in el && el.typeId) {
+    const type = elements[el.typeId];
+    if (!isLiveElement(type) || type.kind !== "element_type") return `Include the referenced type ${el.typeId} for ${el.id}.`;
+  }
+  if (el.kind === "slab" || el.kind === "beam") {
+    const p = el.placement;
+    if (!p && !holdsAll("level")) return `Read all levels to locate legacy element ${el.id}.`;
+    if (p && (p.kind === "area" || p.kind === "line") && p.vertical !== "top" && p.vertical !== "center" && p.vertical !== "bottom") {
+      return `The vertical placement of ${el.id} is unsupported.`;
+    }
+  }
+  for (const row of activePackSet().items(HOST_VOID_POINT)) {
+    if (!row.hostKinds.includes(el.kind)) continue;
+    if (!holdsAll(row.kind)) return `Read the complete model to check ${el.id} for ${row.kind} cutters.`;
+    if (hostedIds(elements, el.id).some(id => elements[id]?.kind === row.kind)) return `Select an uncut solid in place of ${el.id}.`;
+  }
+  return null;
+}
+
+/** An explicit placement is authoritative. An old partition may store a name or an ID. */
+function verifiedLevel(elements: Elements, el: Beam | Slab): Level | null {
+  if (el.placement) {
+    const level = elements[el.placement.levelId];
+    return isLiveElement(level) && level.kind === "level" ? level : null;
+  }
+  const ref = el.partition?.level?.trim();
+  if (!ref) return null;
+  const levels = elementsOfKind(elements, "level").filter(isLiveElement);
+  const resolved = resolveLevelRef(levels, ref);
+  if (!resolved.ok) return null;
+  // Generic resolution prefers an ID. A legacy partition can instead name
+  // another storey, including by a normalized spelling of its name.
+  if (resolved.level.id === ref) {
+    const key = normalizeLevelName(ref);
+    if (levels.some(l => l.id !== ref && (l.name === ref || (key && normalizeLevelName(l.name) === key)))) return null;
+  }
+  return resolved.level;
 }
 
 /** Only authored, single-plane plates. An assembly's material layers do not supply separate solids. */
-function plate(elements: Elements, el: BimElement, holdsAll: HoldsAll): PlanarPlate | null {
-  if (!uncut(elements, el, holdsAll) || classSolidsFace(el, elements, activeClassRegistry())) return null;
+function plate(elements: Elements, el: BimElement): PlanarPlate | null {
+  if (classSolidsFace(el, elements, activeClassRegistry())) return null;
   if (el.kind === "slab") {
     const p = el.placement;
-    if (p && (p.kind !== "area" || p.slope || p.holes?.length || elements[p.levelId]?.kind !== "level" || !Number.isFinite(p.offsetMm))) return null;
-    const level = elementLevel(elements, el);
+    if (p && (p.kind !== "area" || p.slope || p.holes?.length || !Number.isFinite(p.offsetMm))) return null;
+    const level = verifiedLevel(elements, el);
     const outline = el.outline.length <= MAX_CORNERS && convexBoundary(el.outline);
     if (!level || !outline || !positive(el.thickness)) return null;
     const z1 = level.elevationMm + flatSlabTopOffsetMm(el);
@@ -81,7 +118,7 @@ function plate(elements: Elements, el: BimElement, holdsAll: HoldsAll): PlanarPl
     || ("baseOffsetMm" in el && el.baseOffsetMm !== undefined && !Number.isFinite(el.baseOffsetMm))) return null;
   const level = elements[roof.levelId];
   const outline = roof.outline.length <= MAX_CORNERS && convexBoundary(roof.outline);
-  if (level?.kind !== "level" || !outline) return null;
+  if (!isLiveElement(level) || level.kind !== "level" || !outline) return null;
   const plane = roofPlane(roof);
   const tilt = plane ? { at: plane.low, rise: plane.rise } : undefined;
   const z0 = level.elevationMm + roof.baseOffsetMm;
@@ -90,18 +127,17 @@ function plate(elements: Elements, el: BimElement, holdsAll: HoldsAll): PlanarPl
   return { outline, z0, z1, tilt };
 }
 
-function counterpart(elements: Elements, el: BimElement, holdsAll: HoldsAll): readonly Convex[] | null {
+function counterpart(elements: Elements, el: BimElement): readonly Convex[] | null {
   if (el.kind !== "beam") {
-    const body = plate(elements, el, holdsAll);
+    const body = plate(elements, el);
     return body ? [plateSolid(body)] : null;
   }
   const p = el.placement;
-  if (p && (p.kind !== "line" || p.rollDeg || p.lateral !== "center" || elements[p.levelId]?.kind !== "level"
+  if (p && (p.kind !== "line" || p.rollDeg || p.lateral !== "center"
     || !Number.isFinite(p.startOffsetMm) || !Number.isFinite(p.endOffsetMm))) return null;
-  const level = elementLevel(elements, el);
-  if (!level || !Number.isFinite(level.elevationMm) || !uncut(elements, el, holdsAll) || classSolidsFace(el, elements, activeClassRegistry())) return null;
+  const level = verifiedLevel(elements, el);
+  if (!level || !Number.isFinite(level.elevationMm) || classSolidsFace(el, elements, activeClassRegistry())) return null;
   const type = el.typeId ? elements[el.typeId] : undefined;
-  if (el.typeId && type?.kind !== "element_type") return null;
   const size = type?.kind === "element_type" ? type.size : undefined;
   // Class bodies can substitute a default section. Only use a dimensioned
   // rectangular beam, including older beams located by their partition.
@@ -117,10 +153,12 @@ export function checkInsulationPenetration(elements: Elements, spec: InsulationP
   const toleranceMm = spec.tolerance === undefined ? 1 : mm(spec.tolerance);
   if (!Number.isFinite(toleranceMm) || toleranceMm < 0) return { ...ids, status: "not_verified", reason: "Give a nonnegative length tolerance." };
   const a = elements[insulationId], b = elements[counterpartId];
-  const first = isLiveElement(a) && plate(elements, a, holdsAll);
-  const pieces = isLiveElement(b) && counterpart(elements, b, holdsAll);
+  const issue = readIssue(elements, a, holdsAll) ?? readIssue(elements, b, holdsAll);
+  if (issue) return { ...ids, status: "not_verified", reason: issue };
+  const first = a && plate(elements, a);
+  const pieces = b && counterpart(elements, b);
   if (a === b || !first || !pieces || !pieces.length) {
-    return { ...ids, status: "not_verified", reason: "Read two distinct solids with levels, types and cutters. Use uncut convex flat or shed roofs or flat slabs (up to 64 corners). A dimensioned rectangular beam can also be the counterpart." };
+    return { ...ids, status: "not_verified", reason: "Check that each solid has one unambiguous level. Use distinct uncut convex flat or shed roofs or flat slabs (up to 64 corners). A dimensioned rectangular beam can also be the counterpart." };
   }
   const solid = plateSolid(first);
   let depth = 0;
@@ -139,10 +177,12 @@ export function checkInsulationFit(elements: Elements, spec: InsulationFitSpec, 
     return { ...ids, status: "not_verified", reason: "Specify the insulation face and a convex plan outline with 3 to 64 corners in order." };
   }
   const a = elements[insulationId], b = elements[liningId];
-  const first = isLiveElement(a) && plate(elements, a, holdsAll);
-  const second = isLiveElement(b) && plate(elements, b, holdsAll);
+  const issue = readIssue(elements, a, holdsAll) ?? readIssue(elements, b, holdsAll);
+  if (issue) return { ...ids, status: "not_verified", reason: issue };
+  const first = a && plate(elements, a);
+  const second = b && plate(elements, b);
   const gap = a !== b && first && second && planarGap(first, second, patch.face, outline);
-  if (!gap) return { ...ids, status: "not_verified", reason: "Read two distinct opposing plates with their levels and cutters. Use uncut convex flat or shed roofs or flat slabs (up to 64 corners)." };
+  if (!gap) return { ...ids, status: "not_verified", reason: "Check that each opposing plate has one unambiguous level. Use distinct uncut convex flat or shed roofs or flat slabs (up to 64 corners)." };
   if (!Number.isFinite(expectedGapMm) || expectedGapMm < 0 || !Number.isFinite(toleranceMm) || toleranceMm < 0) {
     return { ...ids, ...gap, status: "not_verified", reason: "Supply a nonnegative expected gap (zero for contact) and tolerance as lengths." };
   }

@@ -31,7 +31,13 @@ export function convexBoundary(points: readonly Vec2[]): Vec2[] | null {
 
 export function plateSolid(plate: PlanarPlate): Convex {
   const ring = (z: number) => plate.outline.map(p => ({ ...p, z: tiltedZ(z, plate.tilt, p) }));
-  return loftConvex(ring(plate.z0), ring(plate.z1), { preserveDirections: true });
+  const loft = loftConvex(ring(plate.z0), ring(plate.z1), { preserveDirections: true });
+  // Plumb sides have horizontal normals. Both caps share a known plane
+  // direction even when the first three corners are nearly collinear.
+  const rise = plate.tilt?.rise ?? { x: 0, y: 0 };
+  const norm = Math.hypot(rise.x, rise.y, 1);
+  const cap = { x: -rise.x / norm, y: -rise.y / norm, z: 1 / norm };
+  return { ...loft, normals: [cap, ...loft.normals.filter(n => n.z === 0)] };
 }
 
 export interface PlanarGap {
@@ -59,10 +65,11 @@ export function planarGap(a: PlanarPlate, b: PlanarPlate, face: "top" | "undersi
   const denom = 1 + dot(rise, b.tilt?.rise ?? { x: 0, y: 0 });
   if (!(denom > 1e-9) || !Number.isFinite(denom)) return null; // No opposing face.
   const projected = b.outline.map(p => add(p, scale(rise, (bz(p) - az(p)) / (norm * norm))));
+  const source = convexBoundary(a.outline);
   const target = convexBoundary(projected);
-  if (!target) return null;
-  const fullCoverage = patch.every(p => pointInPolygon(p, a.outline, EPS_MM) && pointInPolygon(p, target, EPS_MM));
-  const common = fullCoverage ? patch : clipPolygonToConvex(clipPolygonToConvex(patch, a.outline), target);
+  if (!source || !target) return null;
+  const fullCoverage = patch.every(p => pointInPolygon(p, source, EPS_MM) && pointInPolygon(p, target, EPS_MM));
+  const common = fullCoverage ? patch : clipPolygonToConvex(clipPolygonToConvex(patch, source), target);
   const area = (poly: readonly Vec2[]) => Math.abs(signedPolygonArea(poly.map(p => sub(p, patch[0]!))));
   const interfaceAreaM2 = area(patch) * norm / 1e6;
   const coverage = fullCoverage ? 1 : Math.min(1, area(common) / area(patch));
