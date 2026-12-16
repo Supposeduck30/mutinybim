@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { NODE_DEMAND_AREA_KEY, NODE_DEMAND_ZONE_KEY, NODE_DEMAND_FACTS_KEY, NODE_DEMAND_PROFILE_KEY, NODE_DEMAND_REASON_KEY, electricalNodeDisplayReport, resolveLinkedArea, parseNodeDemandFacts, registeredElectricalRules } from '@permitzip/bim-pack-electrical'
-import { elementValues, zoneBoundsOf, type ModelState, type PartInstance } from '@permitzip/bim-kernel'
+import { elementsOfKind, isSpacesZone, type ModelState, type PartInstance } from '@permitzip/bim-kernel'
 import { Button } from '../../ui/button'
 import { Field, FieldDescription, FieldLabel } from '../../ui/field'
 import { Input } from '../../ui/input'
@@ -50,7 +50,7 @@ export function PanelDemandForm({ model, part, canEdit, editBlocked, submit, onM
 
   const choices = useMemo(() => registeredElectricalRules(model), [model])
   const known = profile === '' || choices.some((c) => c.id === profile)
-  const zones = useMemo(() => elementValues(model.elements).filter((el) => el.kind === 'zone').filter((el) => zoneBoundsOf(el).kind === 'spaces'), [model.elements])
+  const zones = useMemo(() => elementsOfKind(model.elements, 'zone').filter(isSpacesZone), [model.elements])
   const linked = useMemo(() => resolveLinkedArea(model.elements, { values: { [NODE_DEMAND_ZONE_KEY]: zone } }, []), [model.elements, zone])
   const status = useMemo(() => panelDemandStatus(model, part.id), [model, part.id])
   const area = manual.trim() ? Number(manual) : null
