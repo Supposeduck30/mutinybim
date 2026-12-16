@@ -246,6 +246,10 @@ const MARKUP_LABEL_RINGS = 6;
 
 /** Shared paper layout. Courier advances 0.6 em in both PDF and SVG. */
 export interface MarkupLabel {
+  /** Display-only connections to the shared mask, identified by their source strokes for live erasure. */
+  readonly leaders?: readonly { readonly markupId: string; readonly from: Vec2; readonly to: Vec2 }[];
+  /** The shelf extension for an individual callout. */
+  readonly leader?: readonly [Vec2, Vec2];
   readonly at: Vec2;
   readonly width: number;
   readonly height: number;
@@ -371,13 +375,18 @@ function rectGap(a: Rect, b: Rect): number {
   return Math.hypot(Math.max(0, a.x0 - b.x1, b.x0 - a.x1), Math.max(0, a.y0 - b.y1, b.y0 - a.y1));
 }
 
+/** Drawing, grouping and picking must agree about the last edge of the stroke. */
+function isClosedMarkup(item: Pick<DrawingItem, "markup">): boolean {
+  const spec = item.markup;
+  return spec?.smartShape === "circle" || spec?.smartShape === "rect" || spec?.markupKind === "cloud";
+}
+
 // Overlapping bounds alone can join distant diagonal strokes. For disjoint
 // segments the minimum distance is attained at an endpoint of one of them.
 function strokesInReach(a: DrawingItem, b: DrawingItem): boolean {
   const radius = (s: DrawingItem) => (s.markup?.widthMm ?? DEFAULT_MARKER_WIDTH_MM) / 2;
   const reachSq = (MARKUP_LABEL_GROUP_GAP_MM + radius(a) + radius(b)) ** 2;
-  const count = (s: DrawingItem) =>
-    s.markup?.smartShape === "rect" || s.markup?.smartShape === "circle" ? s.points.length : Math.max(1, s.points.length - 1);
+  const count = (s: DrawingItem) => isClosedMarkup(s) ? s.points.length : Math.max(1, s.points.length - 1);
   const side = (p: Vec2, q: Vec2, v: Vec2) => (q.x - p.x) * (v.y - p.y) - (q.y - p.y) * (v.x - p.x);
   for (let i = 0; i < count(a); i++) {
     const p = a.points[i]!;
@@ -468,7 +477,8 @@ export function layoutMarkupLabels(
 
   const placed: Rect[] = [];
   const labels: MarkupLabel[] = [];
-  const onPaper = (r: Rect) => r.x0 >= 2 && r.y0 >= 2 && r.x1 <= paper.x - 2 && r.y1 <= paper.y - 2;
+  const margin = 2 + MARKUP_LABEL_FRAME_MM / 2;
+  const onPaper = (r: Rect) => r.x0 >= margin && r.y0 >= margin && r.x1 <= paper.x - margin && r.y1 <= paper.y - margin;
   const clearOf = (r: Rect, others: readonly Rect[]) => {
     for (const o of others) if (rectsTouch(r, o)) return false;
     return true;
@@ -488,11 +498,17 @@ export function layoutMarkupLabels(
       if (n.rect.y1 > y1) y1 = n.rect.y1;
     }
     const { width: w, height: h } = box;
-    const at = (x: number, y: number): Rect => ({ x0: x, y0: y, x1: x + w, y1: y + h });
+    const at = (x: number, y: number): Rect => {
+      const left = Math.round(x * 100) / 100;
+      const top = Math.round(y * 100) / 100;
+      return { x0: left, y0: top, x1: left + w, y1: top + h };
+    };
     const spots: Rect[] = [];
-    if (group.length === 1 && first.item.markup?.markupKind === "callout") {
+    const shelf = group.length === 1 && first.item.markup?.markupKind === "callout" ? first.item.points[0] : undefined;
+    if (shelf) {
       const single = markupLabel(first.item, paper)!;
-      spots.push(at(single.at.x, single.at.y));
+      // The other side of the shelf keeps nearby callouts paired with their own notes.
+      spots.push(at(single.at.x, single.at.y), at(single.at.x, shelf.y + MARKUP_LABEL_GAP_MM));
     }
     // Keep the mask frame inside the printable margin when sliding along a sheet edge.
     const align = (v: number, limit: number) => fitOnPaper(v - MARKUP_LABEL_FRAME_MM / 2, limit - MARKUP_LABEL_FRAME_MM) + MARKUP_LABEL_FRAME_MM / 2;
@@ -505,13 +521,44 @@ export function layoutMarkupLabels(
       for (const y of ys) spots.push(at(x0 - e - w, y));
       for (const x of xs) spots.push(at(x, y0 - e - h));
     }
-    // Best: clear of all ink and labels. Next: clear of other labels. Last: beside the mark, pulled onto the paper.
+    // Keep at least a frame width between masks. Score the rounded positions that actually print.
+    const fit = (r: Rect) => at(align(r.x0, paper.x - w), align(r.y0, paper.y - h));
+    const bestFit = () => {
+      // No clear slot in the local rings. Include both page edges, then minimise
+      // the area hidden by this mask, keeping the earliest candidate on ties.
+      const near = spots[0]!;
+      const options = [near, at(near.x0, 0), at(near.x0, paper.y), at(0, near.y0), at(paper.x, near.y0), ...spots.slice(1)];
+      let best = fit(near);
+      let least = Infinity;
+      for (const candidate of options) {
+        const r = fit(candidate);
+        let hidden = 0;
+        for (const p of placed) {
+          if (!rectsTouch(r, p)) continue;
+          hidden += (Math.min(r.x1, p.x1) - Math.max(r.x0, p.x0)) * (Math.min(r.y1, p.y1) - Math.max(r.y0, p.y0));
+          if (hidden >= least) break;
+        }
+        if (hidden < least) { best = r; least = hidden; }
+        if (!hidden) break;
+      }
+      return best;
+    };
     const spot =
       spots.find((r) => onPaper(r) && clearOf(r, placed) && clearOf(r, inks)) ??
       spots.find((r) => onPaper(r) && clearOf(r, placed)) ??
-      at(fitOnPaper(spots[0]!.x0, paper.x - w), fitOnPaper(spots[0]!.y0, paper.y - h));
-    placed.push(spot);
-    labels.push(finishLabel(box, { x: Math.round(spot.x0 * 100) / 100, y: Math.round(spot.y0 * 100) / 100 }, group.map((n) => n.item.id as string)));
+      bestFit();
+    const gap = 2 * MARKUP_LABEL_FRAME_MM;
+    placed.push({ x0: spot.x0 - gap, x1: spot.x1 + gap, y0: spot.y0 - gap, y1: spot.y1 + gap });
+    const label = finishLabel(box, { x: spot.x0, y: spot.y0 }, group.map((n) => n.item.id as string));
+    const leaders = [];
+    for (const { item } of group) {
+      if (item.markup?.markupKind !== "callout") continue;
+      const from = item.points[0]!;
+      const to = { x: Math.max(spot.x0, Math.min(from.x, spot.x1)), y: Math.max(spot.y0, Math.min(from.y, spot.y1)) };
+      leaders.push({ markupId: item.id, from, to });
+    }
+    if (shelf) labels.push({ ...label, leaders, leader: [shelf, leaders[0]!.to] });
+    else labels.push(leaders.length ? { ...label, leaders } : label);
   }
   return labels;
 }
@@ -535,7 +582,7 @@ export function markupToPrimitives(
   if (item.deleted || item.shape !== "markup" || !item.markup || item.points.length === 0) return [];
   const spec = item.markup;
   if (spec.status === "resolved" && !opts.includeResolved) return [];
-  const closed = spec.smartShape === "circle" || spec.smartShape === "rect" || spec.markupKind === "cloud";
+  const closed = isClosedMarkup(item);
   const sharp = spec.smartShape === "rect" || spec.smartShape === "line";
   const label = opts.label ?? (opts.paper ? markupLabel(item, opts.paper) : undefined);
   const out: Primitive[] = [];
@@ -979,8 +1026,7 @@ export function hitTestMarkup(item: Pick<DrawingItem, "points" | "markup">, at: 
     const p = pts[0];
     return p !== undefined && (p.x - at.x) * (p.x - at.x) + (p.y - at.y) * (p.y - at.y) <= reachSq;
   }
-  const closed = item.markup?.smartShape === "circle" || item.markup?.smartShape === "rect";
-  const count = closed ? pts.length : pts.length - 1;
+  const count = isClosedMarkup(item) ? pts.length : pts.length - 1;
   for (let i = 0; i < count; i++) {
     const a = pts[i];
     const b = pts[(i + 1) % pts.length];

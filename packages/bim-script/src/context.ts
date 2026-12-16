@@ -43,6 +43,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { FIRST_PARTY_PACK_IDS, PACK_READ_POINT, activePackSet, firstPartyPackName, withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import { scriptSourceIssues, type ScriptKind, type ScriptValue } from "@permitzip/bim-library";
+import { activeLintRules, ruleSettingsEntryProblem } from "@permitzip/bim-lint";
 import { CalcModelKey } from "./calc-model-key";
 import type { ScriptDefinition } from "./define";
 import { deterministicId, seededRandom, type RunSeed } from "./determinism";
@@ -888,6 +889,12 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       if (!parsed.success) throw new ScriptRunError(`Step ${n} (${command.type}) isn't a valid edit: ${commandIssueMessage(parsed.error, one)}${unitWords(command)}${missingTradesWords(input.slice)}`);
       const step = isEditBatchCommand(parsed.data) ? parsed.data.commands[0] : undefined;
       if (!step) throw new ScriptRunError(`Step ${n} (${command.type}) isn't a single edit.`);
+      // Direct catalog edits and checks.configureRules share this step, including edits in ctx.editSteps.
+      if (step.type === "save_catalog_entry" && step.entry.type === "lint_settings") {
+        const entry = step.entry;
+        const problem = withPackSet(input.packs, () => ruleSettingsEntryProblem(working, activeLintRules(), entry));
+        if (problem) throw new ScriptRunError(`Step ${n} (save_catalog_entry): ${problem}`);
+      }
       const authorizedDeterminations = [
         ...supersededInRun.keys(),
         ...supersededInRun.values(),

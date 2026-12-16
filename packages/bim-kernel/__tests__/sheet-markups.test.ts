@@ -10,8 +10,10 @@ import {
   documentIndex,
   executeCommand,
   gatedRecordFeatures,
+  hitTestMarkup,
   layoutMarkupLabels,
   MARKUP_LABEL_COLOR,
+  MARKUP_LABEL_FRAME_MM,
   markupBounds,
   markupLabel,
   markupViewportContext,
@@ -302,6 +304,72 @@ describe("sheet review markups", () => {
     const sheetItems = (m: ModelState) => documentIndex(m).markupsBySheet.get("sheet-m101") ?? [];
     const paper = { x: 914.4, y: 609.6 };
 
+    function pair(dy = 3) {
+      let m = modelWithSheet();
+      for (const [id, dx, y, note] of [
+        ["first", 0, 0, "Verify demand before release"],
+        ["second", 3, dy, "Check existing service"],
+      ] as const) {
+        m = run(m, { type: "add_sheet_markup", itemId: id, sheetId: "sheet-m101",
+          points: [{ x: 60 + dx, y: 45 + y }, { x: 44 + dx, y: 45 + y }, { x: 20 + dx, y: 61 + y }],
+          markup: { ...red, widthMm: 1.8, markupKind: "callout", note } });
+      }
+      return sheetItems(m);
+    }
+
+    it("keeps adjacent callout frames apart and ties each label to its shelf (#1154)", () => {
+      const page = { x: 210, y: 100 };
+      const items = pair();
+      const original = JSON.stringify(items);
+      const labels = layoutMarkupLabels(items, page);
+      expect(labels).toHaveLength(2);
+      const [a, b] = labels.map(box);
+      expect(a!.y1 + MARKUP_LABEL_FRAME_MM).toBeLessThan(b!.y0);
+      labels.forEach((l, i) => {
+        expect(l.leader?.[0]).toEqual(items[i]!.points[0]);
+        expect(l.leader?.[1].x).toEqual(l.at.x);
+        expect(l.at.x + l.width).toBeLessThan(page.x);
+        expect(l.at.y + l.height).toBeLessThan(page.y);
+      });
+      expect(JSON.stringify(items)).toBe(original);
+      expect(layoutMarkupLabels(items, page)).toEqual(labels);
+      // 8.4 mm-high masks separated by 0.1 mm still collide at their printed borders.
+      const [top, bottom] = layoutMarkupLabels(pair(8.5), page).map(box);
+      expect(top!.y1 + MARKUP_LABEL_FRAME_MM).toBeLessThan(bottom!.y0);
+      const far = pair(39);
+      expect(layoutMarkupLabels(far, page)).toEqual(far.flatMap((item) => layoutMarkupLabels([item], page)));
+    });
+
+    it("connects every shelf to a shared mask, even when a different stroke owns it", () => {
+      const items = pair().map((item) => ({ ...item, markup: { ...item.markup!, note: "Verify" } }));
+      const page = { x: 210, y: 100 };
+      const labels = layoutMarkupLabels(items, page);
+      expect(labels).toHaveLength(1);
+      expect(labels[0]).toMatchObject({
+        markupIds: ["first", "second"],
+        leaders: [
+          { markupId: "first", from: { x: 60, y: 45 }, to: { x: labels[0]!.at.x } },
+          { markupId: "second", from: { x: 63, y: 48 }, to: { x: labels[0]!.at.x } },
+        ],
+      });
+      const arrow = { ...items[0]!, markup: { ...items[0]!.markup, markupKind: "arrow" as const } };
+      expect(layoutMarkupLabels([arrow, items[1]!], page)).toMatchObject([{
+        markupIds: ["first", "second"], leaders: [{ markupId: "second", from: { x: 63, y: 48 } }],
+      }]);
+    });
+
+    it("does not stack a dense cluster on the first mask when no candidate clears all labels", () => {
+      const page = { x: 90, y: 20 };
+      const items = pair().map((item) => ({ ...item, points: [{ x: 5, y: 9 }, { x: 3, y: 9 }] }));
+      const labels = layoutMarkupLabels(items, page);
+      expect(labels).toEqual(layoutMarkupLabels(items, page));
+      expect(labels[0]!.at.y).not.toBe(labels[1]!.at.y);
+      for (const label of labels) {
+        expect(label.at.y).toBeGreaterThanOrEqual(2);
+        expect(label.at.y + label.height).toBeLessThanOrEqual(page.y - 2);
+      }
+    });
+
     function twoCrosses(): ModelState {
       let m = modelWithSheet();
       // Two hand-drawn X marks 12 mm apart, each two strokes that repeat the mark's note.
@@ -360,6 +428,26 @@ describe("sheet review markups", () => {
       m = run(m, { type: "add_sheet_markup", itemId: "done", sheetId: "sheet-m101", points: [{ x: 104, y: 100 }, { x: 124, y: 112 }], markup: { ...red, status: "resolved", note: "Verify size" } });
       expect(layoutMarkupLabels(sheetItems(m), paper).map((l) => l.markupIds)).toEqual([["near"], ["far"]]);
       expect(layoutMarkupLabels(sheetItems(m), paper, { includeResolved: true }).map((l) => l.markupIds)).toEqual([["near"], ["far"], ["done"]]);
+    });
+
+    it("groups and picks a cloud along its closing edge but keeps the same freehand path open", () => {
+      for (const markupKind of ["cloud", "stroke"] as const) {
+        let m = modelWithSheet();
+        m = run(m, {
+          type: "add_sheet_markup", itemId: "outline", sheetId: "sheet-m101",
+          points: [{ x: 100, y: 100 }, { x: 200, y: 100 }, { x: 200, y: 200 }, { x: 100, y: 200 }],
+          markup: { ...red, note: "Check", markupKind },
+        });
+        m = run(m, {
+          type: "add_sheet_markup", itemId: "leader", sheetId: "sheet-m101",
+          points: [{ x: 70, y: 150 }, { x: 98, y: 150 }], markup: { ...red, note: "Check" },
+        });
+        const items = sheetItems(m);
+        expect(layoutMarkupLabels(items, paper).map(l => l.markupIds)).toEqual(
+          markupKind === "cloud" ? [["outline", "leader"]] : [["outline"], ["leader"]],
+        );
+        expect(hitTestMarkup(items[0]!, { x: 100, y: 150 })).toBe(markupKind === "cloud");
+      }
     });
 
     it("keeps distinct notes on two parallel strokes over 42 mm apart even when their bounds overlap", () => {

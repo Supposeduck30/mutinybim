@@ -781,7 +781,6 @@
     "packages/bim-kernel/src/routing/flex.ts": {
       "duct": 15,
       "airflow": 1,
-      "conduit": 1,
       "mechanical": 1
     },
     "packages/bim-kernel/src/routing/follow-core.ts": {
