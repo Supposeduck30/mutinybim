@@ -10,6 +10,7 @@ import {
   documentIndex,
   executeCommand,
   gatedRecordFeatures,
+  hitTestMarkup,
   layoutMarkupLabels,
   MARKUP_LABEL_COLOR,
   MARKUP_LABEL_FRAME_MM,
@@ -339,6 +340,24 @@ describe("sheet review markups", () => {
       expect(layoutMarkupLabels(far, page)).toEqual(far.flatMap((item) => layoutMarkupLabels([item], page)));
     });
 
+    it("connects every shelf to a shared mask, even when a different stroke owns it", () => {
+      const items = pair().map((item) => ({ ...item, markup: { ...item.markup!, note: "Verify" } }));
+      const page = { x: 210, y: 100 };
+      const labels = layoutMarkupLabels(items, page);
+      expect(labels).toHaveLength(1);
+      expect(labels[0]).toMatchObject({
+        markupIds: ["first", "second"],
+        leaders: [
+          { markupId: "first", from: { x: 60, y: 45 }, to: { x: labels[0]!.at.x } },
+          { markupId: "second", from: { x: 63, y: 48 }, to: { x: labels[0]!.at.x } },
+        ],
+      });
+      const arrow = { ...items[0]!, markup: { ...items[0]!.markup, markupKind: "arrow" as const } };
+      expect(layoutMarkupLabels([arrow, items[1]!], page)).toMatchObject([{
+        markupIds: ["first", "second"], leaders: [{ markupId: "second", from: { x: 63, y: 48 } }],
+      }]);
+    });
+
     it("does not stack a dense cluster on the first mask when no candidate clears all labels", () => {
       const page = { x: 90, y: 20 };
       const items = pair().map((item) => ({ ...item, points: [{ x: 5, y: 9 }, { x: 3, y: 9 }] }));
@@ -409,6 +428,26 @@ describe("sheet review markups", () => {
       m = run(m, { type: "add_sheet_markup", itemId: "done", sheetId: "sheet-m101", points: [{ x: 104, y: 100 }, { x: 124, y: 112 }], markup: { ...red, status: "resolved", note: "Verify size" } });
       expect(layoutMarkupLabels(sheetItems(m), paper).map((l) => l.markupIds)).toEqual([["near"], ["far"]]);
       expect(layoutMarkupLabels(sheetItems(m), paper, { includeResolved: true }).map((l) => l.markupIds)).toEqual([["near"], ["far"], ["done"]]);
+    });
+
+    it("groups and picks a cloud along its closing edge but keeps the same freehand path open", () => {
+      for (const markupKind of ["cloud", "stroke"] as const) {
+        let m = modelWithSheet();
+        m = run(m, {
+          type: "add_sheet_markup", itemId: "outline", sheetId: "sheet-m101",
+          points: [{ x: 100, y: 100 }, { x: 200, y: 100 }, { x: 200, y: 200 }, { x: 100, y: 200 }],
+          markup: { ...red, note: "Check", markupKind },
+        });
+        m = run(m, {
+          type: "add_sheet_markup", itemId: "leader", sheetId: "sheet-m101",
+          points: [{ x: 70, y: 150 }, { x: 98, y: 150 }], markup: { ...red, note: "Check" },
+        });
+        const items = sheetItems(m);
+        expect(layoutMarkupLabels(items, paper).map(l => l.markupIds)).toEqual(
+          markupKind === "cloud" ? [["outline", "leader"]] : [["outline"], ["leader"]],
+        );
+        expect(hitTestMarkup(items[0]!, { x: 100, y: 150 })).toBe(markupKind === "cloud");
+      }
     });
 
     it("keeps distinct notes on two parallel strokes over 42 mm apart even when their bounds overlap", () => {

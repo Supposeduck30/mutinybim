@@ -19,7 +19,7 @@ function scene(texts: readonly string[]): SheetScene {
 }
 
 /** The page's standard-font strings, decoded from their WinAnsi hex. */
-async function pageStrings(bytes: Uint8Array): Promise<string[]> {
+async function pageStrings(bytes: Uint8Array, streams?: string[]): Promise<string[]> {
   const doc = await PDFDocument.load(bytes);
   const contents = doc.getPage(0).node.Contents();
   const refs = contents && "asArray" in contents ? contents.asArray() : contents ? [contents] : [];
@@ -28,6 +28,7 @@ async function pageStrings(bytes: Uint8Array): Promise<string[]> {
     const stream = r instanceof PDFRawStream ? r : doc.context.lookup(r);
     if (!(stream instanceof PDFRawStream)) continue;
     const text = new TextDecoder("latin1").decode(decodePDFRawStream(stream).decode());
+    streams?.push(text);
     for (const m of text.matchAll(/<([0-9A-Fa-f]*)> Tj/g)) {
       const hex = m[1] ?? "";
       out.push(String.fromCharCode(...(hex.match(/../g) ?? []).map((h) => parseInt(h, 16))));
@@ -55,6 +56,33 @@ describe("standard-font text in a sheet PDF", () => {
     expect(svg.indexOf(notes[0]!)).toBeGreaterThan(lastLeader);
     const pdf = await renderSheetPdfWith(sheet, META, null);
     expect(await pageStrings(pdf.bytes)).toEqual(notes);
+  });
+
+  it("draws both shelf extensions before a shared note in SVG and PDF", async () => {
+    const paper = { x: 210, y: 100 };
+    const marks: DrawingItem[] = [0, 3].map((d) => ({
+      id: asElementId("shelf-" + d), ownerId: asElementId("sheet"), version: 1, authoredRev: {},
+      kind: "drawing_item", shape: "markup", points: [{ x: 60 + d, y: 45 + d }, { x: 44 + d, y: 45 + d }, { x: 20 + d, y: 61 + d }],
+      markup: { tool: "marker", status: "open", widthMm: 1.8, color: "#dc2626", note: "Verify", markupKind: "callout" },
+    }));
+    const [label] = layoutMarkupLabels(marks, paper);
+    const primitives = marks.flatMap((m, i) => markupToPrimitives(m, i ? {} : { label: label! }));
+    const sheet = { ...scene([]), paper, primitives };
+    const svg = sceneToSvg(sheet, {});
+    const streams: string[] = [];
+    const pdf = await renderSheetPdfWith(sheet, META, null);
+    expect(await pageStrings(pdf.bytes, streams)).toEqual(["Verify"]);
+    const content = streams.join("\n");
+    // A line runs from the shelf to the left edge of the shared mask. PDF points run up the page.
+    const paths = [...content.matchAll(/([\d.]+) ([\d.]+) m\s+([\d.]+) ([\d.]+) l/g)];
+    for (const d of [0, 3]) {
+      const start = svg.indexOf(`<line x1="${60 + d}" y1="${45 + d}"`);
+      expect(start).toBeGreaterThan(0);
+      expect(start).toBeLessThan(svg.indexOf("Verify"));
+      const path = paths.find((m) => Math.abs(Number(m[1]) * 25.4 / 72 - (60 + d)) < 0.01 &&
+        Math.abs(Number(m[2]) * 25.4 / 72 - (55 - d)) < 0.01 && Math.abs(Number(m[3]) * 25.4 / 72 - label!.at.x) < 0.01);
+      expect(path?.index).toBeLessThan(content.indexOf(" Tj"));
+    }
   });
 
   it("prints the full wrapped review note once for an addressed callout near the page edge (#830)", async () => {
