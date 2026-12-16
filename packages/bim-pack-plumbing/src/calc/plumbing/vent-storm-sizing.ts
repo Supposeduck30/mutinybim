@@ -1,9 +1,9 @@
-import { elementsOfKind, isVerticalLeg, loadPointQuantities, loadPointTotals, mergePipeDesign, nominalInOf, primaryQuantity, runNeighbours as systemRunNeighbours, slopeInPerFt, specOfSize, type ElementId, type MepSystem, type ModelState, type RunSegment, runEndOf } from "@permitzip/bim-kernel";
+import { elementsOfKind, isVerticalLeg, loadPointQuantities, loadPointTotals, mergePipeDesign, nominalInOf, primaryQuantity, runNeighbours as systemRunNeighbours, slopeAssessment, slopeColumn, slopeInPerFt, specOfSize, type ElementId, type MepSystem, type ModelState, type RunSegment, runEndOf } from "@permitzip/bim-kernel";
 import { pipeLoadWalk, pipeNodeId, type PipeLoadWalk, type PipeWarning } from "../../routing/pipe/hydraulics";
 import { nominalLabel, methodCite, ipcCite, type IpcEdition, round, ipcTables } from "@permitzip/bim-calc";
 import type { CalcStep, Citation } from "@permitzip/bim-calc";
 import { isAirAdmittanceVent } from "../../checks/venting";
-import { absZ, changeFindings, labelOf, lengthFt, MM_PER_FT, proposalOf, segOf } from "./sizing-common";
+import { absZ, changeFindings, checkSlopePrecision, labelOf, lengthFt, MM_PER_FT, proposalOf, segOf } from "./sizing-common";
 import { ventByTable } from "./vent-table";
 import type { PipeSizeProposal, PipeSizingFinding, PipeSizingRole, PipeSystemSizing, SizingOutcome, systemSizingMode } from "./system-sizing";
 
@@ -549,8 +549,14 @@ export function sizeStormSystem(model: ModelState, system: MepSystem, ipc: IpcEd
         continue;
       }
       const slope = slopeInPerFt(seg);
+      checkSlopePrecision(seg, label, TABLE_1106_3_SLOPES, findings);
+      const grade = slopeAssessment(seg, STORM_MIN_SLOPE_IN_PER_FT);
+      if (grade === "ambiguous") {
+        findings.push({ code: "not_sized_here", severity: "warning", elementId: seg.id, message: `The ${label} has no confirmed slope column in Table 1106.3. Verify the minimum fall before sizing it.` });
+        continue;
+      }
       if (slope <= 0) findings.push({ code: "level_drain", severity: "error", elementId: seg.id, message: `The ${label} is level; a storm drain needs fall (1/8 in/ft least, 1106.3). Sized at 1/8 in/ft for now.` });
-      else if (slope < STORM_MIN_SLOPE_IN_PER_FT - 1e-9 && !flatNoted) {
+      else if (grade === "below" && !flatNoted) {
         flatNoted = true;
         findings.push({ code: "storm_slope", severity: "warning", elementId: seg.id, message: `The ${label} falls ${round(slope, 3)} in/ft, under 1106.3's 1/8 in/ft least; sized at 1/8 in/ft. Steepen it or get it approved.` });
       }
@@ -558,7 +564,8 @@ export function sizeStormSystem(model: ModelState, system: MepSystem, ipc: IpcEd
         findings.push({ code: "no_size_fits", severity: "error", elementId: seg.id, message: `${rate} in/h is beyond Table 1106.3's 6 in/h (the ${label})` });
         continue;
       }
-      const s = TABLE_1106_3_SLOPES.map((v, i) => [v, i] as const).filter(([v]) => v <= Math.max(slope, STORM_MIN_SLOPE_IN_PER_FT) + 1e-9).pop() ?? ([TABLE_1106_3_SLOPES[0], 0] as const);
+      const stormCol = Math.max(0, slopeColumn(TABLE_1106_3_SLOPES, seg));
+      const s = [TABLE_1106_3_SLOPES[stormCol] ?? TABLE_1106_3_SLOPES[0], stormCol] as const;
       const row = TABLE_1106_3.find((r) => (r.maxSqFt[s[1]]?.[drainCol - 1] ?? 0) >= sqft - 1e-9);
       if (!row) {
         findings.push({ code: "no_size_fits", severity: "error", elementId: seg.id, message: `${round(sqft, 0)} sq ft at ${rate} in/h is beyond Table 1106.3 at ${s[0]} in/ft (the ${label})` });

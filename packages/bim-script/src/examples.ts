@@ -56,7 +56,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["parts", "formula", "inverse trig", "asin", "acos", "atan", "atan2", "angle"] },
   { name: "folding-door-mechanism", title: "Folding door mechanism", builds: "Two rigid leaves with a driven jamb pivot and a fold hinge solved by a head track.", topics: ["folding door", "rigid bodies", "joints", "closures"] },
   { name: "folding-door-positions", title: "Folding door positions and travel", builds: "A folding door with flat and folded positions and a travel sweep; places it and sets it to Folded.", topics: ["folding door", "position", "travel", "sweep"] },
-  { name: "technical-room-fit", title: "Technical room plan fit",
+  { name: "technical-room-fit", title: "Technical room fit",
     builds: "One fixed equipment instance and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit.",
     topics: ["technical room", "equipment fit", "service clearance", "space", "variants", "coordination"] },
   {
@@ -76,6 +76,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Drawing review variants",
     builds: "Drafts a synthetic floor plan and two explicit review selections. Owner includes two walls and an appendix; submission includes one wall and one page. No issue is made.",
     topics: ["issue variants", "preflight", "owner", "submission", "drawing set", "review", "scope"],
+  },
+  {
+    name: "check-rule-settings",
+    title: "Check rule settings",
+    builds: "Two rooms whose labels print on the same spot, then a project setting that makes that check an error and loosens one tolerance. Lists the changed rules with their defaults and the values in force. The setting is one staged edit kept in the model.",
+    topics: ["lint", "checks", "rules", "rule settings", "severity", "parameters", "project standard", "firm standard", "configure rules"],
   },
   {
     name: "print-proof",
@@ -122,7 +128,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "duct-bank",
     title: "Duct bank and conduit",
-    builds: "A 2 x 3 duct bank of 4 in. PVC buried 3 ft below grade, bending at each way's minimum radius from the add-on's conduit table, with a 90° stub-up into the building. Inside, a 3/4 in. EMT run with one-shot bends and a 30° kick. A site power plan on sheet E-102.",
+    builds: "A 2 x 3 duct bank of 4 in. PVC buried 3 ft below grade, bending at each way's minimum radius from the add-on's conduit table, with a 90° stub-up into the building. Inside, a 3/4 in. EMT run with one-shot bends and a 30° kick. A site power plan on sheet E-105.",
     topics: ["conduit", "duct bank", "ductbank", "emt", "pvc", "rmc", "raceway", "bend radius", "stub-up", "site electric", "underground", "below grade"],
   },
   {
@@ -172,6 +178,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Bulk group review",
     builds: "Draws three walls in different groups and previews the one eligible group assignment without applying it. One wall is locked, one is already in the target group, and the level is incompatible.",
     topics: ["group", "selection", "bulk edit", "lock", "partial"],
+  },
+  {
+    name: "markup-notes",
+    title: "Markup notes",
+    builds: "Draws a sheet with three hand-drawn review marks, finds the strokes that have no note with markups.list, writes one with markups.setNote and queues a check-set image where every mark prints its note beside it.",
+    topics: ["markups", "markup note", "check set", "redline", "review", "print note", "sheets"],
   },
   {
     name: "wall-gap-review",
@@ -262,9 +274,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "mechanical-details",
-    title: "Mechanical details sheet",
+    title: "Mechanical details",
     builds: "Two permit-ready CAD mechanical details (RTU on 14 in insulated roof curb with concentric diffuser dog-leg, and ceiling toilet exhaust fan with 6 in hooded exterior wall cap) using halftone/screened hatches, mechanical 2D components, break lines, CAD dimensions, aligned callout stacks, and automated overlap QA on sheet M-501.",
-    topics: ["mechanical details", "drafting", "detail view", "rtu curb", "exhaust fan", "louver", "callout", "hatch", "cad"],
+    topics: ["mechanical details sheet", "drafting", "detail view", "rtu curb", "exhaust fan", "louver", "callout", "hatch", "cad"],
   },
   {
     name: "column-head-contact",
@@ -301,6 +313,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Kitchen DWV, grease & indirect waste",
     builds: "A commercial kitchen and restroom core with segregated sanitary waste, dedicated grease waste through an inline 100 gpm grease interceptor, separate clear-water/indirect waste, named soil stack, IPC 708 cleanout spacing, under-slab DWV plan (negative viewBottom, non-negative viewDepth), live riser diagram, and fixture schedule on sheet P-101.",
     topics: ["plumbing", "dwv", "sanitary", "grease waste", "grease interceptor", "indirect waste", "cleanouts", "stack", "under-slab", "riser"],
+  },
+  {
+    name: "typical-bath-group-stack",
+    title: "Typical bath group stack",
+    builds: "A three-storey soil stack and building drain with typical bath-group load points from a load template (5 DFU, 3 in. waste connection) instead of drawn fixtures, drains laid at the nominal 1/8 and 1/4 in per ft, and plumbing.sizeSystem's proposal showing no drain below a bath group under 3 in.",
+    topics: ["plumbing", "typical unit", "load template", "bath group", "bathroom group", "load point", "soil stack", "stack", "sanitary", "dfu", "water closet", "minimum drain size", "waste connection", "size system", "slope"],
   },
   {
     name: "export-3d-object",

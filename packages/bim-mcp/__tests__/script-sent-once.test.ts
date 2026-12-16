@@ -268,6 +268,11 @@ describe("script-sent-once", () => {
       const full = await c.call("bim_script_reference", { example: name });
       expect(full).toMatchObject({ example: name, source: expect.stringContaining("defineScript") });
     }
+    // The compact index title and the old sheet title should both find the example.
+    for (const search of ["mechanical details", "mechanical details sheet"]) {
+      const result = await c.call("bim_script_reference", { search });
+      expect(result.hits).toContainEqual(expect.objectContaining({ kind: "example", name: "mechanical-details" }));
+    }
     const featured = KIT_EXAMPLES.find((x) => x.name === "rooftop-unit");
     if (!featured) throw new Error("Missing named sample.");
     const fullExample = await c.call("bim_script_reference", { example: featured.name });

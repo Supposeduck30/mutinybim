@@ -2,9 +2,7 @@ import { ipcTables, nominalLabel } from "@permitzip/bim-calc";
 import {
   elementsOfKind,
   highestRoofTopAt,
-  isVerticalLeg,
   lengthText,
-  levelElevationOf,
   nominalInOf,
   placedConnectors,
   runNeighbours,
@@ -16,9 +14,9 @@ import {
   type PartInstance,
   type PortRef,
   type RunFitting,
-  type RunSegment,
   type UnitSystem,
 } from "@permitzip/bim-kernel";
+import { dist, lerp, ventPipeIndex, type P3, type SegInfo, type Tap } from "./vent-pipe-index";
 import { ventByTable } from "../calc/plumbing/vent-table";
 import { projectPlumbingSettings } from "../routing/pipe/plumbing-catalog";
 import { resolvePlumbingCodeRulesFromEntry, type ResolvedPlumbingCodeRules } from "../routing/pipe/plumbing-settings";
@@ -27,6 +25,7 @@ import {
   fixtureDfu,
   fixtureHasOwnVent,
   isAirAdmittanceValvePart,
+  isDeclaredVentThroughRoof,
   isPlumbingFixturePart,
   partDefOf,
   partVentMethod,
@@ -203,43 +202,10 @@ const MM_PER_IN = 25.4;
 const MM_PER_FT = 304.8;
 /** Two points this close are the same point; a pipe this far out of level is level (drawing tolerance, not a code limit). */
 const TOL_MM = 25;
-/** A vent pipe end this close to a drain's centre line (beyond the drain's own radius) is joined to it. */
-const TAP_TOL_MM = 50;
 /** A level piece of vent this short is a fitting's own offset, not a level run (drawing tolerance, not a code limit). */
 const LEVEL_JOG_MM = 150;
 const LIST_CAP = 8;
 const FIXTURE_CAP = 200;
-const GRID_MM = 1000;
-
-interface P3 {
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
-}
-
-const dist = (a: P3, b: P3): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
-const lerp = (a: P3, b: P3, t: number): P3 => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t });
-
-interface SegInfo {
-  readonly seg: RunSegment;
-  readonly kind: "drain" | "vent";
-  readonly a: P3;
-  readonly b: P3;
-  readonly len: number;
-  readonly vertical: boolean;
-  readonly nominalIn: number;
-  /** Fittings hosted on the pipe, by distance from its start. */
-  readonly hosted: readonly { readonly id: string; readonly s: number }[];
-}
-
-/** A vent pipe end that lies on a drain without a link (two runs drawn to the same point). */
-interface Tap {
-  readonly ventSegId: string;
-  readonly end: "start" | "end";
-  readonly drainSegId: string;
-  readonly s: number;
-  readonly at: P3;
-}
 
 interface VentPoint {
   readonly kind: "own" | "dry" | "wet" | "stack";
@@ -322,18 +288,18 @@ const inchText = (inches: number): string => `${nominalLabel(inches)} in.`;
 const listed = (names: readonly string[]): string => (names.length <= 3 ? names.join(", ") : `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`);
 
 class Dwv {
-  readonly segs = new Map<string, SegInfo>();
+  readonly pipes: ReturnType<typeof ventPipeIndex>;
+  readonly segs: ReadonlyMap<string, SegInfo>;
   readonly parent = new Map<string, string | null>();
   readonly children = new Map<string, string[]>();
   /** Where flow leaves each drain pipe, as a distance from its start. */
   readonly exitS = new Map<string, number>();
-  readonly tapsOnDrain = new Map<string, Tap[]>();
-  readonly tapOfVentEnd = new Map<string, Tap>();
+  readonly tapsOnDrain: ReadonlyMap<string, readonly Tap[]>;
+  readonly tapOfVentEnd: ReadonlyMap<string, Tap>;
   readonly fixtures: Fixture[] = [];
   readonly fixtureByDrainNode = new Map<string, Fixture>();
   readonly fixtureById = new Map<string, Fixture>();
   readonly drainComponentOf = new Map<string, number>();
-  private readonly systemKinds = new Map<string, "drain" | "vent" | "other">();
   private readonly branchMemo = new Map<string, BranchInfo>();
   private readonly upstreamVentMemo = new Map<string, boolean>();
   private readonly takeoffMemo = new Map<string, string | null>();
@@ -344,8 +310,10 @@ class Dwv {
     readonly rules: ResolvedPlumbingCodeRules,
     readonly units: UnitSystem,
   ) {
-    this.indexSegments();
-    this.indexTaps();
+    this.pipes = ventPipeIndex(els);
+    this.segs = this.pipes.segs;
+    this.tapsOnDrain = this.pipes.tapsOnDrain;
+    this.tapOfVentEnd = this.pipes.tapOfVentEnd;
     this.orientDrains();
     this.indexFixtures();
   }
@@ -358,18 +326,8 @@ class Dwv {
     return lengthText(mm, this.units, { round: "up" });
   }
 
-  kindOfSystem(systemId: string): "drain" | "vent" | "other" {
-    let k = this.systemKinds.get(systemId);
-    if (!k) {
-      const sys = this.els[systemId];
-      k = sys?.kind !== "mep_system" ? "other" : sys.systemKind === "sanitary" || sys.systemKind === "grease_waste" ? "drain" : serviceOf(sys.systemKind) === "vent" ? "vent" : "other";
-      this.systemKinds.set(systemId, k);
-    }
-    return k;
-  }
-
   worldZ(levelId: string, z: number): number {
-    return levelElevationOf(this.els, levelId) + z;
+    return this.pipes.worldZ(levelId, z);
   }
 
   fittingAt(fit: RunFitting): P3 {
@@ -410,83 +368,13 @@ class Dwv {
     }
     const el = this.els[node];
     if (el?.kind === "run_segment") return this.segs.get(el.id)?.kind === "drain";
-    return el?.kind === "run_fitting" && el.domain === "pipe" && this.kindOfSystem(el.systemId) === "drain";
+    return el?.kind === "run_fitting" && el.domain === "pipe" && this.pipes.kindOfSystem(el.systemId) === "drain";
   }
 
   isVentPipe(node: string): boolean {
     const el = this.els[node];
     if (el?.kind === "run_segment") return this.segs.get(el.id)?.kind === "vent";
-    return el?.kind === "run_fitting" && el.domain === "pipe" && this.kindOfSystem(el.systemId) === "vent";
-  }
-
-  private indexSegments(): void {
-    for (const seg of elementsOfKind(this.els, "run_segment")) {
-      if (seg.domain !== "pipe") continue;
-      const kind = this.kindOfSystem(seg.systemId);
-      if (kind === "other") continue;
-      const a: P3 = { x: seg.start.x, y: seg.start.y, z: this.worldZ(seg.levelId, seg.start.z) };
-      const b: P3 = { x: seg.end.x, y: seg.end.y, z: this.worldZ(seg.levelId, seg.end.z) };
-      const hosted: { id: string; s: number }[] = [];
-      for (const id of seg.branches) {
-        const fit = this.els[id];
-        if (fit?.kind === "run_fitting" && fit.host) hosted.push({ id, s: fit.host.s });
-      }
-      hosted.sort((x, y) => x.s - y.s || (x.id < y.id ? -1 : 1));
-      this.segs.set(seg.id, { seg, kind, a, b, len: dist(a, b), vertical: isVerticalLeg({ x: b.x - a.x, y: b.y - a.y, z: b.z - a.z }), nominalIn: nominalInOf(seg.size), hosted });
-    }
-  }
-
-  /** Vent pipe ends that sit on a drain with no link between them. */
-  private indexTaps(): void {
-    const grid = new Map<string, string[]>();
-    const cell = (x: number, y: number) => `${Math.floor(x / GRID_MM)}:${Math.floor(y / GRID_MM)}`;
-    const openVentEnds: { info: SegInfo; end: "start" | "end" }[] = [];
-    for (const info of this.segs.values()) {
-      if (info.kind === "vent") {
-        for (const end of ["start", "end"] as const) if (!info.seg.links[end]) openVentEnds.push({ info, end });
-        continue;
-      }
-      const steps = Math.max(1, Math.ceil(info.len / GRID_MM));
-      let last = "";
-      for (let i = 0; i <= steps; i++) {
-        const p = lerp(info.a, info.b, i / steps);
-        const key = cell(p.x, p.y);
-        if (key === last) continue;
-        last = key;
-        const list = grid.get(key);
-        if (list) list.push(info.seg.id);
-        else grid.set(key, [info.seg.id]);
-      }
-    }
-    for (const { info, end } of openVentEnds) {
-      const p = end === "start" ? info.a : info.b;
-      let best: Tap | null = null;
-      let bestD = Infinity;
-      const cx = Math.floor(p.x / GRID_MM);
-      const cy = Math.floor(p.y / GRID_MM);
-      const seen = new Set<string>();
-      for (let dx = -1; dx <= 1; dx++) {
-        for (let dy = -1; dy <= 1; dy++) {
-          for (const id of grid.get(`${cx + dx}:${cy + dy}`) ?? []) {
-            if (seen.has(id)) continue;
-            seen.add(id);
-            const d = this.segs.get(id) as SegInfo;
-            const t = d.len < 1e-6 ? 0 : Math.max(0, Math.min(1, ((p.x - d.a.x) * (d.b.x - d.a.x) + (p.y - d.a.y) * (d.b.y - d.a.y) + (p.z - d.a.z) * (d.b.z - d.a.z)) / (d.len * d.len)));
-            const q = lerp(d.a, d.b, t);
-            const away = dist(p, q);
-            if (away <= TAP_TOL_MM + (d.nominalIn * MM_PER_IN) / 2 && away < bestD) {
-              bestD = away;
-              best = { ventSegId: info.seg.id, end, drainSegId: id, s: t * d.len, at: q };
-            }
-          }
-        }
-      }
-      if (!best) continue;
-      this.tapOfVentEnd.set(`${info.seg.id}:${end}`, best);
-      const list = this.tapsOnDrain.get(best.drainSegId);
-      if (list) list.push(best);
-      else this.tapsOnDrain.set(best.drainSegId, [best]);
-    }
+    return el?.kind === "run_fitting" && el.domain === "pipe" && this.pipes.kindOfSystem(el.systemId) === "vent";
   }
 
   /** Where `other` joins the pipe, as a distance from its start; null when it doesn't. */
@@ -1051,11 +939,7 @@ function ventComponents(net: Dwv): { readonly list: VentComponent[]; readonly of
             if (!comp.fixtureVents.includes(part.id)) comp.fixtureVents.push(part.id);
             comp.anchors.push({ drainSegId: null, at, ventNode: id });
           } else if (!partDefOf(net.els, part)?.connectors.some((c) => c.domain === "pipe" && (c.systemKind === "sanitary" || c.systemKind === "grease_waste" || c.systemKind === "storm"))) {
-            // A vent connector alone does not say whether the accessory opens outdoors.
-            const def = partDefOf(net.els, part);
-            const role = def && readPartParam(def, part, "default_connection_type");
-            const declared = part.planned === undefined && typeof role === "string" && role.trim().toUpperCase() === "VTR";
-            comp.terminals.push({ node: nb, at, unverifiedPart: !declared });
+            comp.terminals.push({ node: nb, at, unverifiedPart: !isDeclaredVentThroughRoof(net.els, part) });
           }
           continue;
         }

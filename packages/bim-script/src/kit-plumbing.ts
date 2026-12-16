@@ -155,6 +155,22 @@ function resolveStationMm(
   return Math.round(totalMm * frac * 1000) / 1000;
 }
 
+/**
+ * The code edition a kit call names, for the calc it runs. A calc's refusal
+ * asks for `plumbing_edition` / `fuel_gas_edition` (the calc tools' field
+ * names); the kit's options spell them `plumbingEdition` / `fuelGasEdition`.
+ * Both are read, so the parameter a message asks for is one that works.
+ */
+function codeEditions(o: { readonly plumbingEdition?: string; readonly plumbing_edition?: string; readonly fuelGasEdition?: string; readonly fuel_gas_edition?: string; readonly state?: string }): {
+  readonly plumbingEdition?: string;
+  readonly fuelGasEdition?: string;
+  readonly state?: string;
+} {
+  const plumbingEdition = o.plumbingEdition ?? o.plumbing_edition;
+  const fuelGasEdition = o.fuelGasEdition ?? o.fuel_gas_edition;
+  return { ...(plumbingEdition ? { plumbingEdition } : {}), ...(fuelGasEdition ? { fuelGasEdition } : {}), ...(o.state ? { state: o.state } : {}) };
+}
+
 function asRecord(v: unknown): Record<string, unknown> | null {
   return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
@@ -281,10 +297,12 @@ export interface PlumbingSizeSystemSpec {
   readonly method?: "longest_length" | "branch_length";
   /** Optional segment id inside the system to disambiguate disconnected subnets. */
   readonly elementId?: string;
-  /** Plumbing code edition (IPC family, e.g. `"2021"`). */
+  /** Plumbing code edition (IPC family, e.g. `"2021"`). `plumbing_edition`, the name a calc's refusal gives, works too. */
   readonly plumbingEdition?: string;
-  /** Fuel gas code edition (IFGC family, e.g. `"2021"`). */
+  readonly plumbing_edition?: string;
+  /** Fuel gas code edition (IFGC family, e.g. `"2021"`). `fuel_gas_edition` works too. */
   readonly fuelGasEdition?: string;
+  readonly fuel_gas_edition?: string;
   /** Two-letter state code for state-amended editions (e.g. `"VA"`). */
   readonly state?: string;
   /** Optional deterministic id prefix for any reducers created by `set_pipe_sizes`. */
@@ -352,6 +370,7 @@ export interface PlumbingCodeRulesSpec {
     readonly islandVentProhibitWaterCloset?: boolean;
     readonly islandVentRequireReturnVent?: boolean;
     readonly islandVentRequireCleanout?: boolean;
+    /** Optional firm or jurisdiction limit on the stories a waste stack vent's unvented fixtures may span. Not an IPC requirement; no limit when unset. */
     readonly stackVentMaxStories?: number;
     readonly stackVentMaxDfu?: number;
     /** IPC Table 909.1: the most developed length (ft) from trap weir to vent, by trap size in inches. Replaces the table whole. */
@@ -408,7 +427,7 @@ export interface PlumbingCodeRulesResolved {
     readonly islandVentProhibitWaterCloset: boolean;
     readonly islandVentRequireReturnVent: boolean;
     readonly islandVentRequireCleanout: boolean;
-    readonly stackVentMaxStories: number;
+    readonly stackVentMaxStories: number | null;
     readonly stackVentMaxDfu: number | null;
     readonly trapToVentMaxFtByTrapIn: Readonly<Record<string, number>>;
     readonly trapArmMaxFallDiameters: number;
@@ -628,6 +647,7 @@ export interface GasReportOptions {
   readonly method?: "longest_length" | "branch_length";
   readonly elementId?: string;
   readonly fuelGasEdition?: string;
+  readonly fuel_gas_edition?: string;
   readonly state?: string;
 }
 
@@ -665,6 +685,7 @@ export interface WaterPressureReportInput {
 export interface WaterReportOptions {
   readonly elementId?: string;
   readonly plumbingEdition?: string;
+  readonly plumbing_edition?: string;
   readonly state?: string;
   /** Optional explicit inputs for `plumbing.pressure_report` (if omitted, derived from system design & sizing when possible). */
   readonly pressure?: WaterPressureReportInput;
@@ -841,7 +862,7 @@ const DEFAULT_SCRIPT_CODE_RULES: PlumbingCodeRulesResolved = {
     islandVentProhibitWaterCloset: true,
     islandVentRequireReturnVent: true,
     islandVentRequireCleanout: true,
-    stackVentMaxStories: 1,
+    stackVentMaxStories: null,
     stackVentMaxDfu: null,
     trapToVentMaxFtByTrapIn: { "1.25": 5, "1.5": 6, "2": 8, "3": 12, "4": 16 },
     trapArmMaxFallDiameters: 1,
@@ -1375,9 +1396,7 @@ export const plumbing = {
             ...(spec.elementId ? { element_id: spec.elementId } : {}),
           }
         : { system_id: sys.id },
-      ...(spec.plumbingEdition ? { plumbingEdition: spec.plumbingEdition } : {}),
-      ...(spec.fuelGasEdition ? { fuelGasEdition: spec.fuelGasEdition } : {}),
-      ...(spec.state ? { state: spec.state } : {}),
+      ...codeEditions(spec),
     });
 
     if (!calcResult.ok) {
@@ -2097,8 +2116,7 @@ export const plumbing = {
         ...(opts.method ? { method: opts.method } : {}),
         ...(opts.elementId ? { element_id: opts.elementId } : {}),
       },
-      ...(opts.fuelGasEdition ? { fuelGasEdition: opts.fuelGasEdition } : {}),
-      ...(opts.state ? { state: opts.state } : {}),
+      ...codeEditions(opts),
     });
 
     if (!res.ok) {
@@ -2146,8 +2164,7 @@ export const plumbing = {
     const sizing = ctx.calc({
       calc: "plumbing.size_system",
       inputs: { system_id: sys.id },
-      ...(opts.plumbingEdition ? { plumbingEdition: opts.plumbingEdition } : {}),
-      ...(opts.state ? { state: opts.state } : {}),
+      ...codeEditions(opts),
     });
 
     const hydraulics = ctx.calc({
@@ -2210,8 +2227,7 @@ export const plumbing = {
           ...(totalWsfu !== null ? { total_wsfu: totalWsfu } : {}),
           ...(designGpm !== null ? { design_gpm: designGpm } : {}),
         },
-        ...(opts.plumbingEdition ? { plumbingEdition: opts.plumbingEdition } : {}),
-        ...(opts.state ? { state: opts.state } : {}),
+        ...codeEditions(opts),
       });
       if (pr.ok) {
         const prDetail = asRecord(pr.run.detail);
@@ -2659,8 +2675,7 @@ export const plumbing = {
     const res = ctx.calc({
       calc: "plumbing.outfall_audit",
       inputs: opts.outfall ? { outfall_id: opts.outfall } : {},
-      ...(opts.plumbingEdition ? { plumbingEdition: opts.plumbingEdition } : {}),
-      ...(opts.state ? { state: opts.state } : {}),
+      ...codeEditions(opts),
     });
     const detail = res.ok ? asRecord(res.run.detail) : null;
     const rawOutfalls = Array.isArray(detail?.outfalls) ? detail.outfalls : [];
@@ -2737,6 +2752,7 @@ export interface OutfallReportOptions {
   /** Specific gravity outfall / sewer manhole element id or mark (omit to audit all outfalls). */
   readonly outfall?: string;
   readonly plumbingEdition?: string;
+  readonly plumbing_edition?: string;
   readonly state?: string;
 }
 

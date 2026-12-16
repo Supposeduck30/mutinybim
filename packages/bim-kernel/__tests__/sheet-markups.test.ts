@@ -10,12 +10,17 @@ import {
   documentIndex,
   executeCommand,
   gatedRecordFeatures,
+  hitTestMarkup,
+  layoutMarkupLabels,
+  MARKUP_LABEL_COLOR,
+  MARKUP_LABEL_FRAME_MM,
   markupBounds,
   markupLabel,
   markupViewportContext,
   sceneToSvg,
   withUpgradePolicy,
   type Command,
+  type MarkupLabel,
   type ModelState,
   type Revision,
 } from "../src/index";
@@ -290,5 +295,194 @@ describe("sheet review markups", () => {
     const afterCascade = run(m, { type: "delete_elements", ids: ["sheet-m101"], policy: "cascade" });
     expect(afterCascade.elements["mk-over-note"]).toBeUndefined();
     expect(documentIndex(afterCascade).markupsBySheet.get("sheet-m101")).toBeUndefined();
+  });
+
+  describe("review notes printed beside their marks", () => {
+    const red = { tool: "marker", color: "#dc2626", widthMm: 2.4, status: "open" } as const;
+    const box = (l: MarkupLabel) => ({ x0: l.at.x, y0: l.at.y, x1: l.at.x + l.width, y1: l.at.y + l.height });
+    const touch = (a: ReturnType<typeof box>, b: ReturnType<typeof box>) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+    const sheetItems = (m: ModelState) => documentIndex(m).markupsBySheet.get("sheet-m101") ?? [];
+    const paper = { x: 914.4, y: 609.6 };
+
+    function pair(dy = 3) {
+      let m = modelWithSheet();
+      for (const [id, dx, y, note] of [
+        ["first", 0, 0, "Verify demand before release"],
+        ["second", 3, dy, "Check existing service"],
+      ] as const) {
+        m = run(m, { type: "add_sheet_markup", itemId: id, sheetId: "sheet-m101",
+          points: [{ x: 60 + dx, y: 45 + y }, { x: 44 + dx, y: 45 + y }, { x: 20 + dx, y: 61 + y }],
+          markup: { ...red, widthMm: 1.8, markupKind: "callout", note } });
+      }
+      return sheetItems(m);
+    }
+
+    it("keeps adjacent callout frames apart and ties each label to its shelf (#1154)", () => {
+      const page = { x: 210, y: 100 };
+      const items = pair();
+      const original = JSON.stringify(items);
+      const labels = layoutMarkupLabels(items, page);
+      expect(labels).toHaveLength(2);
+      const [a, b] = labels.map(box);
+      expect(a!.y1 + MARKUP_LABEL_FRAME_MM).toBeLessThan(b!.y0);
+      labels.forEach((l, i) => {
+        expect(l.leader?.[0]).toEqual(items[i]!.points[0]);
+        expect(l.leader?.[1].x).toEqual(l.at.x);
+        expect(l.at.x + l.width).toBeLessThan(page.x);
+        expect(l.at.y + l.height).toBeLessThan(page.y);
+      });
+      expect(JSON.stringify(items)).toBe(original);
+      expect(layoutMarkupLabels(items, page)).toEqual(labels);
+      // 8.4 mm-high masks separated by 0.1 mm still collide at their printed borders.
+      const [top, bottom] = layoutMarkupLabels(pair(8.5), page).map(box);
+      expect(top!.y1 + MARKUP_LABEL_FRAME_MM).toBeLessThan(bottom!.y0);
+      const far = pair(39);
+      expect(layoutMarkupLabels(far, page)).toEqual(far.flatMap((item) => layoutMarkupLabels([item], page)));
+    });
+
+    it("connects every shelf to a shared mask, even when a different stroke owns it", () => {
+      const items = pair().map((item) => ({ ...item, markup: { ...item.markup!, note: "Verify" } }));
+      const page = { x: 210, y: 100 };
+      const labels = layoutMarkupLabels(items, page);
+      expect(labels).toHaveLength(1);
+      expect(labels[0]).toMatchObject({
+        markupIds: ["first", "second"],
+        leaders: [
+          { markupId: "first", from: { x: 60, y: 45 }, to: { x: labels[0]!.at.x } },
+          { markupId: "second", from: { x: 63, y: 48 }, to: { x: labels[0]!.at.x } },
+        ],
+      });
+      const arrow = { ...items[0]!, markup: { ...items[0]!.markup, markupKind: "arrow" as const } };
+      expect(layoutMarkupLabels([arrow, items[1]!], page)).toMatchObject([{
+        markupIds: ["first", "second"], leaders: [{ markupId: "second", from: { x: 63, y: 48 } }],
+      }]);
+    });
+
+    it("does not stack a dense cluster on the first mask when no candidate clears all labels", () => {
+      const page = { x: 90, y: 20 };
+      const items = pair().map((item) => ({ ...item, points: [{ x: 5, y: 9 }, { x: 3, y: 9 }] }));
+      const labels = layoutMarkupLabels(items, page);
+      expect(labels).toEqual(layoutMarkupLabels(items, page));
+      expect(labels[0]!.at.y).not.toBe(labels[1]!.at.y);
+      for (const label of labels) {
+        expect(label.at.y).toBeGreaterThanOrEqual(2);
+        expect(label.at.y + label.height).toBeLessThanOrEqual(page.y - 2);
+      }
+    });
+
+    function twoCrosses(): ModelState {
+      let m = modelWithSheet();
+      // Two hand-drawn X marks 12 mm apart, each two strokes that repeat the mark's note.
+      m = run(m, { type: "add_sheet_markup", itemId: "x1-a", sheetId: "sheet-m101", points: [{ x: 187, y: 248 }, { x: 204, y: 261 }], markup: { ...red, note: "Move this light west so it is centered on the door." } });
+      m = run(m, { type: "add_sheet_markup", itemId: "x1-b", sheetId: "sheet-m101", points: [{ x: 201, y: 249 }, { x: 188, y: 262 }], markup: { ...red, note: "Move this light west so it is centered on the door." } });
+      m = run(m, { type: "add_sheet_markup", itemId: "x2-a", sheetId: "sheet-m101", points: [{ x: 229, y: 250 }, { x: 216, y: 260 }], markup: { ...red, note: "Change this one to a standard downlight." } });
+      m = run(m, { type: "add_sheet_markup", itemId: "x2-b", sheetId: "sheet-m101", points: [{ x: 218, y: 251 }, { x: 236, y: 259 }], markup: { ...red, note: "Change this one to a standard downlight." } });
+      // A bare stroke with no note: still ink a label must stay off.
+      m = run(m, { type: "add_sheet_markup", itemId: "bare", sheetId: "sheet-m101", points: [{ x: 240, y: 240 }, { x: 300, y: 240 }], markup: red });
+      return m;
+    }
+
+    it("prints one note per hand-drawn mark, black on white, with capitals about 2.5 mm tall", () => {
+      const m = twoCrosses();
+      const labels = layoutMarkupLabels(sheetItems(m), paper);
+      expect(labels.map((l) => l.markupIds)).toEqual([["x1-a", "x1-b"], ["x2-a", "x2-b"]]);
+      expect(labels.map((l) => l.lines.join(" "))).toEqual(["Move this light west so it is centered on the door.", "Change this one to a standard downlight."]);
+      // Courier capitals are 0.562 em.
+      for (const l of labels) expect(l.fontSize * 0.562).toBeCloseTo(2.5, 1);
+      expect(MARKUP_LABEL_COLOR).toBe("#000000");
+
+      const scene = buildSheetSceneFor(m, "sheet-m101", { projectName: "Test", includeMarkups: true });
+      const carried = scene.primitives.flatMap((p) => (p.kind === "stroke" && p.markupLabel ? [[p.markupId, p.markupLabel] as const] : []));
+      // The scene carries the same layout, on the first stroke of each mark only.
+      expect(carried.map(([id]) => id)).toEqual(["x1-a", "x2-a"]);
+      expect(carried.map(([, l]) => l)).toEqual(labels);
+      const svg = sceneToSvg(scene, { monochrome: true });
+      expect(svg.match(/Move this light west/g)).toHaveLength(1);
+      expect(svg).toContain(`font-size="${labels[0]!.fontSize}" fill="#000000"`);
+      expect(svg).toContain('fill="white" stroke="#000000"');
+    });
+
+    it("puts each note in a clear spot: on the paper, off every mark's ink and off the other notes", () => {
+      const m = twoCrosses();
+      const items = sheetItems(m);
+      const labels = layoutMarkupLabels(items, paper);
+      const inks = items.map((i) => markupBounds(i)!).map((b) => ({ x0: b.min.x, y0: b.min.y, x1: b.max.x, y1: b.max.y }));
+      for (const l of labels) {
+        const r = box(l);
+        expect(r.x0).toBeGreaterThanOrEqual(2);
+        expect(r.x1).toBeLessThanOrEqual(paper.x - 2);
+        for (const ink of inks) expect(touch(r, ink)).toBe(false);
+      }
+      expect(touch(box(labels[0]!), box(labels[1]!))).toBe(false);
+      // The first note cannot sit to the right (the second X is there), so it drops below its own mark.
+      expect(labels[0]!.at.y).toBeGreaterThan(262);
+      // Each note stays within a few millimetres of the mark it explains.
+      expect(labels[0]!.at.y).toBeLessThan(262 + 10);
+      expect(labels[1]!.at.x).toBeLessThan(236 + 10);
+    });
+
+    it("keeps separate labels for the same words on marks far apart, and for a different status", () => {
+      let m = modelWithSheet();
+      m = run(m, { type: "add_sheet_markup", itemId: "near", sheetId: "sheet-m101", points: [{ x: 100, y: 100 }, { x: 120, y: 110 }], markup: { ...red, note: "Verify size" } });
+      m = run(m, { type: "add_sheet_markup", itemId: "far", sheetId: "sheet-m101", points: [{ x: 400, y: 300 }, { x: 420, y: 310 }], markup: { ...red, note: "Verify size" } });
+      m = run(m, { type: "add_sheet_markup", itemId: "done", sheetId: "sheet-m101", points: [{ x: 104, y: 100 }, { x: 124, y: 112 }], markup: { ...red, status: "resolved", note: "Verify size" } });
+      expect(layoutMarkupLabels(sheetItems(m), paper).map((l) => l.markupIds)).toEqual([["near"], ["far"]]);
+      expect(layoutMarkupLabels(sheetItems(m), paper, { includeResolved: true }).map((l) => l.markupIds)).toEqual([["near"], ["far"], ["done"]]);
+    });
+
+    it("groups and picks a cloud along its closing edge but keeps the same freehand path open", () => {
+      for (const markupKind of ["cloud", "stroke"] as const) {
+        let m = modelWithSheet();
+        m = run(m, {
+          type: "add_sheet_markup", itemId: "outline", sheetId: "sheet-m101",
+          points: [{ x: 100, y: 100 }, { x: 200, y: 100 }, { x: 200, y: 200 }, { x: 100, y: 200 }],
+          markup: { ...red, note: "Check", markupKind },
+        });
+        m = run(m, {
+          type: "add_sheet_markup", itemId: "leader", sheetId: "sheet-m101",
+          points: [{ x: 70, y: 150 }, { x: 98, y: 150 }], markup: { ...red, note: "Check" },
+        });
+        const items = sheetItems(m);
+        expect(layoutMarkupLabels(items, paper).map(l => l.markupIds)).toEqual(
+          markupKind === "cloud" ? [["outline", "leader"]] : [["outline"], ["leader"]],
+        );
+        expect(hitTestMarkup(items[0]!, { x: 100, y: 150 })).toBe(markupKind === "cloud");
+      }
+    });
+
+    it("keeps distinct notes on two parallel strokes over 42 mm apart even when their bounds overlap", () => {
+      let m = modelWithSheet();
+      for (const y of [100, 160]) {
+        m = run(m, { type: "add_sheet_markup", itemId: "line-" + y, sheetId: "sheet-m101", points: [{ x: 100, y }, { x: 200, y: y + 100 }], markup: { ...red, note: "Check" } });
+      }
+      expect(layoutMarkupLabels(sheetItems(m), paper)).toHaveLength(2);
+    });
+
+    it("keeps two different notes at the lower right clear of the ink and each other", () => {
+      let m = modelWithSheet();
+      m = run(m, { type: "add_sheet_markup", itemId: "down", sheetId: "sheet-m101", points: [{ x: 911, y: 606 }, { x: 912, y: 607 }], markup: { ...red, note: "Check" } });
+      m = run(m, { type: "add_sheet_markup", itemId: "up", sheetId: "sheet-m101", points: [{ x: 912, y: 606 }, { x: 911, y: 607 }], markup: { ...red, note: "Shift" } });
+      const labels = layoutMarkupLabels(sheetItems(m), paper).map(box);
+      expect(labels).toHaveLength(2);
+      expect(touch(labels[0]!, labels[1]!)).toBe(false);
+      for (const label of labels) {
+        expect(label.x1).toBeLessThanOrEqual(paper.x - 2);
+        expect(label.y1).toBeLessThanOrEqual(paper.y - 2);
+        expect(label.x1 < 909.56 || label.y1 < 604.56).toBe(true);
+      }
+    });
+
+    it("pulls a note back onto the paper at the sheet edge and adds no label where there is no note", () => {
+      let m = modelWithSheet();
+      m = run(m, { type: "add_sheet_markup", itemId: "edge", sheetId: "sheet-m101", points: [{ x: 890, y: 590 }, { x: 910, y: 605 }], markup: { ...red, note: "Check the title block revision date against the issue log." } });
+      m = run(m, { type: "add_sheet_markup", itemId: "bare", sheetId: "sheet-m101", points: [{ x: 50, y: 50 }, { x: 80, y: 60 }], markup: red });
+      const labels = layoutMarkupLabels(sheetItems(m), paper);
+      expect(labels).toHaveLength(1);
+      const r = box(labels[0]!);
+      expect(r.x0).toBeGreaterThanOrEqual(2);
+      expect(r.y0).toBeGreaterThanOrEqual(2);
+      expect(r.x1).toBeLessThanOrEqual(paper.x - 2);
+      expect(r.y1).toBeLessThanOrEqual(paper.y - 2);
+    });
   });
 });

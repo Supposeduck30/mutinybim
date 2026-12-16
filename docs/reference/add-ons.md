@@ -37,7 +37,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Fitting families | 5 |
 | Form schedules | 10 |
 | Link-type catalogs | 1 |
-| Lint rules | 13 |
+| Lint rules | 14 |
 | Load sections | 1 |
 | Materials | 9 |
 | Measure rules | 1 |
@@ -66,7 +66,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Agent tools | 3 |
 | Block tables | 1 |
 | Built-in part types | 53 |
-| Calculation sheets | 4 |
+| Calculation sheets | 5 |
 | Calculations | 15 |
 | Catalog record types | 2 |
 | Commands | 4 |

@@ -7,6 +7,7 @@ import {
   activeServiceRegistry,
   classSolidsOf,
   drawnWidth,
+  tradeSizeEnvelope,
   fieldProviderRegistry,
   hostLineOf,
   hostVoidsOf,
@@ -202,7 +203,7 @@ function sectionOf(s: RunSize): Section {
 
 /** The section a run's body is swept with: as the 3D view draws it, so a pipe at its outside diameter, not its nominal size. */
 function bodySectionOf(s: RunSize): Section {
-  return s.shape === "pipe" ? { diameter: drawnWidth(s) } : sectionOf(s);
+  return s.shape === "pipe" || s.shape === "conduit" ? { diameter: drawnWidth(s) } : sectionOf(s);
 }
 
 const hasFlatSides = (size: RunSize | undefined): boolean => size?.shape === "rect" || size?.shape === "oval";
@@ -1085,6 +1086,29 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
   /** The hole each hosted record cuts through its host, as a box in that record's own frame; by its id. */
   const voidBoxes = new Map<string, { readonly min: Vec3; readonly max: Vec3 }>();
 
+  // Remember the physical ends used for each body so its IFC ports meet the same faces.
+  const segmentEnds = new Map<string, Pick<RunSegment, "start" | "end">>();
+  const fittingFaces = new Map<string, ReturnType<typeof fittingBody>["faces"]>();
+  const conduitEnds = (seg: RunSegment): Pick<RunSegment, "start" | "end"> => {
+    try {
+      return straightPiece(els, seg);
+    } catch (err) {
+      // A damaged fitting can make its neighbour's cutback throw. Keep the other end's takeout.
+      console.error("[bim-ifc] retrying conduit ends separately", { elementId: seg.id, err });
+      const resolveEnd = (end: "start" | "end") => {
+        const link = seg.links[end];
+        if (!link) return seg[end];
+        try {
+          return straightPiece(els, { ...seg, links: { [end]: link } })[end];
+        } catch {
+          warn(`${seg.id}: the fitting ${link.elementId} at its ${end} could not be read. The body and port use the stored endpoint. Check the fitting and export again.`);
+          return seg[end];
+        }
+      };
+      return { start: resolveEnd("start"), end: resolveEnd("end") };
+    }
+  };
+
   const partTypeOf = (part: PartInstance): PartTypeElement | null => {
     const t = els[part.typeId];
     return t?.kind === "part_type" ? t : null;
@@ -1278,7 +1302,13 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       const dimensions = `${Object.values(section).map((value) => Math.round(value * 10) / 10).join("x")} mm`;
       const shapeName = s.shape === "oval" || s.shape === "round" ? ` ${s.shape}` : "";
       const name = `${dimensions}${shapeName} ${systemName || cls.classLabel || el.domain}`;
-      const bounds = el.domain === "profile" ? straightPiece(els, el) : el;
+      if (s.shape === "conduit") {
+        const envelope = tradeSizeEnvelope(s);
+        if (!envelope) warn(`${el.id}: the outside diameter is unknown. The body uses the trade size. Verify clearances against the selected product.`);
+        else if (envelope.basis === "upper_bound") warn(`${el.id}: the body uses an upper bound for outside diameter. Verify the selected product before fabrication.`);
+      }
+      const bounds = s.shape === "conduit" ? conduitEnds(el) : el.domain === "profile" ? straightPiece(els, el) : el;
+      if (bounds !== el) segmentEnds.set(el.id, bounds);
       // Flex is the tube the 3D view draws along its curve. A duct with flat sides lies the way the kernel draws it, as its ports and the fittings at its ends do: plumb, nothing else says which way it is turned.
       const body = el.flex
         ? (() => {
@@ -1333,8 +1363,10 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       let body: StepRef | null = null;
       let unresolved = false;
       try {
-        const mesh = fittingMesh(fittingBody(els, el));
+        const resolved = fittingBody(els, el);
+        const mesh = fittingMesh(resolved);
         body = geo.mesh(mesh.positions.map((v, i) => v - (i % 3 === 0 ? at.x : i % 3 === 1 ? at.y : at.z)), mesh.indices, false);
+        if (el.domain === "profile" || el.domain === "conduit") fittingFaces.set(el.id, resolved.faces);
       } catch (err) {
         console.error("[bim-ifc] fitting geometry did not resolve; exported as a leg to each port", { fittingId: el.id, err });
         unresolved = true;
@@ -1916,7 +1948,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       // per minute; fixture units and a gas load are no flow rate, so they go on the pipe itself (`PIPE_LOADS`).
       const flowRate = el.domain === "duct" || (el.domain === "pipe" && pipeFlowUnitOf(sk, services) === "GPM");
       const facts: PortFacts = flowRate ? { ...sizeFacts(el.size), flow: el.flow } : sizeFacts(el.size);
-      const bounds = el.domain === "profile" ? straightPiece(els, el) : el;
+      const bounds = segmentEnds.get(el.id) ?? el;
       writePort(el.id, "start", "Start", undefined, domain, sk, at(bounds.start, out.start, across), facts);
       writePort(el.id, "end", "End", undefined, domain, sk, at(bounds.end, out.end, across), facts);
       const ends: Array<readonly ["start" | "end", PortRef | undefined]> = [
@@ -1943,7 +1975,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       const local = (p: Vec3): Vec3 => ({ x: p.x - el.position.x, y: p.y - el.position.y, z: p.z - el.position.z });
       const trunk = trunkOf.get(el.id);
       const widthAt = (port: RunFitting["ports"][number]): Vec3 | undefined => fittingWidthAt(els, el, port, trunk?.along);
-      const faces = el.domain === "profile" ? fittingBody(els, el).faces : undefined;
+      const faces = fittingFaces.get(el.id);
       for (const port of [...el.ports].sort(byId)) {
         const face = faces?.[port.id];
         writePort(el.id, port.id, port.id, undefined, domain, sk, host.placement ? geo.placement(host.placement,
