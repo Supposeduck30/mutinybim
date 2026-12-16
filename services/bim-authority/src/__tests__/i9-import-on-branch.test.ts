@@ -38,7 +38,7 @@ function source(collectObjectEvidence = true) {
 function depsFor(host: InMemoryBranchHost): ImportLandDeps {
   return {
     createBranch: (input) => host.registry.create({ baseModelId: "site-1", ...input }),
-    closeBranch: async (id) => void (await host.registry.close(id, "test")),
+    closeBranch: async (id) => void (await host.registry.close(id)),
     openBranch: async (id) => {
       const served = await host.open(id);
       if (!served) throw new Error(`branch ${id} not served`);
