@@ -100,3 +100,34 @@ it.each([true, false])("places sloped blocks in their alignment frame once (para
     expect(bounds.max[axis]).toBeCloseTo({ x: 31000, y: 52000, z: 3500 }[axis], 3);
   }
 });
+
+it.each([1, -1])("places a pier by arc station and tangent, including the grade and signed turn %s", (sign) => {
+  // A 100 m quarter-circle. Station 50 m lies strictly between drawing samples.
+  const text = LINEAR_PLACEMENT_IFC
+    .replace("#24=IFCLINE(#20,#23);", "#24=IFCCIRCLE(#22,100.);")
+    .replace("IFCLENGTHMEASURE(100.),#24", `IFCLENGTHMEASURE(${sign * 50 * Math.PI}),#24`)
+    .replace("IFCLENGTHMEASURE(100.),#34", "IFCLENGTHMEASURE(200.),#34")
+    .replace("2.,-1.,0.,#36", "2.,0.,0.,#36");
+  const src = readIfcSource(text, { sourceId: "arc", label: "Arc", disciplines: ["structural"] });
+  const pier = src.products.find((p) => p.entity === "IfcColumn")!;
+  const { origin, xAxis } = pier.placement!;
+  const r = 100_000 - sign * 2000;
+  expect(origin.x).toBeCloseTo(r * Math.sin(0.5), 5);
+  expect(origin.y).toBeCloseTo(sign * (100_000 - r * Math.cos(0.5)), 5);
+  expect(origin.z).toBeCloseTo(12_500, 5);
+  expect(Math.atan2(xAxis.y, xAxis.x)).toBeCloseTo(sign * 0.5, 10);
+});
+
+it("uses the true station and heading on a clothoid unwinding into a straight", () => {
+  // k(s)=(100-s)/50000 in metres. The first 51 m integrate to the
+  // coordinates below by independent Simpson quadrature.
+  const text = LINEAR_PLACEMENT_IFC
+    .replace("#24=IFCLINE(#20,#23);", "#24=IFCCLOTHOID(#22,-223.60679774997897);")
+    .replace("IFCLENGTHMEASURE(0.),IFCLENGTHMEASURE(100.),#24", "IFCLENGTHMEASURE(-100.),IFCLENGTHMEASURE(100.),#24")
+    .replace("IFCLENGTHMEASURE(50.),2.,-1.,0.,#36", "IFCLENGTHMEASURE(51.),0.,0.,0.,#26");
+  const src = readIfcSource(text, { sourceId: "exit", label: "Exit", disciplines: ["structural"] });
+  const { origin, xAxis } = src.products.find((p) => p.entity === "IfcColumn")!.placement!;
+  expect(origin.x).toBeCloseTo(50941.959671655284, 4);
+  expect(origin.y).toBeCloseTo(2157.6833612265705, 4);
+  expect(Math.atan2(xAxis.y, xAxis.x)).toBeCloseTo(0.07599, 10);
+});

@@ -1,5 +1,6 @@
 import {
   alignment3dLengthMm,
+  evaluateHorizontalSegment,
   sampleAlignment3d,
   type Alignment3dSpec,
   type CantAlignmentSegment,
@@ -23,7 +24,24 @@ import { apply, compose, IDENTITY, rotate, type Frame } from "./frame";
  * in milliseconds.
  */
 
+/** A cached analytic interval ending at a drawing sample. */
+interface CurvedSpan {
+  readonly frame: Frame;
+  readonly segment: HorizontalAlignmentSegment;
+  readonly startMm: number;
+  readonly lengthMm: number;
+}
+
+function pointOnSpan(span: CurvedSpan, offsetMm: number) {
+  const { x, y, directionRad } = evaluateHorizontalSegment(span.segment, span.startMm + offsetMm);
+  return {
+    p: apply(span.frame, { x, y, z: 0 }),
+    t: rotate(span.frame, { x: Math.cos(directionRad), y: Math.sin(directionRad), z: 0 }),
+  };
+}
+
 export interface CurveSample {
+  readonly incoming?: CurvedSpan;
   /** Cumulative arc length in mm along the curve. */
   readonly s: number;
   readonly p: ImportPoint;
@@ -36,6 +54,8 @@ export interface CurveSample {
 export interface EvaluatedCurve {
   readonly totalLengthMm: number;
   readonly samples: readonly CurveSample[];
+  /** Preserve the exact plan and heading under an elevation profile. */
+  readonly horizontal?: EvaluatedCurve;
 }
 
 export type AlignmentCurveCache = Map<number, EvaluatedCurve | null>;
@@ -105,38 +125,6 @@ function readAxis2Local(file: StepFile, t: StepToken | undefined, scale: number)
   return { o, x, y: cross3(z, x), z };
 }
 
-/** 8-point Gauss-Legendre on [0, 1] for exact Fresnel / spiral point evaluation. */
-const GL8_T = [
-  0.019855071751231884, 0.10166676129318663, 0.2372337950418355, 0.4082826787521751,
-  0.5917173212478249, 0.7627662049581645, 0.8983332387068134, 0.9801449282487681,
-] as const;
-const GL8_W = [
-  0.05061426814518813, 0.11119051722668723, 0.15685332293894364, 0.18134189168918099,
-  0.18134189168918099, 0.15685332293894364, 0.11119051722668723, 0.05061426814518813,
-] as const;
-
-/** Evaluates a 2D Fresnel clothoid point at arc length `sMm` for IFC `ClothoidConstant = A` (mm). */
-function clothoidPoint2d(aMm: number, sMm: number): { x: number; y: number } {
-  if (Math.abs(aMm) < 1e-9 || Math.abs(sMm) < 1e-12) return { x: sMm, y: 0 };
-  const signA = aMm >= 0 ? 1 : -1;
-  const inv2A2 = signA / (2 * aMm * aMm);
-  const steps = Math.max(1, Math.ceil((Math.abs(sMm) * Math.abs(sMm)) / (aMm * aMm)));
-  const ds = sMm / steps;
-  let x = 0;
-  let y = 0;
-  for (let i = 0; i < steps; i++) {
-    const a = i * ds;
-    for (let q = 0; q < 8; q++) {
-      const sq = a + GL8_T[q]! * ds;
-      const theta = sq * Math.abs(sq) * inv2A2;
-      const w = GL8_W[q]! * ds;
-      x += w * Math.cos(theta);
-      y += w * Math.sin(theta);
-    }
-  }
-  return { x, y };
-}
-
 function evalPoly1d(coeffs: readonly number[], u: number): number {
   let acc = 0;
   let pow = 1;
@@ -166,16 +154,16 @@ function sampleCurveSegment(
   seg: ReadEntity,
   scale: number,
   parentFrame: Frame,
+  spans?: Map<ImportPoint, CurvedSpan>,
 ): ImportPoint[] {
   const segFrame = compose(parentFrame, readAxis2Local(file, seg.args[1], scale));
   const rawStart = numVal(seg.args[2]) ?? 0;
   const rawLen = numVal(seg.args[3]) ?? 0;
-  const startIsLen = isLengthMeasure(seg.args[2]);
   const lenIsLen = isLengthMeasure(seg.args[3]);
   const parent = refEnt(file, seg.args[4]);
   if (!parent) return [segFrame.o];
 
-  const absLen = Math.abs(lenIsLen ? rawLen * scale : rawLen * scale);
+  const absLen = Math.abs(rawLen * scale);
   if (absLen < 1e-6) return [segFrame.o];
 
   switch (parent.type) {
@@ -187,53 +175,34 @@ function sampleCurveSegment(
       return [segFrame.o, apply(segFrame, { x: sLen, y: 0, z: 0 })];
     }
 
-    case "IFCCIRCLE": {
-      const r = (numVal(parent.args[1]) ?? 0) * scale;
-      if (!(r > 1e-6)) return [segFrame.o];
-      const s0 = startIsLen ? rawStart * scale : rawStart * r;
-      const sLen = lenIsLen ? rawLen * scale : rawLen * r;
-      const a0 = s0 / r;
-      const da = sLen / r;
-      const steps = Math.max(4, Math.min(96, Math.ceil(Math.abs(da) / (Math.PI / 18))));
-      const pts: ImportPoint[] = [];
-      // Map ParentCurve(a0) to segFrame.o with tangent along segFrame.x.
-      const sin0 = Math.sin(a0);
-      const cos0 = Math.cos(a0);
-      for (let i = 0; i <= steps; i++) {
-        const a = a0 + (da * i) / steps;
-        const px = r * Math.cos(a);
-        const py = r * Math.sin(a);
-        // Shift & rotate so (a0) is at (0,0) and tangent (-sin0, cos0) aligns with (+1, 0).
-        const dx = px - r * cos0;
-        const dy = py - r * sin0;
-        const u = -sin0 * dx + cos0 * dy;
-        const v = -cos0 * dx - sin0 * dy;
-        const sign = da >= 0 ? 1 : -1;
-        pts.push(apply(segFrame, { x: u * sign, y: v * sign, z: 0 }));
-      }
-      return pts;
-    }
-
+    case "IFCCIRCLE":
     case "IFCCLOTHOID": {
-      const aConst = (numVal(parent.args[1]) ?? 0) * scale;
-      const s0 = rawStart * scale;
-      const sLen = rawLen * scale;
-      const steps = Math.max(8, Math.min(64, Math.ceil(Math.abs(sLen) / 2000)));
-      const pStart = clothoidPoint2d(aConst, s0);
-      const signA = aConst >= 0 ? 1 : -1;
-      const th0 = Math.abs(aConst) > 1e-9 ? (s0 * Math.abs(s0) * signA) / (2 * aConst * aConst) : 0;
-      const c0 = Math.cos(th0);
-      const sn0 = Math.sin(th0);
-      const dirSign = sLen >= 0 ? 1 : -1;
-      const pts: ImportPoint[] = [];
-      for (let i = 0; i <= steps; i++) {
-        const s = s0 + (sLen * i) / steps;
-        const q = clothoidPoint2d(aConst, s);
-        const dx = q.x - pStart.x;
-        const dy = q.y - pStart.y;
-        const u = (c0 * dx + sn0 * dy) * dirSign;
-        const v = (-sn0 * dx + c0 * dy) * dirSign;
-        pts.push(apply(segFrame, { x: u, y: v, z: 0 }));
+      // Placement fixes the start tangent. Convert the IFC parent parameters
+      // to signed endpoint curvatures and reuse the kernel's arc-length math.
+      const circle = parent.type === "IFCCIRCLE";
+      const size = (numVal(parent.args[1]) ?? 0) * scale;
+      if ((circle ? size : Math.abs(size)) < 1e-6) return [segFrame.o];
+      const signedLength = rawLen * (circle && !lenIsLen ? size : scale);
+      const lengthMm = Math.abs(signedLength);
+      const sign = Math.sign(signedLength);
+      const start = rawStart * scale;
+      const slope = 1 / (size * Math.abs(size));
+      const radius = (s: number) => s === 0 ? 0 : 1 / (sign * slope * s);
+      const segment: HorizontalAlignmentSegment = {
+        kind: circle ? "circular_arc" : "clothoid",
+        startPoint: { x: 0, y: 0 }, startDirectionRad: 0, lengthMm,
+        startRadiusMm: circle ? sign * size : radius(start),
+        endRadiusMm: circle ? sign * size : radius(start + signedLength),
+      };
+      const steps = circle
+        ? Math.max(4, Math.min(96, Math.ceil(lengthMm / size / (Math.PI / 18))))
+        : Math.max(8, Math.min(64, Math.ceil(lengthMm / 2000)));
+      const pts = [segFrame.o];
+      for (let i = 0; i < steps; i++) {
+        const span = { frame: segFrame, segment, startMm: lengthMm * i / steps, lengthMm: lengthMm / steps };
+        const { p } = pointOnSpan(span, span.lengthMm);
+        spans?.set(p, span);
+        pts.push(p);
       }
       return pts;
     }
@@ -270,28 +239,26 @@ function sampleCurveSegment(
   }
 }
 
-function buildEvaluatedCurveFromPoints(points: readonly ImportPoint[], ups?: readonly ImportPoint[]): EvaluatedCurve | null {
+function buildEvaluatedCurveFromPoints(points: readonly ImportPoint[], spans?: ReadonlyMap<ImportPoint, CurvedSpan>): EvaluatedCurve | null {
   if (points.length === 0) return null;
   if (points.length === 1) {
     return {
       totalLengthMm: 0,
-      samples: [{ s: 0, p: points[0]!, t: { x: 1, y: 0, z: 0 }, up: ups?.[0] ?? { x: 0, y: 0, z: 1 } }],
+      samples: [{ s: 0, p: points[0]!, t: { x: 1, y: 0, z: 0 }, up: { x: 0, y: 0, z: 1 } }],
     };
   }
   const deduped: ImportPoint[] = [points[0]!];
-  const dedupedUp: ImportPoint[] = [ups?.[0] ?? { x: 0, y: 0, z: 1 }];
   for (let i = 1; i < points.length; i++) {
     const prev = deduped[deduped.length - 1]!;
     const cur = points[i]!;
     if (Math.hypot(cur.x - prev.x, cur.y - prev.y, cur.z - prev.z) > 1e-4) {
       deduped.push(cur);
-      dedupedUp.push(ups?.[i] ?? { x: 0, y: 0, z: 1 });
     }
   }
   if (deduped.length === 1) {
     return {
       totalLengthMm: 0,
-      samples: [{ s: 0, p: deduped[0]!, t: { x: 1, y: 0, z: 0 }, up: dedupedUp[0]! }],
+      samples: [{ s: 0, p: deduped[0]!, t: { x: 1, y: 0, z: 0 }, up: { x: 0, y: 0, z: 1 } }],
     };
   }
 
@@ -299,15 +266,18 @@ function buildEvaluatedCurveFromPoints(points: readonly ImportPoint[], ups?: rea
   let s = 0;
   for (let i = 0; i < deduped.length; i++) {
     const cur = deduped[i]!;
+    const incoming = spans?.get(cur);
+    const next = deduped[i + 1];
+    const outgoing = next && spans?.get(next);
     if (i > 0) {
       const prev = deduped[i - 1]!;
-      s += Math.hypot(cur.x - prev.x, cur.y - prev.y, cur.z - prev.z);
+      s += incoming?.lengthMm ?? Math.hypot(cur.x - prev.x, cur.y - prev.y, cur.z - prev.z);
     }
-    const t =
-      i < deduped.length - 1
-        ? norm3(sub3(deduped[i + 1]!, cur))
-        : norm3(sub3(cur, deduped[i - 1]!));
-    samples.push({ s, p: cur, t, up: dedupedUp[i]! });
+    const t = outgoing ? pointOnSpan(outgoing, 0).t
+      : next ? norm3(sub3(next, cur))
+      : incoming ? pointOnSpan(incoming, incoming.lengthMm).t
+      : norm3(sub3(cur, deduped[i - 1]!));
+    samples.push({ s, p: cur, t, up: { x: 0, y: 0, z: 1 }, ...(incoming ? { incoming } : {}) });
   }
   return { totalLengthMm: s, samples };
 }
@@ -337,6 +307,12 @@ export function evaluateCurveAtDistance(curve: EvaluatedCurve, distMm: number): 
   const b = samples[hi]!;
   const span = Math.max(1e-9, b.s - a.s);
   const f = (distMm - a.s) / span;
+  if (b.incoming) return { ...pointOnSpan(b.incoming, distMm - a.s), up: a.up };
+  if (curve.horizontal) {
+    const h = evaluateCurveAtDistance(curve.horizontal, distMm);
+    const dz = b.p.z - a.p.z;
+    return { p: { ...h.p, z: a.p.z + dz * f }, t: norm3({ ...h.t, z: dz / span }), up: a.up };
+  }
   return {
     p: add3(a.p, mul3(sub3(b.p, a.p), f)),
     t: norm3(sub3(b.p, a.p), a.t),
@@ -369,17 +345,21 @@ export function getEvaluatedCurve(
     case "IFCCOMPOSITECURVE": {
       const segRefs = ent.args[0]?.kind === "list" ? ent.args[0].items : [];
       const pts: ImportPoint[] = [];
+      const spans = new Map<ImportPoint, CurvedSpan>();
       for (const sRef of segRefs) {
         const seg = refEnt(file, sRef);
         if (!seg) continue;
         if (seg.type === "IFCCURVESEGMENT") {
-          pts.push(...sampleCurveSegment(file, seg, scale, IDENTITY));
+          pts.push(...sampleCurveSegment(file, seg, scale, IDENTITY, spans));
         } else if (seg.type === "IFCCOMPOSITECURVESEGMENT") {
           const inner = getEvaluatedCurve(file, seg.args[2], scale, cache, depth + 1);
-          if (inner) pts.push(...inner.samples.map((s) => s.p));
+          if (inner) for (const sample of inner.samples) {
+            pts.push(sample.p);
+            if (sample.incoming) spans.set(sample.p, sample.incoming);
+          }
         }
       }
-      result = buildEvaluatedCurveFromPoints(pts);
+      result = buildEvaluatedCurveFromPoints(pts, spans);
       break;
     }
 
@@ -427,17 +407,11 @@ export function getEvaluatedCurve(
         const d = sorted[i]!;
         const h = evaluateCurveAtDistance(base, d);
         const cur: ImportPoint = { x: h.p.x, y: h.p.y, z: evalZ(d) };
-        const nextD = i < sorted.length - 1 ? sorted[i + 1]! : d;
-        const prevD = i > 0 ? sorted[i - 1]! : d;
-        const t =
-          i < sorted.length - 1
-            ? norm3(sub3({ ...evaluateCurveAtDistance(base, nextD).p, z: evalZ(nextD) }, cur), h.t)
-            : i > 0
-              ? norm3(sub3(cur, { ...evaluateCurveAtDistance(base, prevD).p, z: evalZ(prevD) }), h.t)
-              : h.t;
+        const other = sorted[i + 1] ?? sorted[i - 1];
+        const t = other === undefined ? h.t : norm3({ ...h.t, z: (evalZ(other) - cur.z) / (other - d) });
         samples3d.push({ s: d, p: cur, t, up: { x: 0, y: 0, z: 1 } });
       }
-      result = samples3d.length > 0 ? { totalLengthMm: base.totalLengthMm, samples: samples3d } : null;
+      result = samples3d.length > 0 ? { totalLengthMm: base.totalLengthMm, samples: samples3d, horizontal: base } : null;
       break;
     }
 
