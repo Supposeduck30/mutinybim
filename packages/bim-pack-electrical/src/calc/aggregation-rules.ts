@@ -163,7 +163,7 @@ function inventoryLimit(profile: DemandProfile, rule: DemandRule): string | null
 }
 
 export interface ProfileRulesOptions extends NecRulesOptions {
-  /** Facts about the project the profile reads (`floor_area_m2`, `small_appliance_circuits`); absent: the profile's own fallbacks. */
+  /** Facts about the project the profile reads (`floor_area` in m2, `small_appliance_circuits`); absent: the profile's own fallbacks. */
   readonly facts?: Readonly<Record<string, number>>;
   /** Facts saved with the profile's record. The node's own facts (`electrical.demand_facts`) win over these; `facts` wins over both. */
   readonly savedFacts?: Readonly<Record<string, number>>;
