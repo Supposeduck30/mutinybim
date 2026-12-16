@@ -134,6 +134,43 @@ describe("a pipe or duct piece drawn as a tube of flat faces", () => {
     expect(linkedReasons(plan)).toEqual(["its shape is a mesh", "its shape is a mesh", "its shape is a mesh"]);
   });
 
+  it("requires each lateral rectangle once, even with all the original end vertices", () => {
+    const f = IfcText.start();
+    f.storey("Level 1", 0);
+    const box = tube([[0, -300, -150], [0, 300, -150], [0, 300, 150], [0, -300, 150]], [0, 0, 3000], [4000, 0, 0], false);
+    const ring = tube(ringX(150), [0, 2000, 3000], [4000, 0, 0], false);
+    const caps = ring.slice(0, 2);
+    const sides = ring.slice(2);
+    const twisted = sides.map(([a, b], i) => [a!, b!, sides[(i + 6) % sides.length]![2]!, sides[(i + 6) % sides.length]![3]!]);
+    const bad = [
+      ductOf(f, "Box missing one side", brep(f, box.slice(0, -1)), "Brep"),
+      ductOf(f, "Box missing one end", brep(f, box.slice(1)), "Brep"),
+      ductOf(f, "Caps and one side", surfaceModel(f, ring.slice(0, 3)), "SurfaceModel"),
+      ductOf(f, "Duplicate side", surfaceModel(f, [...ring, sides[0]!]), "SurfaceModel"),
+      ductOf(f, "Twist", surfaceModel(f, [...caps, ...twisted]), "SurfaceModel"),
+      ductOf(f, "Crossed", surfaceModel(f, [...caps, ...sides.slice(1), [sides[0]![0]!, sides[0]![1]!, sides[0]![3]!, sides[0]![2]!]]), "SurfaceModel"),
+    ];
+    stated(f, bad[0]!, 4000);
+    stated(f, bad[1]!, 4000);
+    // Open surface with every side intact, and a complete closed shell with triangulated sides.
+    const open = ductOf(f, "Open ends", surfaceModel(f, sides), "SurfaceModel");
+    const split = ductOf(f, "Split", brep(f, tube(ringX(100), [0, 4000, 3000], [4000, 0, 0], true)), "Brep");
+    f.assign(f.system("Supply Air 1", "AIRCONDITIONING"), [...bad, open, split]);
+    const plan = importIfc(f.text(), opts);
+    expect(linkedReasons(plan)).toEqual(Array<string>(bad.length).fill("its shape is a mesh"));
+    expect(segments(plan).map((s) => s.size)).toEqual([{ shape: "round", diameter: 300 }, { shape: "round", diameter: 200 }]);
+  });
+
+  it("does not inflate a thin polygon inscribed in a circle to the full diameter", () => {
+    const f = IfcText.start();
+    f.storey("Level 1", 0);
+    const ring = ringX(150, 48);
+    const thin = [0, 1, 2, 3, 24, 25, 26, 27].map((i) => ring[i]!);
+    const duct = ductOf(f, "Thin", surfaceModel(f, tube(thin, [0, 0, 3000], [4000, 0, 0], false)), "SurfaceModel");
+    f.assign(f.system("Supply Air 1", "AIRCONDITIONING"), [duct]);
+    expect(segments(importIfc(f.text(), opts))).toEqual([]);
+  });
+
   it("a piece drawn as one face of 200,000 corners stays linked as a mesh, and the rest of the file still comes in", () => {
     const f = IfcText.start();
     f.storey("Level 1", 0);

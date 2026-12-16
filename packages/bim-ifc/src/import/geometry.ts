@@ -30,7 +30,7 @@ export interface ReadShapeOptions {
   readonly meshPrismsAlong?: boolean;
   /**
    * Read a brep or a surface model whose corners all lie on its two square ends, the same section at each, as that
-   * section pushed from one end to the other (see `runPrism`), and a section whose corners all lie on one circle as
+   * section pushed between them when the faces fully cover its sides (see `runPrism`), and a regular polygon on a circle as
    * that circle. For straight run pieces: Revit writes a pipe as a tube of flat faces (its sides split into triangles
    * or not), its ends polygons whose corners are on the pipe's outside.
    */
@@ -479,7 +479,7 @@ export class GeometryReader {
       }
       case "IFCFACETEDBREP": {
         // ArchiCAD writes many walls as a brep (its "elements with junctions" export): one that is a straight upright prism reads as one.
-        let prism = opts.meshPrisms ? this.meshPrism(e.args[0], frame) : opts.meshPrismsAlong ? this.meshPrismAlong(e.args[0], frame) : opts.meshRuns && e.args[0] ? this.runPrism([e.args[0]], frame) : null;
+        let prism = opts.meshPrisms ? this.meshPrism(e.args[0], frame) : opts.meshPrismsAlong ? this.meshPrismAlong(e.args[0], frame) : opts.meshRuns && e.args[0] && this.entity(e.args[0])?.type === "IFCCLOSEDSHELL" ? this.runPrism([e.args[0]], frame) : null;
         if (typeof prism === "string" && opts.slottedPrisms) prism = this.slottedPrism(e.args[0], frame) ?? prism;
         if (typeof prism === "string" && opts.notchedPrisms) {
           const notched = this.notchedPrism(e.args[0], frame);
@@ -882,13 +882,15 @@ export class GeometryReader {
   /**
    * A tube of faces (the shells or face sets given) that is one section pushed straight along its length: every
    * corner on one of two end faces square to the line between their middles (within `MESH_PRISM_MM`), the same
-   * convex section at each end, so nothing lies between them but the sides. The section is the start end's corners
+   * convex section at each end, and complete faces connecting every pair of corresponding edges. The section is the start end's corners
    * in order round it; one whose corners lie on one circle is that circle (`roundSection`). Which way is along: the
    * longest edge, then the line between the middles of its two halves; it starts at its west end (south, bottom).
    * Else, in words, why not (for reports and research only: the shape stays "a mesh").
    */
   runPrism(shellRefs: readonly StepToken[], frame: Frame): ImportExtrusion | string {
     const pts: ImportPoint[] = [];
+    const loops: ImportPoint[][] = [];
+    let closed = false;
     // Corners at most, over all its faces (each read one by one, never spread into a call: a face of 200,000 corners
     // would overflow the stack).
     const RUN_PRISM_MAX_CORNERS = 4 * RUN_PRISM_MAX_FACES;
@@ -898,13 +900,21 @@ export class GeometryReader {
     for (const shellRef of shellRefs) {
       const shell = this.entity(shellRef);
       const faceRefs = shell?.args[0]?.kind === "list" ? shell.args[0].items : [];
+      if (!shell || !["IFCCLOSEDSHELL", "IFCOPENSHELL", "IFCCONNECTEDFACESET"].includes(shell.type) || !faceRefs.length) return "an unreadable shell";
+      if (shell.type === "IFCCLOSEDSHELL") {
+        if (shellRefs.length !== 1) return "multiple shells";
+        closed = true;
+      }
       faces += faceRefs.length;
       if (faces > RUN_PRISM_MAX_FACES) return "too many faces";
       for (const f of faceRefs) {
-        const bounds = this.entity(f)?.args[0];
-        if (bounds?.kind !== "list" || bounds.items.length === 0) return "a face that couldn't be read";
+        const face = this.entity(f);
+        const bounds = face?.args[0];
+        if (face?.type !== "IFCFACE" || bounds?.kind !== "list" || bounds.items.length !== 1) return "a face with holes or unreadable bounds";
         for (const bound of bounds.items) {
-          const loop = this.entity(this.entity(bound)?.args[0]);
+          const edge = this.entity(bound);
+          if (edge?.type !== "IFCFACEOUTERBOUND" && edge?.type !== "IFCFACEBOUND") return "an unreadable face bound";
+          const loop = this.entity(edge.args[0]);
           const refs = loop?.type === "IFCPOLYLOOP" && loop.args[0]?.kind === "list" ? loop.args[0].items : [];
           if (refs.length < 3) return "a face that couldn't be read";
           if (pts.length + refs.length > RUN_PRISM_MAX_CORNERS) return "too many corners";
@@ -920,6 +930,7 @@ export class GeometryReader {
             const l = Math.hypot(v.x, v.y, v.z);
             if (l > longest) [longest, d] = [l, mul(v, 1 / l)];
           });
+          loops.push(loopPts);
           for (const q of loopPts) pts.push(q);
         }
       }
@@ -960,7 +971,6 @@ export class GeometryReader {
     const axis = norm(along);
     // Square ends, and the far end the near one moved along the line.
     if (from.some((p) => Math.abs(dot(add(p, mul(a, -1)), axis)) > MESH_PRISM_MM) || to.some((p) => Math.abs(dot(add(p, mul(b, -1)), axis)) > MESH_PRISM_MM)) return "an end that isn't square to its length";
-    if (!from.every((p) => to.some((q) => Math.hypot(q.x - p.x - along.x, q.y - p.y - along.y, q.z - p.z - along.z) <= MESH_PRISM_MM))) return "ends of different sections";
     // The section's corners in order round its middle; it must be convex, so that order is its outline.
     const u = norm(Math.abs(axis.z) < 0.9 ? cross({ x: 0, y: 0, z: 1 }, axis) : cross({ x: 1, y: 0, z: 0 }, axis));
     const v = cross(axis, u);
@@ -972,6 +982,20 @@ export class GeometryReader {
       return dot(cross(add(q, mul(p, -1)), add(r, mul(q, -1))), axis);
     });
     if (turns.some((t) => t < -1e-6)) return "a section that isn't convex";
+    // Pair the end rings in circular order. A one-to-one translation is required even when the first
+    // point falls on the angle wrap. The face proof below also checks the actual edges, not just the vertices.
+    const far = [...to].sort((p, q) => angle(p) - angle(q));
+    const matches = (p: ImportPoint, q: ImportPoint) => Math.hypot(q.x - p.x - along.x, q.y - p.y - along.y, q.z - p.z - along.z) <= MESH_PRISM_MM;
+    const offset = far.findIndex((q) => matches(base[0]!, q));
+    if (offset < 0) return "ends of different sections";
+    const indices = new Map<string, number>();
+    for (const [i, p] of base.entries()) {
+      const q = far[(i + offset) % far.length]!;
+      if (!matches(p, q)) return "ends of different sections";
+      indices.set(key(p), i);
+      indices.set(key(q), i + base.length);
+    }
+    if (!completePrismFaces(loops.map((loop) => loop.map((p) => indices.get(key(p))!)), base.length, closed)) return "missing or inconsistent faces";
     return roundSection({ base, along });
   }
 
@@ -1191,7 +1215,52 @@ const ROUND_SECTION_CORNERS = 8;
 const ROUND_SECTION_MM = 0.5;
 
 /**
- * An extrusion whose section is a polygon of at least eight corners all on one circle round their middle (within
+ * A convex polygon can be split into smaller faces. In cyclic vertex order every boundary edge occurs
+ * once and every interior diagonal twice in opposite directions. Normalize winding before counting.
+ */
+function tiledFace(parts: readonly number[][], count: number): boolean {
+  const edges = new Set<number>();
+  for (const face of parts) {
+    if (new Set(face).size !== face.length) return false;
+    let wraps = 0;
+    for (const [i, a] of face.entries()) if (a > face[(i + 1) % face.length]!) wraps++;
+    if (wraps !== 1 && wraps !== face.length - 1) return false;
+    for (const [i, a] of face.entries()) {
+      const b = face[(i + 1) % face.length]!;
+      const edge = wraps === 1 ? a * count + b : b * count + a;
+      if (edges.has(edge)) return false;
+      edges.add(edge);
+    }
+  }
+  for (let a = 0; a < count; a++) if (!edges.delete(a * count + (a + 1) % count)) return false;
+  for (const edge of edges) if (!edges.has((edge % count) * count + Math.floor(edge / count))) return false;
+  return true;
+}
+
+/** A side must tile one rectangle joining adjacent section vertices to their translated counterparts.
+ * A surface model may be an uncapped tube. A closed shell needs both complete ends as well. */
+function completePrismFaces(loops: readonly number[][], n: number, closed: boolean): boolean {
+  const near: number[][] = [];
+  const far: number[][] = [];
+  const sides = Array.from({ length: n }, (): number[][] => []);
+  for (const face of loops) {
+    if (face.every((i) => i < n)) near.push(face);
+    else if (face.every((i) => i >= n)) far.push(face.map((i) => i - n));
+    else {
+      const pair = [...new Set(face.map((i) => i % n))];
+      if (pair.length !== 2) return false;
+      const left = (pair[0]! + 1) % n === pair[1] ? pair[0]! : pair[1]!;
+      if (!pair.includes((left + 1) % n)) return false;
+      // A side's cyclic order is near-left, near-right, far-right, far-left.
+      sides[left]!.push(face.map((i) => i < n ? (i === left ? 0 : 1) : (i - n === left ? 3 : 2)));
+    }
+  }
+  if (!sides.every((side) => tiledFace(side, 4))) return false;
+  return (!closed && !near.length && !far.length) || (tiledFace(near, n) && tiledFace(far, n));
+}
+
+/**
+ * An extrusion whose section has at least eight equally spaced corners on one circle round their middle (within
  * 0.5 mm), with that circle set on it: a pipe drawn as flat faces has its corners on its outside, so the circle's
  * radius is the pipe's. Any other extrusion as it is.
  */
@@ -1201,7 +1270,12 @@ export function roundSection(prism: ImportExtrusion): ImportExtrusion {
   const centre = mul(pts.reduce((sum, p) => add(sum, p), { x: 0, y: 0, z: 0 }), 1 / pts.length);
   const [least, radius] = spanOf(pts.map((p) => Math.hypot(p.x - centre.x, p.y - centre.y, p.z - centre.z)));
   if (radius - least > ROUND_SECTION_MM) return prism;
-  return { ...prism, circle: { centre, radius } };
+  // Points clustered on opposite arcs of a thin polygon can all lie on a circle.
+  const [short, long] = spanOf(pts.map((p, i) => {
+    const q = pts[(i + 1) % pts.length]!;
+    return Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z);
+  }));
+  return long - short > ROUND_SECTION_MM ? prism : { ...prism, circle: { centre, radius } };
 }
 
 /** The least and the most of some numbers, by a loop (a spread into Math.min overflows the stack on a long list). */
