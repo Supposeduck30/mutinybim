@@ -38,7 +38,7 @@ import { LINKED_HOST, NO_HOST_IN_FILE } from "./host-from-shape";
 import { holedPrism, type HoledPrism, lyingSweep, outlineArea, outlineCentre, rectangleAxis, roundPlan, shortPiece, straightPieceAxis, straightSweep, verticalPrism, pieceRun, type PieceRun, layerStack } from "./shape";
 import { unevenLayers } from "./uneven-layers";
 import { cutTop, withoutTopCuts } from "./wall-top";
-import { OUTLINE_WITH_HOLES, TOP_CUTS, UNCLASSED_OPTION, type ImportGroup, type ImportJoin, type ImportPoint, type ImportPort, type ImportProduct, type ImportRuleResult } from "./types";
+import { OUTLINE_WITH_HOLES, TOP_CUTS, UNCLASSED_OPTION, type ImportExtrusion, type ImportFeature, type ImportGroup, type ImportJoin, type ImportPoint, type ImportPort, type ImportProduct, type ImportRuleResult } from "./types";
 
 /**
  * The kernel's import rules: one per generic kind, reading only geometry and
@@ -145,6 +145,60 @@ export const PIECES_GAP_NOT_FILLED = "it is in pieces, and a gap between them is
 
 const NOT_ONE_PIECE = "it isn't one straight, upright piece";
 
+/** What a wall may come in without, as a share of its volume: what the import counts as matching its original. */
+const FEATURES_LEFT_OUT = 0.02;
+
+/**
+ * Why a wall stays linked when the file cuts or adds something a wall here can't hold: an opening with no door or
+ * window in it, a recess, or a projection. Brought in, it would be solid there, so its volume would be wrong. Unless
+ * they are small: together within 2% of the wall's volume, which the import counts as matching (the report says so).
+ */
+function featuresNotHeld(p: ImportProduct, ctx: ImportRuleContext): string | null {
+  const features = p.features ?? [];
+  if (features.length === 0) return null;
+  const count = (kind: ImportFeature["kind"], one: string, many: string) => {
+    const n = features.filter((f) => f.kind === kind).length;
+    return n === 0 ? null : `${n} ${n === 1 ? one : many}`;
+  };
+  const parts = [count("empty", "opening with nothing in it", "openings with nothing in them"), count("recess", "recess", "recesses"), count("projection", "projection", "projections")]
+    .filter((x): x is string => x !== null);
+  const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+  const own = p.geometry.extrusions.reduce((sum, x) => sum + extrusionVolume(x), 0);
+  const changed = features.reduce((sum, f) => sum + featureVolume(f, p.placement), 0);
+  if (own > 0 && changed <= FEATURES_LEFT_OUT * own) {
+    ctx.note(`${nameOf(p)}: came in without the file's ${list} (under 2% of its volume)`);
+    return null;
+  }
+  return `the file gives it ${list}, and a wall here only holds a hole a door or window fills, so it would come in solid there`;
+}
+
+/**
+ * At most how much a feature cuts from its host or adds to it, mm³ (Infinity: can't be told). Its body's volume, and
+ * for a cut no more than the box round its body clipped to the host's own box, measured along the host's axes:
+ * an opening deeper than the wall, or running on past its end, takes no more than the wall has there.
+ */
+function featureVolume(f: ImportFeature, host: ImportProduct["placement"]): number {
+  if (f.points.length === 0) return Infinity;
+  const own = f.volume ?? Infinity;
+  if (!host?.bounds) return f.kind === "projection" ? own : Infinity;
+  const x = host.xAxis, z = host.zAxis;
+  const y = { x: z.y * x.z - z.z * x.y, y: z.z * x.x - z.x * x.z, z: z.x * x.y - z.y * x.x };
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const q of f.points) {
+    const d = { x: q.x - host.origin.x, y: q.y - host.origin.y, z: q.z - host.origin.z };
+    [x, y, z].forEach((a, i) => {
+      const t = d.x * a.x + d.y * a.y + d.z * a.z;
+      lo[i] = Math.min(lo[i] as number, t);
+      hi[i] = Math.max(hi[i] as number, t);
+    });
+  }
+  const b = host.bounds;
+  const [bLo, bHi] = [[b.min.x, b.min.y, b.min.z], [b.max.x, b.max.y, b.max.z]];
+  const span = (i: number, clip: boolean) => Math.max(0, Math.min(hi[i] as number, clip ? (bHi[i] as number) : Infinity) - Math.max(lo[i] as number, clip ? (bLo[i] as number) : -Infinity));
+  const clip = f.kind !== "projection";
+  return Math.min(own, span(0, clip) * span(1, clip) * span(2, clip));
+}
+
 /**
  * Why a corner stub stays linked when it is also too short for the model's walls (`MIN_WALL_MM` long at least). A wall
  * that otherwise converts isn't checked here: landing sets it aside with its own reason.
@@ -160,6 +214,8 @@ const wall: ImportRuleDef = {
   convert(p, ctx) {
     const level = needLevel(ctx, p);
     if (typeof level === "string") return fail(level);
+    const unheld = featuresNotHeld(p, ctx);
+    if (unheld) return fail(unheld);
     // Planes cutting its top off: read as the solid without them, its top then taken from them.
     const uncut = p.geometry.unread === TOP_CUTS ? withoutTopCuts(p.geometry) : null;
     const cuts = uncut?.cuts ?? null;
@@ -1654,6 +1710,8 @@ const part: ImportRuleDef = {
     const size = { x: length(seat.box.max.x - seat.box.min.x), y: length(seat.box.max.y - seat.box.min.y), z: length(seat.box.max.z - seat.box.min.z) };
     if (size.x < 1 || size.y < 1 || size.z < 1) return fail("it has no size");
     if (unclassed && (!seat.own || !matchesPartBox(p.geometry, seat.origin, seat.rotationDeg, size))) return fail(BOX_UNSURE);
+    // A generic model is only its box: one whose shape isn't that box (a round post, a bar on a diagonal, an L) stays linked.
+    if (!unclassed && category === "generic" && !fillsBox(p, seat, size)) return fail(p.geometry.unread ? `its shape is ${p.geometry.unread}, and a generic model here is the box around it` : NOT_A_BOX);
     if (unclassed && (!p.partExportClass || ctx.cls.source !== "builtin" || category !== "generic")) {
       return fail("a generic model cannot preserve its classification on export");
     }
@@ -1717,6 +1775,44 @@ const part: ImportRuleDef = {
 };
 
 const SIZE_UNREAD = "its size couldn't be read";
+const NOT_A_BOX = "its shape isn't a rectangular solid, and a generic model here is the box around it, so it would come in too big";
+
+/** How much of its box a solid must fill to come in as that box: within 2% of its volume. */
+const BOX_FILL = 0.98;
+
+/**
+ * Whether a product's shape is the box a part would store for it, `size` at `seat`: the file's faces are that box
+ * exactly, or it is one plain extrusion filling at least 98% of it. A solid always lies inside its own box, so
+ * that is within 2% of its volume and its sides are where the box's are.
+ */
+function fillsBox(p: ImportProduct, seat: PartSeat, size: ImportPoint): boolean {
+  const centred = boxSeat(seat);
+  if (matchesPartBox(p.geometry, centred.origin, centred.rotationDeg, size)) return true;
+  const g = p.geometry;
+  const box = size.x * size.y * size.z;
+  // No more than its box holds (a mesh wound inconsistently can measure more), and no less than 98% of it.
+  const fills = (volume: number) => box > 0 && volume >= BOX_FILL * box && volume <= box * 1.001;
+  // One closed solid the reader measured: an extrusion, or a box drawn as a mesh.
+  if (g.volume !== undefined && (g.unread === null || g.unread === "a mesh")) return fills(g.volume);
+  const [solid] = g.extrusions;
+  if (g.unread || g.extrusions.length !== 1 || !solid || solid.circle || solid.holes || solid.outerBound || solid.topCuts || solid.base.length < 3) return false;
+  return fills(extrusionVolume(solid));
+}
+
+/** The volume an extrusion sweeps, mm³: its section's area (less any holes) along its direction. */
+function extrusionVolume(x: ImportExtrusion): number {
+  const area = (loop: readonly ImportPoint[]) => {
+    let ax = 0, ay = 0, az = 0;
+    for (let i = 0; i < loop.length; i++) {
+      const a = loop[i] as ImportPoint, b = loop[(i + 1) % loop.length] as ImportPoint;
+      ax += a.y * b.z - a.z * b.y;
+      ay += a.z * b.x - a.x * b.z;
+      az += a.x * b.y - a.y * b.x;
+    }
+    return Math.abs(ax * x.along.x + ay * x.along.y + az * x.along.z) / 2;
+  };
+  return Math.max(0, area(x.base) - (x.holes ?? []).reduce((sum, hole) => sum + area(hole), 0));
+}
 const BOX_UNSURE = "the importer could not verify a matching rectangular solid";
 
 /** A product's box, when it is one: every corner a finite number. A box of NaN or infinite numbers is no size at all. */

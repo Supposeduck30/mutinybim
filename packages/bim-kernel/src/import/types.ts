@@ -82,6 +82,18 @@ export interface ImportGeometry {
    * faces (world coordinates, ordered outwards). The kernel still has to match it to the saved box.
    */
   readonly boxEvidence?: "extrusion" | { readonly faces: readonly (readonly ImportPoint[])[] };
+  /** The volume of its shape when that is one closed solid the reader measured, mm³. Absent: not measured. */
+  readonly volume?: number;
+}
+
+/** An opening nothing fills, a recess or a projection the file gives a product (`ImportProduct.features`). */
+export interface ImportFeature {
+  /** `empty`: an opening with no door or window in it; `recess`: one that stops inside its host; `projection`: added to it. */
+  readonly kind: "empty" | "recess" | "projection";
+  /** Its body's corners, in world coordinates (mm). Empty: it has no body the reader could read. */
+  readonly points: readonly ImportPoint[];
+  /** Its body's volume when that is one closed solid the reader measured, mm³. */
+  readonly volume?: number;
 }
 
 /**
@@ -217,6 +229,12 @@ export interface ImportProduct {
   readonly measuredOpeningBody?: true;
   /** How many openings the file cuts through it as separate elements (not as holes in its own outline). Absent: none. */
   readonly openings?: number;
+  /**
+   * What the file cuts from it or adds to it that a door or window doesn't fill: openings nothing fills, recesses and
+   * projections, as separate elements. Absent: none. A model element here only holds a hole a door or window fills,
+   * so these say how its body differs from the file's.
+   */
+  readonly features?: readonly ImportFeature[];
   /** Groups it is assigned to (distribution systems), by `sourceId`. */
   readonly groupIds: readonly string[];
   readonly geometry: ImportGeometry;
