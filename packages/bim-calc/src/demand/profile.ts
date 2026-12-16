@@ -985,12 +985,15 @@ export function derivedDemandProfileProblems(stored: unknown): string[] {
   else if (p.base === p.id) problems.push("a derived profile can't start from itself");
   if (!Array.isArray(p.overrides)) return [...problems, "a derived profile lists its overrides (an empty list changes nothing)"];
   if (p.overrides.length > L.lines) return [...problems, `a derived profile has at most ${L.lines} overrides`];
+  const overridden = new Set<string>();
   for (const raw of p.overrides as readonly unknown[]) {
     const o = (typeof raw === "object" && raw !== null ? raw : {}) as Readonly<Record<string, unknown>>;
     if (!word(o.line, L.key)) {
       problems.push("an override names no line");
       continue;
     }
+    if (overridden.has(o.line)) problems.push(`${o.line} is overridden twice`);
+    overridden.add(o.line);
     if (!word(o.reason, L.text)) problems.push(`the override of ${o.line} gives no reason (at most ${L.text} characters)`);
     if (o.by !== undefined && (typeof o.by !== "string" || o.by.length > L.text)) problems.push(`the override of ${o.line}: who decided (by) is text of at most ${L.text} characters`);
     const hasRule = o.rule !== undefined;

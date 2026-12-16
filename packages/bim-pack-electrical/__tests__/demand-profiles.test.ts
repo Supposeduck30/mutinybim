@@ -483,6 +483,17 @@ describe("a demand profile saved in the project", () => {
     expect(form.totals.find((t) => t.label === "TOTAL CONNECTED LOAD")).toEqual(schedule(b, "nec-2023").totals.find((t) => t.label === "TOTAL CONNECTED LOAD"));
   });
 
+  it("refuses duplicate line overrides before the catalog or library copy can replace a working profile", () => {
+    const entry = derived();
+    const profile = { ...entry.profile, overrides: [...entry.profile.overrides, ...derived(1).profile.overrides] };
+    const command = (candidate: typeof profile) => commandSchema.safeParse({ type: "save_catalog_entry", entry: { ...entry, profile: candidate } });
+    expect(command(entry.profile).success).toBe(true);
+    expect(command(profile).success).toBe(false);
+    const item = { id: "firm:x", revision: 1, key: entry.name, name: "Firm copy", trade: "electrical", edition: "2023" };
+    expect(demandProfileEntryFromLibrary({ ...item, profile: entry.profile })).toMatchObject({ name: entry.name });
+    expect(demandProfileEntryFromLibrary({ ...item, profile })).toContain("lighting is overridden twice");
+  });
+
   it("refuses a negative demand fact at save, from the command and from a library copy (#1098 review)", () => {
     const entry = { ...derived(), profile: { ...derived().profile, base: "nec-2023-dwelling-optional", overrides: [] }, facts: { floor_area: -10 } };
     const parsed = commandSchema.safeParse({ type: "save_catalog_entry", entry });

@@ -54,6 +54,7 @@ describe("demand_profile firm-library items", () => {
     expect(demandProfileItemIssues(demandProfileItemSchema.parse(noReason))).toEqual([expect.stringMatching(/^its profile: the override of receptacle gives no reason/)]);
     // The same shape check the model's catalog record runs (derivedDemandProfileProblems in bim-calc).
     const issues = (profile: Record<string, unknown>) => demandProfileItemIssues(demandProfileItemSchema.parse({ ...derived, profile: { ...derived.profile, ...profile } })).join(" ");
+    expect(issues({ overrides: [...derived.profile.overrides, ...derived.profile.overrides] })).toContain("receptacle is overridden twice");
     expect(issues({ lines: [] })).toMatch(/has no "lines"/);
     expect(issues({ overrides: [{ line: "receptacle", rule: { kind: "full" }, factor: 1, reason: "made-up" }] })).toMatch(/both a rule and a factor/);
     expect(issues({ overrides: [{ line: "receptacle", reason: "made-up" }] })).toMatch(/neither a rule nor a factor/);
