@@ -474,50 +474,85 @@ function applyRule(rule: DemandRule, ctx: RuleContext): { readonly demand: numbe
 
 // Profiles travel as JSON. Check their shape before walking references or
 // doing arithmetic. Cross-line diagnostics below retain the author's keys.
-const text = z.string().regex(/\S/);
-const name = z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/, "use letters, digits and underscores, starting with a letter");
+/**
+ * The name of a fact or a table: letters, digits and underscores, starting
+ * with a letter. One pattern for the profile that declares a fact, the read
+ * that gives it, the text on a node and the script kit, so a fact a profile
+ * can declare is a fact every caller can supply.
+ */
+export const DEMAND_FACT_NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
+
+/**
+ * How large a stored profile may be. A profile is plain data from a script,
+ * a library or another model, so its size is bounded before it is walked.
+ * The limits are far above any code table: they stop a mistake or an abuse,
+ * never a real method.
+ */
+export const DEMAND_PROFILE_LIMITS = {
+  /** Lines, tables, facts, fact loads and fixed loads of a profile; overrides of a derived one. */
+  lines: 200,
+  /** Rules inside `larger_of` / `smaller_of`; classes of a line; sets and parts of a noncoincident line; citations of one figure. */
+  list: 64,
+  /** Steps, count rows, ranks and curve points of one rule. */
+  steps: 256,
+  /** Rows of a lookup table. */
+  tableRows: 2000,
+  /** An id, a key, a class, a version, a fact name. */
+  key: 120,
+  /** A label, a clause, a reason, who decided. */
+  text: 500,
+  /** A note, a citation's detail, a line's own wording. */
+  note: 2000,
+} as const;
+const L = DEMAND_PROFILE_LIMITS;
+
+const worded = (max: number) => z.string().regex(/\S/).max(max);
+const text = worded(L.text);
+const short = worded(L.key);
+const name = z.string().regex(DEMAND_FACT_NAME, "use letters, digits and underscores, starting with a letter").max(L.key);
 const units = z.number().int().nonnegative();
 const finite = z.number().refine(Number.isFinite, "must be a finite number");
 const measure = z.object({ kind: z.string().refine(isKind, "is not a kind of quantity the unit library knows"), unit: z.string().refine(isUnitCode, "is not a unit the unit library knows") });
 const cite = z.array(z.object({
   source: z.enum(["code", "design_criteria", "method"]).optional(),
-  code: text, edition: text.nullable(), clause: text, detail: z.string().optional(),
-}));
-const named = { key: text, label: text, cite };
-const load = { ...named, class: text, continuous: z.boolean().optional() };
+  code: text, edition: text.nullable(), clause: text, detail: z.string().max(L.note).optional(),
+})).max(L.list);
+const classes = z.array(short).max(L.list);
+const named = { key: short, label: text, cite };
+const load = { ...named, class: short, continuous: z.boolean().optional() };
 /** Rules nest (`larger_of`); a stored profile that nests deeper than this is refused rather than walked. */
 export const DEMAND_RULE_MAX_DEPTH = 4;
 type RuleShape = z.ZodType<DemandRule>;
 const rule: RuleShape = z.lazy(() => z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("full") }),
   z.object({ kind: z.literal("factor"), factor: finite, minUnits: units.optional() }),
-  z.object({ kind: z.literal("stepped"), steps: z.array(z.object({ upTo: finite.nullable(), factor: finite })) }),
-  z.object({ kind: z.literal("by_count"), rows: z.array(z.object({ minUnits: units, factor: finite })), floorLargest: units.optional() }),
+  z.object({ kind: z.literal("stepped"), steps: z.array(z.object({ upTo: finite.nullable(), factor: finite })).max(L.steps) }),
+  z.object({ kind: z.literal("by_count"), rows: z.array(z.object({ minUnits: units, factor: finite })).max(L.steps), floorLargest: units.optional() }),
   z.object({ kind: z.literal("value_by_count"), rows: z.array(z.object({
     minUnits: units, base: finite.nonnegative(), perUnit: finite.nonnegative().optional(), overUnits: units.optional(),
-  })) }),
-  z.object({ kind: z.literal("ranked"), ranks: z.array(z.object({ units: z.number().int().positive().nullable(), factor: finite })) }),
-  z.object({ kind: z.literal("curve"), by: z.enum(["total", "units"]), points: z.array(z.object({ at: finite.nonnegative(), value: finite.nonnegative() })), between: z.enum(["linear", "next", "previous"]), beyond: z.enum(["hold", "extend", "refuse"]).optional() }),
-  z.object({ kind: z.literal("larger_of"), rules: z.array(rule) }),
-  z.object({ kind: z.literal("smaller_of"), rules: z.array(rule) }),
+  })).max(L.steps) }),
+  z.object({ kind: z.literal("ranked"), ranks: z.array(z.object({ units: z.number().int().positive().nullable(), factor: finite })).max(L.steps) }),
+  z.object({ kind: z.literal("curve"), by: z.enum(["total", "units"]), points: z.array(z.object({ at: finite.nonnegative(), value: finite.nonnegative() })).max(L.steps), between: z.enum(["linear", "next", "previous"]), beyond: z.enum(["hold", "extend", "refuse"]).optional() }),
+  z.object({ kind: z.literal("larger_of"), rules: z.array(rule).max(L.list) }),
+  z.object({ kind: z.literal("smaller_of"), rules: z.array(rule).max(L.list) }),
   z.object({ kind: z.literal("formula"), expression: text.max(2000) }),
 ])) as RuleShape;
-const part = z.object({ class: text, label: text, factor: finite.optional(), cite: cite.min(1).optional() });
+const part = z.object({ class: short, label: text, factor: finite.optional(), cite: cite.min(1).optional() });
 const storedProfile = z.object({
-  schema: z.number(), id: z.string(), label: text, version: z.string(),
-  verification: z.object({ status: z.enum(["transcribed", "unverified", "firm"]), note: z.string() }),
+  schema: z.number(), id: z.string().max(L.key), label: text, version: z.string().max(L.key),
+  verification: z.object({ status: z.enum(["transcribed", "unverified", "firm"]), note: z.string().max(L.note) }),
   loadUnit: measure,
   demandUnit: measure.optional(),
-  continuous: z.object({ factor: finite, classes: z.array(text) }),
-  facts: z.array(z.object({ ...measure.shape, name, label: text, default: finite.nonnegative().optional() })).optional(),
-  tables: z.array(z.object({ name, label: text, key: measure, value: measure, match: z.enum(["exact", "floor"]), rows: z.array(z.object({ key: finite, value: finite })), cite })).optional(),
-  factLoads: z.array(z.object({ ...load, fact: text, perUnit: finite, requiredPositive: z.boolean().optional(), replaces: z.array(text).optional() })).optional(),
-  fixedLoads: z.array(z.object({ ...load, value: finite, quantity: units.optional(), quantityFact: text.optional() })).optional(),
+  continuous: z.object({ factor: finite, classes }),
+  facts: z.array(z.object({ ...measure.shape, name, label: text, default: finite.nonnegative().optional() })).max(L.lines).optional(),
+  tables: z.array(z.object({ name, label: text, key: measure, value: measure, match: z.enum(["exact", "floor"]), rows: z.array(z.object({ key: finite, value: finite })).max(L.tableRows), cite })).max(L.lines).optional(),
+  factLoads: z.array(z.object({ ...load, fact: short, perUnit: finite, requiredPositive: z.boolean().optional(), replaces: classes.optional() })).max(L.lines).optional(),
+  fixedLoads: z.array(z.object({ ...load, value: finite, quantity: units.optional(), quantityFact: short.optional() })).max(L.lines).optional(),
   lines: z.array(z.discriminatedUnion("kind", [
-    z.object({ ...named, kind: z.literal("classes").optional(), classes: z.array(text), rule, minUnitValue: finite.optional(), unitsFact: text.optional(), basis: z.string().optional() }),
-    z.object({ ...named, kind: z.literal("largest_adder"), classes: z.array(text), factor: finite }),
-    z.object({ key: text, kind: z.literal("noncoincident"), sets: z.array(z.object({ key: text, label: text, parts: z.array(part) })), cite }),
-  ])),
+    z.object({ ...named, kind: z.literal("classes").optional(), classes, rule, minUnitValue: finite.optional(), unitsFact: short.optional(), basis: z.string().max(L.note).optional() }),
+    z.object({ ...named, kind: z.literal("largest_adder"), classes, factor: finite }),
+    z.object({ key: short, kind: z.literal("noncoincident"), sets: z.array(z.object({ key: short, label: text, parts: z.array(part).max(L.list) })).max(L.list), cite }),
+  ])).max(L.lines),
   unlisted: z.object({ ...named, rule: z.enum(["full", "refuse"]) }),
 });
 
@@ -922,9 +957,48 @@ export interface DemandProfileOverride {
 
 // Check metadata before looking up lines. The resulting profile validates rule depth, shape and units.
 const storedChange = z.object({
-  id: z.string(), label: text, version: text,
-  overrides: z.array(z.object({ line: text, reason: z.string(), by: z.string().optional() })),
+  id: z.string().max(L.key), label: text, version: short,
+  overrides: z.array(z.object({ line: short, reason: z.string().max(L.text), by: z.string().max(L.text).optional() })).max(L.lines),
 });
+
+const DERIVED_KEYS = new Set(["id", "label", "version", "base", "overrides"]);
+
+/**
+ * What is wrong with the shape of a derived profile (`base` and `overrides`),
+ * in words; none when it is well formed. The one check a model, a firm
+ * library and the form run when a derived profile is saved or loaded. Whether
+ * the base exists and has the lines named is decided where the profile is
+ * used (`overrideDemandProfile`), because the base can change.
+ */
+export function derivedDemandProfileProblems(stored: unknown): string[] {
+  if (typeof stored !== "object" || stored === null || Array.isArray(stored)) return ["the profile is not an object"];
+  const p = stored as Readonly<Record<string, unknown>>;
+  const problems: string[] = [];
+  const word = (value: unknown, max: number): value is string => typeof value === "string" && value.trim() !== "" && value.length <= max;
+  for (const k of Object.keys(p)) if (!DERIVED_KEYS.has(k)) problems.push(`a derived profile has no "${k.slice(0, 40)}": it keeps id, label, version, base and overrides, and takes everything else from its base`);
+  if (!word(p.id, L.key)) problems.push(`the profile needs an id (at most ${L.key} characters)`);
+  if (!word(p.label, L.text)) problems.push(`the profile needs a label (at most ${L.text} characters)`);
+  if (!word(p.version, L.key)) problems.push(`the profile needs a version (at most ${L.key} characters)`);
+  if (!word(p.base, L.key)) problems.push("a derived profile names the profile it starts from (base)");
+  else if (p.base === p.id) problems.push("a derived profile can't start from itself");
+  if (!Array.isArray(p.overrides)) return [...problems, "a derived profile lists its overrides (an empty list changes nothing)"];
+  if (p.overrides.length > L.lines) return [...problems, `a derived profile has at most ${L.lines} overrides`];
+  for (const raw of p.overrides as readonly unknown[]) {
+    const o = (typeof raw === "object" && raw !== null ? raw : {}) as Readonly<Record<string, unknown>>;
+    if (!word(o.line, L.key)) {
+      problems.push("an override names no line");
+      continue;
+    }
+    if (!word(o.reason, L.text)) problems.push(`the override of ${o.line} gives no reason (at most ${L.text} characters)`);
+    if (o.by !== undefined && (typeof o.by !== "string" || o.by.length > L.text)) problems.push(`the override of ${o.line}: who decided (by) is text of at most ${L.text} characters`);
+    const hasRule = o.rule !== undefined;
+    const hasFactor = o.factor !== undefined;
+    if (hasRule === hasFactor) problems.push(`the override of ${o.line} gives ${hasRule ? "both a rule and a factor" : "neither a rule nor a factor"}: a class line takes a rule, a largest-unit adder takes a factor`);
+    else if (hasFactor && !(typeof o.factor === "number" && Number.isFinite(o.factor))) problems.push(`the override of ${o.line}: the factor must be a finite number`);
+    else if (hasRule && (ruleDepth(o.rule) > DEMAND_RULE_MAX_DEPTH || !rule.safeParse(o.rule).success)) problems.push(`the override of ${o.line}: its rule is not one the evaluator reads`);
+  }
+  return problems;
+}
 
 /** What a derived profile changes: its own identity and the lines it departs on. */
 export interface DemandProfileChange {

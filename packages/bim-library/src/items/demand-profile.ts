@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { z } from "zod";
-import { isDerivedDemandProfile, validateDemandProfile, type DemandProfile, type StoredDemandProfile } from "@permitzip/bim-calc";
+import { derivedDemandProfileProblems, isDerivedDemandProfile, validateDemandProfile, type DemandProfile, type StoredDemandProfile } from "@permitzip/bim-calc";
 import { ITEM_ID_PATTERN, itemBase, text } from "../item-base";
 
 /**
@@ -47,19 +47,11 @@ export function demandProfileFromItem(item: DemandProfileItem): StoredDemandProf
  * code profile an add-on registers), so only its shape is checked here.
  */
 export function demandProfileItemIssues(item: DemandProfileItem): string[] {
-  const profile = item.profile as { id?: unknown; label?: unknown; version?: unknown; base?: unknown; overrides?: unknown };
+  const profile = item.profile as { id?: unknown };
   const problems: string[] = [];
   if (profile.id !== item.key) problems.push(`its key is ${item.key}, but its profile's id is ${typeof profile.id === "string" ? profile.id : "missing"}. They must be the same.`);
   if (isDerivedDemandProfile(item.profile as unknown as StoredDemandProfile)) {
-    if (typeof profile.label !== "string" || profile.label.trim() === "") problems.push("its profile has no label.");
-    if (typeof profile.version !== "string" || profile.version.trim() === "") problems.push("its profile has no version.");
-    if (profile.base === profile.id) problems.push("its profile names itself as its base.");
-    if (!Array.isArray(profile.overrides)) problems.push("its profile derives from a base, so it needs a list of overrides (an empty list changes nothing).");
-    else
-      for (const o of profile.overrides as Array<{ line?: unknown; reason?: unknown }>) {
-        if (typeof o?.line !== "string" || o.line.trim() === "") problems.push("one of its overrides names no line.");
-        else if (typeof o.reason !== "string" || o.reason.trim() === "") problems.push(`its override of ${o.line} gives no reason.`);
-      }
+    for (const problem of derivedDemandProfileProblems(item.profile)) problems.push(`its profile: ${problem}.`);
     return problems;
   }
   for (const problem of validateDemandProfile(item.profile as unknown as DemandProfile)) problems.push(`its profile: ${problem}`);

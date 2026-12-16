@@ -51,8 +51,15 @@ describe("demand_profile firm-library items", () => {
   it("says in words what is wrong with a profile", () => {
     expect(demandProfileItemIssues(demandProfileItemSchema.parse({ ...derived, key: "firm.other" }))[0]).toMatch(/must be the same/);
     const noReason = { ...derived, profile: { ...derived.profile, overrides: [{ line: "receptacle", rule: { kind: "full" }, reason: " " }] } };
-    expect(demandProfileItemIssues(demandProfileItemSchema.parse(noReason))).toEqual(["its override of receptacle gives no reason."]);
-    expect(demandProfileItemIssues(demandProfileItemSchema.parse({ ...derived, profile: { ...derived.profile, overrides: undefined } }))[0]).toMatch(/list of overrides/);
+    expect(demandProfileItemIssues(demandProfileItemSchema.parse(noReason))).toEqual([expect.stringMatching(/^its profile: the override of receptacle gives no reason/)]);
+    // The same shape check the model's catalog record runs (derivedDemandProfileProblems in bim-calc).
+    const issues = (profile: Record<string, unknown>) => demandProfileItemIssues(demandProfileItemSchema.parse({ ...derived, profile: { ...derived.profile, ...profile } })).join(" ");
+    expect(issues({ lines: [] })).toMatch(/has no "lines"/);
+    expect(issues({ overrides: [{ line: "receptacle", rule: { kind: "full" }, factor: 1, reason: "made-up" }] })).toMatch(/both a rule and a factor/);
+    expect(issues({ overrides: [{ line: "receptacle", reason: "made-up" }] })).toMatch(/neither a rule nor a factor/);
+    expect(issues({ overrides: [{ line: " ", rule: { kind: "full" }, reason: "made-up" }] })).toMatch(/names no line/);
+    expect(issues({ overrides: [{ line: "receptacle", rule: { kind: "full" }, reason: "x".repeat(501) }] })).toMatch(/gives no reason \(at most 500/);
+    expect(demandProfileItemIssues(demandProfileItemSchema.parse({ ...derived, profile: { ...derived.profile, overrides: undefined } }))[0]).toMatch(/lists its overrides/);
     expect(demandProfileItemSchema.safeParse({ ...derived, trade: undefined }).success).toBe(false);
   });
 

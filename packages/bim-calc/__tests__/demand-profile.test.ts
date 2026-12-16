@@ -5,7 +5,7 @@
  * NEC profiles built from the pack's transcribed tables, the unverified
  * optional dwelling method, refusals, and overrides.
  */
-import { DemandProfileError, evaluateDemandProfile, overrideDemandProfile, validateDemandProfile, type DemandProfile, type DemandProfileLoad } from "../src/demand/profile";
+import { DEMAND_FACT_NAME, DEMAND_PROFILE_LIMITS, DemandProfileError, derivedDemandProfileProblems, evaluateDemandProfile, overrideDemandProfile, validateDemandProfile, type DemandProfile, type DemandProfileLoad } from "../src/demand/profile";
 import { NEC_LIGHTING_OCCUPANCIES, necDemandProfile, necDwellingOptionalProfile } from "../src/packs/nec/demand-profiles";
 import { NEC_EDITIONS, necEdition } from "../src/packs/nec/pack";
 
@@ -289,5 +289,32 @@ describe("generic rules, refusals and overrides", () => {
     expect(project.verification.status).toBe("unverified");
     expect(() => evaluateDemandProfile(project, { loads: [load("other", 20_000)] })).toThrow(/floor_area/);
     expect(evaluateDemandProfile(project, { loads: [load("other", 20_000)], facts: { floor_area: 100 } }).unverified).toBe(true);
+  });
+});
+
+describe("bounds on a stored profile (#1098 review)", () => {
+  const base = necDemandProfile(necEdition("2023"));
+  it("refuses a profile larger than any code table, in words, and keeps every built-in inside the bounds", () => {
+    const tooManyClasses = { ...base, continuous: { ...base.continuous, classes: Array.from({ length: DEMAND_PROFILE_LIMITS.list + 1 }, (_, i) => `c${i}`) } };
+    expect(validateDemandProfile(tooManyClasses).length).toBeGreaterThan(0);
+    const longLabel = { ...base, label: "x".repeat(DEMAND_PROFILE_LIMITS.text + 1) };
+    expect(validateDemandProfile(longLabel).length).toBeGreaterThan(0);
+    for (const year of NEC_EDITIONS) expect(validateDemandProfile(necDwellingOptionalProfile(necEdition(year)))).toEqual([]);
+  });
+
+  it("checks a derived profile's shape with one function", () => {
+    const ok = { id: "firm.x", label: "Firm X (made-up)", version: "1", base: "nec-2023", overrides: [{ line: "receptacle", rule: { kind: "full" }, reason: "a firm decision (made-up)" }] };
+    expect(derivedDemandProfileProblems(ok)).toEqual([]);
+    expect(derivedDemandProfileProblems({ ...ok, lines: [] }).join(" ")).toMatch(/has no "lines"/);
+    expect(derivedDemandProfileProblems({ ...ok, overrides: [{ line: "receptacle", factor: 1, rule: { kind: "full" }, reason: "r" }] }).join(" ")).toMatch(/both a rule and a factor/);
+    expect(derivedDemandProfileProblems({ ...ok, overrides: [{ line: "receptacle", factor: 1, reason: "r", by: "y".repeat(DEMAND_PROFILE_LIMITS.text + 1) }] }).join(" ")).toMatch(/who decided/);
+    expect(derivedDemandProfileProblems({ ...ok, overrides: Array.from({ length: DEMAND_PROFILE_LIMITS.lines + 1 }, () => ok.overrides[0]) }).join(" ")).toMatch(/at most 200 overrides/);
+    expect(derivedDemandProfileProblems({ ...ok, base: "firm.x" }).join(" ")).toMatch(/itself/);
+    expect(() => overrideDemandProfile(base, { ...ok, overrides: [{ line: "receptacle", rule: { kind: "full" }, reason: "r".repeat(DEMAND_PROFILE_LIMITS.text + 1) }] } as never)).toThrow(DemandProfileError);
+  });
+
+  it("names facts with one pattern", () => {
+    expect(DEMAND_FACT_NAME.test("floor_area")).toBe(true);
+    expect(DEMAND_FACT_NAME.test("2x")).toBe(false);
   });
 });

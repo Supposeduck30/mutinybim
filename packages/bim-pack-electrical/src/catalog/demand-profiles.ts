@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { NEC_EDITIONS, isDerivedDemandProfile, validateDemandProfile, type DemandProfile, type StoredDemandProfile } from "@permitzip/bim-calc";
+import { NEC_EDITIONS, derivedDemandProfileProblems, isDerivedDemandProfile, validateDemandProfile, type DemandProfile, type StoredDemandProfile } from "@permitzip/bim-calc";
 import { catalogEntryOf, catalogRecords, type BimElement, type CatalogEntryTypeRow, type ModelState } from "@permitzip/bim-kernel";
 
 /**
@@ -29,9 +29,7 @@ const storedProfile = z
       return;
     }
     if (typeof profile.base === "string") {
-      if (profile.base.trim() === "") ctx.addIssue({ code: "custom", message: "a derived profile names the profile it starts from (base)" });
-      if (profile.base === profile.id) ctx.addIssue({ code: "custom", message: "a derived profile can't start from itself" });
-      if (!Array.isArray(profile.overrides)) ctx.addIssue({ code: "custom", message: "a derived profile lists its overrides" });
+      for (const problem of derivedDemandProfileProblems(profile)) ctx.addIssue({ code: "custom", message: problem });
       return;
     }
     for (const problem of validateDemandProfile(stored as DemandProfile)) ctx.addIssue({ code: "custom", message: problem });
