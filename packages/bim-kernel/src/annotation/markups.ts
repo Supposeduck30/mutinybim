@@ -2,7 +2,8 @@ import { z } from "zod";
 import { textWidth } from "./text-layout";
 import { registerSchemaStep, schemaSteps, type SchemaStep } from "../schema-version/registry";
 import type { DrawingItem } from "../documents";
-import type { Primitive } from "../drawing/sheet";
+import type { Primitive, SheetScene } from "../drawing/sheet";
+import { printedTextOverlap } from "../drawing/printed-text";
 import type { Vec2 } from "../types";
 
 /**
@@ -246,6 +247,8 @@ const MARKUP_LABEL_RINGS = 6;
 
 /** Shared paper layout. Courier advances 0.6 em in both PDF and SVG. */
 export interface MarkupLabel {
+  /** No clear position found. Print Proof reports these to the reviewer. */
+  readonly coversText?: true;
   /** Display-only extension from the callout shelf to its mask. Never stored or hit-tested. */
   readonly leader?: readonly [Vec2, Vec2];
   readonly at: Vec2;
@@ -409,7 +412,7 @@ function strokesInReach(a: DrawingItem, b: DrawingItem): boolean {
 export function layoutMarkupLabels(
   items: readonly DrawingItem[],
   paper: Vec2,
-  opts: { readonly includeResolved?: boolean } = {},
+  opts: { readonly includeResolved?: boolean; readonly base?: SheetScene } = {},
 ): MarkupLabel[] {
   interface Noted {
     readonly item: DrawingItem;
@@ -468,6 +471,7 @@ export function layoutMarkupLabels(
   const order = new Map(noted.map((n, i) => [n.item.id as string, i]));
   groups.sort((a, b) => order.get(a[0]!.item.id)! - order.get(b[0]!.item.id)!);
 
+  const covers = opts.base ? printedTextOverlap(opts.base) : undefined;
   const placed: Rect[] = [];
   const labels: MarkupLabel[] = [];
   const margin = 2 + MARKUP_LABEL_FRAME_MM / 2;
@@ -536,16 +540,36 @@ export function layoutMarkupLabels(
       }
       return best;
     };
+    const clear = (r: Rect) => onPaper(r) && clearOf(r, placed) && clearOf(r, inks) && !covers?.(r);
+    // A callout inside a wide table can outgrow every local ring. Search
+    // along the four axes, keeping its original shelf and drawn arrow.
+    const beyondTable = () => {
+      if (!covers) return undefined;
+      const near = spots[0]!;
+      const step = Math.max(MARKUP_LABEL_RING_STEP_MM, Math.max(paper.x, paper.y) / 160);
+      for (let d = step; d <= Math.max(paper.x, paper.y); d += step) {
+        const candidate = [at(near.x0 + d, near.y0), at(near.x0 - d, near.y0),
+          at(near.x0, near.y0 + d), at(near.x0, near.y0 - d)].find(clear);
+        if (candidate) return candidate;
+      }
+      return undefined;
+    };
+    const local = spots.find(clear);
+    const distant = local ? undefined : beyondTable();
     const spot =
+      local ?? distant ??
+      spots.find((r) => onPaper(r) && clearOf(r, placed) && !covers?.(r)) ??
       spots.find((r) => onPaper(r) && clearOf(r, placed) && clearOf(r, inks)) ??
       spots.find((r) => onPaper(r) && clearOf(r, placed)) ??
       bestFit();
     const gap = 2 * MARKUP_LABEL_FRAME_MM;
     placed.push({ x0: spot.x0 - gap, x1: spot.x1 + gap, y0: spot.y0 - gap, y1: spot.y1 + gap });
-    const label = finishLabel(box, { x: spot.x0, y: spot.y0 }, group.map((n) => n.item.id as string));
-    if (shelf) {
-      const tip = { x: Math.max(spot.x0, Math.min(shelf.x, spot.x1)), y: Math.max(spot.y0, Math.min(shelf.y, spot.y1)) };
-      labels.push({ ...label, leader: [shelf, tip] });
+    const result = finishLabel(box, { x: spot.x0, y: spot.y0 }, group.map((n) => n.item.id as string));
+    const label = covers?.(spot) ? { ...result, coversText: true as const } : result;
+    const anchor = shelf ?? (distant ? first.item.points[0] : undefined);
+    if (anchor) {
+      const tip = { x: Math.max(spot.x0, Math.min(anchor.x, spot.x1)), y: Math.max(spot.y0, Math.min(anchor.y, spot.y1)) };
+      labels.push({ ...label, leader: [anchor, tip] });
     } else labels.push(label);
   }
   return labels;

@@ -3,6 +3,7 @@ import {
   DEFAULT_HIGHLIGHTER_WIDTH_MM,
   DEFAULT_MARKER_COLOR,
   DEFAULT_MARKER_WIDTH_MM,
+  buildSheetBaseScene,
   documentIndex,
   layoutMarkupLabels,
   markupBounds,
@@ -548,7 +549,10 @@ export const markups = {
           const items = documentIndex(current).markupsBySheet.get(sheetId) ?? [];
           const matched = items.filter((item) => ids.has(item.id));
           if (!matched.length) return undefined;
-          const bounds = unionBounds(matched, layoutMarkupLabels(items, paper, { includeResolved }));
+          // Match the printable scene used by the host. A label may have
+          // moved past a table beyond the crop of the original strokes.
+          const base = buildSheetBaseScene(current, sheetId, { projectName: current.modelId || "Building Model", projectNumber: "", firmName: "" });
+          const bounds = unionBounds(matched, layoutMarkupLabels(items, paper, { includeResolved, base }));
           return bounds ? paddedRegion(bounds, paper, pad) : undefined;
         };
         regionMm = crop(model);
