@@ -22,6 +22,13 @@ describe("measured areas of a zone's explicit spaces", () => {
     expect(result).toEqual({ zoneId: "z", areaM2: 24, spaces: [{ id: "a", category: "studio", areaM2: 12 }, { id: "b", category: "", areaM2: 12 }] });
     expect([...reads].sort()).toEqual(["a", "b", "l1", "r", "z"]);
   });
+  it("measures the room boundary even when the saved area is stale", () => {
+    const room = model.r;
+    if (room?.kind !== "room") throw new Error("Expected the linked room");
+    expect(measureZoneSpaceAreas({ ...model, r: { ...room, areaSqM: 120 } }, "z")).toMatchObject({ areaM2: 24 });
+    const wider = room.outline.map(({ x, y }) => ({ x: x > 3000 ? 8000 : x, y }));
+    expect(measureZoneSpaceAreas({ ...model, r: { ...room, outline: wider } }, "z")).toMatchObject({ areaM2: 32 });
+  });
   it("declines the entire total when even one referenced room is missing, and tracks its repair", () => {
     const { r: _r, ...missing } = model;
     const reads = new Map();

@@ -1,6 +1,6 @@
 import type { BimElement, Vec2 } from "../types";
 import { polygonOverlapAreaMm2 } from "./analytical-boundaries";
-import { boxOf, outlineFault, spaceAreaM2, spaceOutlines, type Box } from "./space-geometry";
+import { boxOf, MM2_PER_M2, outlineAreaMm2, outlineFault, spaceOutlines, type Box } from "./space-geometry";
 import { zoneBoundsOf } from "./zone-bounds";
 
 export interface ZoneSpaceArea {
@@ -64,14 +64,17 @@ export function measureZoneSpaceAreas(
         if (wrongLevel) return fail(`Room ${roomId} and space ${id} are on different levels.`);
       }
     }
-    const areaM2 = spaceAreaM2(elements, space);
-    if (areaM2 === null || !Number.isFinite(areaM2) || areaM2 <= 0) return fail(`Space ${id} has no measurable floor area.`);
+    // Measure exactly the geometry used for overlap checks. A room's
+    // recorded area may be rounded, imported or from an earlier boundary.
+    let areaM2 = 0;
     const floor = levels.get(level) ?? [];
     levels.set(level, floor);
     for (const outline of spaceOutlines(elements, space)) {
       if (outlineFault(outline)) return fail(`Space ${id} has an invalid outline.`);
+      areaM2 += outlineAreaMm2(outline) / MM2_PER_M2;
       floor.push({ id, box: boxOf(outline), outline });
     }
+    if (!Number.isFinite(areaM2) || areaM2 <= 0) return fail(`Space ${id} has no measurable floor area.`);
     spaces.push({ id, areaM2, category: space.use?.useId ?? "" });
     total += areaM2;
   }
