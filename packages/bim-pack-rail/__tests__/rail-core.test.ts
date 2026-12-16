@@ -573,6 +573,50 @@ describe("Rail geometry, quantities and placement", () => {
     });
   });
 
+  it("does not claim generic or building sensors and communications appliances as railway assets", () => {
+    withPackSet(packs, () => {
+      const mixed = `ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [ReferenceView]'),'2;1');
+FILE_NAME('mixed-sensors.ifc','2026-12-16T00:00:00',('QC'),('QC'),'QC','QC','');
+FILE_SCHEMA(('IFC4X3_ADD2'));
+ENDSEC;
+DATA;
+#1=IFCPROJECT('0000000000000000000001',$,'Mixed',$,$,$,$,(#2),#3);
+#2=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-5,#4,$);
+#3=IFCUNITASSIGNMENT((#5));
+#4=IFCAXIS2PLACEMENT3D(#6,$,$);
+#5=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
+#6=IFCCARTESIANPOINT((0.,0.,0.));
+#7=IFCBUILDING('0000000000000000000007',$,'Station',$,$,#8,$,$,.ELEMENT.,$,$,$);
+#8=IFCLOCALPLACEMENT($,#4);
+#9=IFCBUILDINGSTOREY('0000000000000000000009',$,'Level 1',$,$,#8,$,$,.ELEMENT.,0.);
+#10=IFCRAILWAY('0000000000000000000010',$,'Main Line',$,$,#8,$,$,.ELEMENT.,.NOTDEFINED.);
+#11=IFCRELAGGREGATES('0000000000000000000011',$,$,$,#1,(#7,#10));
+#12=IFCRELAGGREGATES('0000000000000000000012',$,$,$,#7,(#9));
+#13=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,0.4,0.4);
+#14=IFCDIRECTION((0.,0.,1.));
+#15=IFCEXTRUDEDAREASOLID(#13,#4,#14,0.3);
+#16=IFCSHAPEREPRESENTATION(#2,'Body','SweptSolid',(#15));
+#17=IFCPRODUCTDEFINITIONSHAPE($,$,(#16));
+#20=IFCSENSOR('0000000000000000000020',$,'Smoke Detector',$,$,#8,#17,$,.SMOKESENSOR.);
+#21=IFCSENSOR('0000000000000000000021',$,'Untyped Sensor',$,$,#8,#17,$,$);
+#22=IFCCOMMUNICATIONSAPPLIANCE('0000000000000000000022',$,'Office Router',$,$,#8,#17,$,.ROUTER.);
+#23=IFCCOMMUNICATIONSAPPLIANCE('0000000000000000000023',$,'Untyped Appliance',$,$,#8,#17,$,$);
+#24=IFCSENSOR('0000000000000000000024',$,'ETCS Balise',$,$,#8,#17,$,.TRAINSENSOR.);
+#25=IFCCOMMUNICATIONSAPPLIANCE('0000000000000000000025',$,'LEU Cabinet',$,$,#8,#17,$,.LINESIDEELECTRONICUNIT.);
+#30=IFCRELCONTAINEDINSPATIALSTRUCTURE('0000000000000000000030',$,$,$,(#20,#21,#22,#23),#9);
+#31=IFCRELCONTAINEDINSPATIALSTRUCTURE('0000000000000000000031',$,$,$,(#24,#25),#10);
+ENDSEC;
+END-ISO-10303-21;`;
+      const result = importIfc(mixed, { ...opts, model: makeBaseModel() });
+      expect(result.report.converted).toBe(2);
+      expect(result.report.stayLinked).toBe(4);
+      expect(result.records.filter((r) => "classId" in r && r.classId === RAIL_CLASS.sensor)).toHaveLength(1);
+      expect(result.records.filter((r) => "classId" in r && r.classId === RAIL_CLASS.commsAppliance)).toHaveLength(1);
+    });
+  });
+
   it("keeps the track element class when importing a complete schedule and mesh", () => {
     withPackSet(packs, () => {
       const source = file(exec(line(), track)).replace("IFCRAIL(", "IFCTRACKELEMENT(");
