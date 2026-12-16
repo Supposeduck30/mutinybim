@@ -199,6 +199,19 @@ ENDSEC;\nEND-ISO`);
     });
   });
 
+  it.each(["#50", "#50,#22", "#22,#50"])("keeps a wire linked when a swept path has a bore (%s)", (items) => {
+    withPackSet(packSet, () => {
+      const text = mixedWiresIfc("IFCRAILWAYPART")
+        .replace("#23=IFCSHAPEREPRESENTATION", "#50=IFCSWEPTDISKSOLID(#21,0.005,0.002,$,$);\n#23=IFCSHAPEREPRESENTATION")
+        .replace("AdvancedSweptSolid',(#22)", `AdvancedSweptSolid',(${items})`);
+      const result = importIfc(text, {
+        model: makeBaseModel(), sourceId: "mixed", label: "mixed", referenceId: "ref-mixed",
+        sourceKey: "mixed", disciplines: ["civil", "electrical", "structural"],
+      });
+      expect(result.records.some((r) => "railWire" in r)).toBe(false);
+    });
+  });
+
   it("keeps a bounding box linked instead of measuring it as wire", () => {
     withPackSet(packSet, () => {
       const text = mixedWiresIfc("IFCRAILWAYPART")

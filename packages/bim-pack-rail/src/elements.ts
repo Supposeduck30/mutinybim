@@ -10,6 +10,7 @@ import {
   type Vec2,
 } from "@permitzip/bim-kernel";
 import {
+  isSolidSweptDisk,
   sweepSectionAlongAlignment,
   sweptDiskArcs,
   sweptDiskPathLengthMm,
@@ -805,11 +806,11 @@ function makeOleWireImportRule(classId: string, label: string): ImportRuleDef {
     forKinds: [RAIL_KIND.oleWire],
     convert(product: ImportProduct, ctx: ImportRuleContext) {
       if (product.ambiguousPredefinedType) return { ok: false, reason: "its wire classification is ambiguous" };
-      // A bounding box or tessellation cannot establish a cable's run length.
-      if (!product.geometry.sweptDisks?.length || product.geometry.unread || product.geometry.meshes?.length || product.geometry.extrusions.length) {
-        return { ok: false, reason: "it has no complete wire path to measure" };
+      // A native wire stores solid paths. A partial or hollow run would lose its section on export.
+      const { sweptDisks: paths, unread, meshes, extrusions } = product.geometry;
+      if (!paths?.length || !paths.every(isSolidSweptDisk) || product.openings || unread || meshes?.length || extrusions.length) {
+        return { ok: false, reason: "it has no complete solid wire path to measure" };
       }
-      const paths: readonly SweptDiskPath[] = product.geometry.sweptDisks;
       const level = ctx.level(product);
       if (!level) return { ok: false, reason: "it isn't on a storey this model has a level for" };
       const runs = importedWireRuns(paths);
