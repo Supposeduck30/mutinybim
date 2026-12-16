@@ -796,7 +796,7 @@ export default defineScript({
 });
 ```
 
-## Technical room plan fit
+## Technical room fit
 
 One fixed equipment instance and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit.
 
@@ -990,6 +990,70 @@ export default defineScript({
     ctx.report("Selections to review with the saved snapshot", variants);
     ctx.note({ publicNote: "Draft a synthetic source plan for two review variants. No PDF is issued or approved." });
     ctx.label("Build a synthetic source for two issue variants");
+  },
+});
+```
+
+## Check rule settings
+
+Two rooms whose labels print on the same spot, then a project setting that makes that check an error and loosens one tolerance. Lists the changed rules with their defaults and the values in force. The setting is one staged edit kept in the model.
+
+Run it: `npm run example -- check-rule-settings`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/check-rule-settings.ts`](../../packages/bim-script/examples/check-rule-settings.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Check rule settings kept with the model: list the rules, then set one for the project.
+ * Two rooms print their labels on the same spot, which the documents check reports as a
+ * warning. The project decides that is an error on its sheets, and loosens one tolerance.
+ * The change is one staged edit: nothing is saved until the person approves the preview.
+ */
+import { building, checks, defineScript, documents, units } from "@permitzip/bim-script";
+
+const RULE = "labels-collide-on-sheet";
+
+const square = (x: number, y: number, w: number) => [
+  { x: units.ft(x), y: units.ft(y) }, { x: units.ft(x + w), y: units.ft(y) },
+  { x: units.ft(x + w), y: units.ft(y + w) }, { x: units.ft(x), y: units.ft(y + w) },
+];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Set a check rule's severity and a parameter for this project");
+    ctx.note({ publicNote: "Label collisions become errors on this project, and the equipment drift check allows 2%. Both are kept in the model, so every check of it agrees." });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    // Room numbers of their own, so it also runs on a model that already has rooms (the Showcase).
+    building.space(ctx, { level, number: "R-901", name: "Office", outline: square(2, 2, 12) });
+    building.space(ctx, { level, number: "R-902", name: "Storage", outline: square(6, 6, 4) });
+    const plan = documents.planView(ctx, { level, name: "Level 1 - Rule Settings Plan", scale: 48 });
+    const sheet = documents.sheet(ctx, { number: "G-993", name: "CHECK RULE SETTINGS SAMPLE", discipline: "general" });
+    documents.place(ctx, sheet, plan, { x: units.mm(300), y: units.mm(250) });
+
+    const severities = () => [...new Set(checks.clashes(ctx, { ruleset: "documents", onlyRules: [RULE], maxFindings: 100 }).filter((f) => f.rule === RULE).map((f) => f.severity))];
+    const before = severities();
+
+    const set = checks.configureRules(ctx, {
+      layer: "project",
+      rules: {
+        [RULE]: { severity: "error" },
+        "equipment-requirements-drift": { params: { numericRelativeTolerance: 0.02 } },
+      },
+      note: "Sample project standard",
+    });
+
+    ctx.report("Label collisions before and after the project's setting", { before, after: severities() });
+    ctx.report("Rules the project changed", set.rules.map((r) => ({
+      id: r.id,
+      pack: r.pack,
+      defaultSeverity: r.defaultSeverity,
+      severity: r.severity,
+      setBy: r.setBy,
+      parameters: r.parameters.filter((p) => p.overridden).map((p) => ({ name: p.name, default: p.default, value: p.value, unit: p.unit })),
+    })));
+    ctx.report("Rules with stored settings", checks.rules(ctx, { changedOnly: true }).map((r) => r.id));
   },
 });
 ```
@@ -2513,6 +2577,55 @@ export default defineScript({
     });
     equipment.changeType(ctx, { parts: placed.id, type: "builtin:panelboard-225-mcb@1" });
     ctx.label("P2 is a panelboard");
+  },
+});
+```
+
+## Service runs
+
+Read the HP-1 feeder's assigned conduit and the unassigned transformer feeder. Preview clearing or restoring the HP-1 coordination span without rewiring the panels.
+
+Run it: `npm run example -- service-runs --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/service-runs.ts`](../../packages/bim-script/examples/service-runs.ts).
+
+```ts
+/**
+ * Run npm run example -- service-runs --showcase on a disposable Showcase.
+ * Inspect first, then preview clearing or restoring the overhead EMT span.
+ * No drops, complete route, fill or code compliance are inferred.
+ */
+import { defineScript, routes } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    step: {
+      type: "choice", label: "Feeder assignment", default: "inspect",
+      choices: [
+        { value: "inspect", label: "Inspect assigned segments" },
+        { value: "clear", label: "Clear the HP-1 assignment" },
+        { value: "restore", label: "Assign the HP-1 span" },
+      ],
+    },
+  },
+  run(ctx, { step }) {
+    const feeder = "fdr-hp1";
+    const segment = "hp1-raceway-s1";
+    if (!ctx.model.find(feeder) || !ctx.model.find(segment) || !ctx.model.find("fdr-t1")) {
+      if (step !== "inspect") throw new Error("Use a disposable Showcase with the HP-1 span.");
+      ctx.report("Service runs", "Open Showcase to inspect HP-1 and T-1.");
+      return;
+    }
+    if (step === "clear" || step === "restore") {
+      ctx.note({ publicNote: step === "clear"
+        ? "Remove the HP-1 span assignment for coordination review. Keep the physical raceway."
+        : "Restore the HP-1 overhead span assignment for coordination. Drops remain unmodeled." });
+      routes.assignServiceRuns(ctx, feeder, step === "clear" ? [] : [segment]);
+    }
+    ctx.report("Assigned spans only", {
+      hp1: routes.serviceRuns(ctx, feeder),
+      transformer: routes.serviceRuns(ctx, "fdr-t1"),
+    });
   },
 });
 ```

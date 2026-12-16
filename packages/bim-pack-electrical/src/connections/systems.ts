@@ -261,6 +261,11 @@ interface PartConnectors {
  */
 const connectorsByRecord = new WeakMap<Elements, WeakMap<PartInstance, PartConnectors>>();
 
+/** Raceway hubs carry a physical route. Both the circuit picker and the load scan skip them. */
+export function isElectricalCircuitConnector(c: Pick<ResolvedConnector, "domain" | "role" | "values">): boolean {
+  return c.domain === "electrical" && !(c.role === "passthrough" && c.values?.["electrical.raceway_product"]);
+}
+
 function partConnectors(elements: Elements, part: PartInstance, type: PartTypeElement): PartConnectors {
   let byPart = connectorsByRecord.get(elements);
   if (!byPart) {
@@ -269,7 +274,8 @@ function partConnectors(elements: Elements, part: PartInstance, type: PartTypeEl
   }
   const known = byPart.get(part);
   if (known && known.type === type) return known;
-  const entry: PartConnectors = { type, electrical: resolveConnectors(type.definition, part.values).filter((x) => x.domain === "electrical") };
+  const electrical = resolveConnectors(type.definition, part.values).filter(isElectricalCircuitConnector);
+  const entry: PartConnectors = { type, electrical };
   byPart.set(part, entry);
   return entry;
 }

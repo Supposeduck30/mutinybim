@@ -69,11 +69,12 @@ Uses: `equipment.place`, `ctx.propose`, `ctx.acceptGhosts`, `ctx.read`, `ctx.edi
 
 Task: electrical
 
-A read-only script: the circuits a panel feeds, the devices on each (by id), and each circuit's connected load. Nothing changes.
+List panel circuits, devices and connected VA. Flag missing load data on branches and feeders. Try MDP on Showcase.
 
-1. A circuit is a service link: source.elementId is the panel, source.positions its slots, members the devices it serves. Read them with reads: { kinds: ["part", "service_link", "service_catalog"] } and ctx.model.ofKind("service_link") (include service_catalog so catalog-backed loads resolve).
-2. ctx.read("electrical.loads", { panel }) gives each circuit's connected load (links[].inventory.va) and the panel's (connectedVa); nec_edition is optional when code_of_record.electrical or jurisdiction is recorded on the model (falls back to connected-only otherwise).
-3. ctx.report each answer; with no edits the run reports and changes nothing. Without a script, bim_model_summary lists the same circuits under serviceLinks and bim_query_elements reads one circuit's members.
+1. Set mark to a unique panel mark. Read part, service_link, service_catalog and load_point with organization for repeated groups and phases, and space, zone and room for area and occupant loads. Use the panel ID for the load report.
+2. Join electrical.loads links by linkId to the service link id. Read electrical.element_row_facts for that id. Only report connected VA when connected_load_complete is true and inventory is present. A verified zero stays zero.
+3. For unknown loads show null, the reason and unquantified_loads when available. A partial panel total describes recorded inventory only. Do not infer spare capacity or demand from that value.
+4. This script only reports. Compare the same links in bim_model_summary and bim_query_elements.
 
 Uses: `ctx.model`, `ctx.read`, `ctx.report`
 
