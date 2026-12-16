@@ -97,7 +97,7 @@ export function showcasePrecastSheet(model: ModelState): readonly Command[] {
       viewId: PRECAST_PLAN_VIEW,
       name: "Precast bay framing plan",
       viewType: "floor_plan",
-      crop: { min: at(-8, -8), max: at(BAY + 8, SPAN + 14) },
+      crop: { min: at(-8, -14), max: at(BAY + 12, SPAN + 14) },
       props: { level: "Level 2", scale: 96, discipline: "structure", detailLevel: "fine", groupDisplay: show },
     },
     {
@@ -105,12 +105,12 @@ export function showcasePrecastSheet(model: ModelState): readonly Command[] {
       viewId: PRECAST_CROSS_SECTION_VIEW,
       name: "Precast bay section across the tees",
       viewType: "section",
-      crop: { min: { x: 0, y: -1 * FT }, max: { x: 48 * FT, y: 22 * FT } },
+      crop: { min: { x: 0, y: -1 * FT }, max: { x: 52 * FT, y: 22 * FT } },
       props: {
         scale: 64,
         discipline: "structure",
         groupDisplay: show,
-        section: { start: at(-6, SPAN / 3), end: at(BAY + 6, SPAN / 3), depthMm: 2 * FT, direction: 1, referencingViewId: PRECAST_PLAN_VIEW, showInDisciplines: ["structure"] },
+        section: { start: at(-6, SPAN / 3), end: at(BAY + 10, SPAN / 3), depthMm: 2 * FT, direction: 1, referencingViewId: PRECAST_PLAN_VIEW, showInDisciplines: ["structure"] },
       },
     },
     {
