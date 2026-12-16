@@ -832,3 +832,18 @@ it("honours the original trim order and a consistent pair of trim representation
   expect(arc.pointsMm[0]!.x).toBeCloseTo(2000, 6);
   expect(arc.pointsMm.at(-1)!.y).toBeCloseTo(2000, 6);
 });
+
+it.each(["0.", "-1.", "#404"])("rejects a stated invalid polygonal fillet and its sibling (%s)", (value) => {
+  for (const items of ["#30,#7", "#7,#30"]) {
+    const pair = (fillet: string) => diskPair(
+      `#29=IFCPOLYLINE((#1,#2,#3));\n#30=IFCSWEPTDISKSOLIDPOLYGONAL(#29,8.,$,$,$,${fillet});`, items,
+    );
+    const bad = pair(value);
+    expect(bad.unread).toMatch(/fillet radius/);
+    expect(bad.sweptDisks).toHaveLength(0);
+    expect(pair("$").sweptDisks).toHaveLength(2);
+    const rounded = pair("50.");
+    expect(rounded.sweptDisks).toHaveLength(2);
+    expect(rounded.sweptDisks).toContainEqual(expect.objectContaining({ filletRadiusMm: 50 }));
+  }
+});
