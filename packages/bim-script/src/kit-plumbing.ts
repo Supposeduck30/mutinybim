@@ -46,7 +46,8 @@ import type { PlacedPart, PlanPoint } from "./kit-building";
 import { routes, type MovedRiser, type RouteHandle, type RoutePoint } from "./kit-routes";
 import { levelOf } from "./levels";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { onWorking } from "./working";
+import { ScriptReadError, sliceHoldsAll } from "./slice";
+import { onWorking, sliceOf } from "./working";
 
 /**
  * `plumbing`: commercial & residential plumbing and fuel-gas scripting helpers.
@@ -353,6 +354,26 @@ export interface PlumbingCodeRulesSpec {
     readonly islandVentRequireCleanout?: boolean;
     readonly stackVentMaxStories?: number;
     readonly stackVentMaxDfu?: number;
+    /** IPC Table 909.1: the most developed length (ft) from trap weir to vent, by trap size in inches. Replaces the table whole. */
+    readonly trapToVentMaxFtByTrapIn?: Readonly<Record<string, number>>;
+    /** IPC 909.2: the most fall between trap and vent, in fixture drain diameters. */
+    readonly trapArmMaxFallDiameters?: number;
+    /** IPC 1002.1: the most vertical drop (in.) read as a fixture's tailpiece ahead of its trap. */
+    readonly fixtureOutletToTrapMaxIn?: number;
+    /** IPC 912.2.1: the most wet-vented fixture drains upstream of the dry-vented fixture drain connection. */
+    readonly wetVentMaxUpstreamFixtures?: number;
+    /** IPC 905.4 / 905.5: rise above the flood level rim (in.) before a dry vent turns level or joins other vent piping. */
+    readonly dryVentMinRiseAboveFloodRimIn?: number;
+    /** IPC 918.4: least height (in.) of an individual or branch air admittance valve above the drain it vents. */
+    readonly aavMinAboveDrainIn?: number;
+    /** IPC 918.4: least height (in.) of a stack air admittance valve above the highest flood level rim. */
+    readonly aavStackMinAboveFloodRimIn?: number;
+    /** IPC 918.3.1: an air admittance valve vents fixtures on its own floor, on a horizontal branch. */
+    readonly aavRequireSameFloor?: boolean;
+    /** IPC 918.7: each drainage system keeps one stack vent or vent stack to the open air. */
+    readonly aavRequireOpenAirVent?: boolean;
+    /** IPC 906.2: a vent over this developed length (ft) is one nominal size larger. */
+    readonly ventUpsizeOverFt?: number;
   };
   readonly water?: {
     readonly maxColdVelocityFps?: number;
@@ -389,6 +410,16 @@ export interface PlumbingCodeRulesResolved {
     readonly islandVentRequireCleanout: boolean;
     readonly stackVentMaxStories: number;
     readonly stackVentMaxDfu: number | null;
+    readonly trapToVentMaxFtByTrapIn: Readonly<Record<string, number>>;
+    readonly trapArmMaxFallDiameters: number;
+    readonly fixtureOutletToTrapMaxIn: number;
+    readonly wetVentMaxUpstreamFixtures: number;
+    readonly dryVentMinRiseAboveFloodRimIn: number;
+    readonly aavMinAboveDrainIn: number;
+    readonly aavStackMinAboveFloodRimIn: number;
+    readonly aavRequireSameFloor: boolean;
+    readonly aavRequireOpenAirVent: boolean;
+    readonly ventUpsizeOverFt: number;
   };
   readonly water: {
     readonly maxColdVelocityFps: number;
@@ -783,6 +814,10 @@ function parseProposalsFromDetail(detail: unknown): PlumbingPipeSizeChange[] {
   return out;
 }
 
+/**
+ * The kit's own copy of the plumbing add-on's defaults (`DEFAULT_PLUMBING_CODE_RULES`): the kit
+ * can't import an add-on, so a test in bim-first-party holds the two equal.
+ */
 const DEFAULT_SCRIPT_CODE_RULES: PlumbingCodeRulesResolved = {
   codeBasis: "IPC 2021",
   configured: false,
@@ -808,6 +843,16 @@ const DEFAULT_SCRIPT_CODE_RULES: PlumbingCodeRulesResolved = {
     islandVentRequireCleanout: true,
     stackVentMaxStories: 1,
     stackVentMaxDfu: null,
+    trapToVentMaxFtByTrapIn: { "1.25": 5, "1.5": 6, "2": 8, "3": 12, "4": 16 },
+    trapArmMaxFallDiameters: 1,
+    fixtureOutletToTrapMaxIn: 24,
+    wetVentMaxUpstreamFixtures: 1,
+    dryVentMinRiseAboveFloodRimIn: 6,
+    aavMinAboveDrainIn: 4,
+    aavStackMinAboveFloodRimIn: 6,
+    aavRequireSameFloor: true,
+    aavRequireOpenAirVent: true,
+    ventUpsizeOverFt: 40,
   },
   water: {
     maxColdVelocityFps: 8,
@@ -826,12 +871,25 @@ const DEFAULT_SCRIPT_CODE_RULES: PlumbingCodeRulesResolved = {
   },
 };
 
+/** The venting limits that are one number or one yes/no each: read from and written to `codeRules.venting` by name. */
+const VENTING_NUMBER_KEYS = ["trapArmMaxFallDiameters", "fixtureOutletToTrapMaxIn", "wetVentMaxUpstreamFixtures", "dryVentMinRiseAboveFloodRimIn", "aavMinAboveDrainIn", "aavStackMinAboveFloodRimIn", "ventUpsizeOverFt"] as const;
+const VENTING_BOOLEAN_KEYS = ["aavRequireSameFloor", "aavRequireOpenAirVent"] as const;
+
 function readProjectPlumbingSettingsEntry(m: ModelState): Record<string, unknown> | null {
   const cat = elementsOfKind(m.elements, "service_catalog").find((c) => {
     const entry = c.entry as { type?: string; name?: string };
     return entry.type === "plumbing_settings" && entry.name === "Project";
   });
   return cat ? (cat.entry as Record<string, unknown>) : null;
+}
+
+function projectCodeSettings(ctx: ScriptContext, helper: string): Record<string, unknown> | null {
+  const entry = onWorking(ctx, helper, readProjectPlumbingSettingsEntry);
+  const slice = sliceOf(ctx);
+  if (!entry && slice && !sliceHoldsAll(slice, "service_catalog")) {
+    throw new ScriptReadError(`${helper} needs the project's plumbing settings. Include "service_catalog" in reads.kinds and run the script again.`);
+  }
+  return entry;
 }
 
 function resolveCodeRulesFromSettings(entry: Record<string, unknown> | null): PlumbingCodeRulesResolved {
@@ -870,6 +928,15 @@ function resolveCodeRulesFromSettings(entry: Record<string, unknown> | null): Pl
     }
   }
 
+  // A project's trap to vent table replaces the built-in one whole, as the add-on reads it.
+  const trapMap = asRecord(ve?.trapToVentMaxFtByTrapIn);
+  const trapToVentMaxFtByTrapIn: Record<string, number> = {};
+  for (const [k, v] of Object.entries(trapMap ?? DEFAULT_SCRIPT_CODE_RULES.venting.trapToVentMaxFtByTrapIn)) {
+    if (typeof v === "number" && Number.isFinite(v)) trapToVentMaxFtByTrapIn[k] = v;
+  }
+  const ventingNumbers = Object.fromEntries(VENTING_NUMBER_KEYS.map((k) => [k, typeof ve?.[k] === "number" ? (ve[k] as number) : DEFAULT_SCRIPT_CODE_RULES.venting[k]])) as Pick<PlumbingCodeRulesResolved["venting"], (typeof VENTING_NUMBER_KEYS)[number]>;
+  const ventingFlags = Object.fromEntries(VENTING_BOOLEAN_KEYS.map((k) => [k, typeof ve?.[k] === "boolean" ? (ve[k] as boolean) : DEFAULT_SCRIPT_CODE_RULES.venting[k]])) as Pick<PlumbingCodeRulesResolved["venting"], (typeof VENTING_BOOLEAN_KEYS)[number]>;
+
   return {
     codeBasis: typeof cr?.codeBasis === "string" && cr.codeBasis.trim() ? cr.codeBasis.trim() : DEFAULT_SCRIPT_CODE_RULES.codeBasis,
     configured,
@@ -892,6 +959,9 @@ function resolveCodeRulesFromSettings(entry: Record<string, unknown> | null): Pl
       islandVentRequireCleanout: typeof ve?.islandVentRequireCleanout === "boolean" ? ve.islandVentRequireCleanout : DEFAULT_SCRIPT_CODE_RULES.venting.islandVentRequireCleanout,
       stackVentMaxStories: typeof ve?.stackVentMaxStories === "number" ? ve.stackVentMaxStories : DEFAULT_SCRIPT_CODE_RULES.venting.stackVentMaxStories,
       stackVentMaxDfu: typeof ve?.stackVentMaxDfu === "number" ? ve.stackVentMaxDfu : DEFAULT_SCRIPT_CODE_RULES.venting.stackVentMaxDfu,
+      trapToVentMaxFtByTrapIn,
+      ...ventingNumbers,
+      ...ventingFlags,
     },
     water: {
       maxColdVelocityFps: typeof wa?.maxColdVelocityFps === "number" ? wa.maxColdVelocityFps : DEFAULT_SCRIPT_CODE_RULES.water.maxColdVelocityFps,
@@ -2202,10 +2272,11 @@ export const plumbing = {
    * Returns the active plumbing code rule thresholds in effect for this model
    * (merging any `plumbing_settings.codeRules` project/jurisdiction overrides over
    * IPC 2021 / ASPE defaults: cleanout spacing & turn limits, wet/circuit/island/stack
-   * venting limits, water velocity & PRV caps, and minimum drain slopes).
+   * venting limits, trap to vent distances (Table 909.1), dry vent rise, air admittance
+   * valve limits, water velocity & PRV caps, and minimum drain slopes).
    */
   getCodeRules(ctx: ScriptContext): PlumbingCodeRulesResolved {
-    const existing = onWorking(ctx, "plumbing.getCodeRules", (m) => readProjectPlumbingSettingsEntry(m));
+    const existing = projectCodeSettings(ctx, "plumbing.getCodeRules");
     return resolveCodeRulesFromSettings(existing);
   },
 
@@ -2220,7 +2291,7 @@ export const plumbing = {
     if (!spec || typeof spec !== "object") {
       throw new ScriptRunError("plumbing.configureCodeRules requires a configuration object (e.g. { codeBasis: 'UPC 2021', cleanouts: { maxDirectionChangeDeg: 135 } }).");
     }
-    const existing = onWorking(ctx, "plumbing.configureCodeRules", (m) => readProjectPlumbingSettingsEntry(m));
+    const existing = projectCodeSettings(ctx, "plumbing.configureCodeRules");
     const prevRules = spec.reset === true ? {} : (asRecord(existing?.codeRules) ?? {});
     const prevCo = asRecord(prevRules.cleanouts) ?? {};
     const prevVe = asRecord(prevRules.venting) ?? {};
@@ -2261,6 +2332,8 @@ export const plumbing = {
             ...(spec.venting.islandVentRequireCleanout !== undefined ? { islandVentRequireCleanout: spec.venting.islandVentRequireCleanout } : {}),
             ...(spec.venting.stackVentMaxStories !== undefined ? { stackVentMaxStories: spec.venting.stackVentMaxStories } : {}),
             ...(spec.venting.stackVentMaxDfu !== undefined ? { stackVentMaxDfu: spec.venting.stackVentMaxDfu } : {}),
+            ...(spec.venting.trapToVentMaxFtByTrapIn !== undefined ? { trapToVentMaxFtByTrapIn: { ...spec.venting.trapToVentMaxFtByTrapIn } } : {}),
+            ...Object.fromEntries([...VENTING_NUMBER_KEYS, ...VENTING_BOOLEAN_KEYS].flatMap((k) => (spec.venting?.[k] !== undefined ? [[k, spec.venting[k]]] : []))),
           }
         : {}),
     };

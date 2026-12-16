@@ -1,6 +1,6 @@
 import { linkConstruction } from "../catalog/feeder-types";
 import { linkServing, serviceLinkName, type ConductorSet, type ServiceLink, formatParam, paramValue, type BimElement, type ElementId, type ParamValue, type PartInstance, type PartTypeElement, formatFieldTemplateAt, type FieldOptions, type FieldPathInfo, type FieldResolverDef, type FieldScalar, type ResolvedField } from "@permitzip/bim-kernel";
-import { electricalLoadOf } from "../connections/loads";
+import { circuitLoadClassOverride, electricalLoadOf } from "../connections/loads";
 import { loadClassLabel } from "../catalog/load-classes";
 import { connectorLoadVa, memberName } from "../connections/panel";
 import {
@@ -519,7 +519,8 @@ function linkField(elements: Elements, link: ServiceLink, field: string, opts: F
       return va !== null ? numbered(kva(va), va / 1000) : EMPTY;
     }
     case "load_class": {
-      if (e?.loadClass) return { text: e.loadClass };
+      const override = circuitLoadClassOverride(link);
+      if (override) return { text: override };
       const m = link.members[0];
       const p = m ? partOf(elements, m.elementId) : null;
       return m && p ? { text: loadClassLabel(electricalLoadOf(elements, link, m, memberName(elements, p)).loadClass) } : EMPTY;

@@ -39,4 +39,3 @@ export function ruleTable(set: PackSet = activePackSet()): RuleTable {
 export function hasRegisteredElectricalRules(id: string): boolean {
   return ruleTable().folded.has(catalogKey(id));
 }
-

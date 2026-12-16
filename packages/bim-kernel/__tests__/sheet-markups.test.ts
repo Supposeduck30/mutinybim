@@ -11,6 +11,7 @@ import {
   executeCommand,
   gatedRecordFeatures,
   markupBounds,
+  markupLabel,
   markupViewportContext,
   sceneToSvg,
   withUpgradePolicy,
@@ -18,6 +19,7 @@ import {
   type ModelState,
   type Revision,
 } from "../src/index";
+import { textWidth } from "../src/annotation/text-layout";
 
 function run(model: ModelState, cmd: Command): ModelState {
   const r = withUpgradePolicy((f) => f === SHEET_MARKUPS_FEATURE, () =>
@@ -37,6 +39,35 @@ function modelWithSheet(): ModelState {
 }
 
 describe("sheet review markups", () => {
+  it("wraps wide PNG glyphs inside the mask and keeps edge labels off their own ink", () => {
+    const paper = { x: 210, y: 297 };
+    let m = modelWithSheet();
+    for (const [id, note, xy] of [
+      ["callout", "WWW WW WWW WW WWW WW WWW WW WWW WW WWW WW WWW", [[207, 45], [191, 45], [161, 72]]],
+      ["corner", "Review at the corner", [[207, 3], [191, 3], [161, 23]]],
+      ["cloud", "Route B around vent", [[180, 165], [205, 165], [205, 189], [180, 189]]],
+    ] as const) {
+      m = run(m, {
+        type: "add_sheet_markup", itemId: id, sheetId: "sheet-m101", points: xy.map(([x, y]) => ({ x, y })),
+        markup: { tool: "marker", color: "#dc2626", widthMm: 1.8, status: id === "callout" ? "addressed" : "open", note, markupKind: id === "corner" ? "callout" : id },
+      });
+      const item = m.elements[id];
+      if (item?.kind !== "drawing_item") throw new Error(id);
+      const label = markupLabel(item, paper)!;
+      const bounds = markupBounds(item)!;
+      expect(label.lines.join(" ")).toBe(note);
+      for (const line of label.lines) {
+        expect(textWidth("regular", line, label.fontSize) + 2 * label.pad).toBeLessThanOrEqual(label.width);
+      }
+      const right = label.at.x + label.width;
+      const bottom = label.at.y + label.height;
+      if (id === "callout") expect(right).toBeCloseTo(paper.x - 2);
+      expect(right).toBeLessThanOrEqual(paper.x - 2);
+      expect(bottom).toBeLessThanOrEqual(paper.y - 2);
+      expect(right <= bounds.min.x || bottom <= bounds.min.y || label.at.x >= bounds.max.x || label.at.y >= bounds.max.y).toBe(true);
+    }
+  });
+
   it("stores felt-tip and highlighter strokes in markupsBySheet separately from CAD itemsByOwner", () => {
     let m = modelWithSheet();
     m = run(m, {
@@ -101,6 +132,38 @@ describe("sheet review markups", () => {
     expect(remaining.map((i) => i.id)).toEqual(["mk-open"]);
   });
 
+  it.each([
+    { x: 200, y: 100, side: "left" },
+    { x: 10, y: 100, side: "right" },
+    { x: 105, y: 10, side: "below" },
+    { x: 105, y: 287, side: "above" },
+  ])("keeps a wrapped comment $side of its pin and inside the sheet (#830)", ({ x, y, side }) => {
+    const paper = { x: 210, y: 297 };
+    const model = run(modelWithSheet(), {
+      type: "add_sheet_markup",
+      itemId: "mk-pin",
+      sheetId: "sheet-m101",
+      points: [{ x, y: y - 4 }, { x: x + 4, y }, { x, y: y + 4 }, { x: x - 4, y }, { x, y: y - 4 }],
+      markup: { markupKind: "comment", tool: "marker", color: "#2563eb", widthMm: 1.6, status: "open", note: "Verify the existing demand for both services before releasing the main panel" },
+    });
+    const pin = model.elements["mk-pin"];
+    if (pin?.kind !== "drawing_item") throw new Error("Missing comment pin");
+    const ink = markupBounds(pin);
+    const label = markupLabel(pin, paper);
+    if (!ink || !label) throw new Error("Missing comment ink or label");
+    expect(label.lines.length).toBeGreaterThan(1);
+    const right = label.at.x + label.width;
+    const bottom = label.at.y + label.height;
+    expect(label.at.x).toBeGreaterThanOrEqual(2);
+    expect(label.at.y).toBeGreaterThanOrEqual(2);
+    expect(right).toBeLessThanOrEqual(paper.x - 2);
+    expect(bottom).toBeLessThanOrEqual(paper.y - 2);
+    if (side === "left") expect(right).toBeLessThan(ink.min.x);
+    if (side === "right") expect(label.at.x).toBeGreaterThan(ink.max.x);
+    if (side === "above") expect(bottom).toBeLessThan(ink.min.y);
+    if (side === "below") expect(label.at.y).toBeGreaterThan(ink.max.y);
+  });
+
   it("hides markups on permit sheets by default and renders vivid full-colour markups over monochrome sheets when enabled", () => {
     let m = modelWithSheet();
     m = run(m, {
@@ -108,21 +171,21 @@ describe("sheet review markups", () => {
       itemId: "mk-red",
       sheetId: "sheet-m101",
       points: [{ x: 120, y: 120 }, { x: 220, y: 160 }],
-      markup: { tool: "marker", color: "#dc2626", widthMm: 2.4, status: "open" },
+      markup: { markupKind: "callout", note: "Review A & B <test>", tool: "marker", color: "#dc2626", widthMm: 2.4, status: "open" },
     });
     m = run(m, {
       type: "add_sheet_markup",
       itemId: "mk-yellow",
       sheetId: "sheet-m101",
       points: [{ x: 120, y: 190 }, { x: 220, y: 210 }],
-      markup: { tool: "marker", color: "#dc2626", widthMm: 2.4, status: "addressed" },
+      markup: { tool: "marker", color: "#dc2626", widthMm: 2.4, status: "addressed", note: "Cloud note", markupKind: "cloud" },
     });
     m = run(m, {
       type: "add_sheet_markup",
       itemId: "mk-done",
       sheetId: "sheet-m101",
       points: [{ x: 120, y: 240 }, { x: 220, y: 250 }],
-      markup: { tool: "marker", color: "#9333ea", widthMm: 2.4, status: "resolved" },
+      markup: { tool: "marker", color: "#9333ea", widthMm: 2.4, status: "resolved", note: "Done note", markupKind: "comment" },
     });
 
     // Default permit scene omits all review markups.
@@ -141,9 +204,14 @@ describe("sheet review markups", () => {
     const monoSvg = sceneToSvg(reviewScene, { monochrome: true });
     expect(monoSvg).toContain("#dc2626");
     expect(monoSvg).toContain("#facc15");
+    expect(sceneToSvg(permitScene)).not.toContain("Review A");
+    expect(monoSvg).toContain("Review A &amp; B &lt;test&gt;");
+    expect(monoSvg.match(/Cloud note/g)).toHaveLength(1);
+    expect(monoSvg).not.toContain("Done note");
 
     // Opting into resolved markups shows the purple stroke too.
     const allScene = buildSheetSceneFor(m, "sheet-m101", { projectName: "Test", includeMarkups: true, includeResolvedMarkups: true });
+    expect(sceneToSvg(allScene)).toContain("Done note");
     expect(allScene.primitives.some((p) => p.kind === "stroke" && p.color === "#9333ea")).toBe(true);
   });
 
