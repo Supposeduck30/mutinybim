@@ -1099,3 +1099,40 @@ describe("a firm library's demand profile copied into a project", () => {
     expect(demandProfileEntryFromLibrary({ ...item, key: "firm.other" })).toMatch(/must be the profile's id/);
   });
 });
+
+describe("load evidence in printed demand schedules", () => {
+  beforeAll(() => { installFirstPartyAddOns(); });
+
+  it("marks unrecorded loads through the transformer and restores demand for an explicit zero", () => {
+    const b = referenceBuilding();
+    const form = (kind: "panel" | "switchboard", elementId: string) => evaluateFormSchedule(b.head, { kind, elementId, rules: "nec-2023", template: builtinFormTemplate(kind) });
+    b.place("unknown", "receptacle", { voltage: 120 });
+    b.ok({ type: "create_service_link", linkId: "c-extra", sourceId: "l1", positions: [17], members: [{ elementId: "unknown" }] });
+    expect(form("panel", "l1").grid.rows[8]).toContain("?");
+    for (const schedule of [form("panel", "l1"), form("switchboard", "mdp")]) {
+      expect(schedule.grid.rows.flat()).toContain("?");
+      expect(schedule.footer).toContain("INCOMPLETE LOADS");
+      const labels = schedule.totals.map((t) => t.label);
+      expect(labels).toContain("RECORDED LOAD ONLY");
+      expect(labels).not.toContain("TOTAL DEMAND LOAD");
+      expect(labels).not.toContain("AVAILABLE CAPACITY");
+    }
+    b.ok({ type: "set_parameters", id: "unknown", scope: "instance", values: { load_va: 0 } });
+    expect(form("panel", "l1").grid.rows[8]).toContain("0.00");
+    for (const schedule of [form("panel", "l1"), form("switchboard", "mdp")]) {
+      expect(schedule.footer).not.toContain("INCOMPLETE LOADS");
+      expect(schedule.totals.map((t) => t.label)).toContain("TOTAL DEMAND LOAD");
+    }
+  });
+
+  it("accepts assigned VA on an empty panel but does not use it to fill a scheduled branch", () => {
+    const b = referenceDistribution();
+    const engine = new ElectricalLoadEngine(necElectricalRules("2023"));
+    const feeder = () => engine.report(b.head, "t1")!.links.find((l) => l.linkId === "f-l1")!;
+    expect(feeder().incomplete).toBe(true);
+    b.ok({ type: "create_load", loads: [{ id: "direct", service: "power", servedBy: "l1", values: { va: 1200 } }] });
+    expect(feeder().incomplete).toBeUndefined();
+    b.ok({ type: "create_service_link", linkId: "unknown", sourceId: "l1", positions: [1], members: [], electrical: { ratingA: 20 } });
+    expect(feeder().incomplete).toBe(true);
+  });
+});

@@ -40,6 +40,8 @@ export interface LinkLoad {
   readonly feederType: string | null;
   /** What it carries, at this node, in this node's phases. */
   readonly inventory: Inventory;
+  /** Recorded inventory is a subtotal. An active member, branch or downstream feeder lacks load evidence. */
+  readonly incomplete?: true;
   /** Branch circuits: each member's load. Feeders: none (the fed node has its own report). */
   readonly members: readonly MemberLoad[];
   /** Feeders: the node fed. */
@@ -257,7 +259,10 @@ export class ElectricalLoadEngine {
       const breaker = link.source.positions.length > 0 ? phases : [];
       const rotate = typical.spec !== null && breaker.length > 0 && rotatesPhases(typical.spec, true);
       const carried = !fed ? EMPTY_INVENTORY : rotate ? onRotatedPhases(typical.count, hotConductors(info.system), (step) => acrossFeeder(fed.inventory, rotated(breaker, step, hotConductors(info.system)))) : scaleInventory(acrossFeeder(fed.inventory, breaker), typical.count);
-      return { ...base, phases, inventory: carried, members: [], feeds: m ? m.elementId : null, refusals: why && m ? [{ elementId: m.elementId, message: why }] : [], ...(typical.count > 1 ? { typicalCount: typical.count } : {}) };
+      // An assigned estimate can account for an otherwise empty panel. It cannot
+      // stand in for missing evidence on a circuit that is actually scheduled.
+      const incomplete = !fed || (!fed.links.length && !fed.estimates) || fed.links.some((l) => l.incomplete);
+      return { ...base, ...(incomplete ? { incomplete: true } : {}), phases, inventory: carried, members: [], feeds: m ? m.elementId : null, refusals: why && m ? [{ elementId: m.elementId, message: why }] : [], ...(typical.count > 1 ? { typicalCount: typical.count } : {}) };
     }
     const memberLoads: MemberLoad[] = [];
     const parts: Inventory[] = [];
@@ -292,7 +297,8 @@ export class ElectricalLoadEngine {
       if (typical.count > 1) typicalMax = Math.max(typicalMax, typical.count);
       parts.push(typical.spec !== null && rotatesPhases(typical.spec, false) ? onRotatedPhases(typical.count, hotConductors(info.system), (step) => memberInventory(load, rotated(phases, step, hotConductors(info.system)))) : scaleInventory(memberInventory(load, phases), typical.count));
     }
-    return { ...base, phases, inventory: combineNode(undefined, parts, inventoryMonoid), members: memberLoads, feeds: null, refusals, ...(typicalMax > 1 ? { typicalCount: typicalMax } : {}) };
+    const incomplete = !link.members.length || memberLoads.length !== link.members.length || memberLoads.some((m) => !m.demolished && m.from === "none");
+    return { ...base, ...(incomplete ? { incomplete: true } : {}), phases, inventory: combineNode(undefined, parts, inventoryMonoid), members: memberLoads, feeds: null, refusals, ...(typicalMax > 1 ? { typicalCount: typicalMax } : {}) };
   }
 
   /** The panel-schedule numbers at a node, its supply, capacity chain and findings. */

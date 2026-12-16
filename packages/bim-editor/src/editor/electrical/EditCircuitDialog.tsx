@@ -61,7 +61,7 @@ export function EditCircuitDialog({ model, linkId, submit, onClose, sizing }: { 
   const sourceId = link.source.elementId
   const load = linkLoad(model, linkId)
   const memberLoads = new Map(load?.members.map((m) => [m.elementId, m.from !== 'none' ? `${Math.round(m.va)} VA` : m.unresolvedMotorHp ? `${m.unresolvedMotorHp} hp (VA unknown)` : 'no load set']) ?? [])
-  const complete = load && link.members.length > 0 && load.members.length === link.members.length && load.members.every((m) => m.demolished || m.from !== 'none')
+  const complete = load && !load.incomplete
   const recorded = load ? Math.round(load.inventory.va) : 0
   const connected = complete ? `${recorded} VA connected` : recorded > 0 ? `${recorded} VA recorded (incomplete)` : 'connected load unknown'
   const choices = circuit.positions.length > 0 ? slotChoices(els, sourceId, circuit.poles, linkId) : []

@@ -113,8 +113,10 @@ function summaryOf(model: Pick<ModelState, "elements">, def: FormScheduleDefinit
   const s = def.template.summary;
   if (!report) return { summary: null, totals: [], footer: "" };
   // A profile can add allowances or replace modeled loads. Keep connected and phase totals physical.
+  const incomplete = report.links.some((l) => l.incomplete);
+  const showDemand = !refused && !incomplete;
   const separateBasis = kva(report.demand.connectedVa) !== kva(report.connectedVa);
-  const summary = !refused && s?.loadClasses
+  const summary = showDemand && s?.loadClasses
     ? {
         headings: ["LOAD CLASS", separateBasis ? "BASIS (kVA)" : "CONNECTED (kVA)", "DEMAND FACTOR", "DEMAND (kVA)"],
         // An adder (largest motor +25%) has demand but no connected load of its own.
@@ -124,17 +126,18 @@ function summaryOf(model: Pick<ModelState, "elements">, def: FormScheduleDefinit
   const totals: Array<{ label: string; value: string }> = [];
   if (s?.phaseTotals) for (const p of report.perPhase) totals.push({ label: `PHASE ${p.phase}`, value: `${kva(p.va)} kVA   ${amps(p.amps)}` });
   if (s?.totals) {
-    totals.push({ label: "TOTAL CONNECTED LOAD", value: `${kva(report.connectedVa)} kVA   ${amps(report.connectedA)}` });
-    if (!refused && separateBasis) totals.push({ label: "PROFILE BASIS", value: `${kva(report.demand.connectedVa)} kVA` });
-    if (!refused) totals.push({ label: "TOTAL DEMAND LOAD", value: `${kva(report.demand.demandVa)} kVA   ${amps(report.demandA)}` });
-    if (!refused && report.capacity.limitedBy) totals.push({ label: "AVAILABLE CAPACITY", value: `${amps(report.capacity.limitedBy.amps)} (${report.capacity.limitedBy.description})` });
+    totals.push({ label: incomplete ? "RECORDED LOAD ONLY" : "TOTAL CONNECTED LOAD", value: `${kva(report.connectedVa)} kVA   ${amps(report.connectedA)}` });
+    if (showDemand && separateBasis) totals.push({ label: "PROFILE BASIS", value: `${kva(report.demand.connectedVa)} kVA` });
+    if (showDemand) totals.push({ label: "TOTAL DEMAND LOAD", value: `${kva(report.demand.demandVa)} kVA   ${amps(report.demandA)}` });
+    if (showDemand && report.capacity.limitedBy) totals.push({ label: "AVAILABLE CAPACITY", value: `${amps(report.capacity.limitedBy.amps)} (${report.capacity.limitedBy.description})` });
     totals.push({ label: "SPARES / SPACES", value: `${spareCount} / ${spaceCount}` });
   }
   // A saved profile that can't be used keeps its own words (what is wrong with it), not the general no-edition line.
   const footer = !report.rules.placeholder ? `Demand: ${report.rules.label}` : refused ? report.rules.label : "Connected loads only: no code edition chosen for demand factors";
   const choice = override ? `${footer}${/[.!?]$/.test(footer) ? "" : "."} ${override.says}` : footer;
+  const warning = incomplete ? "INCOMPLETE LOADS. Verify circuits and feeders before sizing. " : "";
   const area = report.demand.areaBasis;
-  return { summary, totals, footer: area ? `${choice} · ${area.review}` : choice };
+  return { summary, totals, footer: warning + (area ? `${choice} · ${area.review}` : choice) };
 }
 
 function evaluateDistribution(model: Pick<ModelState, "elements">, def: FormScheduleDefinition): EvaluatedForm {
@@ -173,6 +176,7 @@ function distributionBody(model: Pick<ModelState, "elements">, def: FormSchedule
   const spareCount = links.filter((l) => l.role === "branch" && l.members.length === 0).length;
   const linkValue = (link: ServiceLink, path: string): string => {
     if (path === "notes") return noteMarks(model, link, def.template.notes, opts);
+    if ((path === "load" || path === "load_va" || path === "load_kva") && byLink.get(link.id)?.incomplete) return "?";
     if (path === "description") return circuitDescription(elements, link, def.template.body.layout === "slots");
     return resolveField(model.elements, link.id, path, opts).text;
   };
@@ -213,6 +217,7 @@ function distributionBody(model: Pick<ModelState, "elements">, def: FormSchedule
       if (!s || !circuit || s.phase !== name) return "";
       const l = byLink.get(circuit.linkId);
       if (!l) return "";
+      if (l.incomplete) return "?";
       const idx = PHASE_NAMES.indexOf(name);
       const onPhase = circuit.positions.filter((x) => schedule?.slots[x - 1]?.phase === name).length || 1;
       return kva((l.inventory.perPhase[idx] ?? 0) / onPhase);

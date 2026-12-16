@@ -188,7 +188,7 @@ export function PanelView({
   const bySlot = new Map(s.slots.map((x) => [x.slot, x]))
   const panel = electricalNodeDisplayReport(model, panelId, nec.engine)
   const { report } = panel
-  const linkVa = new Map(report?.links.map((l) => [l.linkId, l.inventory.va]) ?? [])
+  const linkVa = new Map(report?.links.filter((l) => !l.incomplete).map((l) => [l.linkId, l.inventory.va]) ?? [])
   const saveName = (e: React.FormEvent) => {
     e.preventDefault()
     const v = name.trim()
@@ -382,14 +382,16 @@ const SEVERITY_ICON = { error: CircleAlert, warning: TriangleAlert, info: Info }
 function PanelTotals({ panel, nec, targets, canEdit }: { readonly panel: ReturnType<typeof electricalNodeDisplayReport>; readonly nec: NecRules; readonly targets: CapacityTargets | undefined; readonly canEdit: boolean }) {
   const { report, override, refused } = panel
   if (!report) return null
+  const incomplete = report.links.some((l) => l.incomplete)
+  const showDemand = !refused && !incomplete
   const d = report.demand
   return (
     <footer className="flex flex-col gap-2 text-xs" data-testid="panel-view-totals">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <span data-testid="panel-view-connected">
-          Connected: <span className="font-medium tabular-nums">{kva(report.connectedVa)} kVA, {amps(report.connectedA)}</span>
+          {incomplete ? 'Recorded only:' : 'Connected:'} <span className="font-medium tabular-nums">{kva(report.connectedVa)} kVA, {amps(report.connectedA)}</span>
         </span>
-        {!refused && (
+        {showDemand && (
           <>
             <span data-testid="panel-view-demand">
               {report.rules.placeholder ? 'Demand (no code)' : override?.used ? 'Demand' : 'NEC demand'}: <span className="font-medium tabular-nums">{kva(d.demandVa)} kVA, {amps(report.demandA)}</span>
@@ -430,13 +432,14 @@ function PanelTotals({ panel, nec, targets, canEdit }: { readonly panel: ReturnT
         )}
         {nec.problem && <span className="text-danger-600">{nec.problem}</span>}
       </div>
+      {incomplete && <p className="text-danger-600" data-testid="panel-view-incomplete">Incomplete loads. Check circuits and feeders before sizing or assessing spare capacity.</p>}
       {d.areaBasis && <p data-testid="panel-view-demand-area">{d.areaBasis.review}</p>}
-      {!refused && d.lines.length > 0 && (
+      {showDemand && d.lines.length > 0 && (
         <p className="text-muted-foreground" data-testid="panel-view-demand-lines">
           {d.lines.map((l) => `${l.label}: ${kva(l.connectedVa)} → ${kva(l.demandVa)} kVA (${l.basis})`).join(' · ')}
         </p>
       )}
-      {!refused && (
+      {showDemand && (
         <>
           <p data-testid="panel-view-capacity">{report.capacity.reason}</p>
           <CapacityTargetLine reading={spareCapacityReading(report.capacity, targets?.sources)} targets={targets} canEdit={canEdit} testId="spare-capacity" />
