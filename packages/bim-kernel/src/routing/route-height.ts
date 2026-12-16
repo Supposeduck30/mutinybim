@@ -1,7 +1,8 @@
 import { lengthText, unitSystemOf } from "../display-units";
 import { refuse } from "../command-core";
 import { asElementId, type ModelState, type Vec2 } from "../types";
-import { hostHalfHeight, isVertical, type PortInfo } from "./geometry";
+import { branchStation, straightVerticalJoin } from "./route-alignment";
+import { hostHalfHeight, hostedPoints, isVertical, segmentAxis, type PortInfo } from "./geometry";
 import { portInfoIn } from "./levels-across";
 import type { PortRef } from "./types";
 import type { RouteEndpoint } from "./commands";
@@ -23,7 +24,7 @@ export interface RouteHeightInput {
  * branch's first point is), or the open end or connector it continues. With
  * no start, the same from what it finishes on. Refuses with the reason when
  * that thing has no single height to inherit (a stack, a connector facing up
- * or down, or a free route).
+ * or down without a facing end, or a free route).
  */
 export function inheritedRouteHeight(model: ModelState, cmd: RouteHeightInput): number {
   const end = cmd.from ? { ep: cmd.from, point: cmd.points[0] } : cmd.to ? { ep: cmd.to, point: cmd.points[cmd.points.length - 1] } : null;
@@ -46,7 +47,7 @@ export function inheritedRouteHeight(model: ModelState, cmd: RouteHeightInput): 
     const t = Math.min(1, Math.max(0, ((point.x - host.start.x) * ax + (point.y - host.start.y) * ay) / plan2));
     return Math.round((host.start.z + (host.end.z - host.start.z) * t) * 1000) / 1000;
   }
-  const ref = ep.kind === "part" ? { elementId: asElementId(ep.partId), port: ep.connectorId } : { elementId: asElementId(ep.elementId), port: ep.port };
+  const ref = portRefOf(ep);
   // A connector on another floor: its height from the route's floor.
   const info = portInfoIn(model.elements, ref, cmd.levelId ?? null);
   if (!info) refuse("element_not_found", `There is no connector ${ref.port} on ${ref.elementId} to route from`, [ref.elementId]);
@@ -58,28 +59,28 @@ export function inheritedRouteHeight(model: ModelState, cmd: RouteHeightInput): 
   return Math.round(info.position.z * 1000) / 1000;
 }
 
-/** The port a route endpoint names (a branch has none). */
-function portRefOf(ep: RouteEndpoint): PortRef | null {
+function portRefOf(ep: Exclude<RouteEndpoint, { kind: "run_branch" }>): PortRef {
   if (ep.kind === "part") return { elementId: asElementId(ep.partId), port: ep.connectorId };
-  if (ep.kind === "run_branch") return null;
   return { elementId: asElementId(ep.elementId), port: ep.port };
 }
 
-/**
- * Whether a route with both ends, and no point off their plan spot, joins a
- * vertical connector or open end straight to another directly above or below
- * it that faces back at it: a vertical run's open top into a part connector
- * facing down onto it. Which one
- * is higher is checked when the run is built, with the reason.
- */
+/** A new takeoff has no port yet. Project it onto the actual host face just as the route builder does. */
 function facesStraightAcross(model: ModelState, cmd: RouteHeightInput, from: PortInfo): boolean {
   if (!cmd.from || !cmd.to) return false;
-  const ref = portRefOf(cmd.to);
-  const to = ref ? portInfoIn(model.elements, ref, cmd.levelId ?? null) : null;
-  if (!to || !isVertical(to.direction) || Math.sign(to.direction.z) === Math.sign(from.direction.z)) return false;
+  const start = { position: from.position, outward: from.direction };
   const tol = model.settings.connectorToleranceMm;
-  const over = (p: Vec2) => Math.hypot(p.x - from.position.x, p.y - from.position.y) <= tol;
-  return over(to.position) && cmd.points.every((p) => over(p) && (p as { elevationMm?: number }).elevationMm === undefined);
+  if (cmd.to.kind === "run_branch") {
+    const { face, segmentId, t } = cmd.to;
+    const host = model.elements[asElementId(segmentId)];
+    if (!face || host?.kind !== "run_segment") return false;
+    const axis = segmentAxis(host);
+    if (Math.hypot(axis.x, axis.y) < 1e-6) return false;
+    const s = branchStation(host.start, axis, cmd.points.at(-1) ?? from.position);
+    const at = hostedPoints(host, s, 1, undefined, face, t);
+    return straightVerticalJoin(start, { position: at.branch, outward: at.outward }, cmd.points, tol);
+  }
+  const to = portInfoIn(model.elements, portRefOf(cmd.to), cmd.levelId ?? null);
+  return !!to && straightVerticalJoin(start, { position: to.position, outward: to.direction }, cmd.points, tol);
 }
 
 /** The route with its height filled in: as given, or inherited (see `inheritedRouteHeight`). */

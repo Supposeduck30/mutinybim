@@ -46,6 +46,7 @@ import { resolveSegmentFlowSign } from "./flow-direction";
 import { shortestStraightMm } from "./pipe/geometry";
 import { FITTING_SLOTS, ROUTING_PROFILE_FEATURE, RUN_DOMAINS, runSizeSchema, type MepSystem, type PortRef, type RunFitting, type RunPoint, type RunPort, type RunSegment, type RunSize } from "./types";
 import { runInsulationSchema, insulationIssue, type RunInsulation } from "./run-insulation";
+import { branchStation, straightVerticalJoin } from "./route-alignment";
 import { withRouteHeight } from "./route-height";
 import { systemKindLabel } from "./system-label";
 import { refitTouched } from "./fitting-follow";
@@ -304,7 +305,7 @@ class RouteBuilder {
         }
         const pitched = host.domain === "pipe" && isPitchedOrLevel(host);
         if (Math.abs(host.start.z - host.end.z) > this.tol && !pitched) refuse("unsupported_geometry", `Branches leave level runs only; ${name} is vertical`, [host.id]);
-        const s = Math.round((((onTrunk.x - host.start.x) * axis.x + (onTrunk.y - host.start.y) * axis.y) / (planAxis * planAxis)) * 1000) / 1000;
+        const s = branchStation(host.start, axis, onTrunk);
         if (ep.face) {
           const word = ep.face === "top" ? "top" : "bottom";
           if (!peerReads(ROUTING_TAP_FACES_FEATURE)) refuse("unsupported_geometry", `A branch can't leave the ${word} of ${name} yet: the model server this model is open on is an older version that only takes branches from a run's sides. Tap its side, or try again once the server is updated`, [host.id]);
@@ -423,21 +424,16 @@ function routeNodes(b: RouteBuilder, start: Anchor | null, end: Anchor | null, t
 
   // Straight vertical drop or rise between two vertically aligned ends that face each other: a top/bottom trunk
   // takeoff, an open run end (the top of a vertical run) or a part connector facing down onto that end.
-  if (
-    start &&
-    end &&
-    isVertical(start.outward) &&
-    isVertical(end.outward) &&
-    dot3(start.outward, end.outward) < -0.999 &&
-    samePlan(start.position, end.position) &&
-    plan.every((p) => samePlan(p, start.position) && p.elevationMm === undefined)
-  ) {
+  if (start && end && straightVerticalJoin(start, end, cmd.points, tol)) {
     const dz = end.position.z - start.position.z;
     if (Math.abs(dz) <= tol || Math.sign(dz) !== Math.sign(start.outward.z)) {
       const down = start.outward.z < 0;
       refuse("unsupported_geometry", `${start.label} faces ${down ? "down" : "up"}, so ${end.label} has to sit ${down ? "below" : "above"} it`);
     }
-    return [start.position, end.position];
+    // Keep both existing ports fixed. Within connector tolerance the new piece
+    // follows one plumb axis, anchored to the takeoff when it ends on a trunk.
+    const axis = end.kind === "run_branch" ? end.position : start.position;
+    return [p3(axis.x, axis.y, start.position.z), p3(axis.x, axis.y, end.position.z)];
   }
 
   const enter = (a: Anchor, elev: number): RunPoint[] => {

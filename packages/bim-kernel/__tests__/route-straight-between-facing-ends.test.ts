@@ -97,6 +97,16 @@ describe("a run straight between two vertical ends that face each other", () => 
     expect(validateModel(m)).toEqual([]);
   });
 
+  it("keeps a reducer and its riser plumb when the valve is just inside the connector tolerance", () => {
+    const m = riserAndValve(2, TOP + 4 * IN, 0.25);
+    const made = commit(m, upIntoValve());
+    expect(made.elements["aav-1"]).toMatchObject({ position: { x: 0.25, y: 0 }, links: { vent_in: { elementId: "v-s1", port: "end" } } });
+    expect(made.elements["v-s1"]).toMatchObject({ start: { x: 0, y: 0 }, end: { x: 0, y: 0 }, links: { start: { elementId: "v-f1" } } });
+    expect(validateModel(made)).toEqual([]);
+    const tighter = { ...m, settings: { ...m.settings, connectorToleranceMm: 0.2 } };
+    expect(refused(tighter, upIntoValve()).message).toMatch(/give the run a height/);
+  });
+
   it("takes a given height between the ends as the same straight run", () => {
     const m = commit(riserAndValve(2, TOP + 4 * IN), upIntoValve({ elevationMm: TOP + 2 * IN }));
     expect(pieces(m, "v").map((e) => e.id).sort()).toEqual(["v-f1", "v-s1"]);
@@ -137,5 +147,61 @@ describe("a run straight between two vertical ends that face each other", () => 
     expect(refused(m, upIntoValve()).message).toMatch(/give the run a height/);
     const made = commit(m, upIntoValve({ elevationMm: TOP + FT, points: [{ x: 0, y: 0 }, { x: 3 * FT, y: 0 }] }));
     expect(pieces(made, "v").filter((e) => e.kind === "run_fitting" && (e as RunFitting).fittingType === "elbow")).toHaveLength(2);
+  });
+});
+
+describe("straight vertical duct joins", () => {
+  const system = { id: "air", kind: "supply_air", name: "Supply" } as const;
+  const route = { type: "route_run", domain: "duct", levelId: "lvl", size: { shape: "round", diameter: 200 }, system } as const;
+  const lower = { kind: "run_end", elementId: "lower-s1", port: "end" } as const;
+  const upper = { ...lower, elementId: "upper-s1" };
+  const join = { ...route, idPrefix: "join", from: lower, to: upper, points: [] };
+  function lowerRiser(): ModelState {
+    const empty: ModelState = { modelId: "facing-ducts", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    const m = commit(empty, { type: "create_level", levelId: "lvl", name: "Level", elevationMm: 0 });
+    return commit(m, { ...route, idPrefix: "lower", elevationMm: 500, points: [{ x: 2500, y: 0 }, { x: 2500, y: 0, elevationMm: 1250 }] });
+  }
+
+  it.each([false, true])("joins a riser and a bottom tap without a height (reverse %s)", (reverse) => {
+    const m = commit(lowerRiser(), {
+      ...route, idPrefix: "trunk", size: { shape: "rect", width: 600, height: 320 }, elevationMm: 3250,
+      points: [{ x: 0, y: 100 }, { x: 6000, y: 100 }],
+    });
+    const tap = { kind: "run_branch", segmentId: "trunk-s1", face: "bottom", t: 100 } as const;
+    const made = commit(m, { ...join, from: reverse ? tap : lower, to: reverse ? lower : tap });
+    const segment = made.elements["join-s1"] as RunSegment;
+    const bottom = { x: 2500, y: 0, z: 1250 };
+    const top = { x: 2500, y: 0, z: 3090 };
+    expect([segment.start, segment.end]).toEqual(reverse ? [top, bottom] : [bottom, top]);
+    expect(made.elements["join-f1"]).toMatchObject({ host: { segmentId: "trunk-s1", face: "bottom", t: 100 } });
+    expect(validateModel(made)).toEqual([]);
+    const offAxis = { ...tap, t: 0 };
+    const invalid = reverse ? { ...join, from: offAxis, to: lower } : { ...join, to: offAxis };
+    expect(refused(m, invalid).message).toMatch(/centreline|give the run a height/);
+  });
+
+  it("drops from the lower end of a riser to a top tap without a height", () => {
+    const m = commit(lowerRiser(), {
+      ...route, idPrefix: "trunk", size: { shape: "rect", width: 600, height: 320 }, elevationMm: -1000,
+      points: [{ x: 0, y: 0 }, { x: 6000, y: 0 }],
+    });
+    const made = commit(m, { ...join, from: { ...lower, port: "start" }, to: { kind: "run_branch", segmentId: "trunk-s1", face: "top" } });
+    expect(made.elements["join-s1"]).toMatchObject({ start: { z: 500 }, end: { z: -840 } });
+    expect(validateModel(made)).toEqual([]);
+  });
+
+  it("keeps a straight join plumb up to the connector tolerance without moving either existing end", () => {
+    const m = lowerRiser();
+    const tol = m.settings.connectorToleranceMm;
+    const pair = (x: number) => commit(m, { ...route, idPrefix: "upper", elevationMm: 2650, points: [{ x, y: 0 }, { x, y: 0, elevationMm: 2200 }] });
+    const aligned = pair(2500 + tol);
+    const made = commit(aligned, join);
+    expect(made.elements["join-s1"]).toMatchObject({ start: { x: 2500, y: 0, z: 1250 }, end: { x: 2500, y: 0, z: 2200 } });
+    expect(made.elements["upper-s1"]).toMatchObject({ end: { x: 2500 + tol }, links: { end: { elementId: "join-s1", port: "end" } } });
+    expect(made.elements["lower-s1"]).toMatchObject({ end: { x: 2500 }, links: { end: { elementId: "join-s1", port: "start" } } });
+    expect(validateModel(made)).toEqual([]);
+    expect(refused(pair(2500 + tol + 0.001), join).message).toMatch(/give the run a height/);
+    expect(refused(aligned, { ...join, points: [{ x: 2500, y: 0, elevationMm: 1800 }] }).message).toMatch(/give the run a height/);
+    expect(refused(aligned, { ...join, points: [{ x: 3000, y: 0 }] }).message).toMatch(/give the run a height/);
   });
 });
