@@ -957,11 +957,13 @@ export const BRIDGE_IFC_IMPORT_RULES: readonly ImportRuleDef[] = [
     label: "Bridge piles",
     forKinds: [BRIDGE_KIND.pile],
     convert(product: ImportProduct, ctx: ImportRuleContext) {
-      const box = boundsCenterAndSize(product);
-      if (!box) return { ok: false, reason: "it has no readable bounds or placement" };
+      const box = product.geometry.bounds && boundsCenterAndSize(product);
+      if (!box) return { ok: false, reason: product.geometry.unread ?? "it has no readable body bounds" };
       const level = ctx.level(product);
       if (!level) return { ok: false, reason: "it isn't on a storey this model has a level for" };
       const mesh = mergeImportMeshes(product.geometry.meshes);
+      const reason = missingBodyReason(product, mesh);
+      if (reason) return { ok: false, reason };
       const disks = product.geometry.sweptDisks;
       const disk = disks?.length === 1 ? disks[0] : undefined;
       if (disks?.length && (!disk || disk.closed || disk.pointsMm.length !== 2)) {
@@ -1009,11 +1011,13 @@ export const BRIDGE_IFC_IMPORT_RULES: readonly ImportRuleDef[] = [
     label: "Bridge bearings",
     forKinds: [BRIDGE_KIND.bearing],
     convert(product: ImportProduct, ctx: ImportRuleContext) {
-      const box = boundsCenterAndSize(product);
-      if (!box) return { ok: false, reason: "it has no readable bounds or placement" };
+      const box = product.geometry.bounds && boundsCenterAndSize(product);
+      if (!box) return { ok: false, reason: product.geometry.unread ?? "it has no readable body bounds" };
       const level = ctx.level(product);
       if (!level) return { ok: false, reason: "it isn't on a storey this model has a level for" };
       const mesh = mergeImportMeshes(product.geometry.meshes);
+      const reason = missingBodyReason(product, mesh);
+      if (reason) return { ok: false, reason };
       const pt = (product.predefinedType ?? "POT").toLowerCase();
       const bearingType: BridgeBearingType =
         pt === "elastomeric" || pt === "spherical" || pt === "rocker" || pt === "roller" || pt === "guide" || pt === "cylindrical" || pt === "disk"
