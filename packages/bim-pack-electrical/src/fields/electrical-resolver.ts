@@ -455,7 +455,7 @@ function linkSystem(elements: Elements, link: ServiceLink): VoltageSystem | null
 function linkLoadVa(elements: Elements, link: ServiceLink, opts: FieldOptions): number | null {
   const loads = electricalEngineForNode(opts.rules, { elements }, link.source.elementId).engine.loads({ elements }, link.source.elementId);
   const l = loads?.links.find((x) => x.linkId === link.id);
-  return l ? l.inventory.va : null;
+  return l && !l.incomplete ? l.inventory.va : null;
 }
 
 /** The conductors a link prints: the engineer's set, else the rules' minimum for its breaker, else none. */
@@ -574,7 +574,12 @@ function computedDistributionField(elements: Elements, part: PartInstance, info:
   }
   const { report, refused } = electricalNodeDisplayReport({ elements }, part.id, opts.rules);
   if (!report) return null;
-  if (refused && (field.startsWith("demand_") || field === "capacity" || field === "capacity_a")) return EMPTY;
+  const calculated = field.startsWith("demand_") || field === "capacity" || field === "capacity_a";
+  if (calculated && (refused || report.links.some((link) => link.incomplete))) return EMPTY;
+  // An empty circuit changes the connected inventory by zero. A device
+  // without a rating makes even that inventory a subtotal.
+  if ((field.startsWith("connected_") || field.startsWith("kva_") || field.startsWith("amps_")) &&
+      report.links.some((link) => link.missingLoad)) return EMPTY;
   switch (field) {
     case "connected_va":
       return numbered(n0(report.connectedVa), report.connectedVa);
