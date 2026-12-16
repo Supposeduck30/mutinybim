@@ -1,6 +1,6 @@
 import type { ConductorSet } from "@permitzip/bim-kernel";
 import { INVENTORY_LARGEST_COUNT } from "../connections/inventory";
-import { type AmpacityAnswer, type DemandInput, type DemandAreaBasis, type DemandLine, type DemandResult, type ElectricalRules, type MinimumConductors, parseNodeDemandFacts } from "../connections/rules";
+import { type AmpacityAnswer, type DemandInput, type DemandAreaBasis, type DemandLine, type DemandResult, type ElectricalRules, type MinimumConductors, NODE_DEMAND_FACTS_KEY, parseNodeDemandFacts } from "../connections/rules";
 import { NEC_EDITIONS, NEC_LIGHTING_OCCUPANCIES, DemandProfileError, ampsFromVa, assertDemandProfile, createDemandProfileRegistry, demandFormulaNeedsIndividualLoads, demandUnitOf, necDemandProfile, necDemandProfileId, continuousClassRule, evaluateDemandProfile, necDwellingOptionalProfile, necEdition, q, type DemandProfile, type DemandProfileRegistry, type DemandRule, type StoredDemandProfile, type NecEdition, type NecEditionYear, CONDUCTOR_SIZES, parseConductorSize, sizeLabel, type LightingOccupancy } from "@permitzip/bim-calc";
 import { demandLoad, type DemandInput as CalcDemandInput } from "./demand";
 import { motorFullLoad } from "./motor";
@@ -211,13 +211,12 @@ export function profileElectricalRules(edition: NecEdition | NecEditionYear, pro
 
 /** A selected zone is authoritative over stored numbers. Broken links must
  * remain visible even when an old manual area is still on the equipment. */
-function areaFor(input: DemandInput, read: number | undefined, panel: number | undefined, saved: number | undefined, problems: readonly string[]): DemandAreaBasis | undefined {
+function areaFor(input: DemandInput, read: number | undefined, panel: number | undefined, saved: number | undefined): DemandAreaBasis | undefined {
   const link = input.linkedArea;
   const source = read !== undefined ? "read" : link ? "zone" : input.manualAreaM2 !== undefined ? "manual" : panel !== undefined ? "panel" : "profile";
   if (source === "zone" && (link?.reason || link?.areaM2 === undefined)) {
     throw new DemandProfileError(`${input.node} needs a valid floor_area from selected spaces. ${link?.reason ?? "Check the linked zone."}`);
   }
-  if (source === "profile" && problems.some((p) => p.includes("floor_area"))) throw new DemandProfileError(`Check floor_area on ${input.node} before calculating its demand.`);
   const areaM2 = read ?? link?.areaM2 ?? input.manualAreaM2 ?? panel ?? saved;
   if (areaM2 === undefined) return undefined;
   if (!Number.isFinite(areaM2) || areaM2 <= 0) throw new DemandProfileError(`${input.node} needs a positive floor_area in m².`);
@@ -235,13 +234,19 @@ function profileDemand(nec: NecEdition, profile: DemandProfile, input: DemandInp
   const ownNotes: string[] = [];
   const ownFacts: Record<string, number> = {};
   if (own) {
+    // A fact the profile reads that can't be read would change the printed
+    // demand silently (its default, or nothing, in its place), so the method
+    // is refused in words. With no name to go by, a profile that reads facts
+    // can't tell it isn't one of them. Anything else stays a note.
+    const refused = own.problems.filter((_, i) => (own.unread[i] === "" ? declared.size > 0 : declared.has(own.unread[i]!)));
+    if (refused.length > 0) throw new DemandProfileError(`${input.node}'s demand facts can't be read: ${refused.join("; ")}. Fix ${NODE_DEMAND_FACTS_KEY} on ${input.node}.`);
     for (const problem of own.problems) ownNotes.push(`${input.node}'s demand facts: ${problem}, so it is not used.`);
     for (const [name, value] of Object.entries(own.facts)) {
       if (declared.has(name)) ownFacts[name] = value;
       else ownNotes.push(`${input.node} gives ${name}, which ${profile.label} doesn't read.`);
     }
   }
-  const areaBasis = usesArea ? areaFor(input, options.facts?.floor_area, ownFacts.floor_area, options.savedFacts?.floor_area, own?.problems ?? []) : undefined;
+  const areaBasis = usesArea ? areaFor(input, options.facts?.floor_area, ownFacts.floor_area, options.savedFacts?.floor_area) : undefined;
   if (areaBasis?.source === "profile" && profile.factLoads?.some((load) => load.fact === "floor_area" && load.requiredPositive)) {
     throw new DemandProfileError(`${input.node} needs a positive floor_area for the space served. Set a panel area or link selected spaces. A saved profile default cannot establish that area.`);
   }

@@ -1,3 +1,4 @@
+import { DEMAND_FACT_NAME } from "@permitzip/bim-calc";
 import type { ConductorSet } from "@permitzip/bim-kernel";
 import type { LoadClassId } from "../catalog/load-classes";
 import type { LinkedDemandArea } from "./demand-area";
@@ -47,21 +48,33 @@ export interface DemandAreaBasis {
   readonly review: string;
 }
 
-/** `name=value` pairs split on semicolons, commas or new lines. What can't be read is returned in words, never guessed. */
-export function parseNodeDemandFacts(text: string): { readonly facts: Readonly<Record<string, number>>; readonly problems: readonly string[] } {
+/**
+ * `name=value` pairs split on semicolons, commas or new lines. What can't be
+ * read is returned in words, never guessed: `problems` says what, and
+ * `unread` the name each problem gives ("" when none can be read), so a
+ * profile can refuse a fact it declares instead of using its default.
+ * Names follow the one pattern every profile declares facts with
+ * (`DEMAND_FACT_NAME`).
+ */
+export function parseNodeDemandFacts(text: string): { readonly facts: Readonly<Record<string, number>>; readonly problems: readonly string[]; readonly unread: readonly string[] } {
   const facts: Record<string, number> = {};
   const problems: string[] = [];
+  const unread: string[] = [];
   for (const piece of text.split(/[;,\n]/)) {
     const part = piece.trim();
     if (part === "") continue;
     const at = part.indexOf("=");
     const name = at > 0 ? part.slice(0, at).trim() : "";
     const value = at > 0 ? Number(part.slice(at + 1).trim()) : Number.NaN;
-    if (!/^[a-z][a-z0-9_]*$/.test(name) || !Number.isFinite(value) || part.slice(at + 1).trim() === "") problems.push(`"${part}" is not name=number`);
-    else if (name in facts) problems.push(`${name} is given twice`);
-    else facts[name] = value;
+    if (!DEMAND_FACT_NAME.test(name) || !Number.isFinite(value) || part.slice(at + 1).trim() === "") {
+      problems.push(`"${part}" is not name=number`);
+      unread.push(DEMAND_FACT_NAME.test(name) ? name : "");
+    } else if (name in facts) {
+      problems.push(`${name} is given twice`);
+      unread.push(name);
+    } else facts[name] = value;
   }
-  return { facts, problems };
+  return { facts, problems, unread };
 }
 
 export interface DemandLine {

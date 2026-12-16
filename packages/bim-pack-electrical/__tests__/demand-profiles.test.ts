@@ -738,17 +738,38 @@ describe("a panel that gives its own demand facts", () => {
     expect(printed.footer).toContain("250 m² from panel facts");
   });
 
-  it("says what it can't read, and what the profile doesn't read, and uses neither", () => {
+  it("notes a fact the profile doesn't read, and refuses one it reads that can't be read (#1098 review)", () => {
     const b = referenceBuilding();
     b.ok({ type: "save_catalog_entry", entry: BY_AREA } as never);
-    set(b, { "electrical.demand_facts": "floor_area=250; bedrooms=3; about 12; floor_area=9" });
+    // Facts the profile doesn't declare, readable or not, stay notes.
+    set(b, { "electrical.demand_facts": "floor_area=250; bedrooms=3; garage=many" });
     const out = read(b, { panel: "H1", profile: "project.by-area" });
     expect(out.demand.demandVa).toBeCloseTo(2500, 6);
-    expect(out.demand.notes).toEqual(expect.arrayContaining(["H1 gives bedrooms, which Demand by floor area doesn't read.", "H1's demand facts: \"about 12\" is not name=number, so it is not used.", "H1's demand facts: floor_area is given twice, so it is not used."]));
+    expect(out.demand.notes).toEqual(expect.arrayContaining(["H1 gives bedrooms, which Demand by floor area doesn't read.", "H1's demand facts: \"garage=many\" is not name=number, so it is not used."]));
+    // A declared fact given twice, or a piece with no name a profile that reads facts could be missing, refuses the method in words.
+    for (const [facts, says] of [["floor_area=250; floor_area=9", "floor_area is given twice"], ["floor_area=250; about 12", "\"about 12\" is not name=number"]] as const) {
+      set(b, { "electrical.demand_facts": facts });
+      expect(read(b, { panel: "H1", profile: "project.by-area" }).refused).toContain(`H1's demand facts can't be read: ${says}`);
+    }
     // Rules that read no facts are unchanged by them.
     const standard = read(b, { panel: "H1", nec_edition: "2023" });
     set(b, { "electrical.demand_facts": null });
     expect(read(b, { panel: "H1", nec_edition: "2023" }).demand.demandVa).toBeCloseTo(standard.demand.demandVa, 6);
+  });
+
+  it("prints connected loads and the reason when a fact the panel's profile reads is malformed (#1098 review)", () => {
+    const b = referenceBuilding();
+    set(b, { "electrical.demand_profile": "nec-2023-dwelling-optional", "electrical.demand_profile_reason": "Synthetic test", "electrical.demand_facts": "floor_area=200; small_appliance_circuits=2; laundry_circuits=1" });
+    const good = evaluateFormSchedule(b.head, { kind: "panel", elementId: "h1", template: builtinFormTemplate("panel"), rules: "nec-2023" });
+    set(b, { "electrical.demand_facts": "floor_area=200; small_appliance_circuits=2; laundry_circuits=abc" });
+    const bad = evaluateFormSchedule(b.head, { kind: "panel", elementId: "h1", template: builtinFormTemplate("panel"), rules: "nec-2023" });
+    expect(bad.footer).toContain("H1's demand facts can't be read: \"laundry_circuits=abc\" is not name=number");
+    expect(bad.footer).toContain("Connected loads only");
+    expect(bad.totals).not.toEqual(good.totals);
+    const loads = ELECTRICAL_SCRIPT_READS.find((entry) => entry.id === "electrical.loads")!.run(b.head, { panel: "H1", nec_edition: "2023" }) as { refused?: string };
+    expect(loads.refused).toContain("laundry_circuits=abc");
+    const check = ELECTRICAL_SCRIPT_READS.find((entry) => entry.id === "electrical.check")!.run(b.head, { nec_edition: "2023" }) as { items: { says: string }[] };
+    expect(check.items.map((i) => i.says).join(" ")).toContain("laundry_circuits=abc");
   });
 
   it("feeds the registered optional dwelling method from the panel", () => {

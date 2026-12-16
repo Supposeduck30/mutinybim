@@ -1,5 +1,6 @@
 import { builtinPartType, elementsOfKind, type ModelState, type ParamValue, type PartInstance, type ServiceLink, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
+import { DEMAND_FACT_NAME } from "@permitzip/bim-calc";
 import type { DemandProfileItem } from "@permitzip/bim-library";
 import { ScriptRunError, type ScriptContext } from "./context";
 import type { PlacedPart } from "./kit-building";
@@ -331,7 +332,7 @@ export const electrical = {
     const values: Record<string, ParamValue | null> = { "electrical.demand_profile": spec.profile, "electrical.demand_profile_reason": spec.profile === null ? null : (spec.reason ?? "").trim() };
     if (spec.facts !== undefined) {
       const pairs = Object.entries(spec.facts ?? {});
-      for (const [name, value] of pairs) if (!/^[a-z][a-z0-9_]*$/.test(name) || !Number.isFinite(value)) throw new ScriptRunError(`electrical.setDemandProfile: fact ${name} must be a lower-case name (floor_area) with a number.`);
+      for (const [name, value] of pairs) if (!DEMAND_FACT_NAME.test(name) || !Number.isFinite(value)) throw new ScriptRunError(`electrical.setDemandProfile: fact ${name} must be a name of letters, digits and underscores starting with a letter (floor_area), with a number.`);
       values["electrical.demand_facts"] = pairs.length > 0 ? pairs.map(([name, value]) => `${name}=${value}`).join("; ") : null;
     }
     ctx.edit({ type: "set_element_values", elementIds: [id], values });
