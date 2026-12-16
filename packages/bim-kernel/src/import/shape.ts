@@ -103,6 +103,31 @@ export function straightSweep(geometry: ImportGeometry): StraightSweep | null {
   return { ...sweep(centroid3(corners)), section: { shape: "rect", width, height }, upright };
 }
 
+/** A single solid right circular cylinder. Its axis may be inclined.
+ * A circle extruded obliquely has a different volume for that axis length. */
+export function solidCylinder(geometry: ImportGeometry): { start: ImportPoint; end: ImportPoint; diameter: number } | null {
+  const { extrusions, sweptDisks = [], meshes, unread } = geometry;
+  if (unread || meshes?.length || extrusions.length + sweptDisks.length !== 1) return null;
+  const disk = sweptDisks[0];
+  if (disk) {
+    const [start, end] = disk.pointsMm;
+    if (!isSolidSweptDisk(disk) || disk.closed || disk.arcs?.length || disk.pointsMm.length !== 2 || !start || !end) return null;
+    const length = Math.hypot(end.x - start.x, end.y - start.y, end.z - start.z);
+    if (!Number.isFinite(length) || length <= 0) return null;
+    return { start, end, diameter: disk.radiusMm * 2 };
+  }
+  const prism = extrusions[0];
+  if (!prism?.circle || prism.outerBound || prism.holes?.length || prism.topCuts?.length || prism.base.length < 3) return null;
+  const sweep = straightSweep(geometry);
+  if (sweep?.section.shape !== "round" || !Number.isFinite(sweep.section.diameter) || sweep.section.diameter <= 0) return null;
+  const { start, end } = sweep;
+  const { along } = prism;
+  const tolerance = 1e-9 * prism.circle.radius * len(along);
+  const perpendicular = prism.base.every(p =>
+    Math.abs((p.x - start.x) * along.x + (p.y - start.y) * along.y + (p.z - start.z) * along.z) <= tolerance);
+  return perpendicular ? { start, end, diameter: sweep.section.diameter } : null;
+}
+
 /**
  * A beam drawn as its plan footprint pushed straight up (ArchiCAD writes a flat steel strip this way), read lying
  * down: its line runs along the footprint's long side, through its middle, and its section is the short side across
