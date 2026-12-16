@@ -134,6 +134,39 @@ describe('LintRulesPanel: project rule settings (#1128)', () => {
     expect(projectRules(now().model())).toEqual({})
   })
 
+  it('saves a project value equal to the session override and keeps it in a fresh session', () => {
+    const start = emptyModel()
+    const seeded = planCommit(start, [], {
+      idempotencyKey: 'rules-panel-project-key',
+      baseRevision: start.revision,
+      actor: { id: 'user:reviewer', name: 'Reviewer', kind: 'human' },
+      command: { type: 'save_catalog_entry', entry: { type: 'lint_settings', name: 'Project', rules: { [DRIFT]: { params: { numericRelativeTolerance: 0.02 } } } } },
+    })
+    if (!seeded.ok) throw new Error(seeded.error.message)
+    const config = { ...DEFAULT_LINT_CONFIG, rule_overrides: { [DRIFT]: { params: { numericRelativeTolerance: 0.05 } } } }
+    const harness: { current: Harness | null } = { current: null }
+    const session = render(<Mounted start={seeded.model} config={config} harness={harness} />)
+    const open = () => fireEvent.click(screen.getByTestId(`lint-rule-edit-${DRIFT}`))
+    const input = () => screen.getByTestId(`lint-rule-param-input-${DRIFT}-numericRelativeTolerance`)
+    open()
+    expect(screen.getByTestId(`lint-rule-params-${DRIFT}`)).toHaveTextContent('numericRelativeTolerance=0.05')
+    expect(screen.getByTestId(`lint-rule-param-${DRIFT}-numericRelativeTolerance`)).toHaveTextContent('Session uses 0.05')
+    expect(input()).toHaveValue('0.02')
+    fireEvent.change(input(), { target: { value: '0.05' } })
+    fireEvent.blur(input())
+    if (!harness.current) throw new Error('not mounted')
+    expect(harness.current.submitted).toHaveLength(1)
+    const saved = harness.current.model()
+    expect(projectRules(saved)).toEqual({ [DRIFT]: { params: { numericRelativeTolerance: 0.05 } } })
+    session.unmount()
+
+    mount({ start: saved })
+    open()
+    expect(screen.queryByTestId(`lint-rule-set-by-${DRIFT}-session`)).not.toBeInTheDocument()
+    expect(screen.queryByText('Session uses 0.05')).not.toBeInTheDocument()
+    expect(input()).toHaveValue('0.05')
+  })
+
   it('refuses a value the rule cannot take, in words, and saves nothing', () => {
     const now = mount()
     fireEvent.click(screen.getByTestId(`lint-rule-edit-${DRIFT}`))

@@ -6,10 +6,12 @@ import type { Command, ModelState } from '@permitzip/bim-kernel'
 import { withModelStatePacks } from '@permitzip/bim-kernel/packs'
 import {
   ALL_RULES,
+  DEFAULT_LINT_CONFIG,
   activeLintRules,
   effectiveLintConfig,
   inspectLintRules,
   planRuleSettings,
+  resolveRuleConfig,
   ruleParamProblem,
   ruleSettingSources,
   storedRuleOverrides,
@@ -86,6 +88,7 @@ function readParam(param: RuleParamEntry, text: string): { readonly value: RuleP
 
 interface RuleSettingsEditorProps {
   readonly entry: RuleConfigEntry
+  readonly sessionParams: RuleOverride['params']
   /** What the project's record sets on this rule now. */
   readonly project: RuleOverride | undefined
   readonly disabled: boolean
@@ -94,7 +97,7 @@ interface RuleSettingsEditorProps {
   readonly save: (patch: RuleSettingPatch | null, undoLabel: string) => string | null
 }
 
-function RuleSettingsEditor({ entry, project, disabled, disabledReason, save }: RuleSettingsEditorProps) {
+function RuleSettingsEditor({ entry, sessionParams, project, disabled, disabledReason, save }: RuleSettingsEditorProps) {
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({})
   const [problem, setProblem] = useState<string | null>(null)
   const id = (part: string) => `lint-rule-${entry.id}-${part}`
@@ -114,18 +117,14 @@ function RuleSettingsEditor({ entry, project, disabled, disabledReason, save }: 
       setProblem(read.problem)
       return
     }
-    if (valueText(read.value) === valueText(param.value)) {
-      setDrafts(({ [param.name]: _done, ...rest }) => rest)
-      setProblem(null)
-      return
-    }
+    // The planner compares with the saved project layer, even if a session masks it.
     if (run({ params: { [param.name]: read.value } }, `Set ${entry.id} ${param.name}`)) setDrafts(({ [param.name]: _done, ...rest }) => rest)
   }
 
   return (
     <div className="mt-2 flex flex-col gap-2 border-t pt-2" data-testid={`lint-rule-settings-${entry.id}`}>
       <p className="text-[11px] text-muted-foreground">
-        For this project, kept in the model: everyone who opens it checks with these. One undo each.
+        Project settings are saved in the model. Session overrides still apply until the session ends.
       </p>
       <div className="flex flex-col gap-2">
         <div className="flex min-w-0 flex-col gap-1">
@@ -174,12 +173,16 @@ function RuleSettingsEditor({ entry, project, disabled, disabledReason, save }: 
       ) : (
         entry.parameters.map((param) => {
           const projectValue = project?.params?.[param.name]
+          const sessionValue = sessionParams?.[param.name]
           return (
             <div key={param.name} className="flex min-w-0 flex-col gap-1" data-testid={`lint-rule-param-${entry.id}-${param.name}`}>
               <div className="flex flex-wrap items-center gap-1.5">
                 <Label htmlFor={id(`param-${param.name}`)} className="font-mono text-xs">{param.name}</Label>
                 {param.unit ? <Badge variant="outline" className="text-[10px]">{param.unit}</Badge> : null}
-                {projectValue !== undefined ? <Badge variant="default" className="text-[10px]">Project</Badge> : param.overridden ? <Badge variant="secondary" className="text-[10px]">Set below</Badge> : null}
+                {projectValue !== undefined ? <Badge variant="default" className="text-[10px]">Project</Badge> : param.overridden ? <Badge variant="secondary" className="text-[10px]">Firm</Badge> : null}
+                {sessionValue !== undefined && !ruleParamProblem(param.name, param, sessionValue) ? (
+                  <span className="break-all text-[11px] text-muted-foreground">Session uses {valueText(sessionValue) || 'none'}</span>
+                ) : null}
               </div>
               <div className="flex items-center gap-1.5">
                 {param.type === 'boolean' ? (
@@ -301,6 +304,13 @@ export function LintRulesPanel({
     return inspectLintRules(rules, effective, builtinIds, ruleSettingSources(model, config))
   }, [rules, model, config])
   const projectSettings = useMemo(() => (model ? storedRuleOverrides(model).project : {}), [model])
+  // The summary shows the active session. Edit the stored project values,
+  // including their inherited firm or default values when a field is unset.
+  const projectEntry = useMemo(() => {
+    if (!model || !openRule) return null
+    const rule = rules.find((r) => r.id === openRule)
+    return rule ? resolveRuleConfig(rule, effectiveLintConfig(model, DEFAULT_LINT_CONFIG)) : null
+  }, [model, openRule, rules])
   const canSetProject = canEdit && submit !== undefined && model !== null
   const projectBlocked = !canEdit ? blockedReason : submit === undefined || model === null ? 'Open a model you can edit to set rules for the project' : undefined
 
@@ -421,7 +431,8 @@ export function LintRulesPanel({
 
       <ItemGroup className="max-h-80 gap-1.5 overflow-y-auto pr-1" data-testid="lint-rules-list">
         {filtered.map((entry) => {
-          const setParams = Object.fromEntries(entry.parameters.filter((p) => p.overridden).map((p) => [p.name, p.value]))
+          const sessionParams = config.rule_overrides?.[entry.id]?.params
+          const setParams = Object.fromEntries(entry.parameters.filter((p) => p.overridden || sessionParams?.[p.name] !== undefined).map((p) => [p.name, p.value]))
           const undeclared = Object.fromEntries(Object.entries(entry.params).filter(([name]) => !entry.parameters.some((p) => p.name === name)))
           const paramsText = formatParams({ ...setParams, ...undeclared })
           const isDisabledOverride = config.disabled_rules.includes(entry.id)
@@ -481,13 +492,14 @@ export function LintRulesPanel({
                 <ItemDescription className="line-clamp-none text-xs">{entry.title}</ItemDescription>
                 {paramsText ? (
                   <p className="mt-0.5 font-mono text-[11px] text-muted-foreground" data-testid={`lint-rule-params-${entry.id}`}>
-                    Overrides: {paramsText}
+                    {sessionParams ? 'In this session' : 'Overrides'}: {paramsText}
                   </p>
                 ) : null}
                 {open ? (
                   <div id={`lint-rule-settings-${entry.id}`}>
                     <RuleSettingsEditor
-                      entry={entry}
+                      entry={projectEntry ?? entry}
+                      sessionParams={sessionParams}
                       project={projectSettings[entry.id]}
                       disabled={!canSetProject}
                       disabledReason={projectBlocked}
