@@ -658,8 +658,8 @@ export const checks = {
    * version and the rule sets that run it. Read the ids here, then run a named few with
    * `checks.clashes(ctx, { onlyRules })`.
    */
-  rules(_ctx: ScriptContext, spec: CheckRulesSpec = {}): readonly CheckRuleInfo[] {
-    return listCheckRules(spec);
+  rules(ctx: ScriptContext, spec: CheckRulesSpec = {}): readonly CheckRuleInfo[] {
+    return onWorking(ctx, "checks.rules", () => listCheckRules(spec));
   },
   /** Every matching finding (worst first): rule, elements, location and fix hint. Supports filtering by `types`, `minSeverity`, `scope`, tolerances, `maxFindings`, and `onlyRules` (run the named rules and no others). */
   clashes(ctx: ScriptContext, spec: ClashCheckSpec = {}): readonly Finding[] {
