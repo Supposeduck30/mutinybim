@@ -15,15 +15,20 @@ it('keeps a callout readable over a later crossing stroke and erases the label w
   const ref = createRef<LiveMarkupHandle>()
   const { container } = render(<SheetMarkupLayer paper={{ x: 210, y: 297 }} markups={markups} showMarkups showResolved={false} revision={1} liveRef={ref} />)
   const label = container.querySelector<SVGElement>('[data-markup-label="callout"]')!
+  const leader = container.querySelector<SVGElement>('[data-markup-leader="callout"]')!
+  expect(leader.getAttribute('pointer-events')).toBe('none')
+  expect(leader.compareDocumentPosition(label)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   const stroke = container.querySelector<SVGElement>('[data-markup-id="callout"]')!
   const crossing = container.querySelector<SVGElement>('[data-markup-id="cross"]')!
   expect(crossing.compareDocumentPosition(label)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   expect(label.querySelector('rect')?.getAttribute('fill')).toBe('white')
   ref.current!.hideErased('callout')
   expect(label.style.display).toBe('none')
+  expect(leader.style.display).toBe('none')
   expect(stroke.style.display).toBe('none')
   expect(crossing.style.display).toBe('')
   ref.current!.clearErased()
+  expect(leader.style.display).toBe('')
   expect(label.style.display).toBe('')
   expect(stroke.style.display).toBe('')
 })

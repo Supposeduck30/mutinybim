@@ -7,7 +7,7 @@
  * The screen keeps "1⅜""; the PDF prints "1-3/8"" and says it substituted.
  */
 import { PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from "pdf-lib";
-import { markupToPrimitives, asElementId, type Primitive, type SheetScene } from "@permitzip/bim-kernel";
+import { layoutMarkupLabels, type DrawingItem, sceneToSvg, markupToPrimitives, asElementId, type Primitive, type SheetScene } from "@permitzip/bim-kernel";
 import { renderSheetPdfWith } from "../src/pdf-core";
 import { winAnsiText } from "../src/text/win-ansi";
 
@@ -38,6 +38,25 @@ async function pageStrings(bytes: Uint8Array): Promise<string[]> {
 }
 
 describe("standard-font text in a sheet PDF", () => {
+  it("prints each adjacent callout once and paints the shelf extensions beneath their masks (#1154)", async () => {
+    const paper = { x: 210, y: 100 };
+    const notes = ["Verify demand before release", "Check existing service"];
+    const marks: DrawingItem[] = notes.map((note, i) => ({
+      id: asElementId("callout-" + i), ownerId: asElementId("sheet"), version: 1, authoredRev: {},
+      kind: "drawing_item", shape: "markup", points: [{ x: 60, y: 45 }, { x: 44, y: 45 }, { x: 20, y: 61 }].map(({ x, y }) => ({ x: x + i * 3, y: y + i * 3 })),
+      markup: { tool: "marker", status: "open", widthMm: 1.8, color: "#dc2626", note, markupKind: "callout" },
+    }));
+    const labels = layoutMarkupLabels(marks, paper);
+    const primitives = marks.flatMap((mark, i) => markupToPrimitives(mark, { label: labels[i]! }));
+    const sheet = { ...scene([]), paper, primitives };
+    const svg = sceneToSvg(sheet, {});
+    const lastLeader = svg.indexOf('<line x1="63" y1="48"');
+    expect(lastLeader).toBeGreaterThan(0);
+    expect(svg.indexOf(notes[0]!)).toBeGreaterThan(lastLeader);
+    const pdf = await renderSheetPdfWith(sheet, META, null);
+    expect(await pageStrings(pdf.bytes)).toEqual(notes);
+  });
+
   it("prints the full wrapped review note once for an addressed callout near the page edge (#830)", async () => {
     const paper = { x: 210, y: 297 };
     const note = "Verify the existing demand for both services before releasing the main panel";

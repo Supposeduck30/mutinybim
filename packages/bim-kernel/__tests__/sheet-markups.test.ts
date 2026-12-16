@@ -12,6 +12,7 @@ import {
   gatedRecordFeatures,
   layoutMarkupLabels,
   MARKUP_LABEL_COLOR,
+  MARKUP_LABEL_FRAME_MM,
   markupBounds,
   markupLabel,
   markupViewportContext,
@@ -301,6 +302,54 @@ describe("sheet review markups", () => {
     const touch = (a: ReturnType<typeof box>, b: ReturnType<typeof box>) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
     const sheetItems = (m: ModelState) => documentIndex(m).markupsBySheet.get("sheet-m101") ?? [];
     const paper = { x: 914.4, y: 609.6 };
+
+    function pair(dy = 3) {
+      let m = modelWithSheet();
+      for (const [id, dx, y, note] of [
+        ["first", 0, 0, "Verify demand before release"],
+        ["second", 3, dy, "Check existing service"],
+      ] as const) {
+        m = run(m, { type: "add_sheet_markup", itemId: id, sheetId: "sheet-m101",
+          points: [{ x: 60 + dx, y: 45 + y }, { x: 44 + dx, y: 45 + y }, { x: 20 + dx, y: 61 + y }],
+          markup: { ...red, widthMm: 1.8, markupKind: "callout", note } });
+      }
+      return sheetItems(m);
+    }
+
+    it("keeps adjacent callout frames apart and ties each label to its shelf (#1154)", () => {
+      const page = { x: 210, y: 100 };
+      const items = pair();
+      const original = JSON.stringify(items);
+      const labels = layoutMarkupLabels(items, page);
+      expect(labels).toHaveLength(2);
+      const [a, b] = labels.map(box);
+      expect(a!.y1 + MARKUP_LABEL_FRAME_MM).toBeLessThan(b!.y0);
+      labels.forEach((l, i) => {
+        expect(l.leader?.[0]).toEqual(items[i]!.points[0]);
+        expect(l.leader?.[1].x).toEqual(l.at.x);
+        expect(l.at.x + l.width).toBeLessThan(page.x);
+        expect(l.at.y + l.height).toBeLessThan(page.y);
+      });
+      expect(JSON.stringify(items)).toBe(original);
+      expect(layoutMarkupLabels(items, page)).toEqual(labels);
+      // 8.4 mm-high masks separated by 0.1 mm still collide at their printed borders.
+      const [top, bottom] = layoutMarkupLabels(pair(8.5), page).map(box);
+      expect(top!.y1 + MARKUP_LABEL_FRAME_MM).toBeLessThan(bottom!.y0);
+      const far = pair(39);
+      expect(layoutMarkupLabels(far, page)).toEqual(far.flatMap((item) => layoutMarkupLabels([item], page)));
+    });
+
+    it("does not stack a dense cluster on the first mask when no candidate clears all labels", () => {
+      const page = { x: 90, y: 20 };
+      const items = pair().map((item) => ({ ...item, points: [{ x: 5, y: 9 }, { x: 3, y: 9 }] }));
+      const labels = layoutMarkupLabels(items, page);
+      expect(labels).toEqual(layoutMarkupLabels(items, page));
+      expect(labels[0]!.at.y).not.toBe(labels[1]!.at.y);
+      for (const label of labels) {
+        expect(label.at.y).toBeGreaterThanOrEqual(2);
+        expect(label.at.y + label.height).toBeLessThanOrEqual(page.y - 2);
+      }
+    });
 
     function twoCrosses(): ModelState {
       let m = modelWithSheet();

@@ -249,6 +249,11 @@ export const SheetMarkupLayer = memo(function SheetMarkupLayer({ paper, markups,
         hiddenNodesRef.current.set(itemId, el)
       }
       // The note goes with the stroke that carries it.
+      const leader = root.querySelector<SVGElement>(`[data-markup-leader="${typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(itemId) : itemId.replace(/"/g, '\\"')}"]`)
+      if (leader) {
+        leader.style.display = 'none'
+        hiddenNodesRef.current.set(`leader:${itemId}`, leader)
+      }
       const label = root.querySelector<SVGElement>(`[data-markup-label="${typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(itemId) : itemId.replace(/"/g, '\\"')}"]`)
       if (label) {
         label.style.display = 'none'
@@ -280,6 +285,13 @@ export const SheetMarkupLayer = memo(function SheetMarkupLayer({ paper, markups,
               faded={appliedRevision(item, revision) !== undefined}
             />
           ))}
+        {labels.map(({ leader, markupIds }) => {
+          if (!leader) return null
+          const [a, b] = leader
+          const anchor = markupIds?.[0] ?? ''
+          return <line key={anchor} data-markup-leader={anchor} x1={a.x} y1={a.y} x2={b.x} y2={b.y}
+            pointerEvents="none" stroke={MARKUP_LABEL_COLOR} strokeWidth={MARKUP_LABEL_FRAME_MM} opacity={fadedIds.has(anchor) ? 0.5 : 1} />
+        })}
         {/* Notes print as they do on paper: black on a white mask, one per mark, laid out by the kernel for editor, PNG and PDF alike. */}
         {labels.map((label) => {
           const anchor = label.markupIds?.[0] ?? ''

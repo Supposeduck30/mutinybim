@@ -246,6 +246,8 @@ const MARKUP_LABEL_RINGS = 6;
 
 /** Shared paper layout. Courier advances 0.6 em in both PDF and SVG. */
 export interface MarkupLabel {
+  /** Display-only extension from the callout shelf to its mask. Never stored or hit-tested. */
+  readonly leader?: readonly [Vec2, Vec2];
   readonly at: Vec2;
   readonly width: number;
   readonly height: number;
@@ -468,7 +470,8 @@ export function layoutMarkupLabels(
 
   const placed: Rect[] = [];
   const labels: MarkupLabel[] = [];
-  const onPaper = (r: Rect) => r.x0 >= 2 && r.y0 >= 2 && r.x1 <= paper.x - 2 && r.y1 <= paper.y - 2;
+  const margin = 2 + MARKUP_LABEL_FRAME_MM / 2;
+  const onPaper = (r: Rect) => r.x0 >= margin && r.y0 >= margin && r.x1 <= paper.x - margin && r.y1 <= paper.y - margin;
   const clearOf = (r: Rect, others: readonly Rect[]) => {
     for (const o of others) if (rectsTouch(r, o)) return false;
     return true;
@@ -488,11 +491,17 @@ export function layoutMarkupLabels(
       if (n.rect.y1 > y1) y1 = n.rect.y1;
     }
     const { width: w, height: h } = box;
-    const at = (x: number, y: number): Rect => ({ x0: x, y0: y, x1: x + w, y1: y + h });
+    const at = (x: number, y: number): Rect => {
+      const left = Math.round(x * 100) / 100;
+      const top = Math.round(y * 100) / 100;
+      return { x0: left, y0: top, x1: left + w, y1: top + h };
+    };
     const spots: Rect[] = [];
-    if (group.length === 1 && first.item.markup?.markupKind === "callout") {
+    const shelf = group.length === 1 && first.item.markup?.markupKind === "callout" ? first.item.points[0] : undefined;
+    if (shelf) {
       const single = markupLabel(first.item, paper)!;
-      spots.push(at(single.at.x, single.at.y));
+      // The other side of the shelf keeps nearby callouts paired with their own notes.
+      spots.push(at(single.at.x, single.at.y), at(single.at.x, shelf.y + MARKUP_LABEL_GAP_MM));
     }
     // Keep the mask frame inside the printable margin when sliding along a sheet edge.
     const align = (v: number, limit: number) => fitOnPaper(v - MARKUP_LABEL_FRAME_MM / 2, limit - MARKUP_LABEL_FRAME_MM) + MARKUP_LABEL_FRAME_MM / 2;
@@ -505,13 +514,39 @@ export function layoutMarkupLabels(
       for (const y of ys) spots.push(at(x0 - e - w, y));
       for (const x of xs) spots.push(at(x, y0 - e - h));
     }
-    // Best: clear of all ink and labels. Next: clear of other labels. Last: beside the mark, pulled onto the paper.
+    // Keep at least a frame width between masks. Score the rounded positions that actually print.
+    const fit = (r: Rect) => at(align(r.x0, paper.x - w), align(r.y0, paper.y - h));
+    const bestFit = () => {
+      // No clear slot in the local rings. Include both page edges, then minimise
+      // the area hidden by this mask, keeping the earliest candidate on ties.
+      const near = spots[0]!;
+      const options = [near, at(near.x0, 0), at(near.x0, paper.y), at(0, near.y0), at(paper.x, near.y0), ...spots.slice(1)];
+      let best = fit(near);
+      let least = Infinity;
+      for (const candidate of options) {
+        const r = fit(candidate);
+        let hidden = 0;
+        for (const p of placed) {
+          if (!rectsTouch(r, p)) continue;
+          hidden += (Math.min(r.x1, p.x1) - Math.max(r.x0, p.x0)) * (Math.min(r.y1, p.y1) - Math.max(r.y0, p.y0));
+          if (hidden >= least) break;
+        }
+        if (hidden < least) { best = r; least = hidden; }
+        if (!hidden) break;
+      }
+      return best;
+    };
     const spot =
       spots.find((r) => onPaper(r) && clearOf(r, placed) && clearOf(r, inks)) ??
       spots.find((r) => onPaper(r) && clearOf(r, placed)) ??
-      at(fitOnPaper(spots[0]!.x0, paper.x - w), fitOnPaper(spots[0]!.y0, paper.y - h));
-    placed.push(spot);
-    labels.push(finishLabel(box, { x: Math.round(spot.x0 * 100) / 100, y: Math.round(spot.y0 * 100) / 100 }, group.map((n) => n.item.id as string)));
+      bestFit();
+    const gap = 2 * MARKUP_LABEL_FRAME_MM;
+    placed.push({ x0: spot.x0 - gap, x1: spot.x1 + gap, y0: spot.y0 - gap, y1: spot.y1 + gap });
+    const label = finishLabel(box, { x: spot.x0, y: spot.y0 }, group.map((n) => n.item.id as string));
+    if (shelf) {
+      const tip = { x: Math.max(spot.x0, Math.min(shelf.x, spot.x1)), y: Math.max(spot.y0, Math.min(shelf.y, spot.y1)) };
+      labels.push({ ...label, leader: [shelf, tip] });
+    } else labels.push(label);
   }
   return labels;
 }
