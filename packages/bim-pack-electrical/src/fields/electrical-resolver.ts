@@ -556,8 +556,9 @@ function computedDistributionField(elements: Elements, part: PartInstance, info:
     default:
       break;
   }
-  const { report } = electricalNodeDisplayReport({ elements }, part.id, opts.rules);
+  const { report, refused } = electricalNodeDisplayReport({ elements }, part.id, opts.rules);
   if (!report) return null;
+  if (refused && (field.startsWith("demand_") || field === "capacity" || field === "capacity_a")) return EMPTY;
   switch (field) {
     case "connected_va":
       return numbered(n0(report.connectedVa), report.connectedVa);

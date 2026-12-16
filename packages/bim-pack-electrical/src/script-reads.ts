@@ -3,12 +3,12 @@ import { DemandProfileError, NEC_EDITIONS, NEC_LIGHTING_OCCUPANCIES, PERMITZIP_D
 import { CONDUIT_TYPES, QUANTITIES, QUANTITY_KEYS, bagSummary, connectionTypeSummary, connectionTypes, readActiveCodeAdoptions, type ModelState } from "@permitzip/bim-kernel";
 import { circuitTemplateOf, circuitTemplates } from "./catalog/circuit-templates";
 import { demandProfileEntries, demandProfileEntryOf, type DemandProfileEntry } from "./catalog/demand-profiles";
-import { electricalEngineForNode, electricalRulesById, hasRegisteredElectricalRules, type NodeDemandOverride } from "./fields/rules-registry";
+import { electricalNodeDisplayReport, electricalRulesById, hasRegisteredElectricalRules } from "./fields/rules-registry";
 import { feederTypeText, feederTypes } from "./catalog/feeder-types";
 import { NEC_DEMAND_METHODS, demandChoiceProblem, electricalRulesForProfile, necElectricalRules, necRulesFor, profileElectricalRules, type NecDemandMethod } from "./calc/aggregation-rules";
 import { proposeFeederType } from "./calc/feeder-type";
 import { electricalCheck } from "./connections/check";
-import { ElectricalLoadEngine, vaPerAmp } from "./connections/engine";
+import { ElectricalLoadEngine, type ElectricalNodeReport, vaPerAmp } from "./connections/engine";
 import { distributionEquipment } from "./connections/panel";
 import { planRebalance } from "./connections/rebalance";
 import { CONNECTED_LOAD_ONLY } from "./connections/rules";
@@ -235,10 +235,16 @@ export interface FeederProposalOptions {
 
 /** The feeder type a panel's demand load needs (its record ready to save), or why not. */
 export function feederProposal(model: ModelState, nec: NecEdition, panelId: string, options: FeederProposalOptions = {}) {
+  const engine = new ElectricalLoadEngine(options.rules ?? necElectricalRules(nec));
+  const { report, refused } = electricalNodeDisplayReport(model, panelId, engine, !options.rules);
+  if (refused) return { refused };
+  return feederFromReport(model, nec, panelId, report, options);
+}
+
+function feederFromReport(model: ModelState, nec: NecEdition, panelId: string, report: ElectricalNodeReport | null, options: FeederProposalOptions) {
   const part = model.elements[panelId];
   const info = part?.kind === "part" ? distributionOf(model.elements, part) : null;
   if (!info) return { refused: `${panelId} is not a panel, switchboard or transformer.` };
-  const report = new ElectricalLoadEngine(options.rules ?? necElectricalRules(nec)).report(model, panelId);
   if (!report) return { refused: `${info.name} has no load report.` };
   const per = vaPerAmp(info.supply);
   const continuousA = report.demand.continuousVa / per;
@@ -276,10 +282,8 @@ function loadsRead(model: ModelState, input: unknown) {
   if (!panelId) return noPanel(model.elements, parsed.data.panel);
   const r = resolveModelElectricalRules(model, parsed.data.nec_edition, demandChoice(parsed.data));
   if ("refused" in r) return r;
-  const own = nodeChoice(model, panelId, parsed.data);
-  const rules = own?.used ? electricalRulesById(own.profile, model) : r.rules;
-  const report = refusable(() => new ElectricalLoadEngine(rules).report(model, panelId));
-  if (report && "refused" in report) return report;
+  const { report, refused, override: own } = electricalNodeDisplayReport(model, panelId, new ElectricalLoadEngine(r.rules), followNodes(parsed.data));
+  if (refused) return { refused };
   if (!report) return { refused: `${parsed.data.panel} has no load report.` };
   const notes = [...(own ? [own.says] : []), ...(r.note ? [r.note] : [])];
   if (notes.length === 0) return report;
@@ -291,13 +295,9 @@ function loadsRead(model: ModelState, input: unknown) {
   };
 }
 
-/**
- * What the panel says about its own demand profile, when the read asks for no method of its own. A read that names
- * an occupancy, a method or a profile is the caller's explicit choice and is worked as asked.
- */
-function nodeChoice(model: Pick<ModelState, "elements">, panelId: string, asked: { readonly occupancy?: unknown; readonly method?: unknown; readonly profile?: unknown }): NodeDemandOverride | null {
-  if (asked.occupancy || asked.method || asked.profile) return null;
-  return electricalEngineForNode(null, model, panelId).override;
+/** An explicit method applies throughout. Otherwise each node makes its own choice. */
+function followNodes(asked: { readonly occupancy?: unknown; readonly method?: unknown; readonly profile?: unknown }): boolean {
+  return !(asked.occupancy || asked.method || asked.profile);
 }
 
 function checkRead(model: ModelState, input: unknown) {
@@ -306,8 +306,7 @@ function checkRead(model: ModelState, input: unknown) {
   const r = resolveModelElectricalRules(model, parsed.data.nec_edition, demandChoice(parsed.data));
   if ("refused" in r) return r;
   // With no method asked for, each panel that names its own profile (with a reason) is checked under it.
-  const asked = parsed.data.occupancy || parsed.data.method || parsed.data.profile;
-  const items = refusable(() => electricalCheck(new ElectricalLoadEngine(r.rules), model, { followNodes: !asked }));
+  const items = refusable(() => electricalCheck(new ElectricalLoadEngine(r.rules), model, { followNodes: followNodes(parsed.data) }));
   if ("refused" in items) return items;
   return {
     items: items.map((i) => ({ severity: i.severity, says: i.message, elementIds: i.elementIds })),
@@ -361,10 +360,11 @@ function feederRead(model: ModelState, input: unknown) {
     return { refused: "Say which NEC edition the project is under (2020 or 2023), or record code_of_record.electrical or jurisdiction on the model." };
   }
   const { length_ft, material, conduit } = parsed.data;
-  const underEdition = r.edition;
-  const own = nodeChoice(model, panelId, parsed.data);
-  const rules = own?.used ? electricalRulesById(own.profile, model) : r.rules;
-  const out = refusable(() => feederProposal(model, underEdition, panelId, { rules, ...(length_ft ? { lengthFt: length_ft } : {}), ...(material ? { material } : {}), ...(conduit ? { conduit } : {}) }));
+  const { report, refused, override: own } = electricalNodeDisplayReport(model, panelId, new ElectricalLoadEngine(r.rules), followNodes(parsed.data));
+  if (refused) return { refused };
+  if (!report) return { refused: `${parsed.data.panel} has no load report.` };
+  const rules = report.rules;
+  const out = feederFromReport(model, r.edition, panelId, report, { ...(length_ft ? { lengthFt: length_ft } : {}), ...(material ? { material } : {}), ...(conduit ? { conduit } : {}) });
   if ("refused" in out) return out;
   return {
     ...out,

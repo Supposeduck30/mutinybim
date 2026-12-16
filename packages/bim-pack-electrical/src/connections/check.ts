@@ -1,4 +1,4 @@
-import { nodeOverrideEngine } from "../fields/rules-registry";
+import { electricalNodeDisplayReport } from "../fields/rules-registry";
 import { pushTo, elementValues, type ElementId, type ModelState, connectionTypeOf, linkServing } from "@permitzip/bim-kernel";
 import type { ElectricalLoadEngine, FindingKind } from "./engine";
 import { distributionOf, electricalConnectorIds, electricalName } from "./systems";
@@ -12,7 +12,7 @@ import { distributionOf, electricalConnectorIds, electricalName } from "./system
  * a connection type the catalog doesn't have.
  */
 
-export type CheckKind = FindingKind | "uncircuited" | "missing_connection_type";
+export type CheckKind = FindingKind | "demand_unavailable" | "uncircuited" | "missing_connection_type";
 
 export interface CheckItem {
   readonly kind: CheckKind;
@@ -89,9 +89,12 @@ export function uncircuitedLoads(model: Pick<ModelState, "elements">): { readonl
 export function electricalCheck(engine: ElectricalLoadEngine, model: Pick<ModelState, "elements">, options: { readonly followNodes?: boolean } = {}): CheckItem[] {
   const items: CheckItem[] = [];
   for (const nodeId of engine.distribution(model)) {
-    const own = options.followNodes === false ? null : nodeOverrideEngine(model, nodeId);
-    const report = (own ?? engine).report(model, nodeId);
+    const { report, refused } = electricalNodeDisplayReport(model, nodeId, engine, options.followNodes);
     if (!report) continue;
+    if (refused) {
+      items.push({ kind: "demand_unavailable", severity: "error", message: `${report.name}: ${refused}`, elementIds: [nodeId], panelId: nodeId });
+      continue;
+    }
     for (const f of report.findings) items.push({ kind: f.kind, severity: f.severity, message: f.message, elementIds: f.elementIds, panelId: nodeId });
   }
   const { open, missing } = scan(model);

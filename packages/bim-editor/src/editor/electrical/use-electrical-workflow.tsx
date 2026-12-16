@@ -476,7 +476,6 @@ export function useElectricalWorkflow(input: ElectricalWorkflowInput): Electrica
             onClose={() => setPanelViewId(null)}
             onEditCircuit={(linkId) => setDialog({ kind: 'edit', linkId })}
             onFeed={(id) => openFeed(id)}
-            report={nec.engine.report(model, panelViewId)}
             nec={nec}
             onRebalance={(id) => setDialog({ kind: 'rebalance', panelId: id })}
             capacityTargets={capacityTargets}

@@ -8,7 +8,7 @@
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { NEC_EDITIONS, NEC_LIGHTING_OCCUPANCIES, evaluateDemandProfile, type DemandRule, necDemandProfile, necDwellingOptionalProfile, necEdition } from "@permitzip/bim-calc";
-import { ELECTRICAL_SCRIPT_READS, ElectricalLoadEngine, registeredElectricalRules, demandLoad, necElectricalRules, necRuleSets, necRulesFor, profileElectricalRules, resolveModelElectricalRules, type LoadClass } from "@permitzip/bim-pack-electrical";
+import { ELECTRICAL_SCRIPT_READS, ElectricalLoadEngine, electricalEngineForNode, electricalNodeDisplayReport, registeredElectricalRules, demandLoad, necElectricalRules, necRuleSets, necRulesFor, profileElectricalRules, resolveModelElectricalRules, type LoadClass } from "@permitzip/bim-pack-electrical";
 import { builtinFormTemplate, commandSchema, evaluateFormSchedule, fieldText, withUpgradePolicy } from "@permitzip/bim-kernel";
 import { Building, distributionType, loadType, referenceBuilding, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
@@ -416,7 +416,9 @@ describe("a demand profile saved in the project", () => {
     expect(form.footer).toContain("whole count");
     expect(fieldText(b.head.elements, "h1", "rules", { rules: entry.name })).toContain("whole count");
     expect(form.footer).toContain("Connected loads only");
-    expect(form.totals).toEqual(schedule(b, "").totals);
+    // Keep the physical totals, never imply a rejected profile sized a feeder.
+    expect(form.totals).toEqual(schedule(b, "").totals.filter((row) => row.label !== "TOTAL DEMAND LOAD" && row.label !== "AVAILABLE CAPACITY"));
+    expect(form.summary).toBeNull();
     save(b, { ...entry, facts: { laundry_circuits: 1 } });
     expect(schedule(b, entry.name).footer).toContain("UNVERIFIED");
   });
@@ -449,6 +451,7 @@ describe("a demand profile saved in the project", () => {
     const name = "connected-only";
     save(b, { ...derived(), name, profile: { ...derived().profile, id: name, base: "nec-2023-dwelling-optional", overrides: [] }, facts: { laundry_circuits: 1.5 } });
     expect(schedule(b, name).footer).toContain("whole count");
+    expect(electricalNodeDisplayReport(b.head, "h1", name).refused).toContain("whole count");
     expect(schedule(b, "").footer).toContain("no code edition chosen");
   });
 
@@ -499,6 +502,65 @@ describe("a panel that names its own demand profile", () => {
     edition: "2023",
     profile: { id: "project.h1", label: "H1 lab demand", version: "1", base: "nec-2023", overrides: [{ line: "lighting", rule: { kind: "factor", factor: 0.5 }, reason: "Metered diversity", by: "A. Engineer, PE" }] },
   };
+
+  it("prints the reason and connected load but refuses to size from an unavailable base", () => {
+    const b = referenceBuilding();
+    const baseline = schedule(b);
+    b.ok({ type: "save_catalog_entry", entry: { ...saved, profile: { ...saved.profile, base: "missing.base" } } } as never);
+    set(b, { "electrical.demand_profile": "project.h1", "electrical.demand_profile_reason": "Lab benches are metered" });
+    for (const choice of [{ profile: "project.h1" }, {}]) {
+      const input = { panel: "H1", nec_edition: "2023", ...choice };
+      expect(read(b, "electrical.feeder_proposal", input)).toMatchObject({ refused: expect.stringContaining("missing.base") });
+      expect(read(b, "electrical.loads", input)).toMatchObject({ refused: expect.stringContaining("missing.base") });
+    }
+    expect(read(b, "electrical.feeder_proposal", { panel: "H1", nec_edition: "2023", method: "standard" })).toMatchObject({ rules: { id: "nec-2023" } });
+    const form = schedule(b);
+    const editor = electricalNodeDisplayReport(b.head, "h1", new ElectricalLoadEngine(necElectricalRules("2023")));
+    expect(editor.override?.used).toBe(false);
+    const reason = electricalEngineForNode("nec-2023", b.head, "h1").engine.rules.unavailableReason;
+    expect(reason).toContain("missing.base");
+    expect(editor.refused).toBe(reason);
+    expect(editor.report?.rules.unavailableReason).toBe(reason);
+    expect(fieldText(b.head.elements, "h1", "demand_va", { rules: "nec-2023" })).toBe("");
+    expect(form.footer).toContain("missing.base");
+    expect(form.footer).toContain("Lab benches are metered");
+    expect(form.totals.find((row) => row.label === "TOTAL CONNECTED LOAD")).toEqual(baseline.totals.find((row) => row.label === "TOTAL CONNECTED LOAD"));
+    expect(form.totals.some((row) => row.label === "TOTAL DEMAND LOAD")).toBe(false);
+  });
+
+  it("never treats an unavailable upstream calculation as spare capacity", () => {
+    const b = referenceBuilding();
+    const ordinary = electricalNodeDisplayReport(b.head, "h1");
+    expect(ordinary.report?.rules.placeholder).toBe(true);
+    expect(ordinary.refused).toBeNull();
+    b.ok({ type: "save_catalog_entry", entry: { ...saved, profile: { ...saved.profile, base: "missing.base" } } } as never);
+    withUpgradePolicy(() => true, () => b.ok({ type: "set_element_values", elementIds: ["mdp"], values: { "electrical.demand_profile": "project.h1", "electrical.demand_profile_reason": "Test" } } as never));
+    const downstream = electricalNodeDisplayReport(b.head, "h1", "nec-2023");
+    expect(downstream.refused).toContain("Upstream MDP");
+    expect(downstream.report?.connectedVa).toBe(ordinary.report?.connectedVa);
+    expect(schedule(b).totals.some((row) => row.label === "AVAILABLE CAPACITY")).toBe(false);
+    expect(read(b, "electrical.feeder_proposal", { panel: "H1", nec_edition: "2023" })).toMatchObject({ refused: expect.stringContaining("missing.base") });
+  });
+
+  it("keeps a rejected registered method printable until its panel facts are corrected", () => {
+    const b = referenceBuilding();
+    const baseline = schedule(b);
+    const facts = (count: number) => `floor_area=200; small_appliance_circuits=${count}; laundry_circuits=1`;
+    set(b, { "electrical.demand_profile": "nec-2023-dwelling-optional", "electrical.demand_profile_reason": "Test", "electrical.demand_facts": facts(0.5) });
+    const form = schedule(b);
+    expect(form.footer).toContain("whole count");
+    expect(form.grid).toEqual(baseline.grid);
+    const tag = () => fieldText(b.head.elements, "h1", "rules", { rules: "nec-2023" });
+    expect(tag()).toContain("whole count");
+    expect(electricalNodeDisplayReport(b.head, "h1", "nec-2023").override?.used).toBe(false);
+    expect(read(b, "electrical.check", { nec_edition: "2023" })).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ says: expect.stringContaining("whole count") })]) });
+    expect(read(b, "electrical.feeder_proposal", { panel: "H1", nec_edition: "2023" })).toMatchObject({ refused: expect.stringContaining("whole count") });
+    set(b, { "electrical.demand_facts": facts(2) });
+    expect(schedule(b).footer).toContain("UNVERIFIED");
+    expect(tag()).not.toContain("whole count");
+    expect(electricalNodeDisplayReport(b.head, "h1", "nec-2023").override?.used).toBe(true);
+    expect(tag()).toContain("UNVERIFIED");
+  });
 
   it("is calculated under it on the schedule and in the reads, and the reason prints", () => {
     const b = referenceBuilding();
@@ -656,7 +718,21 @@ describe("the distribution check follows a panel's own profile", () => {
       },
     } as never);
     const before = check(b, { nec_edition: "2023" }).items.map((i) => i.says);
+    const sibling = electricalNodeDisplayReport(b.head, "t1", "nec-2023").report!;
+    expect(sibling).not.toBeNull();
     withUpgradePolicy(() => true, () => b.ok({ type: "set_element_values", elementIds: ["h1"], values: { "electrical.demand_profile": "project.heavy", "electrical.demand_profile_reason": "test" } } as never));
+    // MDP also feeds T1. H1's factor must never be applied to that sibling.
+    const mdp = new ElectricalLoadEngine(necElectricalRules("2023")).report(b.head, "mdp")!;
+    const h1 = ELECTRICAL_SCRIPT_READS.find((entry) => entry.id === "electrical.loads")!.run(b.head, { panel: "H1", nec_edition: "2023" }) as typeof mdp;
+    const upstream = h1.capacity.limits.find((limit) => limit.kind === "upstream")!;
+    expect(upstream.amps - h1.capacity.loadA).toBeCloseTo(mdp.capacity.headroomA!, 6);
+    const editor = electricalNodeDisplayReport(b.head, "h1", new ElectricalLoadEngine(necElectricalRules("2023"))).report!;
+    expect(editor.demand.demandVa).toBe(h1.demand.demandVa);
+    expect(editor.capacity).toEqual(h1.capacity);
+    const form = evaluateFormSchedule(b.head, { kind: "panel", elementId: "h1", template: builtinFormTemplate("panel"), rules: "nec-2023" });
+    expect(form.footer).toContain("Heavy");
+    expect(form.totals.find((row) => row.label === "TOTAL DEMAND LOAD")!.value.replaceAll(",", "")).toContain((h1.demand.demandVa / 1000).toFixed(2));
+    expect(electricalNodeDisplayReport(b.head, "t1", "nec-2023").report).toEqual(sibling);
     const after = check(b, { nec_edition: "2023" }).items.map((i) => i.says);
     expect(after).not.toEqual(before);
     expect(after.some((says) => says.startsWith("H1 is overloaded"))).toBe(true);
