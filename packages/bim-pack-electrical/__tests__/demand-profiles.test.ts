@@ -10,7 +10,7 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { NEC_EDITIONS, NEC_LIGHTING_OCCUPANCIES, evaluateDemandProfile, type DemandRule, necDemandProfile, necDwellingOptionalProfile, necEdition } from "@permitzip/bim-calc";
 import { DEMAND_PROFILE_ROW, demandProfileEntryFromLibrary, type LibraryDemandProfile, ELECTRICAL_LINT_RULES, ELECTRICAL_NODE_DEMAND_PARAMETER_SET, ELECTRICAL_SCRIPT_READS, ElectricalLoadEngine, electricalEngineForNode, electricalNodeDisplayReport, registeredElectricalRules, demandLoad, necElectricalRules, necRuleSets, necRulesFor, profileElectricalRules, resolveModelElectricalRules, type LoadClass } from "@permitzip/bim-pack-electrical";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
-import { asElementId, type BimElement, builtinFormTemplate, commandSchema, evaluateFormSchedule, fieldText, withUpgradePolicy } from "@permitzip/bim-kernel";
+import { asElementId, type BimElement, builtinFormTemplate, catalogElementId, commandSchema, evaluateFormSchedule, fieldText, withUpgradePolicy } from "@permitzip/bim-kernel";
 import { Building, distributionType, loadType, referenceBuilding, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
 // A class is an open id: the eight the standard method has a row for, or one another add-on registers.
@@ -209,7 +209,7 @@ describe("profile selection across direct and script callers", () => {
   it.each(["electrical.loads", "electrical.check", "electrical.feeder_proposal"])("%s refuses a class rule on a noncoincident line", (id) => {
     const base = necDwellingOptionalProfile(necEdition("2023"));
     const lines = base.lines.map((line) => line.kind === "noncoincident" ? { ...line, rule: { kind: "full" } } : line);
-    expect(read(id, { panel: "H1", nec_edition: "2023", profile: { ...base, lines } })).toMatchObject({
+    expect(read(id, { panel: "H1", nec_edition: "2023", profile: { ...base, id: "firm.dwelling-optional", lines } })).toMatchObject({
       refused: expect.stringContaining("heating_cooling cannot take a class rule"),
     });
   });
@@ -351,6 +351,14 @@ describe("a demand profile saved in the project", () => {
     profile: { id: "project.h1", label: "H1 lab demand", version: "1", base: "nec-2023", overrides: [{ line: "lighting", rule: { kind: "factor", factor }, reason: "Metered diversity on the bench circuits", by: "A. Engineer, PE" }] },
   });
   const save = (b: Building, entry: unknown) => b.ok({ type: "save_catalog_entry", entry } as never);
+  // A record saved before reserved names were refused at save: put in the model as it is stored, the way an older model loads it.
+  const saveOld = (b: Building, entry: { name: string } & Record<string, unknown>) => {
+    save(b, { ...entry, name: "project.tmp", profile: { ...(entry.profile as object), id: "project.tmp" } });
+    const tmp = catalogElementId("demand_profile", "project.tmp");
+    const id = catalogElementId("demand_profile", entry.name);
+    const { [tmp]: el, ...rest } = b.head.elements;
+    b.head = { ...b.head, elements: { ...rest, [id]: { ...(el as BimElement & { kind: "service_catalog" }), id, entry } as BimElement } };
+  };
   const schedule = (b: Building, rules: string) => evaluateFormSchedule(b.head, { kind: "panel", elementId: "h1", template: builtinFormTemplate("panel"), rules });
 
   it("is read by name, lists in the picker and prints on the panel schedule", () => {
@@ -486,7 +494,7 @@ describe("a demand profile saved in the project", () => {
   it("does not activate a reserved project record through a catalog alias", () => {
     const b = referenceBuilding();
     const name = "nec-2023-hospital";
-    save(b, { ...derived(), name, profile: { ...derived().profile, id: name } });
+    saveOld(b, { ...derived(), name, profile: { ...derived().profile, id: name } });
     const alias = name.toUpperCase();
     expect(read(b, "electrical.loads", { panel: "H1", profile: alias })).toMatchObject({ refused: expect.stringContaining("registered") });
     expect(schedule(b, name).footer).toContain("hospital lighting");
@@ -499,7 +507,7 @@ describe("a demand profile saved in the project", () => {
     const base = "nec-2023-hospital";
     const input = { panel: "H1", nec_edition: "2023" };
     const hospital = read(b, "electrical.loads", { ...input, occupancy: "hospital" });
-    save(b, { ...derived(), name: base, profile: { ...derived(0.2).profile, id: base } });
+    saveOld(b, { ...derived(), name: base, profile: { ...derived(0.2).profile, id: base } });
     for (const id of ["electrical.loads", "electrical.check", "electrical.feeder_proposal"]) {
       expect(read(b, id, { ...input, profile: base })).toMatchObject({ refused: expect.stringContaining("registered") });
     }
@@ -511,9 +519,44 @@ describe("a demand profile saved in the project", () => {
 
   it("a registered rule set keeps its id: a record named like one doesn't replace it", () => {
     const b = referenceBuilding();
-    save(b, { ...derived(), name: "nec-2023-hospital", profile: { ...derived().profile, id: "nec-2023-hospital" } });
+    saveOld(b, { ...derived(), name: "nec-2023-hospital", profile: { ...derived().profile, id: "nec-2023-hospital" } });
     expect(schedule(b, "nec-2023-hospital").footer).toBe("Demand: NEC 2023 Article 220 (hospital lighting)");
     expect(registeredElectricalRules(b.head).filter((r) => r.id === "nec-2023-hospital")).toHaveLength(1);
+  });
+
+  it("refuses to save a record under a registered id in any spelling, and never uses one an older model holds (#1098 review)", () => {
+    const b = referenceBuilding();
+    for (const name of ["nec-2023", "NEC-2023", "Nec-2023-Hospital"]) {
+      const parsed = commandSchema.safeParse({ type: "save_catalog_entry", entry: { ...derived(), name, profile: { ...derived().profile, id: name } } });
+      expect(parsed.success ? "" : parsed.error.issues.map((i) => i.message).join("; ")).toContain("registered rule set");
+    }
+    const library = demandProfileEntryFromLibrary({ id: "firm:x", revision: 1, key: "NEC-2023", name: "Firm copy", trade: "electrical", edition: "2023", profile: { ...derived().profile, id: "NEC-2023" } });
+    expect(library).toEqual(expect.stringContaining("registered rule set"));
+    // Already saved in an older model: the model loads, the record is never used and nothing prints its label with another number.
+    saveOld(b, { ...derived(0.2), name: "NEC-2023", profile: { ...derived(0.2).profile, id: "NEC-2023", label: "NEC 2023 Article 220" } });
+    expect(registeredElectricalRules(b.head).map((r) => r.id)).not.toContain("NEC-2023");
+    expect(schedule(b, "NEC-2023").footer).toContain("Connected loads only");
+    expect(read(b, "electrical.loads", { panel: "H1", nec_edition: "2023", profile: "NEC-2023" })).toMatchObject({ refused: expect.stringContaining("registered") });
+    const catalog = ELECTRICAL_SCRIPT_READS.find((r) => r.id === "electrical.catalog")!.run(b.head, { kind: "demand_profiles" }) as { demand_profiles: { name: string; rules: string }[] };
+    expect(catalog.demand_profiles.find((p) => p.name === "NEC-2023")?.rules).toContain("registered rule set");
+  });
+
+  it("refuses an inline profile under a registered id (#1098 review)", () => {
+    const b = referenceBuilding();
+    for (const id of ["nec-2023", "NEC-2023"]) {
+      const out = read(b, "electrical.loads", { panel: "H1", nec_edition: "2023", profile: { ...derived().profile, id } });
+      expect(out.refused).toContain("registered rule set");
+    }
+  });
+
+  it("reads a saved profile by name under the edition saved with it, and says so (#1098 review)", () => {
+    const b = referenceBuilding();
+    save(b, { ...derived(), edition: "2020", profile: { ...derived().profile, base: "nec-2020" } });
+    const byName = read(b, "electrical.loads", { panel: "H1", nec_edition: "2023", profile: "project.h1" });
+    expect(byName.refused).toBeUndefined();
+    expect(byName.codeNote ?? JSON.stringify(byName)).toContain("NEC 2020 is the edition saved with the profile project.h1, so it is used instead of NEC 2023");
+    const printed = schedule(b, "project.h1").totals.find((t) => t.label === "TOTAL DEMAND LOAD")!.value;
+    expect(printed).toContain((byName.demand.demandVa / 1000).toFixed(2));
   });
 });
 

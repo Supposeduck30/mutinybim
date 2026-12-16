@@ -1,11 +1,13 @@
 import { ElectricalLoadEngine, type ElectricalNodeReport } from "../connections/engine";
 import { distributionOf } from "../connections/systems";
 import { CONNECTED_LOAD_ONLY, type ElectricalRules } from "../connections/rules";
-import { defineExtensionPoint, activePackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import type { ModelState } from "@permitzip/bim-kernel";
 import { DEMAND_RULE_MAX_DEPTH, DemandProfileError, isDerivedDemandProfile } from "@permitzip/bim-calc";
 import { electricalRulesForProfile, necElectricalRules } from "../calc/aggregation-rules";
 import { demandProfileEntries, demandProfileEntryLabel, demandProfileEntryOf, type DemandProfileEntry } from "../catalog/demand-profiles";
+import { DEMAND_RULE_SET_POINT, hasRegisteredElectricalRules, ruleTable } from "./rule-sets";
+
+export { DEMAND_RULE_SET_POINT, hasRegisteredElectricalRules };
 
 /**
  * The code rules a printed schedule or tag computes demand under, by id
@@ -17,32 +19,7 @@ import { demandProfileEntries, demandProfileEntryLabel, demandProfileEntryOf, ty
  * is visible on paper, never silently different.
  */
 
-/**
- * Demand rule sets (v1). No `idOf`: stored ids ("nec-2023") predate registry
- * ids. The first row with an id wins, in set order (built-ins, first-party
- * packs, then the model's packs).
- */
-export const DEMAND_RULE_SET_POINT = defineExtensionPoint<ElectricalRules>({ id: "kernel.demand_rule_set", version: 1, label: "Demand rule sets" });
-
-interface RuleTable {
-  readonly byId: ReadonlyMap<string, ElectricalRules>;
-  readonly engines: Map<string, ElectricalLoadEngine>;
-}
-
-function ruleTable(set: PackSet = activePackSet()): RuleTable {
-  return set.memo("kernel.demand_rule_set#table", () => {
-    const byId = new Map<string, ElectricalRules>();
-    for (const rules of set.items(DEMAND_RULE_SET_POINT)) if (!byId.has(rules.id)) byId.set(rules.id, rules);
-    return { byId, engines: new Map() };
-  });
-}
-
 type Model = Pick<ModelState, "elements">;
-
-/** Registered rule IDs are reserved in both printed schedules and script reads. */
-export function hasRegisteredElectricalRules(id: string): boolean {
-  return ruleTable().byId.has(id);
-}
 
 function unavailableProfile(rules: ElectricalRules, error: DemandProfileError): ElectricalRules {
   // A refusal disables profile demand factors. The saved edition still supplies
@@ -106,8 +83,7 @@ function projectRules(model: Model, id: string): ProjectRules | null {
 export function registeredElectricalRules(model?: Model): Array<{ readonly id: string; readonly label: string }> {
   const registered = [...ruleTable().byId.values()].map((r) => ({ id: r.id, label: r.label }));
   if (!model) return registered;
-  const taken = new Set(registered.map((r) => r.id));
-  return [...registered, ...demandProfileEntries(model).flatMap((r) => (taken.has(r.entry.name) ? [] : [{ id: r.entry.name, label: projectRules(model, r.entry.name)?.rules.label ?? r.entry.name }]))];
+  return [...registered, ...demandProfileEntries(model).flatMap((r) => (hasRegisteredElectricalRules(r.entry.name) ? [] : [{ id: r.entry.name, label: projectRules(model, r.entry.name)?.rules.label ?? r.entry.name }]))];
 }
 
 /**

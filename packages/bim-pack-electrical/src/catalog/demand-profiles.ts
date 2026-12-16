@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { NEC_EDITIONS, derivedDemandProfileProblems, isDerivedDemandProfile, validateDemandProfile, type DemandProfile, type StoredDemandProfile } from "@permitzip/bim-calc";
+import { hasRegisteredElectricalRules } from "../fields/rule-sets";
 import { catalogEntryOf, catalogRecords, type BimElement, type CatalogEntryTypeRow, type ModelState } from "@permitzip/bim-kernel";
 
 /**
@@ -50,7 +51,10 @@ export const demandProfileEntrySchema = z
     /** The firm library item this copy came from, and at which revision. Absent: written for this project. */
     library: z.object({ id: key(200), revision: z.number().int().positive(), contentHash: key(100).optional() }).optional(),
   })
-  .refine((entry) => entry.profile.id === entry.name, { message: "the record's name must be the profile's id", path: ["name"] });
+  .refine((entry) => entry.profile.id === entry.name, { message: "the record's name must be the profile's id", path: ["name"] })
+  // Checked when a record is saved, against the rule sets in force. A record
+  // saved before this check still loads; it is never used (rules-registry).
+  .refine((entry) => !hasRegisteredElectricalRules(entry.name), { message: "that name is a registered rule set (compared ignoring case and spacing). Give the saved profile a different name", path: ["name"] });
 
 export interface DemandProfileEntry {
   readonly type: "demand_profile";

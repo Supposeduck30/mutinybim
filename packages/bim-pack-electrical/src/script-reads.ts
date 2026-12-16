@@ -70,7 +70,12 @@ function rulesForChoice(model: Pick<ModelState, "elements">, nec: NecEdition, ch
   if (choice.profile) {
     if (choice.method || choice.occupancy) throw new DemandProfileError("Give a profile, or a method and occupancy, not both: the profile already says how each class is counted.");
     const saved = demandProfileEntries(model).map((r) => r.entry).filter((entry) => !hasRegisteredElectricalRules(entry.name));
-    if (typeof choice.profile !== "string") return electricalRulesForProfile(nec, choice.profile as unknown as StoredDemandProfile, { ...given, project: saved.map((e) => e.profile) });
+    if (typeof choice.profile !== "string") {
+      // A registered id prints its own label: an inline profile under it (in any spelling) would print that label with another number.
+      const id = (choice.profile as { id?: unknown }).id;
+      if (typeof id === "string" && hasRegisteredElectricalRules(id)) throw new DemandProfileError(`"${id}" is a registered rule set. Give the profile an id of its own (firm.my-method), or pass the registered method without a profile.`);
+      return electricalRulesForProfile(nec, choice.profile as unknown as StoredDemandProfile, { ...given, project: saved.map((e) => e.profile) });
+    }
     const entry = savedProfile(model, choice.profile);
     // Facts given with the read win over the panel's own, which win over the ones saved with the profile.
     return electricalRulesForProfile(nec, entry.profile, { ...given, ...(entry.facts ? { savedFacts: entry.facts } : {}), project: saved.filter((e) => e !== entry).map((e) => e.profile) });
@@ -153,6 +158,22 @@ function resolveRules(model: Pick<ModelState, "elements">, nec: (typeof NEC_EDIT
     if (fromJurisdiction.ok) recorded = { edition: fromJurisdiction.edition, source: "jurisdiction" };
   }
 
+  if (typeof choice.profile === "string") {
+    // A saved profile records the edition its conductor and device tables
+    // come from. The schedule and a node that names it use that edition, so
+    // the read does too, and says so when it differs from the one asked for.
+    const entry = savedProfile(model, choice.profile);
+    const own = resolveNecEdition({ necEdition: entry.edition });
+    if (!own.ok) return { refused: own.reason };
+    const asked = nec ? { edition: nec, from: "given with the read" } : recorded ? { edition: recorded.edition.edition, from: recorded.source === "code_of_record" ? "the model's code_of_record.electrical" : "the model's jurisdiction adoption" } : null;
+    const note = !asked
+      ? `NEC ${own.edition.edition} is the edition saved with the profile ${entry.name}; the model records no electrical code.`
+      : asked.edition !== own.edition.edition
+        ? `NEC ${own.edition.edition} is the edition saved with the profile ${entry.name}, so it is used instead of NEC ${asked.edition} (${asked.from}).`
+        : null;
+    return { rules: rulesForChoice(model, own.edition, choice), edition: own.edition, source: nec ? "explicit" : (recorded?.source ?? "explicit"), note };
+  }
+
   if (nec) {
     const resolved = resolveNecEdition({ necEdition: nec });
     if (!resolved.ok) return { refused: resolved.reason };
@@ -183,13 +204,6 @@ function resolveRules(model: Pick<ModelState, "elements">, nec: (typeof NEC_EDIT
     }
   }
 
-  if (typeof choice.profile === "string") {
-    // A saved profile records the edition its conductor and device tables come from.
-    const entry = savedProfile(model, choice.profile);
-    const own = resolveNecEdition({ necEdition: entry.edition });
-    if (!own.ok) return { refused: own.reason };
-    return { rules: rulesForChoice(model, own.edition, choice), edition: own.edition, source: "explicit", note: `NEC ${own.edition.edition} is the edition saved with the profile ${entry.name}; the model records no electrical code.` };
-  }
   if (choice.profile || choice.facts || choice.method || choice.occupancy) return { refused: "A demand profile needs an NEC edition for conductors and device ratings, and this model records none. Pass nec_edition, or record the project's electrical code." };
   return { rules: CONNECTED_LOAD_ONLY, edition: null, source: "connected_only", note: null };
 }

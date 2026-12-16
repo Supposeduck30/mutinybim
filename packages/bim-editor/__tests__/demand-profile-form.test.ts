@@ -19,6 +19,7 @@ test('the form saves a derived profile a schedule can use, and reads it back', (
 
   expect(entryOfDraft(b.head, blank, null)).toMatch(/Give the profile a name/)
   expect(entryOfDraft(b.head, { ...blank, id: 'nec-2023', label: 'x' }, null)).toMatch(/name of a code method/)
+  expect(entryOfDraft(b.head, { ...blank, id: 'NEC-2023', label: 'x' }, null)).toMatch(/name of a code method/)
   const named = { ...blank, id: 'project.h1', label: 'Project profile for H1', by: 'A. Tester' }
   const noReason = { ...named, lines: named.lines.map((l) => (l.key === lighting.key ? { ...l, change: 'percent' as const, percent: '90' } : l)) }
   expect(entryOfDraft(b.head, noReason, null)).toMatch(/give the reason/)
