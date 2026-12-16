@@ -2601,10 +2601,10 @@ export default defineScript({
   },
   {
     name: "checks.rules",
-    summary: "List the check rules this model's add-ons provide: each rule's id (what onlyRules, skipRules and a finding's rule say), what it flags with its code clause, severity, version, group and the rule sets that run it. Narrow with search (every word must be in the id or title: 'vent', 'trap arm', 'IPC 912') or ruleset. Read-only. Use it to find rule ids, then run a named few with checks.clashes(ctx, { onlyRules }) or checks.clashReport(ctx, { onlyRules }). The plumbing venting rules are trap-arm-length (IPC Table 909.1), trap-arm-fall (909.2), fixture-drain-vertical-before-vent (909.2 / 1002.1), wet-vent-order (912.2.1), wet-vent-connections (912.1), dry-vent-rise (905.4 / 905.5), vent-drain-back (905.2), air-admittance-valve-check (918.3.1 / 918.4 / 918.7), vent-header-sizing (904.5 / Table 906.1), beside unvented-fixture-trap, wet-vent-sizing, circuit-vent-check, island-vent-check and stack-vent-check. Their limits are the project's: plumbing.getCodeRules(ctx).venting and plumbing.configureCodeRules.",
+    summary: "List the check rules this model's add-ons provide: each rule's id (what onlyRules, skipRules and a finding's rule say), what it flags with its code clause, version, group (pack), source (kernel or add-on) and the rule sets that run it; its shipped severity (defaultSeverity) and the severity in force; whether it runs on this model (enabled); which stored layers changed it (setBy: firm, project); and each declared parameter with its type, default, unit, range, description and the value in force. Narrow with search (every word must be in the id or title: 'vent', 'trap arm', 'IPC 912'), ruleset, pack, ids or changedOnly (only rules the model's stored settings change). Read-only. The settings are kept in the model (lint_settings catalog records) and changed with checks.configureRules; to stop one finding rather than a whole rule, accept that finding with a reason. Use it to find rule ids, then run a named few with checks.clashes(ctx, { onlyRules }) or checks.clashReport(ctx, { onlyRules }). The plumbing venting rules are trap-arm-length (IPC Table 909.1), trap-arm-fall (909.2), fixture-drain-vertical-before-vent (909.2 / 1002.1), wet-vent-order (912.2.1), wet-vent-connections (912.1), dry-vent-rise (905.4 / 905.5), vent-drain-back (905.2), air-admittance-valve-check (918.3.1 / 918.4 / 918.7), vent-header-sizing (904.5 / Table 906.1), beside unvented-fixture-trap, wet-vent-sizing, circuit-vent-check, island-vent-check and stack-vent-check. Their limits are the project's: plumbing.getCodeRules(ctx).venting and plumbing.configureCodeRules.",
     signature: "rules(ctx: ScriptContext, spec?: CheckRulesSpec): readonly CheckRuleInfo[]",
     example: KIT_EXAMPLE_SOURCES["plumbing-venting-check"]!,
-    topics: ["lint", "rules", "rule list", "rule id", "named rules", "onlyRules", "code check", "plumbing lint", "venting", "vent", "trap arm", "trap to vent", "table 909.1", "wet vent", "dry vent", "air admittance valve", "aav", "vent header", "ipc 905", "ipc 909", "ipc 912", "ipc 918", "severity", "clause"],
+    topics: ["lint", "rules", "rule list", "lint rules", "list rules", "check rules", "rule severity", "rule parameters", "default rule set", "rule settings", "lint settings", "which rules run", "disabled rules", "firm standard", "project standard", "rule id", "named rules", "onlyRules", "code check", "plumbing lint", "venting", "vent", "trap arm", "trap to vent", "table 909.1", "wet vent", "dry vent", "air admittance valve", "aav", "vent header", "ipc 905", "ipc 909", "ipc 912", "ipc 918", "severity", "clause"],
   },
   {
     name: "checks.clashes",
@@ -2612,6 +2612,13 @@ export default defineScript({
     signature: "clashes(ctx: ScriptContext, spec?: ClashCheckSpec): readonly Finding[]",
     example: route(`${DUCTS}\n    const found = checks.clashes(ctx, { types: ["hard", "clearance", "dedicated_space"], minSeverity: "error" });\n    ctx.label(found.length > 0 ? \`Ducts routed; \${found.length} hard clash to resolve: \${found[0]?.message ?? ""}\` : "Ducts routed, no clashes");`),
     topics: ["clash", "clash check", "linked ifc", "linked clash", "ifc clash", "overlap", "service overlap", "coordination", "lint", "interference", "clearance", "dedicated space", "wall junction", "roof attachment", "vertical roof clearance", "wall base", "wall top", "slab underside", "slab attachment", "onlyRules", "named rules", "run one rule", "large model", "script time limit"],
+  },
+  {
+    name: "checks.configureRules",
+    summary: "Stage a change to the check (lint) rule settings kept in the model: turn a rule off or on (enabled), set its severity (error, warning, info) and set its declared parameters, for the project (default) or the firm ({ layer: \"firm\" }). Layers merge firm, then project, then the session's own settings; the later one wins rule by rule and part by part. Pass null for a rule to remove that layer's setting, null for a parameter to fall back to the layer below, and replace: true to make these the layer's only settings. It is one save_catalog_entry edit: nothing is saved until the person approves the bim_run_script preview with bim_apply_output, it is one undo, and a branch keeps its own until it merges. Only a model manager may change them: the model server refuses anyone else, an agent acting for an editor included, even after approval. Refuses a rule this model doesn't run and a parameter the rule doesn't declare. A stored 'on' undoes a lower layer's 'off'; it never adds a rule to a ruleset that leaves it out.",
+    signature: "configureRules(ctx: ScriptContext, spec: ConfigureRulesSpec): ConfigureRulesResult",
+    example: KIT_EXAMPLE_SOURCES["check-rule-settings"]!,
+    topics: ["configure rules", "lint settings", "rule settings", "rule severity", "disable rule", "turn off rule", "enable rule", "rule parameters", "rule overrides", "rule_overrides", "lint_settings", "project standard", "firm standard", "project lint", "stored lint settings", "change severity"],
   },
   {
     name: "checks.clashReport",
@@ -3831,16 +3838,43 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "What is on each circuit of a panel",
     task: "electrical",
-    example: layout(`    type Circuit = { id: string; description: string; source: { elementId: string; positions: number[] }; members: { elementId: string; connector: string }[] };\n    const panel = ctx.model.ofKind("part").find((p) => p.mark === "LP-1");\n    if (!panel) throw new Error("No panel LP-1 in this model.");\n    const circuits = (ctx.model.ofKind("service_link") as unknown as Circuit[]).filter((l) => l.source.elementId === panel.id);\n    const loads = ctx.read<{ connectedVa: number; links: readonly { linkId: string; inventory: { va: number } }[] }>("electrical.loads", { panel: "LP-1", nec_edition: "2023" });\n    ctx.report("LP-1 circuits", circuits.map((c) => ({ slots: c.source.positions.join(", "), description: c.description, devices: c.members.length, deviceIds: c.members.map((m) => m.elementId), connectedVa: Math.round(loads.links.find((x) => x.linkId === c.id)?.inventory.va ?? 0) })));\n    ctx.report("LP-1 connected load, VA", Math.round(loads.connectedVa));`, '{ levels: true, kinds: ["part", "service_link", "service_catalog"] }'),
+    example: layout(`    const mark = "LP-1"; // Use "MDP" on Showcase to see incomplete feeders.
+    const matches = ctx.model.ofKind("part").filter((p) => p.mark === mark);
+    if (matches.length > 1) throw new Error("Multiple parts have mark " + mark + ". Choose a unique panel mark.");
+    const panel = matches[0];
+    if (!panel) throw new Error("No panel " + mark + " in this model.");
+    type Circuit = { id: string; trade: string; adapter?: string; description: string; source: { elementId: string; positions: number[] }; members: { elementId: string }[] };
+    const links = ctx.model.ofKind("service_link") as unknown as Circuit[];
+    const circuits = links.filter((l) => l.source.elementId === panel.id && (l.adapter ?? l.trade) === "electrical");
+    const loads = ctx.read<{ nodeId: string; connectedVa: number; links: readonly { linkId: string; inventory: { va: number } }[] }>("electrical.loads", { panel: panel.id });
+    if (loads.nodeId !== panel.id) throw new Error("The load report belongs to a different panel. Check the panel name and ID.");
+    const inventory = new Map(loads.links.map((l) => [l.linkId, l.inventory.va] as const));
+    type Row = { facts: { connected_load_complete?: boolean; unquantified_loads?: number; connected_load?: string } };
+    const rows = circuits.map((c) => {
+      const facts = ctx.read<Row | null>("electrical.element_row_facts", { elementId: c.id })?.facts;
+      const va = inventory.get(c.id);
+      const complete = facts?.connected_load_complete === true && va !== undefined;
+      return {
+        linkId: c.id, slots: c.source.positions.join(", "), description: c.description,
+        devices: c.members.length, deviceIds: c.members.map((m) => m.elementId),
+        connected_load_complete: complete, unquantified_loads: facts?.unquantified_loads,
+        connectedVa: complete ? Math.round(va) : null,
+        reason: complete ? undefined : facts?.connected_load ?? "Missing load evidence",
+      };
+    });
+    ctx.report(mark + " circuits", rows);
+    const complete = rows.length > 0 && rows.length === inventory.size && rows.every((r) => r.connected_load_complete);
+    ctx.report(mark + (complete ? " connected load, VA" : " recorded inventory only, VA (incomplete)"), Math.round(loads.connectedVa));`, '{ levels: true, kinds: ["part", "service_link", "service_catalog", "load_point", "organization", "space", "zone", "room"] }'),
     needsModelContent: true,
-    summary: "A read-only script: the circuits a panel feeds, the devices on each (by id), and each circuit's connected load. Nothing changes.",
+    summary: "List panel circuits, devices and connected VA. Flag missing load data on branches and feeders. Try MDP on Showcase.",
     steps: [
-      "A circuit is a service link: source.elementId is the panel, source.positions its slots, members the devices it serves. Read them with reads: { kinds: [\"part\", \"service_link\", \"service_catalog\"] } and ctx.model.ofKind(\"service_link\") (include service_catalog so catalog-backed loads resolve).",
-      "ctx.read(\"electrical.loads\", { panel }) gives each circuit's connected load (links[].inventory.va) and the panel's (connectedVa); nec_edition is optional when code_of_record.electrical or jurisdiction is recorded on the model (falls back to connected-only otherwise).",
-      "ctx.report each answer; with no edits the run reports and changes nothing. Without a script, bim_model_summary lists the same circuits under serviceLinks and bim_query_elements reads one circuit's members.",
+      "Set mark to a unique panel mark. Read part, service_link, service_catalog and load_point with organization for repeated groups and phases, and space, zone and room for area and occupant loads. Use the panel ID for the load report.",
+      "Join electrical.loads links by linkId to the service link id. Read electrical.element_row_facts for that id. Only report connected VA when connected_load_complete is true and inventory is present. A verified zero stays zero.",
+      "For unknown loads show null, the reason and unquantified_loads when available. A partial panel total describes recorded inventory only. Do not infer spare capacity or demand from that value.",
+      "This script only reports. Compare the same links in bim_model_summary and bim_query_elements.",
     ],
     uses: ["ctx.model", "ctx.read", "ctx.report"],
-    topics: ["circuits on a panel", "what is on a circuit", "devices on each circuit", "receptacles on each circuit", "circuit members", "list circuits", "connected load per circuit", "service link"],
+    topics: ["circuits on a panel", "what is on a circuit", "devices on each circuit", "receptacles on each circuit", "circuit members", "list circuits", "connected load per circuit", "service link", "branch circuit", "electrical.element_row_facts", "connected_load_complete", "unquantified_loads", "unknown circuit loads", "missing load data", "panel load completeness", "incomplete feeder load"],
   },
   {
     name: "Drains with slope",

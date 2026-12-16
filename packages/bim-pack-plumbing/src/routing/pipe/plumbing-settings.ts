@@ -182,7 +182,7 @@ export const plumbingCodeRulesSchema = z
       })
       .strict()
       .optional(),
-    /** Venting limits (IPC 905 dry vents, 909 trap to vent, 910 stack, 912 wet, 914 circuit, 916 island, 918 air admittance valves). */
+    /** Venting limits (IPC 905 dry vents, 909 trap to vent, 912 wet, 913 waste stack, 914 circuit, 916 island, 918 air admittance valves). */
     venting: z
       .object({
         /** Wet vent max DFU by nominal pipe size in inches (default IPC Table 912.3: {"1.5":1,"2":4,"2.5":6,"3":12}). */
