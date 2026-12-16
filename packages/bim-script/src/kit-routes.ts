@@ -332,6 +332,16 @@ export const routes = {
   reachableFrom(ctx: ScriptContext, options: ReachableFromOptions): RunReachability {
     return onWorking(ctx, "routes.reachableFrom", (model) => runReachability(model, options));
   },
+  /** Replace a service link's physical segment list. An empty list clears the assignment. */
+  assignServiceRuns(ctx: ScriptContext, linkId: string, segmentIds: readonly string[]): void {
+    ctx.edit({ type: "edit_service_link", linkId, realizedBy: [...segmentIds] });
+  },
+  /** Read the current assignment, including this script's edits. A partial route may be assigned. */
+  serviceRuns(ctx: ScriptContext, linkId: string): readonly string[] {
+    const link = ctx.model.get(linkId);
+    if (link.kind !== "service_link") throw new ScriptRunError(`Expected a service link ID, got ${link.kind} ${linkId}.`);
+    return [...(link.realizedBy ?? [])];
+  },
   /** Review the selected native graph without modifying it or assuming its open ends are faults. */
   reviewSelection(ctx: ScriptContext, input: RouteReviewInput) {
     return onWorking(ctx, "routes.reviewSelection", (model) => reviewRouteSelection(model, input, (id) => { ctx.model.get(id); }));
