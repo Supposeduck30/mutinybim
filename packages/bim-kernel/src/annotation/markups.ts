@@ -371,13 +371,18 @@ function rectGap(a: Rect, b: Rect): number {
   return Math.hypot(Math.max(0, a.x0 - b.x1, b.x0 - a.x1), Math.max(0, a.y0 - b.y1, b.y0 - a.y1));
 }
 
+/** Drawing, grouping and picking must agree about the last edge of the stroke. */
+function isClosedMarkup(item: Pick<DrawingItem, "markup">): boolean {
+  const spec = item.markup;
+  return spec?.smartShape === "circle" || spec?.smartShape === "rect" || spec?.markupKind === "cloud";
+}
+
 // Overlapping bounds alone can join distant diagonal strokes. For disjoint
 // segments the minimum distance is attained at an endpoint of one of them.
 function strokesInReach(a: DrawingItem, b: DrawingItem): boolean {
   const radius = (s: DrawingItem) => (s.markup?.widthMm ?? DEFAULT_MARKER_WIDTH_MM) / 2;
   const reachSq = (MARKUP_LABEL_GROUP_GAP_MM + radius(a) + radius(b)) ** 2;
-  const count = (s: DrawingItem) =>
-    s.markup?.smartShape === "rect" || s.markup?.smartShape === "circle" ? s.points.length : Math.max(1, s.points.length - 1);
+  const count = (s: DrawingItem) => isClosedMarkup(s) ? s.points.length : Math.max(1, s.points.length - 1);
   const side = (p: Vec2, q: Vec2, v: Vec2) => (q.x - p.x) * (v.y - p.y) - (q.y - p.y) * (v.x - p.x);
   for (let i = 0; i < count(a); i++) {
     const p = a.points[i]!;
@@ -535,7 +540,7 @@ export function markupToPrimitives(
   if (item.deleted || item.shape !== "markup" || !item.markup || item.points.length === 0) return [];
   const spec = item.markup;
   if (spec.status === "resolved" && !opts.includeResolved) return [];
-  const closed = spec.smartShape === "circle" || spec.smartShape === "rect" || spec.markupKind === "cloud";
+  const closed = isClosedMarkup(item);
   const sharp = spec.smartShape === "rect" || spec.smartShape === "line";
   const label = opts.label ?? (opts.paper ? markupLabel(item, opts.paper) : undefined);
   const out: Primitive[] = [];
@@ -979,8 +984,7 @@ export function hitTestMarkup(item: Pick<DrawingItem, "points" | "markup">, at: 
     const p = pts[0];
     return p !== undefined && (p.x - at.x) * (p.x - at.x) + (p.y - at.y) * (p.y - at.y) <= reachSq;
   }
-  const closed = item.markup?.smartShape === "circle" || item.markup?.smartShape === "rect";
-  const count = closed ? pts.length : pts.length - 1;
+  const count = isClosedMarkup(item) ? pts.length : pts.length - 1;
   for (let i = 0; i < count; i++) {
     const a = pts[i];
     const b = pts[(i + 1) % pts.length];

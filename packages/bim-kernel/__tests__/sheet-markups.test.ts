@@ -10,6 +10,7 @@ import {
   documentIndex,
   executeCommand,
   gatedRecordFeatures,
+  hitTestMarkup,
   layoutMarkupLabels,
   MARKUP_LABEL_COLOR,
   markupBounds,
@@ -360,6 +361,26 @@ describe("sheet review markups", () => {
       m = run(m, { type: "add_sheet_markup", itemId: "done", sheetId: "sheet-m101", points: [{ x: 104, y: 100 }, { x: 124, y: 112 }], markup: { ...red, status: "resolved", note: "Verify size" } });
       expect(layoutMarkupLabels(sheetItems(m), paper).map((l) => l.markupIds)).toEqual([["near"], ["far"]]);
       expect(layoutMarkupLabels(sheetItems(m), paper, { includeResolved: true }).map((l) => l.markupIds)).toEqual([["near"], ["far"], ["done"]]);
+    });
+
+    it("groups and picks a cloud along its closing edge but keeps the same freehand path open", () => {
+      for (const markupKind of ["cloud", "stroke"] as const) {
+        let m = modelWithSheet();
+        m = run(m, {
+          type: "add_sheet_markup", itemId: "outline", sheetId: "sheet-m101",
+          points: [{ x: 100, y: 100 }, { x: 200, y: 100 }, { x: 200, y: 200 }, { x: 100, y: 200 }],
+          markup: { ...red, note: "Check", markupKind },
+        });
+        m = run(m, {
+          type: "add_sheet_markup", itemId: "leader", sheetId: "sheet-m101",
+          points: [{ x: 70, y: 150 }, { x: 98, y: 150 }], markup: { ...red, note: "Check" },
+        });
+        const items = sheetItems(m);
+        expect(layoutMarkupLabels(items, paper).map(l => l.markupIds)).toEqual(
+          markupKind === "cloud" ? [["outline", "leader"]] : [["outline"], ["leader"]],
+        );
+        expect(hitTestMarkup(items[0]!, { x: 100, y: 150 })).toBe(markupKind === "cloud");
+      }
     });
 
     it("keeps distinct notes on two parallel strokes over 42 mm apart even when their bounds overlap", () => {
