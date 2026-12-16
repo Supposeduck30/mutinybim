@@ -14,6 +14,17 @@ const text = (v: unknown) => (typeof v === 'string' ? v : '')
 const FOLLOW = ' '
 
 /**
+ * What the form says under a saved panel choice: the calculation's refusal in
+ * words when the profile could not run (a fractional circuit count, a missing
+ * base), else the line the schedule prints. Null when the panel names none.
+ */
+export function panelDemandStatus(model: ModelState, partId: string): { readonly text: string; readonly refused: boolean; readonly review: string | null } | null {
+  const { override, refused, report } = electricalNodeDisplayReport(model, partId)
+  if (!override) return null
+  return { text: refused ?? override.says, refused: !override.used, review: report?.demand.areaBasis?.review ?? null }
+}
+
+/**
  * A panel's own demand profile: the profile it is calculated under whatever a
  * schedule asks for, the reason (required, printed under its schedule), and
  * the facts the profile reads (floor area and the like). Nothing is saved
@@ -41,7 +52,7 @@ export function PanelDemandForm({ model, part, canEdit, editBlocked, submit, onM
   const known = profile === '' || choices.some((c) => c.id === profile)
   const zones = useMemo(() => elementValues(model.elements).filter((el) => el.kind === 'zone').filter((el) => zoneBoundsOf(el).kind === 'spaces'), [model.elements])
   const linked = useMemo(() => resolveLinkedArea(model.elements, { values: { [NODE_DEMAND_ZONE_KEY]: zone } }, []), [model.elements, zone])
-  const { override, refused, report } = electricalNodeDisplayReport(model, part.id)
+  const status = panelDemandStatus(model, part.id)
   const area = manual.trim() ? Number(manual) : null
   const invalidArea = !zone && area !== null && (!Number.isFinite(area) || area <= 0)
   const factProblems = facts.trim() ? parseNodeDemandFacts(facts).problems : []
@@ -118,10 +129,10 @@ export function PanelDemandForm({ model, part, canEdit, editBlocked, submit, onM
         <Input id="panel-demand-facts" className="h-8 text-xs" value={facts} disabled={!canEdit} placeholder="small_appliance_circuits=2; laundry_circuits=1" onChange={(e) => setFacts(e.target.value)} data-testid="panel-demand-facts" />
         <FieldDescription className="text-xs">What a profile reads about this panel, as name=number. A profile uses only the facts it declares.</FieldDescription>
       </Field>
-      {override && !changed && (
-        <FieldDescription className={`text-xs${override.used ? '' : ' text-danger-600'}`} data-testid="panel-demand-status">
-          {refused ?? override.says}
-          {report?.demand.areaBasis && ` · ${report.demand.areaBasis.review}`}
+      {status && !changed && (
+        <FieldDescription className={`text-xs${status.refused ? ' text-danger-600' : ''}`} data-testid="panel-demand-status">
+          {status.text}
+          {status.review && ` · ${status.review}`}
         </FieldDescription>
       )}
       <div className="flex flex-wrap gap-2">

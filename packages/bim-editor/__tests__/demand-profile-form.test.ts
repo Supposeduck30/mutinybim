@@ -3,6 +3,7 @@ import { installFirstPartyAddOns } from '@permitzip/bim-first-party'
 import { demandProfileEntryOf } from '@permitzip/bim-pack-electrical'
 import { referenceBuilding, referenceDistribution } from '../../bim-kernel/__tests__/fixtures/electrical-building'
 import { baseChoices, baseLines, draftOf, entryOfDraft, newDraft, rebase } from '../src/editor/electrical/demand-profile-form'
+import { panelDemandStatus } from '../src/editor/electrical/PanelDemandForm'
 
 beforeAll(() => installFirstPartyAddOns())
 
@@ -122,4 +123,33 @@ test('an imported invalid override refuses Edit without changing the saved recor
     expect(refusal).toHaveBeenCalledWith(expect.stringMatching(/override/i))
     expect(b.head).toBe(prior)
   }
+})
+
+test('no malformed imported override shape can crash Edit: each is refused in words (#1098 review)', () => {
+  const b = referenceBuilding()
+  const name = 'project.imported'
+  // Records as an imported or older model can hold them, never passed through the save check.
+  const shapes: unknown[] = [undefined, 'lighting', {}, [undefined], [7], [{}], [{ line: 3, rule: { kind: 'full' }, reason: 'Test' }], [{ line: 'lighting', rule: { kind: 'full' }, reason: 4 }], [{ line: 'lighting', rule: 'full', reason: 'Test' }], [{ line: 'lighting', factor: 'half', reason: 'Test' }], [{ line: 'no_such_line', rule: { kind: 'full' }, reason: 'Test' }]]
+  for (const overrides of shapes) {
+    const entry = { type: 'demand_profile', name, description: '', edition: '2023', profile: { id: name, label: 'Imported', version: '1', base: 'nec-2023', overrides } } as never
+    const refusal = jest.fn()
+    expect(() => draftOf(b.head, entry, refusal)).not.toThrow()
+    expect(draftOf(b.head, entry, refusal)).toBeNull()
+    expect(refusal).toHaveBeenCalledWith(expect.any(String))
+  }
+})
+
+test('the panel form shows the calculation refusal for a fractional appliance count, and recovers at a whole count (#1098 review)', () => {
+  const b = referenceBuilding()
+  expect(panelDemandStatus(b.head, 'h1')).toBeNull()
+  const facts = (count: number) => `floor_area=200; small_appliance_circuits=${count}; laundry_circuits=1`
+  const set = (values: Record<string, string>) => withUpgradePolicy(() => true, () => b.ok({ type: 'set_element_values', elementIds: ['h1'], values } as never))
+  set({ 'electrical.demand_profile': 'nec-2023-dwelling-optional', 'electrical.demand_profile_reason': 'Test', 'electrical.demand_facts': facts(0.5) })
+  const refused = panelDemandStatus(b.head, 'h1')!
+  expect(refused.refused).toBe(true)
+  expect(refused.text).toMatch(/whole count/)
+  set({ 'electrical.demand_facts': facts(2) })
+  const ok = panelDemandStatus(b.head, 'h1')!
+  expect(ok.refused).toBe(false)
+  expect(ok.text).toBe('Set on H1: Test')
 })
