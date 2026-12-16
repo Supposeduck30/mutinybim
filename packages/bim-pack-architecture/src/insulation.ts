@@ -5,7 +5,7 @@ import {
   type Beam, type BimElement, type Level, type ModelState, type Slab,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
-import { convexBoundary, elementShape, penetration, planarGap, plateSolid, type Convex, type P3, type PlanarGap, type PlanarPlate } from "@permitzip/bim-lint";
+import { convexBoundary, elementShape, penetration, planarGap, plateSolid, type Convex, type PlanarGap, type PlanarPlate } from "@permitzip/bim-lint";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { asRoof, roofPlane } from "./kinds";
 
@@ -59,9 +59,13 @@ export interface InsulationFitResult extends Partial<PlanarGap> {
 function typeIssue(elements: Elements, el: BimElement): string | null {
   if (!("typeId" in el) || el.typeId === undefined) return null;
   const type = typeof el.typeId === "string" && el.typeId ? elements[el.typeId] : undefined;
-  if (isLiveElement(type) && (el.kind === "part"
-    ? type.kind === "part_type"
-    : type.kind === "element_type" && (!type.forKinds || type.forKinds.includes(el.kind)))) return null;
+  if (isLiveElement(type)) {
+    if (el.kind === "part" && type.kind === "part_type") return null;
+    if (el.kind !== "part" && type.kind === "element_type") {
+      const kinds = type.forKinds;
+      if (kinds === undefined || (Array.isArray(kinds) && kinds.every(k => typeof k === "string") && kinds.includes(el.kind))) return null;
+    }
+  }
   return `Include the referenced type ${el.typeId} for ${el.id}.`;
 }
 
@@ -175,23 +179,6 @@ function counterpart(elements: Elements, el: BimElement): readonly Convex[] | nu
   return pieces?.every(c => c.points.every(p => Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z))) ? pieces : null;
 }
 
-/** For long edges the shared test's near-parallel cutoff can discard the only
- * separating direction. Recheck positive results with those unit axes here.
- * The cross product length is dimensionless, independent of the mm tolerance. */
-function verifiedDepth(a: Convex, b: Convex): number {
-  const depth = penetration(a, b);
-  if (!(depth > EPS_MM)) return depth;
-  const axes: P3[] = [];
-  for (const u of a.edges) for (const v of b.edges) {
-    const x = u.y * v.z - u.z * v.y;
-    const y = u.z * v.x - u.x * v.z;
-    const z = u.x * v.y - u.y * v.x;
-    const length = Math.hypot(x, y, z);
-    if (length > Number.EPSILON && length <= 1e-9) axes.push({ x: x / length, y: y / length, z: z / length });
-  }
-  return axes.length ? penetration({ ...a, normals: [...axes, ...a.normals] }, b) : depth;
-}
-
 /** A positive minimum separating-axis overlap proves volume for these nondegenerate convex solids. */
 export function checkInsulationPenetration(elements: Elements, spec: InsulationPenetrationSpec, holdsAll: HoldsAll): InsulationPenetrationResult {
   const { insulationId, counterpartId } = spec;
@@ -208,7 +195,7 @@ export function checkInsulationPenetration(elements: Elements, spec: InsulationP
   }
   const solid = plateSolid(first);
   let depth = 0;
-  for (const piece of pieces) depth = Math.max(depth, verifiedDepth(solid, piece));
+  for (const piece of pieces) depth = Math.max(depth, penetration(solid, piece));
   if (!Number.isFinite(depth)) return { ...ids, status: "not_verified", reason: "Check the solid dimensions." };
   return { ...ids, toleranceMm, penetrationMm: depth <= EPS_MM ? 0 : depth, status: depth > toleranceMm + EPS_MM ? "collision" : "clear" };
 }

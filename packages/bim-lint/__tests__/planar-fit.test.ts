@@ -1,4 +1,4 @@
-import { convexBoundary, penetration, planarGap, plateSolid } from "../src";
+import { convexBoundary, measurePair, penetration, planarGap, plateSolid } from "../src";
 
 const plate = (points: readonly number[][]) => ({
   outline: convexBoundary(points.map(([x, y]) => ({ x: x!, y: y! })))!,
@@ -51,4 +51,28 @@ it("measures gap extrema only within the patch at a nearly coincident edge", () 
     expect(planarGap(a, { ...b, z0: -300, z1: -200, tilt }, "underside", patch.outline))
       .toMatchObject({ fullCoverage: false, coveredAreaM2: expect.closeTo(0.8), minGapMm: 110, maxGapMm: 190 });
   }
+});
+
+function longPlates() {
+  const run = 100000, other = 99995, slope = 1 / run, steeper = 1 / other;
+  const a = plate([[-run, -1001], [run, -999], [run, 1], [-run, -1]]);
+  const b = plate([[-other, -1], [other, 1], [other, 1001], [-other, 999]]);
+  const tilt = { at: { x: 0, y: 0 }, rise: { x: slope - steeper / 2, y: -0.5 } };
+  const lower = plateSolid({ ...a, z0: -100, z1: 0 });
+  const upper = (z0: number) => plateSolid({ ...b, tilt, z0, z1: z0 + 100 });
+  return { lower, upper, slope };
+}
+
+it("distinguishes contact from overlap across nearly parallel long edges", () => {
+  const { lower, upper, slope } = longPlates();
+  // On A, y - slope * x + z <= 0. On B the same expression is at least z0.
+  expect(penetration(lower, upper(0))).toBeCloseTo(0, 8);
+  expect(penetration(lower, upper(1e-5))).toBeLessThan(0);
+  expect(penetration(lower, upper(-1e-5))).toBeCloseTo(1e-5 / Math.hypot(1, slope, 1), 9);
+});
+
+it("does not classify a narrow air gap as a clash in either order", () => {
+  const { lower, upper } = longPlates();
+  expect(measurePair([lower], [upper(1e-5)], 1).kind).toBe("gap");
+  expect(measurePair([upper(1e-5)], [lower], 1).kind).toBe("gap");
 });
