@@ -537,9 +537,9 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     if (!own && linkedRows) linkedEvidence(product, "its conversion did not create an editable element");
     line(landed.id, landed.id, landed.label).converted += 1;
   }
-  if (extended > 0) note(`${extended === 1 ? "1 fitting the file draws with length was" : `${extended} fittings the file draws with length were`} read at the point where the runs ${extended === 1 ? "it joins" : "they join"} meet, and those runs drawn on to that point`);
   const inferred = [...hostedByShape].filter((id) => converted.has(id)).length;
   if (inferred > 0) note(`${inferred === 1 ? "1 door or window" : `${inferred} doors or windows`}: the file doesn't say which wall ${inferred === 1 ? "it is" : "each is"} in, so it was put in the one wall it sits inside; check ${inferred === 1 ? "it" : "them"}`);
+  if (extended > 0) note(`${extended === 1 ? "1 fitting the file draws with length was" : `${extended} fittings the file draws with length were`} read at the point where the runs ${extended === 1 ? "it joins" : "they join"} meet, and those runs drawn on to that point`);
   joinRuns({ source, record: planned, replace, converted: convertedRecord, joinedTo, level: levelFor, note, toleranceMm: opts.model.settings.connectorToleranceMm });
   // Runs drawn a hair off plumb or off a 45° heading, set square once joined (`square-runs.ts`).
   const fileJoins = runEndsJoinedInFile(source.products, converted, acceptedPoints);
