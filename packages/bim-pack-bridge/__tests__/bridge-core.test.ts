@@ -548,4 +548,66 @@ END-ISO-10303-21;`);
       expect(plan(makeIfc("IFCRAILWAY('0000000000000000000012',$,'Track',$,$,#24,$,$,.ELEMENT.,.NOTDEFINED.)")).report.converted).toBe(0);
     });
   });
+
+  it("round-trips a nonuniformly scaled mapped bridge pavement and bearing with exact dimensions and volume", () => {
+    withPackSet(packSet, () => {
+      const scaledIfc = `ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [ReferenceView]'),'2;1');
+FILE_NAME('scaled-bridge.ifc','2026-12-16T00:00:00',('QC'),('QC'),'QC','QC','');
+FILE_SCHEMA(('IFC4X3_ADD2'));
+ENDSEC;
+DATA;
+#1=IFCPROJECT('0000000000000000000001',$,'Scaled Bridge',$,$,$,$,(#2),#3);
+#2=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-5,#4,$);
+#3=IFCUNITASSIGNMENT((#5));
+#4=IFCAXIS2PLACEMENT3D(#6,$,$);
+#5=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
+#6=IFCCARTESIANPOINT((0.,0.,0.));
+#7=IFCBRIDGE('0000000000000000000007',$,'Bridge',$,$,#8,$,$,.ELEMENT.,.GIRDER.);
+#8=IFCLOCALPLACEMENT($,#4);
+#9=IFCRELAGGREGATES('0000000000000000000009',$,$,$,#1,(#7));
+#10=IFCCARTESIANPOINTLIST3D(((0.,0.,0.),(1.,0.,0.),(1.,1.,0.),(0.,1.,0.),(0.,0.,1.),(1.,0.,1.),(1.,1.,1.),(0.,1.,1.)),$);
+#11=IFCTRIANGULATEDFACESET(#10,$,.T.,((1,3,2),(1,4,3),(5,6,7),(5,7,8),(1,2,6),(1,6,5),(2,3,7),(2,7,6),(3,4,8),(3,8,7),(4,1,5),(4,5,8)),$);
+#12=IFCSHAPEREPRESENTATION(#2,'Body','Tessellation',(#11));
+#13=IFCREPRESENTATIONMAP(#4,#12);
+#14=IFCCARTESIANTRANSFORMATIONOPERATOR3DNONUNIFORM($,$,#6,1.,$,2.,3.);
+#15=IFCMAPPEDITEM(#13,#14);
+#16=IFCSHAPEREPRESENTATION(#2,'Body','MappedRepresentation',(#15));
+#17=IFCPRODUCTDEFINITIONSHAPE($,$,(#16));
+#18=IFCPAVEMENT('0000000000000000000018',$,'Scaled Pavement',$,$,#8,#17,$,.NOTDEFINED.);
+#19=IFCBEARING('0000000000000000000019',$,'Scaled Bearing',$,$,#8,#17,$,.POT.);
+#20=IFCRELCONTAINEDINSPATIALSTRUCTURE('0000000000000000000020',$,$,$,(#18,#19),#7);
+ENDSEC;
+END-ISO-10303-21;`;
+      const plan = (text: string, sourceId: string) => importIfc(text, {
+        model: makeBaseModel(), sourceId, label: sourceId, referenceId: `ref-${sourceId}`,
+        sourceKey: sourceId, disciplines: ["structure", "civil"],
+      });
+      const first = plan(scaledIfc, "scaled-1");
+      expect(first.report.converted).toBe(2);
+      const landed = withUpgradePolicy(() => true, () => landImport(makeBaseModel(), first.records));
+      expect(landed.dropped).toEqual([]);
+      const pavement = Object.values(landed.model.elements).map(decodeBridgeDeckSegment).find((r) => r?.classId === BRIDGE_CLASS.pavement);
+      expect(pavement?.values[BRIDGE_PARAM.volumeM3]).toBeCloseTo(6, 6);
+      expect(pavement?.bridgeDeck.boundsMm).toEqual({ minX: 0, minY: 0, minZ: 0, maxX: 1000, maxY: 2000, maxZ: 3000 });
+      const bearing = Object.values(landed.model.elements).find((r) => "classId" in r && r.classId === BRIDGE_CLASS.bearing) as { bridgeBearing?: { widthMm: number; lengthMm: number; heightMm: number } } | undefined;
+      expect(bearing?.bridgeBearing).toMatchObject({ widthMm: 1000, lengthMm: 2000, heightMm: 3000 });
+
+      const exported = exportIfc({
+        model: landed.model,
+        project: { id: "scaled-bridge", name: "Scaled Bridge" },
+        facility: { kind: "bridge", predefinedType: "GIRDER" },
+        timeStamp: "2026-12-16T15:00:00Z",
+      });
+      const reimported = plan(exported.text, "scaled-2");
+      const relanded = withUpgradePolicy(() => true, () => landImport(makeBaseModel(), reimported.records));
+      expect(relanded.dropped).toEqual([]);
+      const rePavement = Object.values(relanded.model.elements).map(decodeBridgeDeckSegment).find((r) => r?.classId === BRIDGE_CLASS.pavement);
+      expect(rePavement?.values[BRIDGE_PARAM.volumeM3]).toBeCloseTo(6, 6);
+      expect(rePavement?.bridgeDeck.boundsMm).toEqual({ minX: 0, minY: 0, minZ: 0, maxX: 1000, maxY: 2000, maxZ: 3000 });
+      const reBearing = Object.values(relanded.model.elements).find((r) => "classId" in r && r.classId === BRIDGE_CLASS.bearing) as { bridgeBearing?: { widthMm: number; lengthMm: number; heightMm: number } } | undefined;
+      expect(reBearing?.bridgeBearing).toMatchObject({ widthMm: 1000, lengthMm: 2000, heightMm: 3000 });
+    });
+  });
 });
