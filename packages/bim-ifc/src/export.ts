@@ -601,6 +601,7 @@ export function placeAmongStretches(elementIds: readonly string[], edges: readon
 }
 
 interface Product {
+  readonly body?: StepRef | null;
   readonly ref: StepRef;
   readonly guid: string;
   /** Its own placement, for ports and children. Null when planned. */
@@ -1009,17 +1010,6 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
 
   // ---------------------------------------------------------------- building elements
   const products = new Map<string, Product>();
-  /** Bodies written on a part instead of their owner (`body: "owner"` on a relation row's object), by owner id. */
-  const movedBodies = new Map<string, StepRef>();
-  /** Whether a relation row puts this record's body on one of its parts. A row that fails here is reported when the relations are written. */
-  const bodyGoesToPart = (el: BimElement): boolean =>
-    ifcRelationRowsFor(el.kind).some((row) => {
-      try {
-        return row.relations(el, els).objects.some((o) => o.body === "owner");
-      } catch {
-        return false;
-      }
-    });
   const materialMembers = new Map<string, StepRef[]>();
   const contained = new Map<string, { readonly structure: StepRef; readonly structureGuid: string; readonly items: StepRef[] }>();
   const contain = (structureKey: string, structure: StepRef, structureGuid: string, item: StepRef) => {
@@ -1088,7 +1078,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
     }
     if (cls.note && cls.entity === PROXY) warn(`${el.id}: written as ${PROXY} (${cls.note})`);
     else if (cls.note) warn(`${el.id}: ${cls.note}`);
-    const p = { ref, guid, placement, missingClass };
+    const p = { ref, guid, placement, body, missingClass };
     products.set(el.id, p);
     return p;
   };
@@ -1508,11 +1498,6 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
           console.error("[bim-ifc] a kind's body did not resolve; exported without a body", { elementId: el.id, kind: el.kind, err });
         }
         if (!body) warn(`${el.id}: the model has no shape for this ${(kindRowOf(el.kind)?.label ?? el.kind).toLowerCase()}, so it has no body in the file. Open it in a 3D view: if it is missing there too, fix it in the model and export again`);
-        // A decomposed whole (a roof and its slab part): its part carries the body, written once.
-        else if (bodyGoesToPart(el)) {
-          movedBodies.set(el.id, body);
-          body = null;
-        }
       } else if (el.kind === "component" && el.category === "footing" && el.size.x > 0 && el.size.y > 0) {
         const rawThick = elementTypeValue(els, el, "struct.footing_thickness_mm");
         const thickMm = typeof rawThick === "number" && Number.isFinite(rawThick) && rawThick > 0 ? rawThick : 18 * 25.4;
@@ -1607,13 +1592,12 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
   // ---------------------------------------------------------------- relationships (`kernel.ifc_relation`)
   // Openings between hosts and their doors, a roof's slab part, a stair's flight: synthetic objects and the relationships the rows ask for.
   const synthetic = new Map<string, { readonly ref: StepRef; readonly guid: string }>();
-  /** The part each moved body was written on, by owner id. */
-  const bodyPart = new Map<string, string>();
   const endOf = (key: IfcRelationEndpoint): { readonly ref: StepRef; readonly guid: string } | null =>
     typeof key === "string" ? products.get(key) ?? synthetic.get(key) ?? null : synthetic.get(key.synthetic) ?? null;
   const relationRef = (entity: string, a: { readonly guid: string }, b: { readonly guid: string }): StepValue => str(guids.rel(entity, [a.guid, b.guid]));
   const writeRelations = (el: BimElement): void => {
     const owner = products.get(el.id);
+    let bodyPart: StepRef | undefined;
     for (const row of ifcRelationRowsFor(el.kind)) {
       let out: ReturnType<typeof row.relations>;
       try {
@@ -1637,11 +1621,15 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
         // An opening element is the hole itself: without a body a viewer leaves its host uncut.
         const isVoid = o.entity === "IfcOpeningElement";
         const voidBox = isVoid && placement ? voidBoxes.get(el.id) : undefined;
-        const moved = o.body === "owner" && !bodyPart.has(el.id) ? movedBodies.get(el.id) ?? null : null;
-        const body = voidBox ? geo.box(voidBox.min, voidBox.max) : moved;
-        if (moved) bodyPart.set(el.id, o.key);
+        const body = voidBox ? geo.box(voidBox.min, voidBox.max) : null;
         if (isVoid && !body) warn(`${el.id}: the model has no size for the hole it cuts, so its host is not cut there in the file. Check its width, its height and the thickness of what it is in, then export again`);
         const ref = g.add(o.entity.toUpperCase(), [str(guid), $, opt(o.name), $, $, placement ?? $, body ?? $, $, ...tail]);
+        if (o.useOwnerBody && owner?.body) {
+          const aggregates = out.relations.some((r) => r.entity === "IfcRelAggregates" && r.relating === el.id &&
+            r.related.some((end) => typeof end === "string" ? end === o.key && !products.has(end) : end.synthetic === o.key));
+          if (!aggregates || !placement || o.placement || isVoid || bodyPart) throw new Error("A single aggregated part at its owner's origin can carry its body");
+          bodyPart = ref;
+        }
         synthetic.set(o.key, { ref, guid });
         tally(o.entity);
       }
@@ -1662,19 +1650,14 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
         tally(r.entity);
       }
     }
+    // Move only after the entire relationship pass succeeded. A rejected row leaves the original body intact.
+    if (bodyPart && owner) g.moveReference(owner.ref, bodyPart, 6);
   };
   for (const el of elements) {
     if (leftOut.has(el.id) || ifcRelationRowsFor(el.kind).length === 0) continue;
     const from = g.size;
     if (guarded(el, writeRelations, "has its relationships")) continue;
     for (const [key, made] of synthetic) if (made.ref.ref > from) synthetic.delete(key);
-  }
-  // A moved body whose part isn't in the file goes back on its owner, so it is never lost.
-  for (const [id, body] of movedBodies) {
-    const key = bodyPart.get(id);
-    if (key !== undefined && synthetic.has(key)) continue;
-    const owner = products.get(id);
-    if (owner) g.patch(owner.ref, 6, body);
   }
 
   // ---------------------------------------------------------------- space boundaries (2nd level, from each bounded space's facts)

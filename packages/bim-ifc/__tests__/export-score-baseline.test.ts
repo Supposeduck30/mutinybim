@@ -20,7 +20,6 @@ const TIME_STAMP = "2026-12-10T00:00:00Z";
  * P5: IfcSlab -> 0, IfcStairFlight -> 0).
  */
 const MAX_BASELINE = {
-  // 38 at 737b7925. P5 for roofs: a roof's body is on its ROOF slab part, so neither is bodiless (35, with the P-001 roof).
   bodilessSilent: 35,
   bodilessWarned: 12,
   unplaced: 8,
@@ -32,7 +31,7 @@ const MAX_BASELINE = {
 const MAX_BODILESS_SILENT_BY_ENTITY: Readonly<Record<string, number>> = {
   IfcSpatialZone: 25,
   IfcGeographicElement: 8,
-  // IfcSlab: 3 at 737b7925; 0 once a roof's body moved to its ROOF slab part (P5, roofs).
+  IfcSlab: 0,
   IfcStairFlight: 2,
 };
 

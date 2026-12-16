@@ -255,17 +255,22 @@ function fromParts(p: ImportProduct, parts: readonly string[], ctx: ImportRuleCo
     if (part.entity !== "IfcSlab" && !part.generalEntities?.includes("IfcSlab")) return fail("a part it is made of isn't a slab");
     if (ctx.converted(id)) return fail("a part it is made of came in on its own");
     if (part.geometry.unread) return fail(`the shape of a part it is made of is ${part.geometry.unread}`);
-    if (part.geometry.extrusions.length !== 1) return fail(part.geometry.extrusions.length === 0 ? "a part it is made of has no body to read" : "a part it is made of is several solids (layers or pieces)");
+    // A single ROOF slab can carry all facets of the aggregate. Do not
+    // conflate material layers or a collection of flat floor slabs with it.
+    if (part.geometry.extrusions.length === 0) return fail("a part it is made of has no body to read");
+    if (part.geometry.extrusions.length > 1 && (parts.length !== 1 || part.predefinedType !== "ROOF")) return fail("a part it is made of is several solids (layers or pieces)");
     slabs.push(part);
   }
   const plates = platesOf(slabs.flatMap((s) => s.geometry.extrusions));
   if (typeof plates === "string") return fail(plates);
-  if (plates.every((q) => Math.hypot(q.rise.x, q.rise.y) < FLAT_RISE)) return fail("its parts are flat, and come in on their own as slabs");
+  const flatRoofPart = p.predefinedType === "FLAT_ROOF" && slabs[0]?.predefinedType === "ROOF" && plates.length === 1;
+  if (!flatRoofPart && plates.every((q) => Math.hypot(q.rise.x, q.rise.y) < FLAT_RISE)) return fail("its parts are flat, and come in on their own as slabs");
   // Separate openings are counted on the host, even when the plate profile is unbroken.
   if ((p.openings ?? 0) > 0 || slabs.some((s) => (s.openings ?? 0) > 0)) return fail(SLOPED_OPENING);
   const madeOf = slabs.map((s) => s.sourceId);
   const roof = oneRoof(plates, level, ctx.idFor(p.sourceId));
   if (roof) return { ok: true, records: [{ ...base(ctx, p, level), ...roof } as unknown as BimElement], madeOf };
+  if (plates.length !== slabs.length) return fail("a part it is made of is several solids (layers or pieces)");
   // Not one roof: each plate is a roof of its own, as its slab.
   const records: BimElement[] = [];
   for (const [i, slab] of slabs.entries()) {
@@ -277,19 +282,6 @@ function fromParts(p: ImportProduct, parts: readonly string[], ctx: ImportRuleCo
   return { ok: true, records, madeOf };
 }
 
-/**
- * A roof that states its type and is drawn by its one slab part, as IFC asks of a decomposed roof and as MutinyBIM
- * writes one: that part's body is the roof's own. A roof whose type is unstated keeps the rule for a roof of slabs.
- */
-function soleBodiedPart(p: ImportProduct, ctx: ImportRuleContext): ImportProduct | null {
-  if (p.geometry.extrusions.length > 0 || p.geometry.unread || p.parts?.length !== 1) return null;
-  if (!p.predefinedType || p.predefinedType === "NOTDEFINED" || p.predefinedType === "USERDEFINED") return null;
-  const id = p.parts[0] as string;
-  const part = ctx.product?.(id) ?? null;
-  if (!part || (part.entity !== "IfcSlab" && !part.generalEntities?.includes("IfcSlab")) || ctx.converted(id)) return null;
-  return part.geometry.unread || part.geometry.extrusions.length === 0 ? null : part;
-}
-
 export const ROOF_IMPORT_RULE: ImportRuleDef = {
   id: "architecture.roof",
   label: "Flat roofs",
@@ -297,37 +289,27 @@ export const ROOF_IMPORT_RULE: ImportRuleDef = {
   convert(p, ctx) {
     const level = needLevel(ctx, p);
     if (typeof level === "string") return fail(level);
-    const sole = soleBodiedPart(p, ctx);
-    if (sole) {
-      const made = fromBody({ ...p, geometry: sole.geometry, openings: (p.openings ?? 0) + (sole.openings ?? 0) }, ctx, level);
-      return made.ok ? { ...made, madeOf: [sole.sourceId] } : made;
-    }
     if (p.geometry.extrusions.length === 0 && !p.geometry.unread && p.parts && p.parts.length > 0) return fromParts(p, p.parts, ctx, level);
-    return fromBody(p, ctx, level);
+    const blocks = blocksOf(p, "roof");
+    if (blocks === SLOPED_ROOF) {
+      if ((p.openings ?? 0) > 0) return fail(SLOPED_OPENING);
+      // A body of sloped plates: one roof when they are exactly one.
+      const plates = platesOf(p.geometry.extrusions);
+      if (typeof plates === "string") return fail(plates);
+      const roof = oneRoof(plates, level, ctx.idFor(p.sourceId));
+      if (!roof) return fail("its sloped plates aren't one shed, gable or hip roof here");
+      return { ok: true, records: [{ ...base(ctx, p, level), ...roof } as unknown as BimElement] };
+    }
+    if (typeof blocks === "string") return fail(blocks);
+    const outline = hull(blocks.flatMap((b) => b.outline)).map(roundPlan);
+    if (outline.length < 3) return fail("its footprint has no area");
+    const bottom = Math.min(...blocks.map((b) => b.bottom));
+    const top = Math.max(...blocks.map((b) => b.top));
+    if (blocks.length > 1) ctx.note(`${p.name?.trim() || p.sourceId}: its openings come in on their own; the roof is drawn round them`);
+    const roof: RoofRecord = { id: ctx.idFor(p.sourceId), kind: ROOF_KIND, levelId: level.id, outline, thicknessMm: round(top - bottom), baseOffsetMm: round(bottom - level.elevationMm) };
+    return { ok: true, records: [{ ...base(ctx, p, level), ...roof } as unknown as BimElement] };
   },
 };
-
-/** A roof from a body: flat blocks, or sloped plates that make one roof. */
-function fromBody(p: ImportProduct, ctx: ImportRuleContext, level: Level): ImportRuleResult {
-  const blocks = blocksOf(p, "roof");
-  if (blocks === SLOPED_ROOF) {
-    if ((p.openings ?? 0) > 0) return fail(SLOPED_OPENING);
-    // A body of sloped plates: one roof when they are exactly one.
-    const plates = platesOf(p.geometry.extrusions);
-    if (typeof plates === "string") return fail(plates);
-    const roof = oneRoof(plates, level, ctx.idFor(p.sourceId));
-    if (!roof) return fail("its sloped plates aren't one shed, gable or hip roof here");
-    return { ok: true, records: [{ ...base(ctx, p, level), ...roof } as unknown as BimElement] };
-  }
-  if (typeof blocks === "string") return fail(blocks);
-  const outline = hull(blocks.flatMap((b) => b.outline)).map(roundPlan);
-  if (outline.length < 3) return fail("its footprint has no area");
-  const bottom = Math.min(...blocks.map((b) => b.bottom));
-  const top = Math.max(...blocks.map((b) => b.top));
-  if (blocks.length > 1) ctx.note(`${p.name?.trim() || p.sourceId}: its openings come in on their own; the roof is drawn round them`);
-  const roof: RoofRecord = { id: ctx.idFor(p.sourceId), kind: ROOF_KIND, levelId: level.id, outline, thicknessMm: round(top - bottom), baseOffsetMm: round(bottom - level.elevationMm) };
-  return { ok: true, records: [{ ...base(ctx, p, level), ...roof } as unknown as BimElement] };
-}
 
 function numberIn(p: ImportProduct, set: string, key: string): number | null {
   const v = p.properties[set]?.[key];

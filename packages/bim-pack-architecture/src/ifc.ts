@@ -5,8 +5,7 @@ import { asStair, stairGeometry, stairLayout, ROOF_KIND, STAIR_KIND } from "./ki
  * The building in IFC beyond containment (`kernel.ifc_relation`): a filled
  * void writes an `IfcOpeningElement` that voids the host and is filled by
  * the door or window; a plain opening voids only. A roof aggregates its
- * `ROOF` slab part, which carries the roof's body (the whole has none, as IFC
- * asks of a decomposed roof); a stair each flight with its own risers and treads.
+ * `ROOF` slab part; a stair each flight with its own risers and treads.
  */
 
 export const OPENING_IFC_RELATIONS: IfcRelationRow = {
@@ -31,7 +30,7 @@ export const ROOF_IFC_RELATIONS: IfcRelationRow = {
   kinds: [ROOF_KIND],
   relations(el) {
     const key = `roof-slab:${el.id}`;
-    return { objects: [{ key, entity: "IfcSlab", predefinedType: "ROOF", body: "owner" }], relations: [{ entity: "IfcRelAggregates", relating: el.id, related: [key] }] };
+    return { objects: [{ key, entity: "IfcSlab", predefinedType: "ROOF", useOwnerBody: true }], relations: [{ entity: "IfcRelAggregates", relating: el.id, related: [{ synthetic: key }] }] };
   },
 };
 
