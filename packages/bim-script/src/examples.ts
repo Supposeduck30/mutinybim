@@ -259,6 +259,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["change type", "panelboard", "disconnect", "single line", "equipment"],
   },
   {
+    name: "service-runs",
+    title: "Service runs",
+    builds: "Read the HP-1 feeder's assigned conduit and the unassigned transformer feeder. Preview clearing or restoring the HP-1 coordination span without rewiring the panels.",
+    fixture: "showcase",
+    topics: ["feeder", "service link", "conduit", "raceway", "assign", "clear", "realizedBy"],
+  },
+  {
     name: "draco-coffee-table",
     title: "Draco coffee table",
     builds: "Inspect the shared coffee table on Showcase A-101 or attach a replacement GLB while retaining its fallback geometry and plan symbol.",
