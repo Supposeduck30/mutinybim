@@ -24,6 +24,22 @@ it("moves a label clear of populated rows without moving the shelf or tip", () =
   expect(mark.points.at(-1)).toEqual({ x: 400, y: 262 });
 });
 
+it("connects each grouped callout and a distant freehand note to the final mask", () => {
+  const base = sheet([...table]);
+  const other = { ...mark, id: "other" as DrawingItem["id"], points: points.map(p => ({ x: p.x + 3, y: p.y + 3 })) } as DrawingItem;
+  const [shared] = layoutMarkupLabels([mark, other], paper, { base });
+  expect(shared!.leaders?.map(l => l.markupId)).toEqual(["review", "other"]);
+  for (const l of shared!.leaders!) {
+    expect(l.to.y < 166 || l.to.y > 344).toBe(true);
+    expect(l.to.y).toBeCloseTo(shared!.at.y > l.from.y ? shared!.at.y : shared!.at.y + shared!.height);
+  }
+  const free = { ...mark, markup: { ...ink, markupKind: "stroke" } } as unknown as DrawingItem;
+  const [moved] = layoutMarkupLabels([free], paper, { base });
+  expect(moved!.leaders).toMatchObject([{ markupId: "review", from: points[0] }]);
+  const [extension] = moved!.leaders!;
+  expect(extension!.to.y).toBeCloseTo(moved!.at.y > extension!.from.y ? moved!.at.y : moved!.at.y + moved!.height);
+});
+
 it("honours rotated title text, excludes clipped text and reuses the clear shelf", () => {
   const [original] = layoutMarkupLabels([mark], paper);
   const title = { kind: "text", anchor: "start", text: "REVISION", at: { x: 463, y: 250 }, size: 4, rotate: -90 } as const;

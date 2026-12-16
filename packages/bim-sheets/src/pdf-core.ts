@@ -500,9 +500,9 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
   // Review markup strokes paint after text blocks so masked rich-text notes never obscure review ink.
   for (const s of overlayStrokes) drawStroke(s);
   for (const { markupLabel: label } of overlayStrokes) {
-    if (!label?.leader) continue;
-    const [a, b] = label.leader;
-    page.drawLine({ start: { x: x(a.x), y: y(a.y) }, end: { x: x(b.x), y: y(b.y) }, thickness: MARKUP_LABEL_FRAME_MM * MM_TO_PT, color: hexColor(MARKUP_LABEL_COLOR) });
+    for (const { from: a, to: b } of label?.leaders ?? []) {
+      page.drawLine({ start: { x: x(a.x), y: y(a.y) }, end: { x: x(b.x), y: y(b.y) }, thickness: MARKUP_LABEL_FRAME_MM * MM_TO_PT, color: hexColor(MARKUP_LABEL_COLOR) });
+    }
   }
   for (const { markupLabel: label } of overlayStrokes) {
     if (!label) continue;
