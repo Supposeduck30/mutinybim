@@ -1011,7 +1011,7 @@ interface VentComponent {
   /** Where this piping joins a drain: the drain pipe, the height, and the vent node there. */
   readonly anchors: { readonly drainSegId: string | null; readonly at: P3; readonly ventNode: string }[];
   /** A potential outlet: a vent terminal part or the free top of a vertical vent pipe. */
-  readonly terminals: { readonly node: string; readonly at: P3 }[];
+  readonly terminals: { readonly node: string; readonly at: P3; readonly unverifiedPart?: boolean }[];
   readonly systemId: string;
 }
 
@@ -1051,7 +1051,11 @@ function ventComponents(net: Dwv): { readonly list: VentComponent[]; readonly of
             if (!comp.fixtureVents.includes(part.id)) comp.fixtureVents.push(part.id);
             comp.anchors.push({ drainSegId: null, at, ventNode: id });
           } else if (!partDefOf(net.els, part)?.connectors.some((c) => c.domain === "pipe" && (c.systemKind === "sanitary" || c.systemKind === "grease_waste" || c.systemKind === "storm"))) {
-            comp.terminals.push({ node: nb, at });
+            // A vent connector alone does not say whether the accessory opens outdoors.
+            const def = partDefOf(net.els, part);
+            const role = def && readPartParam(def, part, "default_connection_type");
+            const declared = part.planned === undefined && typeof role === "string" && role.trim().toUpperCase() === "VTR";
+            comp.terminals.push({ node: nb, at, unverifiedPart: !declared });
           }
           continue;
         }
@@ -1251,12 +1255,12 @@ function checkAirAdmittanceValves(net: Dwv, comps: readonly VentComponent[], of:
     // the roof model (including a possible sidewall termination) needs review.
     // This is a location check only, not a roof clearance calculation.
     if (vr.aavRequireOpenAirVent && comp.anchors.length > 0) {
-      for (const { at } of comp.terminals) {
+      for (const { at, unverifiedPart } of comp.terminals) {
         const top = highestRoofTopAt({ elements: net.els }, at);
         if (top !== null && at.z <= top) continue;
-        const target = top === null ? unverifiedDrains : openAirDrains;
+        const target = top === null || unverifiedPart ? unverifiedDrains : openAirDrains;
         for (const c of drains) target.add(c);
-        if (top !== null) break;
+        if (target === openAirDrains) break;
       }
     }
     if (comp.aavs.length === 0) continue;
@@ -1381,7 +1385,7 @@ function checkAirAdmittanceValves(net: Dwv, comps: readonly VentComponent[], of:
       systemId: comp?.systemId ?? null,
       at: { x: first.position.x, y: first.position.y, z: net.worldZ(first.levelId, first.offsetMm) },
       message: unverified
-        ? "Outdoor vent unverified. No roof is modeled at a possible outlet. Confirm the termination against the adopted code (IPC 918.7)"
+        ? "Outdoor vent unverified. Confirm that the outlet is open to the air and check its location relative to the roof (IPC 918.7)"
         : `The drainage system serving ${listed(distinct.map((v) => v.mark.trim() || v.id))} lacks an outdoor vent. At least one stack vent or vent stack must extend to the open air (IPC 918.7)`,
       cite: `${net.rules.codeBasis} / IPC 918.7`,
       fixHint: unverified

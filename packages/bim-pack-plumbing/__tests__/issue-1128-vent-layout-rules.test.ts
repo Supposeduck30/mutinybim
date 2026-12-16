@@ -40,10 +40,26 @@ function onTrunk(b: VentBuilding, id: string, typeId: string, type: ReturnType<t
 }
 
 /** A lavatory 2 ft from the trunk at `x`, with its own dry vent: up to `levelAtMm`, 4 ft over, then up through the roof. */
-function dryVentedLav(b: VentBuilding, id: string, x: number, levelAtMm = 7 * FT): void {
+function dryVentedLav(b: VentBuilding, id: string, x: number, levelAtMm = 7 * FT, end: "free" | "cap" | "closed-part" | "vtr" = "free"): void {
   b.place(id, "pt-lav", LAV, { x, y: -2 * FT }, 2.5 * FT);
   b.ok({ type: "route_run", idPrefix: `${id}-d`, levelId: "lvl-1", domain: "pipe", size: PVC(1.5), elevationMm: trunkZ(x) + 0.5 * IN, slopeInPerFt: 0.25, system: SAN, from: { kind: "part", partId: id, connectorId: "waste" }, points: [{ x, y: -2 * FT }, { x, y: 0 }], to: { kind: "run_branch", segmentId: "trunk-s1" } });
-  b.ok({ type: "route_run", idPrefix: `${id}-v`, levelId: "lvl-1", domain: "pipe", size: PVC(1.5), elevationMm: levelAtMm, system: VENT, from: { kind: "part", partId: id, connectorId: "v" }, points: [{ x, y: -2 * FT, elevationMm: levelAtMm }, { x, y: -6 * FT, elevationMm: levelAtMm }, { x, y: -6 * FT, elevationMm: 9 * FT }] });
+  const at = { x, y: -6 * FT };
+  const attached = end === "closed-part" || end === "vtr";
+  if (attached) {
+    // Reuse the fixture's one downward-facing vent inlet, without the valve role.
+    b.place("outlet", "pt-outlet", {
+      ...aavType(),
+      familyName: end === "vtr" ? "Vent through roof" : "Closed test cap",
+      typeValues: end === "vtr" ? { default_connection_type: "VTR" } : {},
+    }, at, 9 * FT);
+  }
+  const points = [{ x, y: -2 * FT, elevationMm: levelAtMm }, { ...at, elevationMm: levelAtMm }];
+  if (!attached) points.push({ ...at, elevationMm: 9 * FT });
+  b.ok({
+    type: "route_run", idPrefix: `${id}-v`, levelId: "lvl-1", domain: "pipe", size: PVC(1.5), elevationMm: levelAtMm,
+    system: VENT, from: { kind: "part", partId: id, connectorId: "v" }, points,
+    ...(attached ? { to: { kind: "part" as const, partId: "outlet", connectorId: "vent_in" } } : { capEnd: end === "cap" }),
+  });
 }
 
 const of = (findings: readonly VentLayoutFinding[], rule: VentLayoutRule): readonly VentLayoutFinding[] => findings.filter((f) => f.rule === rule);
@@ -521,6 +537,16 @@ describe("air-admittance-valve-check (IPC 918.3.1 / 918.4 / 918.7)", () => {
     const rule = "air-admittance-valve-check";
     expect(codes(b.head, rule)).toEqual(blocked ? ["aav_no_open_air_vent"] : []);
     expect(lint(b.head).filter((f) => f.rule === rule)).toHaveLength(blocked ? 1 : 0);
+  });
+
+  it.each(["free", "cap", "closed-part", "vtr"] as const)("checks an above-roof vent ending in %s (918.7)", (end) => {
+    const b = scene({ ...HIGH, openAir: false });
+    dryVentedLav(b, "lav-1", 5 * FT, 7 * FT, end);
+    roofAt(b, 5 * FT, -6 * FT, 8);
+    const rule = "air-admittance-valve-check";
+    const expected = end === "cap" ? ["aav_no_open_air_vent"] : end === "closed-part" ? ["aav_open_air_unverified"] : [];
+    expect(codes(b.head, rule)).toEqual(expected);
+    expect(lint(b.head).filter((f) => f.rule === rule).map((f) => f.subject)).toEqual(expected);
   });
 
   it("one confirmed outdoor path clears another terminal with no roof evidence on the same drain", () => {
