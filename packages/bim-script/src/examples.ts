@@ -200,8 +200,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "door-schedule-handing",
     title: "Door schedule handing",
-    builds: "A glazed swing door and its editable handing and glazing fields on A-103. Flips the hinge and checks the pane stays on the door, or verifies D102 on the Showcase Door Schedule.",
-    topics: ["architecture", "door schedule", "handing", "glazed leaf", "glass door", "add-on field", "sheets"],
+    builds: "One glazed swing door with four panes. Flips the hinge, reads the horizontal and vertical dividers and checks the A-103 Door Schedule, or verifies D102 on Showcase.",
+    topics: ["architecture", "door schedule", "handing", "glazed leaf", "glass door", "divided glazing", "glazing dividers", "add-on field", "sheets"],
   },
   {
     name: "rooftop-unit",

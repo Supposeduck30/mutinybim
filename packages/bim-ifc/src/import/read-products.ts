@@ -1,7 +1,7 @@
 import { IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, MATERIAL_ID_KEY, OUTLINE_WITH_HOLES, TOP_CUTS, paramUnitBinding, recordImportObjectEvidence, type ImportGroup, type ImportGroupLink, type ImportGroupStated, type ImportPort, type ImportPortSize, type ImportProduct, type ImportSource, type ImportStorey, type ImportUnreadableObject, type ImportValue, type ImportValueParameter, type ImportValueSets, type ParamValue } from "@permitzip/bim-kernel";
 import { fromCanonical, fromSI, isUnitCode, measure, toSI, unitAllowed, type Measure, type Quantity, type UnitCode } from "@permitzip/bim-units";
 import { isIfcGuid } from "../guid";
-import { generalEntitiesOf } from "../mapping";
+import { boxClass, generalEntitiesOf, isPhysicalEntity } from "../mapping";
 import { readStep, type ReadEntity, type StepFile, type StepToken } from "../read";
 import { fittingMakeOf } from "../fitting-params";
 import { SYSTEM_SLOPE_BANDS, readSystemSlopeBands } from "../system-slope-evidence";
@@ -12,6 +12,7 @@ import { fileUnitCode, isRatioMeasure, measureOf, unitTypeOfMeasure } from "../u
 import { ifcEntityName, isInstantiableEntity, ownAttributes, type StatedEnumAttribute } from "../schema-ifc4x3";
 import { specificEntityOf } from "./legacy-entities";
 import { GeometryReader, apply, boundsIn, boundsOf, compose, hostFrame, type Frame } from "./geometry";
+import { boxEvidence } from "./box-evidence";
 import { hasGlazedLeaf, stylesByItem } from "./glazed-leaf";
 
 /**
@@ -323,6 +324,28 @@ function typePredefined(type: ReadEntity | undefined): string | null {
   return i >= 0 ? enumOf(type.args[TYPE_OWN_START + i]) : null;
 }
 
+/** The source must have the same occurrence and type slots the standard writers will use. */
+function partClassOf(e: ReadEntity, entity: string, type: ReadEntity | undefined, schema: string): ImportProduct["partExportClass"] {
+  if (e.type !== entity.toUpperCase() || !ifcEntityName(entity)) return;
+  const index = ownIndex(entity, "PredefinedType");
+  if (index === null) return;
+  // A stair flight's riser and tread data cannot be carried by a generic part.
+  if (e.args.slice(8, index).some((v) => v.kind !== "null")) return;
+  const legacy = schema.startsWith("IFC2X3");
+  if (type && (!isIfcGuid(globalIdOf(type)) || !str(type.args[2])?.trim() || (legacy && entity === "IfcBuildingElementPart"))) return;
+  const omitted = legacy && entity !== "IfcCovering";
+  if (e.args.length !== index + (omitted ? 0 : 1)) return;
+  const slot = e.args[index];
+  if (!omitted && slot?.kind !== "null" && slot?.kind !== "enum") return;
+  const occurrence = enumOf(slot);
+  const assigned = type ? typePredefined(type) : occurrence ?? "NOTDEFINED";
+  if (!assigned) return;
+  const values = { occurrence, type: assigned };
+  const mapping = boxClass(entity, values, schema);
+  if (!mapping || (type && (type.type !== mapping.typeEntity?.toUpperCase() || type.args.length !== TYPE_OWN_START + 1))) return;
+  return values;
+}
+
 /** The attribute index of a named own attribute after the 8-attribute element prefix (null when the entity doesn't have it). */
 function ownIndex(entity: string, name: string): number | null {
   // Only element entities share the 8-attribute prefix; a space or a grid doesn't.
@@ -359,7 +382,8 @@ function openingEnum(entity: "IfcDoor" | "IfcWindow", occurrence: ReadEntity, ty
 
 export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource {
   const file = readStep(text);
-  const legacyOpenings = file.schemas.some((name) => name.toUpperCase().startsWith("IFC2X3"));
+  const boxSchema = file.schemas.length === 1 ? file.schemas[0]?.toUpperCase() : undefined;
+  const legacy = file.schemas.some((name) => name.toUpperCase().startsWith("IFC2X3"));
   const scale = lengthScale(file);
   const geo = new GeometryReader(file, scale);
   const host = hostFrame(opts.placement);
@@ -403,6 +427,19 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       else parts.add(part);
     }
   }
+  // An element other elements are aggregated into (a curtain wall, a ramp, a roof of slabs) is what they make up.
+  const wholes = new Set(parent.values());
+  const drawnWholes = new Set<number>();
+  const layers = new Map<number, number>();
+  /** Whether a whole this is part of has a shape of its own (a wall drawn as one solid and again as its layers): the part is drawn already. */
+  const drawnByWhole = (id: number): boolean => {
+    const seen = new Set<number>();
+    for (let at = parent.get(id); at !== undefined && !seen.has(at); at = parent.get(at)) {
+      seen.add(at);
+      if (drawnWholes.has(at)) return true;
+    }
+    return false;
+  };
   const container = new Map<number, number>();
   for (const r of all("IFCRELCONTAINEDINSPATIALSTRUCTURE")) for (const child of refs(r.args[4])) container.set(child, refs(r.args[5])[0] ?? -1);
   const storeyOf = (id: number): string | null => {
@@ -416,9 +453,20 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
 
   // Types, property sets, hosts, groups, materials, ports.
   const typeOf = new Map<number, ReadEntity>();
+  const uncertainType = new Set<number>();
   for (const r of all("IFCRELDEFINESBYTYPE")) {
     const t = file.entities.get(refs(r.args[5])[0] ?? -1);
-    if (t) for (const o of refs(r.args[4])) typeOf.set(o, t);
+    for (const o of refs(r.args[4])) {
+      if (!t || r.args[5]?.kind !== "ref" || typeOf.has(o)) uncertainType.add(o);
+      if (t) typeOf.set(o, t);
+    }
+  }
+  // Even if occurrence hints are incomplete, the linked file may draw a declared body
+  // from the type. Check it once per whole, regardless of the number or order of layers.
+  for (const id of wholes) {
+    const whole = file.entities.get(id);
+    if (!whole || storeyIds.has(id) || !isPhysicalEntity(whole.type)) continue;
+    if (geo.hasBody(whole.args[6]) || refs(typeOf.get(id)?.args[6]).some((m) => geo.isBody(file.entities.get(m)?.args[1]))) drawnWholes.add(id);
   }
   const psetsOf = new Map<number, number[]>();
   for (const r of all("IFCRELDEFINESBYPROPERTIES")) for (const o of refs(r.args[4])) psetsOf.set(o, [...(psetsOf.get(o) ?? []), ...refs(r.args[5])]);
@@ -1036,6 +1084,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const column = entity === "IfcColumn" || entity === "IfcColumnStandardCase" || general.includes("IfcColumn");
     const slab = /^IfcSlab(StandardCase|ElementedCase)?$/.test(entity) || general.includes("IfcSlab");
     const readOpts = {
+      boundsFrame: frame,
       meshPrisms: column || slab || entity === "IfcWall" || entity === "IfcWallStandardCase" || general.includes("IfcWall") || (entity === "IfcCovering" && predefinedType === "CEILING"),
       meshPrismsAlong: entity === "IfcBeam" || entity === "IfcBeamStandardCase" || general.includes("IfcBeam"),
       slottedPrisms: entity === "IfcWall" || entity === "IfcWallStandardCase" || general.includes("IfcWall"),
@@ -1080,10 +1129,10 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const common = openingThermalPset(entity);
     const opening: OpeningProperties | undefined = common ? { common, ratios: {}, measured: {} } : undefined;
     const sets = properties(e.id, type, opening);
-    const enumAttributes = entity === "IfcDoor" || entity === "IfcWindow" ? openingEnum(entity, e, type, legacyOpenings) : undefined;
+    const enumAttributes = entity === "IfcDoor" || entity === "IfcWindow" ? openingEnum(entity, e, type, legacy) : undefined;
     // Let the normal field mapping consume the visual evidence. An authored choice, including false, wins.
     const op = enumAttributes?.OperationType?.value;
-    if (entity === "IfcDoor" && !legacyOpenings && (op === "SINGLE_SWING_LEFT" || op === "SINGLE_SWING_RIGHT")
+    if (entity === "IfcDoor" && !legacy && (op === "SINGLE_SWING_LEFT" || op === "SINGLE_SWING_RIGHT")
       && sets.MutinyBIM_Architecture?.GlazedLeaf === undefined && shape.extrusions.length >= 5
       && byType.has("IFCSTYLEDITEM") && hasGlazedLeaf(geo, e.args[6], frame, shape, itemStyles ??= stylesByItem(all("IFCSTYLEDITEM")))) {
       (sets.MutinyBIM_Architecture ??= {}).GlazedLeaf = true;
@@ -1107,10 +1156,22 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       ...(typeof storedRun?.materialId === "string" ? { materialId: storedRun.materialId } : {}),
       ...(typeof storedRun?.spec === "string" ? { spec: storedRun.spec } : {}),
     } : undefined;
+    // Dedicated rules can place a whole from mesh or box points alone. Use the same
+    // shape reading, including mapped fallback, even when no representation is named Body.
+    if (hasShape && wholes.has(e.id) && isPhysicalEntity(entity)) drawnWholes.add(e.id);
+    const physical = isPhysicalEntity(entity) && !wholes.has(e.id);
+    if (physical && parent.has(e.id)) layers.set(products.length, e.id);
+    // A separate IfcRelVoidsElement removes material even when the body alone is rectangular.
+    const evidence = physical && !openings && geo.readsLocalPlacement(placementRef)
+      ? boxEvidence(geo, frame, scale, e.args[6], type?.args[6]) : undefined;
+    const partExportClass = evidence && boxSchema && !uncertainType.has(e.id) ? partClassOf(e, entity, type, boxSchema) : undefined;
     products.push({
       sourceId,
       entity,
       ...(general.length > 0 ? { generalEntities: general } : {}),
+      ...(partExportClass ? { partExportClass } : {}),
+      // A whole made of other elements isn't boxed when no class takes it: its parts come in on their own. Nor is a part its whole already draws.
+      ...(physical ? { physical: true } : {}),
       predefinedType,
       objectType,
       name,
@@ -1126,7 +1187,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       ...(sectionName ? { sectionName } : {}),
       ...(openings > 0 ? { openings } : {}),
       groupIds: groupsOf.get(e.id) ?? [],
-      geometry: { extrusions: shape.extrusions, bounds: boundsOf(shape.points), unread: shape.unread ?? (shape.topCut ? TOP_CUTS : shape.holed ? OUTLINE_WITH_HOLES : null) },
+      geometry: { extrusions: shape.extrusions, bounds: boundsOf(shape.points), unread: shape.unread ?? (shape.topCut ? TOP_CUTS : shape.holed ? OUTLINE_WITH_HOLES : null), ...(evidence ? { boxEvidence: evidence } : {}) },
       placement: local ? { origin: frame.o, xAxis: frame.x, zAxis: frame.z, bounds: boundsIn(frame, shape.points) } : null,
       ...(lineFace ? { lineFace } : {}),
       ...(entity === "IfcColumn" && typeof topStorey === "string" && topStorey ? { topStoreyId: topStorey } : {}),
@@ -1149,6 +1210,11 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       ports,
       ...(parts.length > 0 ? { parts } : {}),
     });
+  }
+  // A child can precede its whole in STEP. Only consider it a fallback if no ancestor draws it.
+  for (const [index, id] of layers) {
+    const layer = products[index];
+    if (layer && drawnByWhole(id)) products[index] = { ...layer, physical: false };
   }
   for (const [entity, count] of shapeless) unreadable.push({ entity, count, reason: noShape });
   return { id: opts.sourceId, label: opts.label, disciplines: opts.disciplines, storeys, groups, products, unreadable,
