@@ -269,7 +269,7 @@ export function listCheckRules(model: Pick<ModelState, "elements">, spec: CheckR
 }
 
 /** `onlyRules` as the check takes it: every name a rule this rule set runs, or a refusal that says which name is wrong and what is close. */
-function namedRules(only: readonly string[] | undefined, ruleset: Ruleset, disabled: readonly string[]): readonly string[] | null {
+function namedRules(model: ModelState, only: readonly string[] | undefined, ruleset: Ruleset, disabled: readonly string[]): readonly string[] | null {
   if (only === undefined) return null;
   if (only.length === 0) throw new ScriptBuildError("onlyRules is empty: name at least one rule (checks.rules(ctx) lists them), or leave onlyRules out to run the whole rule set.");
   const all = activeLintRules();
@@ -281,14 +281,17 @@ function namedRules(only: readonly string[] | undefined, ruleset: Ruleset, disab
     const near = all.filter((r) => stem.some((w) => r.id.toLowerCase().includes(w))).map((r) => r.id).slice(0, 6);
     throw new ScriptBuildError(`No check rule is named "${first}".${near.length > 0 ? ` Close: ${near.join(", ")}.` : ""} checks.rules(ctx, { search }) lists the rule ids.`);
   }
-  const running = new Set(rulesFor(all, readLintConfig({ ruleset, disabled_rules: [...disabled] })).map((r) => r.id));
+  const config = effectiveLintConfig(model, readLintConfig({ ruleset, disabled_rules: [...disabled] }));
+  for (const id of only) {
+    if (disabled.includes(id)) throw new ScriptBuildError(`"${id}" is in both onlyRules and skipRules.`);
+    if (config.rule_overrides?.[id]?.enabled === false) {
+      throw new ScriptBuildError(`"${id}" is disabled in the saved rule settings. Check its source with checks.rules(ctx) before requesting it.`);
+    }
+  }
+  const running = new Set(rulesFor(all, config).map((r) => r.id));
   const off = only.filter((id) => !running.has(id));
   if (off.length > 0) {
-    throw new ScriptBuildError(
-      disabled.includes(off[0] as string)
-        ? `"${off[0]}" is in both onlyRules and skipRules.`
-        : `The "${ruleset}" rule set doesn't run "${off[0]}". Leave ruleset out (onlyRules then searches every rule set) or use ruleset: "issue".`,
-    );
+    throw new ScriptBuildError(`The "${ruleset}" rule set doesn't run "${off[0]}". Leave ruleset out (onlyRules then searches every rule set) or use ruleset: "issue".`);
   }
   return [...new Set(only)];
 }
@@ -329,6 +332,9 @@ export function evaluateClashes(
       : scope === "touched"
         ? touchedIds
         : undefined;
+  // Named rules are looked for in every rule set unless the script names one.
+  const ruleset: Ruleset = options.ruleset ?? (options.onlyRules ? "issue" : "coordination");
+  const only = namedRules(model, options.onlyRules, ruleset, options.skipRules ?? []);
   if (scope === "touched" && (!ids || ids.length === 0)) return [];
 
   const slice = input && "format" in input ? input : undefined;
@@ -336,9 +342,6 @@ export function evaluateClashes(
   const effectiveIncludeLinked = options.includeLinked !== false && resolvedLinked.length > 0;
   const linkedIndexes = effectiveIncludeLinked ? linkedIndexesFromSources(resolvedLinked) : [];
 
-  // Named rules are looked for in every rule set unless the script names one.
-  const ruleset: Ruleset = options.ruleset ?? (options.onlyRules ? "issue" : "coordination");
-  const only = namedRules(options.onlyRules, ruleset, options.skipRules ?? []);
   const config = readLintConfig({
     ruleset,
     include_linked: effectiveIncludeLinked,

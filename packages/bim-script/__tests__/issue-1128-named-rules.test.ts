@@ -141,6 +141,22 @@ describe("onlyRules: run the named rules and no others", () => {
     }
   };
 
+  it("validates a requested rule even when the touched set is empty", async () => {
+    expect(await refusal({ scope: "touched", onlyRules: ["trap-arm-lenght"] })).toMatch(/No check rule is named/);
+    expect(await refusal({ scope: "touched", onlyRules: ["trap-arm-length"] })).toBe("no refusal");
+  });
+
+  it("refuses an explicitly requested check disabled by the project", async () => {
+    const script = defineScript({
+      kind: "layout", parameters: {}, reads: READS,
+      run(ctx) {
+        checks.configureRules(ctx, { rules: { "trap-arm-length": { enabled: false } } });
+        checks.clashes(ctx, { onlyRules: ["trap-arm-length"], scope: "all" });
+      },
+    });
+    await expect(exec(await longTrapArmModel(), script)).rejects.toThrow(/trap-arm-length.*disabled/i);
+  });
+
   it("a misspelt id is refused with the close names, not read as no findings", async () => {
     expect(await refusal({ onlyRules: ["trap-arm-lenght"] })).toMatch(/No check rule is named "trap-arm-lenght"\. Close: .*trap-arm-length/);
   });
