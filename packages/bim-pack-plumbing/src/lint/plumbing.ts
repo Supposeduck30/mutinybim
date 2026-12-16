@@ -24,7 +24,7 @@ import {
 import { clip, feet, type RuleContext, type RuleDef } from "@permitzip/bim-lint";
 import { sizeGasSystem, type GasFindingCode } from "../calc/plumbing/gas-system";
 import { analyzeVentLayout, type VentLayoutRule } from "../checks/vent-layout";
-import { checkCircuitVenting, checkIslandVenting, checkStackVenting, checkTrapVenting, type VentingFinding } from "../checks/venting";
+import { checkCircuitVenting, checkIslandVenting, checkStackVenting, checkTrapVenting, checkVentConnections, type VentingFinding } from "../checks/venting";
 import { wetVentCheck, wetVentStretch } from "../checks/wet-vent";
 import { drainOutletSides, plumbingSourceRole } from "../connections/plumbing/adapter";
 import { missingCleanoutFindings } from "../drainage/cleanouts";
@@ -1562,6 +1562,74 @@ export const plumbingCodeRules: readonly RuleDef[] = [
           severity: f.severity,
           elementIds: [...f.elementIds, el.id],
           at: atElement(ctx, part),
+          message: clip(f.message),
+          fix: { tool: "bim_route_run", hint: f.fixHint },
+        });
+      }
+    },
+  },
+  {
+    id: "vent-takeoff-below-centerline",
+    version: 1,
+    pack: "systems",
+    severity: "warning",
+    title: "Dry vent leaves a horizontal drain from its side or bottom, not above the centreline (IPC 905.3)",
+    scope: "system",
+    run: (ctx, el) => {
+      if (el.kind !== "mep_system" || el.systemKind !== "vent") return;
+      const els = ctx.model.elements;
+      for (const f of checkVentConnections(ctx.model)) {
+        if (f.code !== "vent_takeoff_below_centerline") continue;
+        const anchor = els[f.anchorId];
+        if (!anchor) continue;
+        // Once per finding, under the vent system the fitting is on or the valve is joined to.
+        const onThisSystem =
+          anchor.kind === "run_fitting"
+            ? anchor.systemId === el.id
+            : anchor.kind === "part" && Object.values(anchor.links ?? {}).some((link) => {
+                const run = els[link.elementId];
+                return (run?.kind === "run_segment" || run?.kind === "run_fitting") && run.systemId === el.id;
+              });
+        if (!onThisSystem) continue;
+        ctx.emit({
+          rule: "vent-takeoff-below-centerline",
+          severity: f.severity,
+          elementIds: [...f.elementIds, el.id],
+          at: atElement(ctx, anchor),
+          message: clip(f.message),
+          fix: { tool: "bim_route_run", hint: f.fixHint },
+        });
+      }
+    },
+  },
+  {
+    id: "aav-installation-not-verified",
+    version: 1,
+    pack: "systems",
+    severity: "info",
+    title: "Air admittance valve is connected but its installation is not verified (IPC 918)",
+    scope: "system",
+    run: (ctx, el) => {
+      if (el.kind !== "mep_system" || el.systemKind !== "vent") return;
+      const els = ctx.model.elements;
+      for (const f of checkVentConnections(ctx.model)) {
+        if (f.code !== "aav_installation_not_verified") continue;
+        const anchor = els[f.anchorId];
+        if (!anchor) continue;
+        // Once per finding, under the vent system the fitting is on or the valve is joined to.
+        const onThisSystem =
+          anchor.kind === "run_fitting"
+            ? anchor.systemId === el.id
+            : anchor.kind === "part" && Object.values(anchor.links ?? {}).some((link) => {
+                const run = els[link.elementId];
+                return (run?.kind === "run_segment" || run?.kind === "run_fitting") && run.systemId === el.id;
+              });
+        if (!onThisSystem) continue;
+        ctx.emit({
+          rule: "aav-installation-not-verified",
+          severity: f.severity,
+          elementIds: [...f.elementIds, el.id],
+          at: atElement(ctx, anchor),
           message: clip(f.message),
           fix: { tool: "bim_route_run", hint: f.fixHint },
         });

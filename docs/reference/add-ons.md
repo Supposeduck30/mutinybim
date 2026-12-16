@@ -84,7 +84,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Form schedules | 3 |
 | Gravity outfalls | 1 |
 | Linked model categories in plans | 2 |
-| Lint rules | 38 |
+| Lint rules | 40 |
 | Load sections | 3 |
 | Materials | 15 |
 | Measure rules | 1 |
@@ -97,6 +97,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Serves relationships | 1 |
 | Service inline codes | 12 |
 | Services | 15 |
+| Services that branch off other services | 1 |
 | Sheet chart kinds | 2 |
 | Starter connection types | 47 |
 | System words | 1 |
