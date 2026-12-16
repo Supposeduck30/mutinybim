@@ -92,6 +92,7 @@ function savedProfile(model: Pick<ModelState, "elements">, name: string): Demand
   const entry = demandProfileEntryOf(model.elements, name);
   if (entry && (hasRegisteredElectricalRules(name) || hasRegisteredElectricalRules(entry.name))) throw new DemandProfileError(reservedName(entry.name));
   if (entry) return entry;
+  if (hasRegisteredElectricalRules(name)) throw new DemandProfileError(`"${name}" is a registered rule set, not a profile saved in this model. Ask for it with \`occupancy\` or \`method\` (and \`nec_edition\`) instead of \`profile\`, or name it as a schedule's rules.`);
   throw new DemandProfileError(`No demand profile "${name}" is saved in this model. Saved here: ${demandProfileEntries(model).map((r) => r.entry.name).join(", ") || "none yet"}. Save one with a demand_profile catalog record, or give the profile itself.`);
 }
 

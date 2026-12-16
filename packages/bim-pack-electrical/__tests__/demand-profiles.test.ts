@@ -561,6 +561,17 @@ describe("a demand profile saved in the project", () => {
     expect((fromKit.data as { entry: unknown }).entry).toEqual(demandProfileEntryFromLibrary(item));
   });
 
+  it("says a registered rule set named as a profile is one, and how to ask for it (#1098 QC)", () => {
+    const b = referenceBuilding();
+    for (const id of ["nec-2023-hospital", "NEC-2023"]) {
+      const refused = read(b, "electrical.loads", { panel: "H1", profile: id }).refused;
+      expect(refused).toContain(`"${id}" is a registered rule set, not a profile saved in this model`);
+      expect(refused).toContain("`occupancy` or `method`");
+      expect(refused).not.toContain("No demand profile");
+    }
+    expect(read(b, "electrical.loads", { panel: "H1", profile: "project.nothing" }).refused).toContain('No demand profile "project.nothing" is saved');
+  });
+
   it("refuses an inline profile under a registered id (#1098 review)", () => {
     const b = referenceBuilding();
     for (const id of ["nec-2023", "NEC-2023"]) {
