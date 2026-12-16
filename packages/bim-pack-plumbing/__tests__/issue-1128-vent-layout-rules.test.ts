@@ -416,6 +416,55 @@ describe("air-admittance-valve-check (IPC 918.3.1 / 918.4 / 918.7)", () => {
   });
 });
 
+describe("air admittance valves on a bath group, a standpipe and a kitchen sink, with the soil stack open to the air (IPC 918.3 / 918.7)", () => {
+  /** A fixture 2 ft from the trunk at `x` whose own vent ends in an air admittance valve about 16 in. above its base, on its own floor. */
+  const valveVented = (b: VentBuilding, id: string, typeId: string, type: ReturnType<typeof fixtureType>, x: number, drainIn = 1.5) => {
+    b.place(id, typeId, type, { x, y: -2 * FT }, 2.5 * FT);
+    b.ok({ type: "route_run", idPrefix: `${id}-d`, levelId: "lvl-1", domain: "pipe", size: PVC(drainIn), elevationMm: trunkZ(x) + 0.5 * IN, slopeInPerFt: 0.25, system: SAN, from: { kind: "part", partId: id, connectorId: "waste" }, points: [{ x, y: -2 * FT }, { x, y: 0 }], to: { kind: "run_branch", segmentId: "trunk-s1" } });
+    const runAt = 2.5 * FT + 200;
+    b.place(`${id}-aav`, "pt-aav", aavType(), { x, y: -3 * FT }, runAt + 200);
+    b.ok({ type: "route_run", idPrefix: `${id}-v`, levelId: "lvl-1", domain: "pipe", size: PVC(1.5), elevationMm: runAt, system: VENT, from: { kind: "part", partId: id, connectorId: "v" }, points: [{ x, y: -2 * FT, elevationMm: runAt }, { x, y: -3 * FT, elevationMm: runAt }], to: { kind: "part", partId: `${id}-aav`, connectorId: "vent_in" } });
+  };
+  const STANDPIPE = fixtureType("Laundry Standpipe", { dfu: 2, wasteIn: 2, vent: true, ventZMm: 0, rimMm: 450 });
+
+  /**
+   * Water closet, lavatory, tub in a row on a 3 in. branch: the lavatory's individual vent ends in a valve and
+   * its drain is the horizontal wet vent for the other two. A standpipe and a kitchen sink further down have
+   * their own valves. With `stack`, a 3 in. soil stack joins the branch and goes on up through the roof.
+   */
+  const scene = (stack: boolean) => {
+    const b = new VentBuilding();
+    trunk(b);
+    onTrunk(b, "wc-1", "pt-wc", WC, 5 * FT, 3, { sizeIn: 3 });
+    valveVented(b, "lav-1", "pt-lav", LAV, 6.5 * FT);
+    onTrunk(b, "tub-1", "pt-tub", TUB, 8 * FT, 3);
+    valveVented(b, "sp-1", "pt-standpipe", STANDPIPE, 12 * FT, 2);
+    valveVented(b, "ks-1", "pt-sink", SINK, 15 * FT);
+    if (stack) {
+      const at = 20 * FT;
+      b.ok({ type: "route_run", idPrefix: "stk", levelId: "lvl-1", domain: "pipe", size: PVC(3), elevationMm: 9 * FT, flow: "with_points", system: SAN, points: [{ x: at, y: 4 * FT, elevationMm: 9 * FT }, { x: at, y: 4 * FT, elevationMm: trunkZ(at) }, { x: at, y: 0, elevationMm: trunkZ(at) }], to: { kind: "run_branch", segmentId: "trunk-s1" } });
+      const riser = b.head.elements["stk-s1"];
+      const top = riser?.kind === "run_segment" ? Math.max(riser.start.z, riser.end.z) : 9 * FT;
+      b.ok({ type: "route_run", idPrefix: "sv", levelId: "lvl-1", domain: "pipe", size: PVC(3), elevationMm: top, system: VENT, points: [{ x: at, y: 4 * FT, elevationMm: top }, { x: at, y: 4 * FT, elevationMm: 12 * FT }] });
+    }
+    return b;
+  };
+
+  it("the valve ends the lavatory's individual vent, the lavatory wet-vents the water closet and tub, and the stack to the open air satisfies 918.7: nothing is reported", () => {
+    const analysis = analyzeVentLayout(scene(true).head);
+    expect(analysis.findings.map((f) => `${f.rule}/${f.code}`)).toEqual([]);
+    const by = Object.fromEntries(analysis.fixtures.map((f) => [f.fixtureId, f.ventedBy]));
+    expect(by).toMatchObject({ "lav-1": "own", "wc-1": "wet", "tub-1": "wet", "sp-1": "own", "ks-1": "own" });
+  });
+
+  it("without the stack, the same valves are reported once: no vent reaches the open air (918.7); the wet vent itself is still accepted", () => {
+    const found = checkVentLayout(scene(false).head);
+    expect(found.map((f) => `${f.rule}/${f.code}`)).toEqual(["air-admittance-valve-check/aav_no_open_air_vent"]);
+    expect([...(found[0]?.elementIds ?? [])].sort()).toEqual(["ks-1-aav", "lav-1-aav", "sp-1-aav"]);
+    expect(found[0]?.message).toContain("IPC 918.7");
+  });
+});
+
 describe("vent-header-sizing (IPC 904.5 / Table 906.1)", () => {
   /**
    * Two 3 in. stacks, 13 ft tall, two water closets (4 DFU each) on each: 16 DFU in all.
