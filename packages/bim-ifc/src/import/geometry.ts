@@ -400,9 +400,35 @@ export class GeometryReader {
     return box.length > 0 ? box : reps.filter((r) => !["axis", "footprint", "annotation", "plan"].includes(id(r)));
   }
 
+  /** Both mapped items and type bodies need a measured source frame. axis2 alone can supply a default. */
+  private mapDimensions(map: ReadEntity): 2 | 3 | null {
+    if (map.type !== "IFCREPRESENTATIONMAP") return null;
+    const dimensions = this.entity(map.args[0])?.type === "IFCAXIS2PLACEMENT2D" ? 2 : 3;
+    return this.readsAxisPlacement(map.args[0], dimensions) ? dimensions : null;
+  }
+
+  readTypeMap(map: ReadEntity | undefined, frame: Frame, out: ShapeReading, opts: ReadShapeOptions): void {
+    if (!map || !this.mapDimensions(map)) return this.incompleteBody(out);
+    this.readRepresentation(map.args[1], compose(frame, this.axis2(map.args[0])), out, opts);
+  }
+
+  /** Omitted optional directions and scales have defaults. Unreadable explicit values do not. */
+  private readsMapTarget(op: ReadEntity, dimensions: 2 | 3): boolean {
+    const type = `IFCCARTESIANTRANSFORMATIONOPERATOR${dimensions}D`;
+    const extraScales = op.type === type + "NONUNIFORM" ? dimensions - 1 : 0;
+    if ((!extraScales && op.type !== type) || op.args.length !== dimensions + 2 + extraScales) return false;
+    const point = this.entity(op.args[2]);
+    if (point?.type !== "IFCCARTESIANPOINT" || !numberList(point.args[0], dimensions)) return false;
+    return op.args.every((arg, i) => {
+      if (i === 2 || arg.kind === "null") return true;
+      return i < 2 || (dimensions === 3 && i === 4) ? this.readsDirection(arg, dimensions) : this.positive(arg);
+    });
+  }
+
   private incompleteBody(out: ShapeReading): void {
     // The omitted item may itself be a bar. A sibling disk cannot stand for the full set.
     out.incompleteDisks = true;
+    out.sweptDisks.length = 0;
     out.unread ??= "an incomplete body representation";
   }
 
@@ -517,20 +543,16 @@ export class GeometryReader {
       }
       case "IFCMAPPEDITEM": {
         const map = this.entity(e.args[0]);
-        if (map?.type !== "IFCREPRESENTATIONMAP") return this.incompleteBody(out);
-        const target = this.operator(e.args[1]);
-        const origin = this.axis2(map.args[0]);
-        const placed = compose(compose(frame, target), origin);
+        const dimensions = map && this.mapDimensions(map);
+        const op = this.entity(e.args[1]);
+        if (!map || !dimensions || !op || !this.readsMapTarget(op, dimensions)) return this.incompleteBody(out);
         const rep = this.entity(map.args[1]);
         const items = rep?.args[3]?.kind === "list" ? rep.args[3].items : [];
+        if (!items.length) return this.incompleteBody(out);
+        const placed = compose(compose(frame, this.operator(e.args[1])), this.axis2(map.args[0]));
         // operator() reads the common scale only. A second or third factor can turn a disk into an ellipse.
-        const op = this.entity(e.args[1]);
-        if (!op || !items.length || !/^IFCCARTESIANTRANSFORMATIONOPERATOR[23]D(?:NONUNIFORM)?$/.test(op.type)
-          || this.entity(op.args[2])?.type !== "IFCCARTESIANPOINT") return this.incompleteBody(out);
-        const nonuniform = op.type === "IFCCARTESIANTRANSFORMATIONOPERATOR3DNONUNIFORM" ? 5
-          : op.type === "IFCCARTESIANTRANSFORMATIONOPERATOR2DNONUNIFORM" ? 4 : null;
-        const uniform = uniformDiskMap && (nonuniform === null ||
-          op.args.slice(nonuniform).every((k) => k.kind === "null" || this.num(k) === (this.num(op.args[3]) ?? 1)));
+        const uniform = uniformDiskMap && op.args.slice(dimensions + 2)
+          .every((k) => k.kind === "null" || this.num(k) === (this.num(op.args[3]) ?? 1));
         for (const item of items) this.item(item, placed, out, depth + 1, opts, uniform);
         return;
       }

@@ -26,6 +26,7 @@ import { StepGraph } from "../src/step";
 import { GeometryReader, IDENTITY } from "../src/import/geometry";
 import { readIfcSource } from "../src/import/read-products";
 import { readStep } from "../src/read";
+import { IfcText } from "./i9-fixtures";
 
 interface WebIfcBbox {
   min: [number, number, number];
@@ -672,6 +673,7 @@ it.each([
   ["point in place of an operator", "#1", false],
   ["missing operator origin", "#34", false],
   ["valid translation", "#35", true],
+  ["valid axes and default scale", "#36", true],
 ] as const)("validates the mapping target before measuring disks (%s)", (_, target, valid) => {
   const mapped = [
     "#20=IFCPOLYLINE((#1,#2,#3));",
@@ -681,6 +683,9 @@ it.each([
     "#33=IFCAXIS2PLACEMENT3D(#1,$,$);",
     "#34=IFCCARTESIANTRANSFORMATIONOPERATOR3D($,$,#404,1.,$);",
     "#35=IFCCARTESIANTRANSFORMATIONOPERATOR3D($,$,#3,1.,$);",
+    "#36=IFCCARTESIANTRANSFORMATIONOPERATOR3D(#37,#38,#3,$,$);",
+    "#37=IFCDIRECTION((0.,1.,0.));",
+    "#38=IFCDIRECTION((-1.,0.,0.));",
   ].join("\n");
   for (const items of ["#30,#7", "#7,#30"]) {
     const shape = diskPair(mapped, items);
@@ -689,6 +694,56 @@ it.each([
       expect(shape.unread).toBeNull();
       expect(shape.sweptDisks.find((p) => p.pointsMm.length === 3)?.pointsMm[0]).toEqual({ x: 2000, y: 1000, z: 0 });
     } else expect(shape.unread).toMatch(/incomplete/i);
+  }
+});
+
+it.each([
+  ["missing source placement", "#404", "$,$,#3,1.,$"],
+  ["source point in place of a frame", "#1", "$,$,#3,1.,$"],
+  ["unresolved source location", "#36", "$,$,#3,1.,$"],
+  ["unresolved source axis", "#37", "$,$,#3,1.,$"],
+  ["empty target point", "#33", "$,$,#38,1.,$"],
+  ["partial target point", "#33", "$,$,#39,1.,$"],
+  ["unresolved target axis", "#33", "#404,$,#3,1.,$"],
+  ["zero target axis", "#33", "$,$,#3,1.,#40"],
+  ["zero target scale", "#33", "$,$,#3,0.,$"],
+])("withholds mapped disks when the frame needs a fallback (%s)", (_, origin, operator) => {
+  const mapped = [
+    "#20=IFCPOLYLINE((#1,#2,#3));",
+    "#30=IFCMAPPEDITEM(#31,#35);",
+    `#31=IFCREPRESENTATIONMAP(${origin},#32);`,
+    "#32=IFCSHAPEREPRESENTATION($,'Body','AdvancedSweptSolid',(#6));",
+    "#33=IFCAXIS2PLACEMENT3D(#1,$,$);",
+    `#35=IFCCARTESIANTRANSFORMATIONOPERATOR3D(${operator});`,
+    "#36=IFCAXIS2PLACEMENT3D(#404,$,$);",
+    "#37=IFCAXIS2PLACEMENT3D(#1,#404,$);",
+    "#38=IFCCARTESIANPOINT(());",
+    "#39=IFCCARTESIANPOINT((123.,$,0.));",
+    "#40=IFCDIRECTION((0.,0.,0.));",
+  ].join("\n");
+  for (const items of ["#30,#7", "#7,#30"]) {
+    const shape = diskPair(mapped, items);
+    expect(shape.sweptDisks).toHaveLength(0);
+    expect(shape.unread).toMatch(/incomplete/i);
+  }
+});
+
+it.each([true, false])("checks the source placement on a bar inherited from its type (valid %s)", (valid) => {
+  const t = IfcText.start();
+  t.storey("Level 1", 0);
+  const bar = t.product("Level 1", "IFCREINFORCINGBAR", "Bar", [0, 0, 0], null, "$,16.,$,$,.MAIN.,$");
+  const path = t.add("IFCPOLYLINE", `(#${t.pt(0, 0, 0)},#${t.pt(2000, 0, 0)})`);
+  const disk = t.add("IFCSWEPTDISKSOLID", `#${path},8.,$,$,$`);
+  const rep = t.add("IFCSHAPEREPRESENTATION", `$,'Body','AdvancedSweptSolid',(#${disk})`);
+  const map = t.add("IFCREPRESENTATIONMAP", `#${valid ? t.axis3([0, 0, 0]) : 404},#${rep}`);
+  const type = t.add("IFCREINFORCINGBARTYPE", `${t.guid()},$,'B16',$,$,$,(#${map}),$,$,.MAIN.,16.,$,$,$,$,$`);
+  t.add("IFCRELDEFINESBYTYPE", `${t.guid()},$,$,$,(#${bar}),#${type}`);
+  const source = readIfcSource(t.text(), { sourceId: "type", label: "Type", disciplines: ["structure"] });
+  const product = source.products.find((p) => p.entity === "IfcReinforcingBar");
+  if (valid) expect(product?.geometry.sweptDisks).toHaveLength(1);
+  else {
+    expect(product).toBeUndefined();
+    expect(source.unreadable).toContainEqual(expect.objectContaining({ entity: "IfcReinforcingBar", count: 1 }));
   }
 });
 
