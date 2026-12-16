@@ -95,3 +95,23 @@ it.each(["#27", "#22,#27", "#27,#22"])("keeps a reinforcing set with a bore link
     expect(buildBbsSchedule(modelFor(hollow).elements).rows).toEqual([]);
   });
 });
+
+it("keeps a swept bar with a separate cut out of the steel schedule", () => {
+  withPackSet(packs, () => {
+    // The opening crosses the quarter circle at 45 degrees, near (710, 710, 0).
+    const cut = file.replace("ENDSEC;\nEND-ISO", `#27=IFCCARTESIANPOINT((710.,710.,-40.));
+#28=IFCAXIS2PLACEMENT3D(#27,$,$);
+#29=IFCDIRECTION((0.,0.,1.));
+#30=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,80.,80.);
+#31=IFCEXTRUDEDAREASOLID(#30,#28,#29,80.);
+#32=IFCSHAPEREPRESENTATION(#6,'Body','SweptSolid',(#31));
+#33=IFCPRODUCTDEFINITIONSHAPE($,$,(#32));
+#34=IFCOPENINGELEMENT('0000000000000000000034',$,'Cut',$,$,#8,#33,$,.OPENING.);
+#35=IFCRELVOIDSELEMENT('0000000000000000000035',$,$,$,#25,#34);
+ENDSEC;
+END-ISO`);
+    expect(read(cut).report).toMatchObject({ converted: 0, stayLinked: 1 });
+    expect(buildBbsSchedule(modelFor(cut).elements)).toMatchObject({ rows: [], totalMassKg: 0 });
+    expect(buildBbsSchedule(modelFor(file).elements).totalMassKg).toBe(2.489);
+  });
+});

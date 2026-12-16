@@ -875,6 +875,9 @@ export const RC_IFC_IMPORT_RULES: readonly ImportRuleDef[] = [
       if (!disks || disks.length === 0) {
         return { ok: false, reason: "no swept-disk bar geometry was found on this reinforcing element" };
       }
+      if (p.openings) {
+        return { ok: false, reason: "the file cuts openings in the bars that the bar schedule cannot represent" };
+      }
       if (p.geometry.unread || p.geometry.meshes?.length || p.geometry.extrusions.length) {
         return { ok: false, reason: "the swept bars do not account for the complete reinforcing body" };
       }
