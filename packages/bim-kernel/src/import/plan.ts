@@ -23,7 +23,7 @@ import { importElementId, importedAngledWalls, importedPartPortId, importedUncla
 import { unnamedValuesNote } from "./values";
 import { evidenceText, IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, recordImportObjectEvidence } from "./object-evidence";
 import { openingFieldProbes, wallFieldProbes } from "./field-evidence";
-import type { IfcImportPlan, IfcImportReport, ImportClassLine, ImportFieldProbe, ImportGroup, ImportJoin, ImportObjectEvidenceRow, ImportPipeSlopeReviewRow, ImportPoint, ImportPort, ImportProduct, ImportSource } from "./types";
+import type { IfcImportPlan, IfcImportReport, ImportClassLine, ImportFieldProbe, ImportGroup, ImportJoin, ImportObjectEvidenceRow, ImportPipeSizeGroup, ImportPipeSlopeReviewRow, ImportPoint, ImportPort, ImportProduct, ImportSource } from "./types";
 
 /**
  * Plan an import (round 9 I9): every product of a linked model asks the
@@ -310,10 +310,8 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
   };
 
   const selectedSizes = new Set(opts.reviewedPipeSizeGroups);
-  const sizeGroups = new Map<string, {
-    id: string; product: string; nominalMm: number; outsideMm: number; minDrawnMm: number; maxDrawnMm: number;
-    count: number; planned: number; reviewed: boolean; examples: string[];
-  }>();
+  type SizeGroup = { -readonly [K in keyof ImportPipeSizeGroup]: K extends "examples" ? string[] : ImportPipeSizeGroup[K] };
+  const sizeGroups = new Map<string, SizeGroup>();
   const reviewedPipeSlopeGroups = new Set(opts.reviewedPipeSlopeGroups);
   const slopeReviewGroups: ImportPipeSlopeReviewRow[] = [];
   let slopeGroupCount = 0;

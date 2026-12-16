@@ -174,6 +174,10 @@ export function pipeProductRowProblems(items: readonly PipeProduct[], endTypeIds
       if (had !== undefined) out.push(`${had} and ${p.id} are both the default ${p.materialId} product`);
       else defaults.set(p.materialId, p.id);
     }
+    const tolerance = p.nominalBodyReviewToleranceMm;
+    if (tolerance !== undefined && (!Number.isFinite(tolerance) || tolerance < 0)) {
+      out.push(`${name} needs a finite, nonnegative tolerance for nominal body review`);
+    }
     if (p.sizes.length === 0) out.push(`${name} lists no sizes`);
     p.sizes.forEach((s, i) => {
       if (!(s.idMm > 0 && s.idMm < s.odMm && s.wallMm > 0)) out.push(`${name} ${s.label ?? `${s.nominalIn}"`}: the inside diameter must be above zero and below the outside diameter, with a wall`);
