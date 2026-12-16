@@ -1309,7 +1309,10 @@ export interface KitNamespaceRecipeCompact {
 
 export interface KitNamespaceQueryResult {
   readonly namespace: string;
+  /** Every function in the namespace. */
   readonly total: number;
+  /** With a `search` that narrows: how many of them matched (the length of `functions`). */
+  readonly matched?: number;
   readonly compact: boolean;
   readonly search?: string;
   readonly functions: readonly (KitNamespaceFunctionFull | KitNamespaceFunctionCompact)[];
@@ -1340,8 +1343,15 @@ export function queryKitNamespace(namespace: string, search?: string): KitNamesp
     }),
   );
 
-  const q = search ? words(search) : [];
-  const phrase = search ? normalizeSearchPhrase(search) : "";
+  // The namespace is already chosen, and every entry carries its word in its name (`routes.branch`): a search that
+  // repeats it ("route a drain") would match every entry and answer with the whole namespace again. Leave the
+  // namespace's own words out of the match; a search of nothing else narrows nothing and lists the namespace.
+  // `parts` also lists `PartBuilder.*`: only a word every entry's prefix shares is the namespace's own ("part"), so
+  // "builder" still narrows to the builder's entries.
+  const prefixWords = [...new Set(allFns.map((e) => e.name.slice(0, e.name.indexOf("."))))].map((prefix) => new Set(words(prefix)));
+  const ownWords = new Set([...(prefixWords[0] ?? [])].filter((w) => prefixWords.every((set) => set.has(w))));
+  const q = (search ? words(search) : []).filter((w) => !ownWords.has(w));
+  const phrase = search && q.length > 0 ? normalizeSearchPhrase(search) : "";
   const matchedFns = q.length > 0
     ? allFns
         .map((e) => {
@@ -1406,6 +1416,7 @@ export function queryKitNamespace(namespace: string, search?: string): KitNamesp
   return {
     namespace: canonical,
     total: allFns.length,
+    ...(q.length > 0 ? { matched: matchedFns.length } : {}),
     compact,
     ...(search?.trim() ? { search: search.trim() } : {}),
     functions,
@@ -2136,7 +2147,8 @@ export type WindowPartitioning = "SINGLE_PANEL" | "DOUBLE_PANEL_VERTICAL" | "DOU
 export interface FloorOpeningSpec { floor: string; center: PlanPoint; diameter?: Measure; width?: Measure; depth?: Measure }
 export interface OpeningSpec { wall: string; along: Measure; width?: Measure; height?: Measure; sill?: Measure; side?: 1 | -1; typeId?: string; mark?: string; material?: string; frameDepth?: Measure; external?: boolean; values?: Record<string, string | number | boolean>; id?: string }
 export interface WallOpeningSpec extends OpeningSpec { diameter?: Measure }
-export interface DoorSpec extends OpeningSpec { operation?: DoorOperation; hinge?: "left" | "right"; swing?: DoorSwing; handing?: DoorHanding; fireRating?: string; glazedLeaf?: boolean }
+export interface GlazingDividers { readonly horizontal?: readonly number[]; readonly vertical?: readonly number[] }
+export interface DoorSpec extends OpeningSpec { operation?: DoorOperation; hinge?: "left" | "right"; swing?: DoorSwing; handing?: DoorHanding; fireRating?: string; glazedLeaf?: boolean; glazingDividers?: GlazingDividers }
 export interface WindowSpec extends OpeningSpec { partitioning?: WindowPartitioning }
 export interface PlacedPart { readonly id: string; connector(connectorId: string): RouteEnd }
 export type SystemLinePattern = "solid" | "dashed" | "dotted" | "dash_dot" | "dash_dot_dot" | "dash_dot_dot_dot" | "long_dash";
