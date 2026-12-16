@@ -239,18 +239,18 @@ describe("#1147 stack-vent-check: a real stack-vented stack is still checked", (
     }
   });
 
-  it("a circuit-tagged battery counts as vented only with a circuit vent on its branch (IPC 914.2)", () => {
+  it.each([1, 3])("a battery with %i circuit tags counts as vented only with a circuit vent on its branch (IPC 914.2)", (tags) => {
     for (const circuitVent of [false, true]) {
       const b = new OneStoreyBuilding();
       stack(b, { stackIn: 3, ventIn: 3, topFt: 6 });
-      // A horizontal branch 1 ft above the floor into the stack, with three circuit-tagged floor sinks (2 DFU each).
+      // A horizontal branch 1 ft above the floor into the stack, with three floor sinks (2 DFU each).
       b.ok({ type: "route_run", idPrefix: "br", levelId: "lvl-1", domain: "pipe", size: PVC(3), elevationMm: 1 * FT, system: SAN, points: [{ x: -16 * FT, y: 0, elevationMm: 1 * FT }, { x: 0, y: 0, elevationMm: 1 * FT }], to: { kind: "run_branch", segmentId: "stk-s1" } });
       const branch = Object.values(b.head.elements).find((el) => el.kind === "run_segment" && el.id.startsWith("br-") && el.start.x < -10 * FT);
       if (branch?.kind !== "run_segment") throw new Error("branch");
       const base = fixtureType("Floor Sink", 2, 1.5);
       const tagged: PartTypeDefinition = { ...base, typeParams: [...base.typeParams, { name: "vent_method", label: "Vent method", kind: "text" }], typeValues: { ...base.typeValues, vent_method: "circuit" } };
       for (const [i, x] of [-14, -10, -6].entries()) {
-        b.ok({ type: "place_part", partId: `fs-${i + 1}`, typeId: "pt-fs", ...(i === 0 ? { partType: tagged } : {}), levelId: "lvl-1", position: { x: x * FT, y: 3 * FT }, offsetMm: 2.5 * FT, rotationDeg: 0, mark: `FS-${i + 1}`, values: {} });
+        b.ok({ type: "place_part", partId: `fs-${i + 1}`, typeId: i < tags ? "pt-fs" : "pt-fs-plain", ...(i === 0 ? { partType: tagged } : i === tags ? { partType: base } : {}), levelId: "lvl-1", position: { x: x * FT, y: 3 * FT }, offsetMm: 2.5 * FT, rotationDeg: 0, mark: `FS-${i + 1}`, values: {} });
         b.ok({ type: "route_run", idPrefix: `fs${i + 1}-d`, levelId: "lvl-1", domain: "pipe", size: PVC(1.5), elevationMm: 1 * FT, system: SAN, from: { kind: "part", partId: `fs-${i + 1}`, connectorId: "waste" }, points: [{ x: x * FT, y: 3 * FT, elevationMm: 1 * FT }, { x: x * FT, y: 0, elevationMm: 1 * FT }], to: { kind: "run_branch", segmentId: branch.id } });
       }
       if (circuitVent) {
@@ -258,9 +258,9 @@ describe("#1147 stack-vent-check: a real stack-vented stack is still checked", (
         // Drawn as the circuit check reads one: a vent pipe whose foot stands on the branch.
         b.ok({ type: "route_run", idPrefix: "cv", levelId: "lvl-1", domain: "pipe", size: PVC(2), elevationMm: 1 * FT, system: VENT, points: [{ x: -12 * FT, y: 0, elevationMm: 1 * FT }, { x: -12 * FT, y: 0, elevationMm: 6 * FT }] });
       }
-      // A 4 DFU stack-vent limit: a tag with no vent on the branch leaves its 6 DFU on the stack vent.
+      // A 3 DFU limit also catches the 4 DFU left if only one fixture gets circuit credit.
       const rules = resolvePlumbingCodeRulesFromEntry(projectPlumbingSettings(b.head.elements));
-      const tight = { ...rules, venting: { ...rules.venting, stackVentMaxDfu: 4 } };
+      const tight = { ...rules, venting: { ...rules.venting, stackVentMaxDfu: tags === 1 ? 3 : 4 } };
       const findings = checkStackVenting(b.head, tight);
       expect(findings.map((f) => f.code)).toEqual(circuitVent ? [] : ["stack_vent_over_dfu"]);
       if (!circuitVent) expect(findings[0]!.message).toContain("carries 6 DFU");

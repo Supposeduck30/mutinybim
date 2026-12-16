@@ -894,7 +894,10 @@ function ventedApartFromStack(els: Elements, part: PartInstance, stackIds: Reado
       queue.push(nb);
     }
   }
-  if ((method === "circuit" || method === "island") && ventEndsAtBranch(els, horizontalBranch).size > 0) return true;
+  // A circuit declaration identifies the battery, as in checkCircuitVenting.
+  // An island declaration applies only to that fixture. Both still require a vent.
+  const circuit = method === "circuit" || branchFixtures.some((other) => partVentMethod(els, other) === "circuit");
+  if ((circuit || method === "island") && ventEndsAtBranch(els, horizontalBranch).size > 0) return true;
   if (!BATHROOM_GROUP_WET_VENT_RE.test(readPartText(def, part))) return false;
   return branchFixtures.some((other) => {
     if (other.levelId !== part.levelId || !fixtureHasOwnVent(els, other)) return false;
