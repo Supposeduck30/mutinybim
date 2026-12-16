@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { CircleAlert, Pencil, Plus, Ruler, Save, SquareStack, Trash2 } from 'lucide-react'
 import { NEC_EDITIONS, PERMITZIP_DESIGN_CRITERIA, isDerivedDemandProfile, type NecEdition, type NecEditionYear } from '@permitzip/bim-calc'
 import { electricalNodeDisplayReport, proposeFeederType, distributionEquipment, distributionOf, loadClassLabel, loadClasses, vaPerAmp, TEMPLATE_DEVICE_FILTERS, electricalCatalogEntrySchema, circuitTemplates, demandProfileEntries, demandProfileEntryLabel, feederTypeText, feederTypes, type CircuitTemplateEntry, type ElectricalLoadEngine, type FeederTypeEntry, type TemplateDeviceFilter } from '@permitzip/bim-pack-electrical'
@@ -464,6 +464,10 @@ function DemandProfilesTab({ model, canEdit, editBlocked, submit, edition }: Com
   const [draft, setDraft] = useState<ProfileDraft>(() => newDraft(model, projectEdition))
   const [editing, setEditing] = useState<string | null>(null)
   const { error, setError, send } = useSend(submit)
+  const errorRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [error])
   const set = (patch: Partial<ProfileDraft>) => setDraft({ ...draft, ...patch })
   const setLine = (key: string, patch: Partial<LineDraft>) => set({ lines: draft.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)) })
   const bases = baseChoices(model, draft.edition, editing ?? undefined)
@@ -534,6 +538,11 @@ function DemandProfilesTab({ model, canEdit, editBlocked, submit, edition }: Com
           </TableBody>
         </Table>
       )}
+      {error && (
+        <FieldDescription ref={errorRef} className="text-danger-600" role="alert">
+          {error}
+        </FieldDescription>
+      )}
       <FieldGroup className="grid grid-cols-3 gap-2">
         <TextField id="dp-name" label="Name" value={draft.id} placeholder="project.lab-benches" onChange={(v) => set({ id: v })} />
         <TextField id="dp-label" label="Label on schedules" value={draft.label} placeholder="Project profile: lab benches at 100%" onChange={(v) => set({ label: v })} />
@@ -597,11 +606,6 @@ function DemandProfilesTab({ model, canEdit, editBlocked, submit, edition }: Com
           {saveBlocked}
         </FieldDescription>
       )}
-      {error && (
-        <FieldDescription className="text-danger-600" role="alert">
-          {error}
-        </FieldDescription>
-      )}
     </div>
   )
 }
@@ -634,7 +638,7 @@ export function ElectricalTypesDialog({
   const [tab, setTab] = useState<ElectricalTypesTab>(initialTab)
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-4xl" data-testid="electrical-types-dialog">
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl" data-testid="electrical-types-dialog">
         <DialogHeader>
           <DialogTitle>Electrical types</DialogTitle>
           <DialogDescription>Records the model refers to by name: connection types on devices, feeder types on feeders, room templates for circuiting units, the project's demand profiles, and how plans label repeated typicals.</DialogDescription>
