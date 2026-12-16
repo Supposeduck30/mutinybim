@@ -18,7 +18,7 @@
  */
 import { FIRST_PARTY_ADDONS, installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { necDemandProfile, necEdition } from "@permitzip/bim-calc";
-import { ELECTRICAL_LOAD_CLASSES, builtinFormTemplate, evaluateFormSchedule, fieldText } from "@permitzip/bim-kernel";
+import { ELECTRICAL_LOAD_CLASSES, builtinFormTemplate, evaluateFormSchedule, fieldText, withUpgradePolicy } from "@permitzip/bim-kernel";
 import { PackSet, contribute, definePack, withPackSet, type Pack } from "@permitzip/bim-kernel/packs";
 import { runPackConformance } from "@permitzip/bim-pack";
 import {
@@ -69,6 +69,25 @@ function panel(): Building {
 const EV_VA = 7_200 + 6_000 + 4_800;
 
 describe("#1098: load classes are an open list owned by the Electrical add-on", () => {
+  it("reads the active circuit class consistently in panel demand, the circuit and the load tag", () => {
+    const receptacle = { loadClass: "receptacle" };
+    for (const patch of [
+      { electrical: receptacle },
+      { design: { electrical: receptacle } },
+      { electrical: { loadClass: "kitchen" }, design: { electrical: receptacle } },
+    ]) {
+      const b = new Building();
+      b.place("panel", "panel208", { panel_name: "P" });
+      b.place("load", "kitchen", { load_va: 12_000 });
+      withUpgradePolicy(() => true, () => b.ok({ type: "create_service_link", linkId: "c-load", sourceId: "panel", members: [{ elementId: "load" }], ...patch }));
+      b.valid();
+      const result = read<LoadsRead>(b, "electrical.loads", { panel: "P", nec_edition: "2023" });
+      expect(result.demand.lines).toContainEqual(expect.objectContaining({ label: "Receptacles", connectedVa: 12_000, demandVa: 11_000 }));
+      expect(fieldText(b.head.elements, "c-load", "load_class", { rules: "nec-2023" })).toBe("receptacle");
+      expect(fieldText(b.head.elements, "load", "load_class", { rules: "nec-2023" })).toBe("Receptacles");
+    }
+  });
+
   it("keeps the built-in eight, in order, with the labels and words they had", () => {
     withPackSet(WITHOUT, () => {
       expect(loadClasses()).toEqual(BUILTIN_LOAD_CLASSES);
