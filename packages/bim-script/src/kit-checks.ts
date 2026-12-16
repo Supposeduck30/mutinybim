@@ -460,7 +460,8 @@ export function compactClashFinding(f: Finding): CompactClashFinding {
 
 const PARTIAL_CLASH_WARNING = "Clashes with omitted elements can be missed. To check the whole model, use reads: { all: true } without a level or zone filter.";
 const warnedContexts = new WeakSet<ScriptContext>();
-const offReported = new WeakSet<ScriptContext>();
+// A later check can cover other rules or a setting changed earlier in this script.
+const offReported = new WeakMap<ScriptContext, Set<string>>();
 
 /** Formats clash findings into a summary, compact, or full report for scripts and `bim_run_script`. */
 export function evaluateClashReport(
@@ -804,9 +805,14 @@ export const checks = {
         warnedContexts.add(ctx);
       }
       const turnedOff = clashRulesTurnedOff(model, raw);
-      if (turnedOff.length > 0 && !offReported.has(ctx)) {
-        ctx.report("Rules the stored settings turned off", turnedOff);
-        offReported.add(ctx);
+      if (turnedOff.length > 0) {
+        const seen = offReported.get(ctx) ?? new Set<string>();
+        const added = turnedOff.filter((entry) => !seen.has(JSON.stringify(entry)));
+        if (added.length > 0) {
+          ctx.report("Rules the stored settings turned off", added);
+          for (const entry of added) seen.add(JSON.stringify(entry));
+          offReported.set(ctx, seen);
+        }
       }
       return spec.maxFindings !== undefined ? all.slice(0, Math.max(1, Math.min(100, Math.round(spec.maxFindings)))) : all;
     });

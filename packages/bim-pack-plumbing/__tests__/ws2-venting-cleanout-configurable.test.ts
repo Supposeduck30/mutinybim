@@ -520,6 +520,12 @@ describe("WS-2 (#206) close-out: cleanout lint, IPC venting checks, water source
       entry: { type: "plumbing_settings", name: "Project", sizingMode: "check", codeRules: { venting: { stackVentMaxStories: 1 } } },
     });
     expect(checkStackVenting(b.head).some((f) => f.code === "stack_vent_too_many_stories")).toBe(true);
+    const stories = checkStackVenting(b.head).find((f) => f.code === "stack_vent_too_many_stories")!;
+    expect(stories.cite).toContain("venting.stackVentMaxStories");
+    expect(stories.message).not.toMatch(/IPC/);
+    const diameter = findings.find((f) => f.code === "stack_vent_undersized")!;
+    expect(diameter.message.match(/913\.3/g)).toHaveLength(1);
+    expect(diameter.cite).toContain("IPC 913.3");
 
     // Allow 2 stories via configurable code rules
     b.ok({
