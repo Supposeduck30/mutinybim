@@ -339,6 +339,7 @@ END-ISO-10303-21;`;
     };
     const partial = file.replace("(#22));", "(#22,#27));\n#27=IFCBOUNDINGBOX(#4,1000.,1000.,16.);");
     expect(read(partial).some(decodeBridgeTendon)).toBe(false);
+    expect(read(file.replace("#21,8.,$,$,$", "#21,8.,4.,$,$")).some(decodeBridgeTendon)).toBe(false);
     const loose = read(file.replace("#5,1004.", "#5,3000."));
     expect(loose.some(decodeBridgeTendon)).toBe(true);
     expect(lint(loose).some(f => f.rule === BRIDGE_LINT.tendonMinRadius)).toBe(false);
