@@ -3883,16 +3883,33 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
         reason: complete ? undefined : facts?.connected_load ?? "Missing load evidence",
       };
     });
-    ctx.report(mark + " circuits", rows);
+    // Leave room for the full-panel result in ctx.report's 16 KB. A UTF-16 code unit takes at most three UTF-8 bytes.
+    const firstCircuit = 0; // For the next page set this to nextCircuit.
+    const page = [];
+    let remaining = 4500;
+    for (const row of rows.slice(firstCircuit)) {
+      const detail = JSON.stringify(row).length > 4400
+        ? { ...row, deviceIds: undefined, members: "Read this linkId with bim_query_elements for device IDs." }
+        : row;
+      const chars = JSON.stringify(detail).length + 1;
+      if (chars > remaining) break;
+      page.push(detail);
+      remaining -= chars;
+    }
+    ctx.report(mark + " circuits", page);
     const complete = rows.length > 0 && rows.length === inventory.size && rows.every((r) => r.connected_load_complete);
-    ctx.report(mark + (complete ? " connected load, VA" : " recorded inventory only, VA (incomplete)"), Math.round(loads.connectedVa));`, '{ levels: true, kinds: ["part", "service_link", "service_catalog", "load_point", "organization", "space", "zone", "room"] }'),
+    ctx.report(mark + (complete ? " connected load, VA" : " recorded inventory only, VA (incomplete)"), Math.round(loads.connectedVa));
+    if (page.length < rows.length) {
+      const next = firstCircuit + page.length;
+      ctx.report("Circuit page", { firstCircuit, shown: page.length, total: rows.length, nextCircuit: next < rows.length ? next : null });
+    }`, '{ levels: true, kinds: ["part", "service_link", "service_catalog", "load_point", "organization", "space", "zone", "room"] }'),
     needsModelContent: true,
     summary: "List panel circuits, devices and connected VA. Flag missing load data on branches and feeders. Try MDP on Showcase.",
     steps: [
       "Set mark to a unique panel mark. Read part, service_link, service_catalog and load_point with organization for repeated groups and phases, and space, zone and room for area and occupant loads. Use the panel ID for the load report.",
       "Join electrical.loads links by linkId to the service link id. Read electrical.element_row_facts for that id. Only report connected VA when connected_load_complete is true and inventory is present. A verified zero stays zero.",
       "For unknown loads show null, the reason and unquantified_loads when available. A partial panel total describes recorded inventory only. Do not infer spare capacity or demand from that value.",
-      "This script only reports. Compare the same links in bim_model_summary and bim_query_elements.",
+      "For large panels set firstCircuit to the reported nextCircuit to continue. The total and completeness cover the whole panel on every page. Read a linkId with bim_query_elements for a long device list.",
     ],
     uses: ["ctx.model", "ctx.read", "ctx.report"],
     topics: ["circuits on a panel", "what is on a circuit", "devices on each circuit", "receptacles on each circuit", "circuit members", "list circuits", "connected load per circuit", "service link", "branch circuit", "electrical.element_row_facts", "connected_load_complete", "unquantified_loads", "unknown circuit loads", "missing load data", "panel load completeness", "incomplete feeder load"],
