@@ -101,6 +101,28 @@ END-ISO-10303-21;`;
     }
   });
 
+  it.each([true, false])("measures rectangular sections after mapping (rotated %s)", (rotated) => {
+    const shape = shapeReader(`#67=IFCCARTESIANPOINT((0.,0.));
+#68=IFCDIRECTION((1.,${rotated ? "1." : "0."}));
+#69=IFCAXIS2PLACEMENT2D(#67,#68);
+#70=IFCRECTANGLEPROFILEDEF(.AREA.,$,#69,200.,100.);
+#71=IFCDIRECTION((0.,0.,1.));
+#72=IFCEXTRUDEDAREASOLID(#70,#4,#71,1000.);
+#73=IFCSHAPEREPRESENTATION(#2,'Body','SweptSolid',(#72));
+#74=IFCREPRESENTATIONMAP(#4,#73);
+#75=IFCCARTESIANTRANSFORMATIONOPERATOR3DNONUNIFORM($,$,#6,1.,$,2.,3.);
+#83=IFCMAPPEDITEM(#74,#75);`)();
+    const geometry = { extrusions: shape.extrusions, bounds: null, unread: shape.unread };
+    expect(shape.extrusions[0]?.base).toHaveLength(4);
+    if (rotated) {
+      expect(shape.extrusions[0]?.rectangle).toBeUndefined();
+      expect(straightSweep(geometry)).toBeNull();
+    } else {
+      expect(shape.extrusions[0]?.rectangle).toEqual({ x: 200, y: 200 });
+      expect(straightSweep(geometry)).toMatchObject({ section: { shape: "rect", width: 200, height: 200 } });
+    }
+  });
+
   it("withholds a disk that a nonuniform map would turn into an ellipse", () => {
     const read = shapeReader(`#70=IFCCARTESIANPOINT((0.,0.,2000.));
 #71=IFCPOLYLINE((#6,#70));

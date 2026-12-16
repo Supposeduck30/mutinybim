@@ -477,11 +477,22 @@ export class GeometryReader {
           }
           circle = { centre, radius: profile.circle.r * Math.sqrt(xx) };
         }
+        // The profile itself can be rotated within the scaled section plane.
+        // Keep the polygon but only certify a rectangle if its world edges are square.
+        let rectangle: ImportExtrusion["rectangle"];
+        if (profile.rectangle) {
+          const [a, b, c] = base;
+          if (a && b && c) {
+            const u = add(b, mul(a, -1)), v = add(c, mul(b, -1));
+            const x = Math.hypot(u.x, u.y, u.z), y = Math.hypot(v.x, v.y, v.z);
+            if (x > 0 && y > 0 && Number.isFinite(x * y) && Math.abs(dot(u, v)) <= 1e-9 * x * y) rectangle = { x, y };
+          }
+        }
         const extrusion: ImportExtrusion = {
           base,
           along,
           ...(circle ? { circle } : {}),
-          ...(profile.rectangle ? { rectangle: profile.rectangle } : {}),
+          ...(rectangle ? { rectangle } : {}),
           ...(profile.holes ? { holes: profile.holes.map((hole) => hole.map((p) => apply(local, { x: p.x, y: p.y, z: 0 }))) } : {}),
           ...(profile.outerBound ? { outerBound: true as const } : {}),
         };
