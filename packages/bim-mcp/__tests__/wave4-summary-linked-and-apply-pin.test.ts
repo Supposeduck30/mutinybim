@@ -57,6 +57,7 @@ const SAMPLE_LINKED_SOURCES: readonly LinkedSurfaceSource[] = [
 describe("Wave 4 (B) & (C): bim_model_summary linked_models, ctx.model.linkedModels(), and #827 unpinned apply safety", () => {
   let models: LocalModelServer;
   let client: Client;
+  let analysisRuns = 0;
   let disposeHost: (() => void) | undefined;
 
   async function call(name: string, args: Body): Promise<Body> {
@@ -71,6 +72,11 @@ describe("Wave 4 (B) & (C): bim_model_summary linked_models, ctx.model.linkedMod
       server: models,
       repoRoot: REPO_ROOT,
       approve: "auto",
+      runAnalyses: async ({ dryRun }) => [{
+        engine: "mock-energy",
+        status: "completed",
+        writebackCommands: [{ type: "update_level", levelId: "level-1", name: `Analyzed-${dryRun ? 1 : ++analysisRuns}` }],
+      }],
       linkedSurfaces: async () => ({ sources: SAMPLE_LINKED_SOURCES, note: null }),
     });
     disposeHost = () => host.dispose();
@@ -144,6 +150,51 @@ describe("Wave 4 (B) & (C): bim_model_summary linked_models, ctx.model.linkedMod
       spaceCount: 1,
     });
   }, 120_000);
+
+  it("remembers a successful zero-step analysis writeback on retry (#1186)", async () => {
+    analysisRuns = 0;
+    const model_id = "writeback";
+    await models.seed(starterModel(model_id));
+    const source = `import { defineScript } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: { levels: true }, parameters: {}, run(ctx) {
+        ctx.analyze({ engine: "mock-energy", writeback: true });
+      } });`;
+    const preview = await call("bim_run_script", { model_id, script: { source } });
+    const args = (preview.apply_with as { args: Body }).args;
+    const saved = await call("bim_apply_output", args);
+    expect(saved).toMatchObject({ status: "saved", revision: 1, written_back_count: 1 });
+    expect(await call("bim_apply_output", args)).toEqual(saved);
+    expect(analysisRuns).toBe(1);
+    expect(await models.head(model_id)).toMatchObject({ revision: 1, elements: { "level-1": { name: "Analyzed-1" } } });
+  }, 60_000);
+
+  it.each([
+    { change: "selected", command: { type: "update_level", levelId: "level-1", name: "Lobby" } },
+    { change: "unrelated", command: { type: "create_level", levelId: "other", name: "Other", elevationMm: 4000 } },
+  ])("checks unpinned selection reads after editing a level ($change) with unchanged output (#1186)", async ({ change, command }) => {
+    const model_id = `selection-${change}`;
+    await models.seed(starterModel(model_id));
+    const source = `import { defineScript } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: { ids: "selection" }, parameters: {}, run(ctx) {
+        if (!ctx.model.selection()[0]) throw new Error("Missing selection");
+        ctx.edit({ type: "create_level", levelId: "new-level", name: "Upper", elevationMm: 9000 });
+      } });`;
+    const preview = await call("bim_run_script", { model_id, selection: ["level-1"], script: { source } });
+    const edit = `import { defineScript } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: { levels: true }, parameters: {}, run(ctx) {
+        ctx.edit(${JSON.stringify(command)});
+      } });`;
+    const other = await call("bim_run_script", { model_id, script: { source: edit } });
+    expect(await call("bim_apply_output", (other.apply_with as { args: Body }).args)).toMatchObject({ status: "saved" });
+    const result = await call("bim_apply_output", (preview.apply_with as { args: Body }).args);
+    if (change === "selected") {
+      expect(result).toMatchObject({ status: "stale_preview", conflicting_element_ids: ["level-1"], nothing_changed: true });
+      expect((await models.head(model_id))?.revision).toBe(1);
+    } else {
+      expect(result).toMatchObject({ status: "saved", revision: 2, rebased_from_revision: 0 });
+      expect((await models.head(model_id))?.elements["new-level"]).toBeDefined();
+    }
+  }, 60_000);
 
   it("makes retrying an unpinned bim_apply_output idempotent (never double-applies a relative move) and blocks stale target overwrites (#827)", async () => {
     // 1. Seed a wall on the starter model's first level.

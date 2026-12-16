@@ -3087,7 +3087,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           const lastRev = [...applied.results].reverse().find((r) => r.writtenBackRevision !== undefined)?.writtenBackRevision;
           const totalWritten = applied.results.reduce((sum, r) => sum + (r.writtenBackCount ?? 0), 0);
           if (applied.anyWritebackSaved) {
-            return json({
+            const result = json({
               status: "saved",
               ...(lastRev !== undefined ? { revision: lastRev } : {}),
               written_back_count: totalWritten,
@@ -3095,6 +3095,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               message: `Saved ${totalWritten} external analysis writeback command${totalWritten === 1 ? "" : "s"}${lastRev !== undefined ? ` at Rev ${lastRev}` : ""}.`,
               ...(rebasedFrom !== undefined ? { rebased_from_revision: rebasedFrom } : {}),
             });
+            if (!strictRevision) landedPreviews.record(landingKey, result);
+            return result;
           }
           return json({
             status: "has_issues",
@@ -3768,7 +3770,7 @@ function mismatch(args: { output_hash: string; label: string; steps: number; cha
   }
   if (got.output.kind !== "edits") return null;
   if (advanced) {
-    const explicitReads = Array.isArray(reads?.ids) ? reads.ids : [];
+    const explicitReads = reads?.ids === "selection" ? run.slice.selection : (reads?.ids ?? []);
     const conflicts = conflictingElementsSinceBase(
       run.head,
       args.base_revision,
