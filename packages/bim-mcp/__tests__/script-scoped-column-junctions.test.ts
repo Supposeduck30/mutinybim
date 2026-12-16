@@ -27,12 +27,12 @@ function place(elementId: string, x: number, gap: number, levelId: "L1" | "L2" =
 }
 
 /** `beamLevel` "L1" puts each beam on its post's storey. `kinds` is what the script reads. */
-async function open(scenario: "report" | "rename" | "raise" | "raise-post" | "change-post-base" | "remove-beam" | "missing-post" | "remove-cut" = "raise", beamLevel: "L1" | "L2" = "L2", kinds: readonly string[] = ["beam"]) {
+async function open(scenario: "report" | "rename" | "raise" | "raise-post" | "change-post-base" | "remove-beam" | "missing-post" | "remove-cut" | "rename-competitor" = "raise", beamLevel: "L1" | "L2" = "L2", kinds: readonly string[] = ["beam"]) {
   const m = twoLevels("scoped-column-junctions");
   m.ok({ type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
   for (const [suffix, x, gap] of [["", 0, 0], ["-other", 2000, 80]] as const) {
     const columnId = "post" + suffix, targetId = "beam" + suffix;
-    const underSlab = scenario === "remove-cut" && !suffix;
+    const underSlab = (scenario === "remove-cut" || scenario === "rename-competitor") && !suffix;
     m.ok({ type: "create_element", kind: "column", elementId: columnId, levelId: "L1",
       placement: { kind: "point", position: { x, y: 0 } }, size: { widthMm: 80, depthMm: 120, heightMm: underSlab ? 3770 : 1000 } });
     if (underSlab) {
@@ -57,8 +57,18 @@ async function open(scenario: "report" | "rename" | "raise" | "raise-post" | "ch
     expect(m.head.elements.joint?.partition?.level).toBe("Level 1");
   }
   if (scenario === "missing-post") m.ok({ type: "delete_elements", ids: ["post"], policy: "disconnect" });
+  if (scenario === "rename-competitor") {
+    m.ok({ type: "create_level", levelId: "L3", name: "Level 02", elevationMm: 3970 });
+  }
   const models = startInMemoryModelServer();
   const elements = { ...m.head.elements };
+  if (scenario === "rename-competitor") {
+    const slab = elements.slab;
+    if (slab?.kind !== "slab") throw new Error("Missing slab");
+    const legacy = { ...slab, partition: { level: "Level 2", zone: "Z1", discipline: "structural" } };
+    delete legacy.placement;
+    elements.slab = legacy;
+  }
   const packs = scenario === "remove-cut" ? PackSet.create([STRUCTURAL_ADDON, cutPack]) : undefined;
   if (packs) {
     bindModelPacks(m.head.modelId, packs);
@@ -72,6 +82,7 @@ async function open(scenario: "report" | "rename" | "raise" | "raise-post" | "ch
   await models.seed({ ...m.head, elements });
   const edit = scenario === "remove-beam" || scenario === "remove-cut"
     ? { type: "delete_elements", ids: [scenario === "remove-cut" ? "shaft" : "beam"], policy: "disconnect" } as const
+    : scenario === "rename-competitor" ? { type: "update_level", levelId: "L3", name: "Mezzanine" } as const
     : scenario === "rename" ? { type: "update_level", levelId: "L1", name: "Lower", elevationMm: 30 } as const
     : scenario === "raise-post" ? { type: "set_element_placement", elementId: "post", placement: { kind: "point", levelId: "L1", position: { x: 0, y: 0 }, offsetMm: 30, rotationDeg: 0 } } as const
     : place("beam", 0, 30, beamLevel);
@@ -174,6 +185,17 @@ it("reports the beam gap on the post's saved work partition after its base level
       expect(request.slice.elements).not.toHaveProperty("post");
       expect(request.slice.elements).not.toHaveProperty("joint");
     }
+  } finally { await env.close(); }
+});
+
+it("uses the prior storey match to select a contact but measures only the new geometry", async () => {
+  const env = await open("rename-competitor", "L2", ["slab"]);
+  try {
+    const full = await env.report(undefined, "Level 1");
+    expect(full).toMatchObject({ total: 1, findings: [{ subject: "joint/high", message: expect.stringMatching(/gap of 30 mm/) }] });
+    expect(await env.report("Level 02", "Level 1")).toEqual(full);
+    expect(env.run.mock.calls[1]![0].slice.elements).not.toHaveProperty("post");
+    expect(env.run.mock.calls[1]![0].slice.elements).not.toHaveProperty("joint");
   } finally { await env.close(); }
 });
 

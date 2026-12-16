@@ -280,6 +280,16 @@ describe("explicit column head contact (#984)", () => {
     for (const id of ["L2", "L3"]) expect(evaluateClashes(ambiguous, { ...config, ids: [id] })).toEqual(inspect(ambiguous));
     const slice = sliceModel(ambiguous, { ids: ["post", "rafter", "joint", "L1", "L3"] });
     expect(() => evaluateClashes(sliceAsModel(slice), config, [], slice)).toThrow(/reads.levels/);
+
+    // Renaming only the competitor removes it from the edited dependency list.
+    m.ok({ type: "update_level", levelId: "L3", name: "Mezzanine" });
+    const after = legacy();
+    expect(inspect(after)).toMatchObject(gap);
+    const touched = { ...config, scope: "touched" } as const;
+    expect(evaluateClashes(after, touched, ["L3"], ambiguous)).toEqual(inspect(after));
+    expect(evaluateClashes(after, touched, ["L3"], sliceModel(ambiguous, { all: true }))).toEqual(inspect(after));
+    expect(evaluateClashes(after, touched, ["L3"], after)).toEqual([]);
+    expect(evaluateClashes(after, { ...config, ids: ["L3"] })).toEqual([]);
   });
 
   it("checks openings against the actual web and flange of a steel column", () => {

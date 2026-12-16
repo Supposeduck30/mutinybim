@@ -337,17 +337,19 @@ export function junctionInputRules() {
 }
 
 /** Use the same selection when loading a scoped preview and filtering its findings.
- * A removed or rehosted cut can only be found through the old host's inputs.
+ * Removed or rehosted cuts and former level-name matches can vanish from the new inputs.
  * The old records are lookup keys only. Always measure the edited model. */
 export function junctionInputFilter(model: ModelState, ids: ReadonlySet<string>, before?: ModelState) {
-  const detached = before && [...ids].some(id => {
-    const host = hostIdOf(before.elements[id]);
-    return host !== null && host !== hostIdOf(model.elements[id]);
+  const lostInput = before && [...ids].some(id => {
+    const old = before.elements[id], next = model.elements[id];
+    if (old?.kind === "level") return next?.kind !== "level" || old.name !== next.name;
+    const host = hostIdOf(old);
+    return host !== null && host !== hostIdOf(next);
   });
   const selected = (id: string) => ids.has(id);
   return (el: BimElement, inputs: NonNullable<RuleDef["dependencyIds"]>, current = inputs(model, el)) =>
     ids.has(el.id) || current.some(selected) ||
-    !!(detached && inputs(before, before.elements[el.id] ?? el).some(selected));
+    !!(lostInput && inputs(before, before.elements[el.id] ?? el).some(selected));
 }
 
 function reportLevel(model: ModelState, ref: string) {

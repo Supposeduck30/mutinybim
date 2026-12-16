@@ -584,7 +584,7 @@ interface SurfaceReadScope {
   readonly reportIds?: ReadonlySet<string>;
 }
 type ReadBoundSurfaces = (model: ModelState, subjects: Iterable<BimElement>, options: SurfaceReadScope) =>
-  Promise<{ model: ModelState; snapshot?: ModelState }>;
+  Promise<{ model: ModelState; snapshot?: ModelState; before?: ModelState }>;
 
 /**
  * A beam in the edit area can be named by a contact on the storey below.
@@ -835,6 +835,19 @@ function scopedSurfaceReader(helpers: ScriptToolHelpers, extra: unknown, args: M
       for (const element of related) add(element);
     }
     const resolved = Object.keys(dependencies).length ? { ...model, elements: { ...model.elements, ...dependencies } } : model;
+    // Carry only the saved versions of the off-area inputs already selected
+    // for this report. A level rename can remove a legacy name match.
+    if (snapshot && resolved !== model && options.touchedIds?.some(id => {
+      const old = base.elements[id], next = model.elements[id];
+      return old?.kind === "level" && (next?.kind !== "level" || old.name !== next.name);
+    })) {
+      const elements = draftElements(base.elements);
+      for (const id of Object.keys(dependencies)) {
+        const saved = snapshot.elements[id];
+        if (saved) elements[id] = saved;
+      }
+      return { model: resolved, snapshot, before: { ...base, elements } };
+    }
     return { model: resolved, snapshot };
   };
 }
@@ -1163,15 +1176,18 @@ async function checked(
           onAfterEdits: (after, touchedIds) => {
             reportClashes = async () => {
               let model = after;
+              let before = run.head;
               if (run.readSurfaces && (!clashOptions.types?.length || clashOptions.types.includes("junctions"))) {
                 const ids = clashOptions.scope === "touched" ? (clashOptions.ids?.length ? clashOptions.ids : touchedIds) : undefined;
                 const subjects = ids ? ids.flatMap(id => after.elements[id] ?? []) : elementValues(after.elements);
-                model = (await run.readSurfaces(after, subjects, {
+                const surfaces = await run.readSurfaces(after, subjects, {
                   includeSlabSubjects: ids !== undefined, touchedIds, reportLevel: clashOptions.level, reportIds: ids && new Set(ids),
-                })).model;
+                });
+                model = surfaces.model;
+                before = surfaces.before ?? before;
               }
               const linkedForClashes = await resolveClashLinkedSources();
-              return withModelStatePacks(model, () => evaluateClashReport(model, clashOptions, touchedIds, run.head, linkedForClashes));
+              return withModelStatePacks(model, () => evaluateClashReport(model, clashOptions, touchedIds, before, linkedForClashes));
             };
           },
         }
