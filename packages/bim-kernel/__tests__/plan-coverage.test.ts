@@ -189,3 +189,18 @@ it("retains a fractional total across many separated cuts", () => {
   expect(result).toMatchObject({ uncoveredArea: { value: expect.closeTo(600 * 0.003 * (1 - 595 / 1201) * 1e-6, 16) } });
   if (typeof result !== "string") expect(result.regions).toHaveLength(60);
 });
+
+it("preserves a fine cut when the taper starts 1000 mm above the origin", () => {
+  const finish = rectangle(0, 1000, 5000, 1800.001);
+  const [a, , c, d] = finish.outline;
+  const target = { outline: [a, { x: 5000.512, y: 1000 }, c, d] };
+  const strip = (height: number) => planAreaCoverage(target, [
+    rectangle(4995, 1000, 10, height), rectangle(4995, 2353.907, 10, 500),
+  ], [finish]);
+  // From y = 2346.0945 to 2353.907, 7.8125 mm at a mean width of 0.128 mm.
+  const gap = measure("area", 1, "mm2");
+  expect(strip(1346.0945)).toMatchObject({ uncoveredArea: gap, regions: [{ area: gap }] });
+  const wider = strip(1346.09449);
+  if (typeof wider === "string") throw new Error(wider);
+  expect(wider.uncoveredArea.value).toBeGreaterThan(gap.value);
+});

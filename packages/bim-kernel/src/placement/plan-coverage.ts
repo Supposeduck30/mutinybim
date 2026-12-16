@@ -39,6 +39,22 @@ function spanMm(high: number, low: number): number {
   return span;
 }
 
+// Subtract the origin before the sweep loses the original decimal cuts.
+// For example, 2346.0945 - 1000 would otherwise become 1346.0945000000002.
+// Only use a finer scale when both supplied coordinates round-trip exactly.
+function localMm(value: number, origin: number): number {
+  const span = spanMm(value, origin);
+  if (origin === 0 || span !== value - origin || Math.round(span * 1000) / 1000 === span) return span;
+  for (let units = 10_000; Number.isSafeInteger(units); units *= 10) {
+    const a = Math.round(value * units), b = Math.round(origin * units);
+    if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || !Number.isSafeInteger(a - b)) break;
+    if (a / units !== value || b / units !== origin) continue;
+    const local = (a - b) / units;
+    return Math.abs(local - span) <= crossingToleranceMm ? local : span;
+  }
+  return span;
+}
+
 // On the writer's grid, x at a sweep line is (dx * y + intercept) / dy
 // in micrometres. Delay conversion until after subtracting the two sides:
 // the two model coordinates can be metres apart from the sweep origin
@@ -128,7 +144,7 @@ export function planAreaCoverage(target: Footprint, exclusions: readonly Footpri
   // A remote model origin can make the interpolation tolerance wider than
   // a real gap. Validate and sweep in a common frame near the target.
   const origin = target?.outline?.[0] ?? { x: 0, y: 0 };
-  const local = (ring: Footprint["outline"]) => ring.map(p => ({ x: spanMm(p.x, origin.x), y: spanMm(p.y, origin.y) }));
+  const local = (ring: Footprint["outline"]) => ring.map(p => ({ x: localMm(p.x, origin.x), y: localMm(p.y, origin.y) }));
   const modelCorner = (x: number, y: number) => corner(x + origin.x, y + origin.y);
   const shapes = [target, ...exclusions, ...measured];
   let corners = 0;
