@@ -85,3 +85,13 @@ it("withholds a set with an unsupported sibling instead of scheduling only the r
     expect(buildBbsSchedule(modelFor(mixed).elements).rows).toHaveLength(0);
   });
 });
+
+it.each(["#27", "#22,#27", "#27,#22"])("keeps a reinforcing set with a bore linked (%s)", (items) => {
+  withPackSet(packs, () => {
+    const hollow = file
+      .replace("#23=IFCSHAPEREPRESENTATION", "#27=IFCSWEPTDISKSOLID(#21,8.,6.,$,$);\n#23=IFCSHAPEREPRESENTATION")
+      .replace("AdvancedSweptSolid',(#22)", "AdvancedSweptSolid',(" + items + ")");
+    expect(read(hollow).report).toMatchObject({ converted: 0, stayLinked: 1 });
+    expect(buildBbsSchedule(modelFor(hollow).elements).rows).toEqual([]);
+  });
+});

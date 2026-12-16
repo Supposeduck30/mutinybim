@@ -1,5 +1,5 @@
 import type { Vec2 } from "../types";
-import { OUTLINE_WITH_HOLES, type ImportExtrusion, type ImportGeometry, type ImportPoint } from "./types";
+import { OUTLINE_WITH_HOLES, type ImportExtrusion, type ImportGeometry, type ImportPoint, type ImportSweptDisk } from "./types";
 
 /**
  * The few readings of a solid every import rule shares, trade-free: a
@@ -12,6 +12,12 @@ import { OUTLINE_WITH_HOLES, type ImportExtrusion, type ImportGeometry, type Imp
 const VERTICAL_TOLERANCE = 0.02;
 
 const len = (p: ImportPoint): number => Math.hypot(p.x, p.y, p.z);
+
+/** A solid circular section has a positive outer radius and no bore.
+ * This says nothing about the path or the completeness of the body. */
+export function isSolidSweptDisk(disk: ImportSweptDisk): boolean {
+  return Number.isFinite(disk.radiusMm) && disk.radiusMm > 0 && disk.innerRadiusMm === undefined;
+}
 
 export interface VerticalPrism {
   readonly outline: readonly Vec2[];
