@@ -542,7 +542,10 @@ export class GeometryReader {
             start && start.kind !== "null" ? this.num(start) : 0,
             end && end.kind !== "null" ? this.num(end) : undefined)
           : null;
-        if (!curve || curve.points.length < 2 || !(radiusMm > 0)) {
+        // Only an omitted bore describes a solid disk. A bad bore invalidates the set.
+        const statedInner = e.args[2] && e.args[2].kind !== "null";
+        if (!curve || curve.points.length < 2 || !(radiusMm > 0 && Number.isFinite(radiusMm))
+          || (statedInner && !(innerRadiusMm !== undefined && innerRadiusMm > 0 && innerRadiusMm < radiusMm))) {
           out.incompleteDisks = true;
           out.unread ??= "a swept disk whose directrix or radius couldn't be read";
           return;
