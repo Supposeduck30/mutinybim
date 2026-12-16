@@ -503,6 +503,45 @@ describe("a panel that names its own demand profile", () => {
     profile: { id: "project.h1", label: "H1 lab demand", version: "1", base: "nec-2023", overrides: [{ line: "lighting", rule: { kind: "factor", factor: 0.5 }, reason: "Metered diversity", by: "A. Engineer, PE" }] },
   };
 
+  it("keeps the branch warning when the panel demand cannot be calculated", () => {
+    const b = referenceDistribution();
+    b.place("unit", "mech3", { voltage: 480, load_va: 240_000 }, "Unit");
+    b.ok({ type: "create_service_link", linkId: "c-unit", sourceId: "h1", members: [{ elementId: "unit" }], electrical: { ratingA: 20 } });
+    const panel = () => electricalNodeDisplayReport(b.head, "h1", "nec-2023");
+    expect(panel().report?.findings.map((f) => f.kind)).toEqual(expect.arrayContaining(["overloaded", "circuit_overloaded"]));
+    set(b, { "electrical.demand_profile": "nec-2023-dwelling-optional", "electrical.demand_profile_reason": "Test", "electrical.demand_facts": "floor_area=200; small_appliance_circuits=0.5; laundry_circuits=1" });
+    const rejected = panel();
+    expect(rejected.refused).toContain("whole count");
+    expect(read(b, "electrical.check", { nec_edition: "2023" })).toMatchObject({
+      items: expect.arrayContaining([
+        expect.objectContaining({ says: expect.stringContaining("whole count") }),
+        expect.objectContaining({ severity: "warning", elementIds: ["c-unit"] }),
+      ]),
+    });
+    expect(rejected.report?.findings.map((f) => f.kind)).toContain("circuit_overloaded");
+    expect(rejected.report?.findings.map((f) => f.kind)).not.toContain("overloaded");
+  });
+
+  it("uses the panel's edition for horsepower-only circuit rows and fields when the schedule names none", () => {
+    const b = referenceDistribution();
+    b.ok({ type: "save_catalog_entry", entry: { type: "connection_type", designator: "M.10", description: "Pump", connection: "Hardwired", comments: "", continuous: false, loadVa: 0, motorHp: 10, voltage: 480, poles: 3, loadClass: "motor" } } as never);
+    b.place("pump", "mech3", { voltage: 480, connection_type: "M.10" }, "P-1");
+    b.ok({ type: "create_service_link", linkId: "c-pump", sourceId: "h1", members: [{ elementId: "pump" }], electrical: { ratingA: 20 } });
+    const baseline = schedule(b);
+    expect(baseline.grid).not.toEqual(schedule(b, "").grid);
+    const field = (key: string, rules: string) => fieldText(b.head.elements, "c-pump", key, { rules });
+    const load = field("load_va", "nec-2023");
+    const wire = field("wire_size", "nec-2023");
+    expect(Number(load.replace(/,/g, ""))).toBeGreaterThan(0);
+    expect(wire).not.toBe("");
+    set(b, { "electrical.demand_profile": "nec-2023", "electrical.demand_profile_reason": "Test" });
+    const inherited = schedule(b, "");
+    expect(inherited.totals.find((row) => row.label === "TOTAL CONNECTED LOAD")).toEqual(baseline.totals.find((row) => row.label === "TOTAL CONNECTED LOAD"));
+    expect(inherited.grid).toEqual(baseline.grid);
+    expect(field("load_va", "")).toBe(load);
+    expect(field("wire_size", "")).toBe(wire);
+  });
+
   it("prints the reason and connected load but refuses to size from an unavailable base", () => {
     const b = referenceBuilding();
     const baseline = schedule(b);

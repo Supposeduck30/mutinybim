@@ -1,7 +1,7 @@
 import { commandSchema, builtinFormTemplate, evaluateFormSchedule } from '@permitzip/bim-kernel'
 import { installFirstPartyAddOns } from '@permitzip/bim-first-party'
 import { demandProfileEntryOf } from '@permitzip/bim-pack-electrical'
-import { referenceBuilding } from '../../bim-kernel/__tests__/fixtures/electrical-building'
+import { referenceBuilding, referenceDistribution } from '../../bim-kernel/__tests__/fixtures/electrical-building'
 import { baseChoices, baseLines, draftOf, entryOfDraft, newDraft, rebase } from '../src/editor/electrical/demand-profile-form'
 
 beforeAll(() => installFirstPartyAddOns())
@@ -68,4 +68,41 @@ test('changing the base keeps the changes on lines both have, and a rule the for
   const entry = entryOfDraft(b.head, draft, 'project.script')
   if (typeof entry === 'string') throw new Error(entry)
   expect((entry.profile as { overrides: readonly unknown[] }).overrides[0]).toMatchObject({ rule: stepped })
+})
+
+test('editing a label retains the saved dwelling facts, library source and scheduled basis', () => {
+  const b = referenceDistribution()
+  const name = 'firm.dwelling'
+  const library = { id: 'firm:demand:dwelling', revision: 3, contentHash: `sha256:${'a'.repeat(64)}` }
+  const facts = { floor_area: 200 }
+  b.ok({ type: 'save_catalog_entry', entry: { type: 'demand_profile', name, description: '', edition: '2023', library, facts, profile: { id: name, label: 'Original', version: '3', base: 'nec-2023-dwelling-optional', overrides: [] } } })
+  const schedule = () => evaluateFormSchedule(b.head, { kind: 'panel', elementId: 'h1', template: builtinFormTemplate('panel'), rules: name })
+  const before = schedule()
+  // 200 m² at 33 VA/m² plus three fixed allowances of 1,500 VA.
+  expect(before.totals).toContainEqual({ label: 'PROFILE BASIS', value: '11.10 kVA' })
+  const draft = draftOf(b.head, demandProfileEntryOf(b.head.elements, name)!)!
+  const entry = entryOfDraft(b.head, { ...draft, label: 'Revised label' }, name)
+  if (typeof entry === 'string') throw new Error(entry)
+  b.ok({ type: 'save_catalog_entry', entry })
+  expect(schedule().footer).toContain('Revised label')
+  expect(schedule().totals).toEqual(before.totals)
+  expect(demandProfileEntryOf(b.head.elements, name)).toMatchObject({ facts, library })
+  expect(entryOfDraft(b.head, rebase(b.head, draft, { base: 'nec-2023' }, name), name)).toMatch(/facts/)
+})
+
+test('editing one decision preserves the other authors and exact factors', () => {
+  const b = referenceBuilding()
+  const name = 'project.decisions'
+  const overrides = [
+    { line: 'lighting', rule: { kind: 'factor', factor: 0.123456789 }, reason: 'Lighting test', by: 'Tester A' },
+    { line: 'largest_motor', factor: 0.234567891, reason: 'Motor test', by: 'Tester B' },
+  ]
+  b.ok({ type: 'save_catalog_entry', entry: { type: 'demand_profile', name, description: '', edition: '2023', profile: { id: name, label: 'Original', version: '1', base: 'nec-2023', overrides } } })
+  const draft = draftOf(b.head, demandProfileEntryOf(b.head.elements, name)!)!
+  const relabelled = entryOfDraft(b.head, { ...draft, label: 'Revised label' }, name)
+  expect(relabelled).toMatchObject({ profile: { label: 'Revised label', overrides } })
+  const lines = draft.lines.map((line) => (line.key === 'lighting' ? { ...line, percent: '75' } : line))
+  const adjusted = entryOfDraft(b.head, { ...draft, lines }, name)
+  expect(adjusted).toMatchObject({ profile: { overrides: [{ rule: { factor: 0.75 }, by: 'Tester A' }, overrides[1]] } })
+  expect(entryOfDraft(b.head, rebase(b.head, draft, { base: 'nec-2023-dwelling-optional' }, name), name)).toMatch(/override/)
 })

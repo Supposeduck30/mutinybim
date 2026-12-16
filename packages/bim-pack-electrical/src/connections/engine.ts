@@ -604,11 +604,11 @@ function capacityOf(rules: ElectricalRules, part: PartInstance, info: Distributi
   return { limitA: limitedBy?.amps ?? null, limitedBy, limits, loadA, headroomA: limitedBy ? limitedBy.amps - loadA : null, reason };
 }
 
-function findingsOf(elements: Elements, part: PartInstance, info: DistributionInfo, loads: NodeLoads, perPhase: readonly PhaseTotal[], capacity: CapacityResult, s: Supply | null): ElectricalFinding[] {
+function findingsOf(elements: Elements, part: PartInstance, info: DistributionInfo, loads: NodeLoads, perPhase: readonly PhaseTotal[], capacity: CapacityResult | null, s: Supply | null): ElectricalFinding[] {
   const supply = s?.supply ?? null;
   const out: ElectricalFinding[] = [];
   for (const l of loads.links) for (const r of l.refusals) out.push({ kind: "incompatible", severity: "error", message: `${l.name}: ${r.message}`, elementIds: [r.elementId, l.linkId] });
-  if (capacity.limitedBy && capacity.loadA > capacity.limitedBy.amps + 1e-9) {
+  if (capacity?.limitedBy && capacity.loadA > capacity.limitedBy.amps + 1e-9) {
     out.push({ kind: "overloaded", severity: "error", message: `${info.name} is overloaded: it needs ${amps(capacity.loadA)} (the calculated load with continuous loads at 125%) and can carry ${amps(capacity.limitedBy.amps)}, limited by ${capacity.limitedBy.description}`, elementIds: [part.id] });
   }
   for (const l of loads.links) {
@@ -722,7 +722,8 @@ function buildNodeReport(engine: ElectricalLoadEngine, cache: Map<string, Report
     demandA: lineAmps(demand.demandVa, info.system),
     sizingA: lineAmps(demand.sizingVa, info.system),
     capacity,
-    findings: findingsOf(elements, part, info, loads, perPhase, capacity, s),
+    // A rejected profile cannot establish a panel overload. Physical branch checks still apply.
+    findings: findingsOf(elements, part, info, loads, perPhase, engine.rules.unavailableReason === undefined ? capacity : null, s),
     links: loads.links,
     rules: {
       id: engine.rules.id,

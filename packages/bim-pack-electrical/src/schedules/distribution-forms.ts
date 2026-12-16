@@ -5,7 +5,7 @@ import { isCircuitableLoad, memberName, panelSchedule } from "../connections/pan
 import { distributionOf, hotConductors, PHASE_NAMES, type DistributionInfo } from "../connections/systems";
 import { feederTypeField } from "../fields/electrical-resolver";
 import { feederTypeRows } from "../fields/feeder-types";
-import { electricalEngineFor, electricalNodeDisplayReport } from "../fields/rules-registry";
+import { electricalEngineForNode, electricalNodeDisplayReport } from "../fields/rules-registry";
 import { CONNECTION_TYPES_TEMPLATE, EQUIPMENT_CONNECTIONS_TEMPLATE, FEEDER_TEMPLATE, LIGHTING_CONTROLS_TEMPLATE, PANEL_TEMPLATE, SWITCHBOARD_TEMPLATE } from "./distribution-templates";
 import { PHOTOMETRIC_FORM_ROWS } from "../photometrics/schedules";
 import { readControlEmergencyMode, readControlProtocol, readSwitchLeg } from "../controls/values";
@@ -43,7 +43,7 @@ const SWITCHBOARD_VIEW_NAME = {
  * types, equipment connections): title, header values, the body grid, the
  * load summary, totals, the notes legend and the line naming the code rules
  * the demand figures come from. Loads are the aggregation engine's
- * (`electricalEngineFor(def.rules)`): connected and demand by load class from
+ * (`electricalEngineForNode`): connected and demand by load class from
  * the raw inventory below the panel, per phase, spares and spaces. Nothing
  * here adds up a load itself. Rows of `FORM_SCHEDULE_POINT` the Electrical
  * pack contributes.
@@ -146,7 +146,7 @@ function evaluateDistribution(model: Pick<ModelState, "elements">, def: FormSche
   if (!info) return empty(def, formScheduleKindLabel(def.kind).toUpperCase(), `${part.mark || "This part"} is not a panel, switchboard or transformer any more, so it has no schedule.`);
   const title = titleOf(model, def, id, opts);
   const header = headerOf(model, def, id, opts);
-  const loads = electricalEngineFor(def.rules, model).loads(model, id);
+  const loads = electricalEngineForNode(def.rules, model, id).engine.loads(model, id);
   // The engine hands back the same node loads while nothing on the panel's circuits changed, so neither did its body.
   const known = bodies.get(def);
   const body = known && loads && known.loads === loads ? known.body : distributionBody(model, def, id, info, loads);

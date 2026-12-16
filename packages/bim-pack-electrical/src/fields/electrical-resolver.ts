@@ -15,7 +15,7 @@ import {
   type VoltageSystem,
 } from "../connections/systems";
 import { feederTypeByMark, type FeederTypeRow } from "./feeder-types";
-import { electricalEngineFor, electricalNodeDisplayReport } from "./rules-registry";
+import { electricalEngineForNode, electricalNodeDisplayReport } from "./rules-registry";
 
 /**
  * Field paths: the one place that says what a value printed on a drawing reads
@@ -439,7 +439,7 @@ function linkSystem(elements: Elements, link: ServiceLink): VoltageSystem | null
 }
 
 function linkLoadVa(elements: Elements, link: ServiceLink, opts: FieldOptions): number | null {
-  const loads = electricalEngineFor(opts.rules, { elements }).loads({ elements }, link.source.elementId);
+  const loads = electricalEngineForNode(opts.rules, { elements }, link.source.elementId).engine.loads({ elements }, link.source.elementId);
   const l = loads?.links.find((x) => x.linkId === link.id);
   return l ? l.inventory.va : null;
 }
@@ -449,7 +449,7 @@ function linkConductors(elements: Elements, link: ServiceLink, opts: FieldOption
   const chosen = link.electrical?.conductors;
   if (chosen) return { set: chosen, chosen: true };
   const rating = link.electrical?.ratingA;
-  const rules = electricalEngineFor(opts.rules, { elements }).rules;
+  const rules = electricalEngineForNode(opts.rules, { elements }, link.source.elementId).engine.rules;
   if (rating === undefined || !rules.conductorsFor) return null;
   const min = rules.conductorsFor(rating, "cu");
   return min ? { set: { sets: 1, phaseSize: min.phaseSize, ...(min.groundSize ? { groundSize: min.groundSize } : {}), material: "cu" }, chosen: false } : null;

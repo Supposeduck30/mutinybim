@@ -441,7 +441,7 @@ function PanelTotals({ panel, nec, targets, canEdit }: { readonly panel: ReturnT
           <CapacityTargetLine reading={spareCapacityReading(report.capacity, targets?.sources)} targets={targets} canEdit={canEdit} testId="spare-capacity" />
         </>
       )}
-      {!refused && report.findings.length > 0 && (
+      {report.findings.length > 0 && (
         <div className="flex flex-col gap-1" data-testid="panel-view-findings">
           {report.findings.map((f, i) => {
             const Icon = SEVERITY_ICON[f.severity]
