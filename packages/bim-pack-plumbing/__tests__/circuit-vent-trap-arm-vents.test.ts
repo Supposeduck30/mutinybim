@@ -142,3 +142,36 @@ describe("circuit-vent-check credits fixtures vented on their own trap arm", () 
     expect(circuitFindings(b.head).map((f) => f.code)).toEqual(["circuit_vent_too_many_fixtures"]);
   });
 });
+
+/**
+ * Lavatories whose trap arms tee into their own 2 in. drain riser, the riser going on up dry above the tee
+ * to an air admittance valve (a continuous vent, IPC 909 / 918), the riser's foot teed into a level 6 in. main.
+ * As on the live model: "Circuit vent 1-1/2 in. is smaller than the 3 in. minimum (half the 6 in. branch)".
+ */
+const LAV = fixtureType("Lavatory", { dfu: 1, wasteIn: 1.25, waste: "side", sideZMm: 0, rimMm: 150 });
+const MAIN_Z = -36 * IN;
+
+function lavsOnOwnRisers(b: VentBuilding): void {
+  b.ok({ type: "route_run", idPrefix: "main", levelId: "lvl-1", domain: "pipe", size: PVC(6), elevationMm: MAIN_Z, system: SAN, points: [{ x: 0, y: 0 }, { x: 40 * FT, y: 0 }] });
+  for (const i of [1, 2, 3]) {
+    const x = i * 8 * FT;
+    // The 2 in. riser: its open top 2 ft above the floor, down 5 ft to under the floor, then north into the main.
+    b.ok({ type: "route_run", idPrefix: `r${i}`, levelId: "lvl-1", domain: "pipe", size: PVC(2), elevationMm: 2 * FT, system: SAN, points: [{ x, y: -3 * FT, elevationMm: 2 * FT }, { x, y: -3 * FT, elevationMm: MAIN_Z }, { x, y: 0, elevationMm: MAIN_Z }], to: { kind: "run_branch", segmentId: "main-s1" } });
+    const riser = elementsOfKind(b.head.elements, "run_segment").find((s) => s.id.startsWith(`r${i}-`) && Math.abs(s.end.z - s.start.z) > 3 * FT);
+    if (!riser) throw new Error(`no riser r${i}`);
+    b.place(`lav-${i}`, "pt-lav", LAV, { x, y: -5 * FT }, 18 * IN);
+    b.ok({ type: "route_run", idPrefix: `l${i}`, levelId: "lvl-1", domain: "pipe", size: PVC(1.5), elevationMm: 18 * IN, system: SAN, from: { kind: "part", partId: `lav-${i}`, connectorId: "waste" }, points: [{ x, y: -5 * FT }, { x, y: -3 * FT }], to: { kind: "run_branch", segmentId: riser.id } });
+    // A 1-1/2 in. vent straight up off the riser's open top to the valve.
+    b.place(`lav-${i}-aav`, "pt-aav", aavType(), { x, y: -3 * FT }, 3 * FT);
+    b.ok({ type: "route_run", idPrefix: `v${i}`, levelId: "lvl-1", domain: "pipe", size: PVC(1.5), elevationMm: 2 * FT, system: VENT, from: { kind: "run_end", elementId: riser.id, port: "start" }, points: [], to: { kind: "part", partId: `lav-${i}-aav`, connectorId: "vent_in" } });
+  }
+}
+
+describe("circuit-vent-check: a vent going on up a fixture's own drain riser above its trap-arm tee", () => {
+  // Each riser is a fixture drain teed into the main, not part of the main's battery: its vent is no circuit vent of the main.
+  it("three lavatories on their own risers into a 6 in. main: no circuit-vent findings", () => {
+    const b = new VentBuilding();
+    lavsOnOwnRisers(b);
+    expect(circuitFindings(b.head)).toEqual([]);
+  });
+});
