@@ -36,8 +36,15 @@ const REQUESTS: Readonly<Record<string, Omit<ServiceLayoutRequest, "levelId">>> 
   planned: { serviceA: 800, system: "480Y/277", planOnly: true, meter: false, equipment: [{ kind: "panel", name: "H1", fedFrom: "MDP", busA: 225 }] },
 };
 
+/**
+ * The load flow as the pre-round-6 tree printed it. A link's `incomplete` flag
+ * (a feeder or circuit whose load is not all known, #1185) was added later; it
+ * is checked on its own by the schedule tests, so drop it here to keep the
+ * immutable baseline and still compare every figure byte for byte.
+ */
 function reports(engine: ElectricalLoadEngine, model: Pick<ModelState, "elements">): string {
-  return JSON.stringify(engine.distribution(model).map((id) => engine.report(model, id)));
+  const all = engine.distribution(model).map((id) => engine.report(model, id));
+  return JSON.stringify(all.map((r) => ({ ...r, links: r.links.map(({ incomplete: _incomplete, ...link }) => link) })));
 }
 
 /**
