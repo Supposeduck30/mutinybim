@@ -61,6 +61,15 @@ END-ISO`);
     const axis = src.products.find((p) => p.entity === "IfcAlignment");
     expect(axis?.alignment?.horizontal.reduce((sum, segment) => sum + segment.lengthMm, 0)).toBeCloseTo(100_000, -1);
     expect(src.products.filter((p) => p.entity === "IfcColumn")).toHaveLength(1);
+    for (const ref of ["#999", "#6"]) {
+      const broken = readIfcSource(text.replace("'Axis',$,$,$,#61", `'Axis',$,$,${ref},#61`), {
+        sourceId: "broken", label: "Broken", disciplines: ["structural"],
+      }).products.find((p) => p.entity === "IfcAlignment")!;
+      expect(broken.placement).toBeNull();
+      expect(broken.alignment).toBeUndefined();
+      expect(broken.geometry.bounds).toBeNull();
+      expect(broken.geometry.unread).toMatch(/placement/i);
+    }
   });
 
   it("resolves IfcLinearPlacement with IfcGradientCurve + lateral/vertical offsets into world mm", () => {
@@ -182,4 +191,32 @@ describe("alignment placement evidence", () => {
     expect(pier("#8,#41,$", "#8,#999,#4").placement?.origin).toEqual({ x: 0, y: 0, z: 0 });
     expect(pier("#8,#41,$", "#8,#41,#999").placement?.origin.x).toBeCloseTo(50_050, -1);
   });
+});
+
+describe("indexed alignment stationing", () => {
+  function pier(segments: string) {
+    const text = LINEAR_PLACEMENT_IFC
+      .replace("#26=IFCCOMPOSITECURVE((#25),.F.);", `#27=IFCCARTESIANPOINTLIST2D(((0.,0.),(100.,0.),(0.,100.)),$);
+#26=IFCINDEXEDPOLYCURVE(#27,${segments},.F.);`)
+      .replace("2.,-1.,0.,#36", "0.,0.,0.,#26");
+    return readIfcSource(text, { sourceId: "indices", label: "Indices", disciplines: ["structural"] })
+      .products.find((p) => p.entity === "IfcColumn")!;
+  }
+
+  it("measures station and heading along the indexed path, using storage order only if omitted", () => {
+    expect(pier("$").placement?.origin).toEqual({ x: 50_000, y: 0, z: 0 });
+    const column = pier("(IFCLINEINDEX((1,3)),IFCLINEINDEX((3,2)))");
+    expect(column.placement?.origin).toEqual({ x: 0, y: 50_000, z: 0 });
+    expect(column.placement?.xAxis).toEqual({ x: 0, y: 1, z: 0 });
+    expect(column.geometry.unread).toBeNull();
+  });
+
+  it.each(["(IFCLINEINDEX((1,4)))", "(IFCLINEINDEX((1,2)),IFCLINEINDEX((3,1)))", "(IFCARCINDEX((1,2,3)))"])(
+    "keeps unreadable or unsupported indexed paths unresolved for %s", segments => {
+      const column = pier(segments);
+      expect(column.placement).toBeNull();
+      expect(column.geometry.bounds).toBeNull();
+      expect(column.geometry.unread).toMatch(/placement/i);
+    },
+  );
 });

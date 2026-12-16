@@ -12,6 +12,7 @@ import {
   type VerticalCurveKind,
 } from "@permitzip/bim-kernel";
 import type { ReadEntity, StepFile, StepToken } from "../read";
+import { indexedLinePath } from "./indexed-path";
 import { apply, compose, IDENTITY, rotate, type Frame } from "./frame";
 
 /**
@@ -457,14 +458,23 @@ export function getEvaluatedCurve(
 
     case "IFCINDEXEDPOLYCURVE": {
       const ptList = refEnt(file, ent.args[0]);
-      const coords = ptList?.args[0]?.kind === "list" ? ptList.args[0].items : [];
+      const dimensions = ptList?.type === "IFCCARTESIANPOINTLIST2D" ? 2 : ptList?.type === "IFCCARTESIANPOINTLIST3D" ? 3 : null;
+      const coords = ptList?.args[0];
+      if (!dimensions || coords?.kind !== "list") return null;
       const pts: ImportPoint[] = [];
-      for (const c of coords) {
-        const p = coordinates(c, scale);
+      for (const c of coords.items) {
+        const p = coordinates(c, scale, dimensions);
         if (!p) return null;
         pts.push(p);
       }
-      result = buildEvaluatedCurveFromPoints(pts);
+      // Only omitted Segments authorizes storage order. An arc needs its own station and tangent evaluator.
+      const segments = ent.args[1];
+      if (segments?.kind === "null") result = buildEvaluatedCurveFromPoints(pts);
+      else {
+        const path = segments?.kind === "list" ? indexedLinePath(segments.items, pts.length) : null;
+        if (!path) return null;
+        result = buildEvaluatedCurveFromPoints(path.map(index => pts[index - 1]!));
+      }
       break;
     }
 
