@@ -8,7 +8,7 @@
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { NEC_EDITIONS, NEC_LIGHTING_OCCUPANCIES, evaluateDemandProfile, type DemandRule, necDemandProfile, necDwellingOptionalProfile, necEdition } from "@permitzip/bim-calc";
-import { DEMAND_PROFILE_ROW, demandProfileEntryFromLibrary, type LibraryDemandProfile, ELECTRICAL_LINT_RULES, ELECTRICAL_NODE_DEMAND_PARAMETER_SET, ELECTRICAL_SCRIPT_READS, ElectricalLoadEngine, electricalEngineForNode, electricalNodeDisplayReport, registeredElectricalRules, demandLoad, necElectricalRules, necRuleSets, necRulesFor, profileElectricalRules, resolveModelElectricalRules, type LoadClass } from "@permitzip/bim-pack-electrical";
+import { DEMAND_PROFILE_ROW, demandProfileEntryFromLibrary, type LibraryDemandProfile, ELECTRICAL_LINT_RULES, ELECTRICAL_NODE_DEMAND_PARAMETER_SET, ELECTRICAL_SCRIPT_READS, ElectricalLoadEngine, electricalDiagramGraph, electricalEngineForNode, electricalNodeDisplayReport, registeredElectricalRules, demandLoad, necElectricalRules, necRuleSets, necRulesFor, profileElectricalRules, resolveModelElectricalRules, type LoadClass } from "@permitzip/bim-pack-electrical";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { electrical } from "@permitzip/bim-script";
 import { asElementId, type BimElement, builtinFormTemplate, catalogElementId, commandSchema, evaluateFormSchedule, fieldText, renderFieldBlock, withUpgradePolicy } from "@permitzip/bim-kernel";
@@ -1119,6 +1119,69 @@ describe("load evidence in printed demand schedules", () => {
     b.ok({ type: "set_parameters", id: "unknown", scope: "instance", values: { load_va: 0 } });
     expect(propose("l1")).toMatchObject({ entry: expect.any(Object) });
     expect(propose("mdp")).toHaveProperty("entry");
+  });
+
+  it("keeps connected inventory on an empty circuit while refusing sizing, even beside an unknown device", () => {
+    const b = referenceBuilding();
+    const connected = () => fieldText(b.head.elements, "mdp", "connected_kva", { rules: "nec-2023" });
+    const propose = () => ELECTRICAL_SCRIPT_READS.find((r) => r.id === "electrical.feeder_proposal")!.run(b.head, { panel: "mdp", nec_edition: "2023" });
+    const before = connected();
+    expect(before).not.toBe("");
+    b.ok({ type: "create_service_link", linkId: "empty", sourceId: "l1", positions: [17], members: [], electrical: { ratingA: 20 } });
+    expect(connected()).toBe(before);
+    expect(propose()).toEqual({ refused: expect.stringContaining("incomplete loads") });
+    b.place("unknown", "receptacle", { voltage: 120 });
+    b.ok({ type: "create_service_link", linkId: "extra", sourceId: "l1", positions: [19], members: [{ elementId: "unknown" }] });
+    expect(connected()).toBe("");
+    expect(electricalNodeDisplayReport(b.head, "h1", "nec-2023").report!.capacity.headroomA).toBeNull();
+    b.ok({ type: "set_parameters", id: "unknown", scope: "instance", values: { load_va: 0 } });
+    expect(connected()).toBe(before);
+    expect(propose()).toEqual({ refused: expect.stringContaining("incomplete loads") });
+  });
+
+  it("withholds upstream spare amps without hiding a sibling's own demand", () => {
+    const b = referenceBuilding();
+    const sibling = () => electricalNodeDisplayReport(b.head, "h1", "nec-2023").report!;
+    const form = () => evaluateFormSchedule(b.head, { kind: "panel", elementId: "h1", rules: "nec-2023", template: builtinFormTemplate("panel") });
+    const before = sibling();
+    expect(before.capacity.headroomA).not.toBeNull();
+    expect(before.capacity.limits.some(l => l.kind === "upstream")).toBe(true);
+    b.place("unknown", "receptacle", { voltage: 120 });
+    b.ok({ type: "create_service_link", linkId: "c-extra", sourceId: "l1", positions: [17], members: [{ elementId: "unknown" }] });
+    expect(sibling().demandA).toBe(before.demandA);
+    expect(sibling().capacity).toMatchObject({ limitA: null, limitedBy: null, headroomA: null });
+    expect(sibling().capacity.limits.some(l => l.kind === "upstream")).toBe(false);
+    expect(fieldText(b.head.elements, "h1", "capacity_a", { rules: "nec-2023" })).toBe("");
+    const labels = form().totals.map(t => t.label);
+    expect(labels).toContain("TOTAL DEMAND LOAD");
+    expect(labels).not.toContain("AVAILABLE CAPACITY");
+    b.ok({ type: "set_parameters", id: "unknown", scope: "instance", values: { load_va: 0 } });
+    expect(sibling().capacity).toEqual(before.capacity);
+  });
+
+  it("keeps incomplete totals off tags and the one-line until the unknown VA is resolved", () => {
+    const b = referenceBuilding();
+    const field = (id: string, name: string) => fieldText(b.head.elements, id, name, { rules: "nec-2023" });
+    const feeder = () => electricalDiagramGraph(b.head.elements, { showFeederLoads: true }).roots
+      .find((n) => n.id === "mdp")!.children.find((n) => n.id === "t1")!.children.find((n) => n.id === "l1")!.feed!;
+    const before = feeder().load;
+    expect(before).toContain("kVA");
+    expect(field("f-l1", "load_kva")).not.toBe("");
+    const sibling = field("h1", "demand_kva");
+    expect(sibling).not.toBe("");
+
+    b.place("unknown", "receptacle", { voltage: 120 });
+    b.ok({ type: "create_service_link", linkId: "c-extra", sourceId: "l1", positions: [17], members: [{ elementId: "unknown" }] });
+    for (const id of ["l1", "t1", "mdp"]) {
+      for (const key of ["connected_kva", "demand_kva", "demand_a", "capacity_a", "kva_a", "amps_a"]) expect(field(id, key)).toBe("");
+    }
+    expect(field("f-l1", "load_kva")).toBe("");
+    expect(feeder().load).toBeUndefined();
+    expect(field("h1", "demand_kva")).toBe(sibling);
+
+    b.ok({ type: "set_parameters", id: "unknown", scope: "instance", values: { load_va: 0 } });
+    expect(field("f-l1", "load_kva")).not.toBe("");
+    expect(feeder().load).toBe(before);
   });
 
   it("marks unrecorded loads through the transformer and restores demand for an explicit zero", () => {
