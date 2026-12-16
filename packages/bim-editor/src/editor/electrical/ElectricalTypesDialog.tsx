@@ -3,8 +3,8 @@
 import { useMemo, useState } from 'react'
 import { CircleAlert, Pencil, Plus, Ruler, Save, SquareStack, Trash2 } from 'lucide-react'
 import { NEC_EDITIONS, PERMITZIP_DESIGN_CRITERIA, isDerivedDemandProfile, type NecEdition, type NecEditionYear } from '@permitzip/bim-calc'
-import { electricalNodeDisplayReport, proposeFeederType, distributionEquipment, distributionOf, loadClassLabel, vaPerAmp, TEMPLATE_DEVICE_FILTERS, electricalCatalogEntrySchema, circuitTemplates, demandProfileEntries, demandProfileEntryLabel, feederTypeText, feederTypes, type CircuitTemplateEntry, type ElectricalLoadEngine, type FeederTypeEntry, type TemplateDeviceFilter } from '@permitzip/bim-pack-electrical'
-import { ELECTRICAL_LOAD_CLASSES, connectionTypeSummary, connectionTypes, type Command, type ConnectionTypeEntry, type ElectricalLoadClass, type ModelState } from '@permitzip/bim-kernel'
+import { electricalNodeDisplayReport, proposeFeederType, distributionEquipment, distributionOf, loadClassLabel, loadClasses, vaPerAmp, TEMPLATE_DEVICE_FILTERS, electricalCatalogEntrySchema, circuitTemplates, demandProfileEntries, demandProfileEntryLabel, feederTypeText, feederTypes, type CircuitTemplateEntry, type ElectricalLoadEngine, type FeederTypeEntry, type TemplateDeviceFilter } from '@permitzip/bim-pack-electrical'
+import { connectionTypeSummary, connectionTypes, type Command, type ConnectionTypeEntry, type ModelState } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../../ui/alert-dialog'
 import { Button } from '../../ui/button'
@@ -120,7 +120,7 @@ function DeleteButton({ what, onConfirm, disabled, why }: { what: string; onConf
 
 // ------------------------------------------------------------------ connection types
 
-const EMPTY_CT = { designator: '', description: '', connection: '', loadVa: '', voltage: '120', poles: '1', loadClass: 'other' as ElectricalLoadClass, continuous: false, motorHp: '', comments: '' }
+const EMPTY_CT = { designator: '', description: '', connection: '', loadVa: '', voltage: '120', poles: '1', loadClass: 'other' as string, continuous: false, motorHp: '', comments: '' }
 
 function ConnectionTypesTab({ model, canEdit, editBlocked, submit, selectedDevices }: CommonProps & { readonly selectedDevices: readonly string[] }) {
   const records = useMemo(() => connectionTypes(model), [model])
@@ -194,7 +194,7 @@ function ConnectionTypesTab({ model, canEdit, editBlocked, submit, selectedDevic
         <TextField id="ct-load" label="Load (VA)" value={form.loadVa} onChange={(v) => set({ loadVa: v })} />
         <TextField id="ct-voltage" label="Voltage (V)" value={form.voltage} onChange={(v) => set({ voltage: v })} />
         <Choice id="ct-poles" label="Poles" value={form.poles} options={[{ value: '1', label: '1 pole' }, { value: '2', label: '2 poles' }, { value: '3', label: '3-phase' }]} onChange={(v) => set({ poles: v })} />
-        <Choice id="ct-class" label="Load class" value={form.loadClass} options={ELECTRICAL_LOAD_CLASSES.map((c) => ({ value: c, label: loadClassLabel(c) }))} onChange={(v) => set({ loadClass: v })} />
+        <Choice id="ct-class" label="Load class" value={form.loadClass} options={loadClasses().map((c) => ({ value: c.id, label: c.label }))} onChange={(v) => set({ loadClass: v })} />
         <TextField id="ct-hp" label="Motor (hp)" value={form.motorHp} hint="For a motor with no VA: from the code's tables" onChange={(v) => set({ motorHp: v })} />
         <Field orientation="horizontal" className="col-span-2 items-center">
           <Checkbox id="ct-continuous" checked={form.continuous} onCheckedChange={(v) => set({ continuous: v === true })} aria-label="Continuous load" />

@@ -5,6 +5,7 @@ import { circuitTemplateOf, circuitTemplates } from "./catalog/circuit-templates
 import { demandProfileEntries, demandProfileEntryOf, type DemandProfileEntry } from "./catalog/demand-profiles";
 import { electricalNodeDisplayReport, electricalRulesById, hasRegisteredElectricalRules } from "./fields/rules-registry";
 import { feederTypeText, feederTypes } from "./catalog/feeder-types";
+import { loadClasses } from "./catalog/load-classes";
 import { NEC_DEMAND_METHODS, demandChoiceProblem, electricalRulesForProfile, necElectricalRules, necRulesFor, profileElectricalRules, type NecDemandMethod } from "./calc/aggregation-rules";
 import { proposeFeederType } from "./calc/feeder-type";
 import { electricalCheck } from "./connections/check";
@@ -195,7 +196,7 @@ function resolveRules(model: Pick<ModelState, "elements">, nec: (typeof NEC_EDIT
 
 const LOADS_INPUT = z.object({ panel: z.string().min(1).max(200), nec_edition: edition, occupancy, method, profile, facts });
 const CHECK_INPUT = z.object({ nec_edition: edition, occupancy, method, profile, facts });
-const CATALOG_INPUT = z.object({ kind: z.enum(["all", "connection_types", "feeder_types", "templates", "demand_profiles"]).optional() });
+const CATALOG_INPUT = z.object({ kind: z.enum(["all", "connection_types", "feeder_types", "templates", "demand_profiles", "load_classes"]).optional() });
 const REBALANCE_INPUT = z.object({ panel: z.string().min(1).max(200), keep_circuits: z.array(z.string().min(1)).max(200).optional(), max_moves: z.number().int().min(1).max(84).optional() });
 const TEMPLATE_INPUT = z.object({
   template: z.string().min(1).max(200),
@@ -216,12 +217,14 @@ const FEEDER_INPUT = z.object({
 const issuesIn = (error: z.ZodError) => ({ refused: `Those inputs don't fit: ${error.issues.map((i) => `${i.path.join(".") || "input"} ${i.message}`).join("; ")}` });
 
 /** The connection types, feeder types and room templates the model holds. */
-export function electricalCatalog(model: ModelState, kind: "all" | "connection_types" | "feeder_types" | "templates" | "demand_profiles" = "all") {
+export function electricalCatalog(model: ModelState, kind: "all" | "connection_types" | "feeder_types" | "templates" | "demand_profiles" | "load_classes" = "all") {
   return {
     ...(kind === "all" || kind === "connection_types" ? { connection_types: connectionTypes(model).map((r) => ({ ...r.entry, summary: connectionTypeSummary(r.entry), ...(r.entry.quantities ? { loads: bagSummary(r.entry.quantities) } : {}) })), quantity_units: Object.fromEntries(QUANTITY_KEYS.map((k) => [k, QUANTITIES[k].unit])) } : {}),
     ...(kind === "all" || kind === "feeder_types" ? { feeder_types: feederTypes(model).map((r) => ({ ...r.entry, schedule: feederTypeText(r.entry) })) } : {}),
     ...(kind === "all" || kind === "templates" ? { room_templates: circuitTemplates(model).map((r) => r.entry) } : {}),
     ...(kind === "all" || kind === "demand_profiles" ? { demand_profiles: demandProfileEntries(model).map((r) => ({ ...r.entry, rules: hasRegisteredElectricalRules(r.entry.name) ? reservedName(r.entry.name) : electricalRulesById(r.entry.name, model).label })) } : {}),
+    // The classes a connection type, a load and a demand profile line can name: the built-in eight and any an add-on registers.
+    ...(kind === "all" || kind === "load_classes" ? { load_classes: loadClasses().map((c) => ({ id: c.id, label: c.label })) } : {}),
   };
 }
 

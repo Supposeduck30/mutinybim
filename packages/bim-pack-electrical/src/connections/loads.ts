@@ -103,7 +103,7 @@ export function electricalLoadOf(elements: Elements, link: Pick<ServiceLink, "el
   const fromPart = typeof own === "string" ? parseLoadClass(own) : null;
   const loadClass = fromLink ?? ef?.loadClass ?? fromConnector ?? fromPart ?? classFromCategory(type, part);
   const classFrom = fromLink ? ("circuit" as const) : ct ? ("connection_type" as const) : fromConnector ? ("connector" as const) : fromPart ? ("part" as const) : ("category" as const);
-  const continuous = ct ? ct.continuous : (connector?.continuous ?? continuousOf(type, part) ?? (rules.continuousByDefault ? rules.continuousByDefault(loadClass) : loadClass === "lighting") || loadClassContinuousByDefault(loadClass));
+  const continuous = ct ? ct.continuous : (connector?.continuous ?? continuousOf(type, part) ?? ((rules.continuousByDefault ? rules.continuousByDefault(loadClass) : loadClass === "lighting") || loadClassContinuousByDefault(loadClass)));
   const cls = { loadClass, classFrom, continuous, ...(ct ? { connectionType: ct.designator } : {}) };
   // Equipment circuited by its nameplate (no drawn connector) reads its voltage and poles the way circuiting does.
   const equipment = !connector && connectors.length === 0 ? electricalConnectorOf(elements, part, member.connector) : null;
