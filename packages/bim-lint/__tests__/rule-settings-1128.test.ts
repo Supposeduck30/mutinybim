@@ -327,6 +327,16 @@ describe("stored settings are model records (#1128)", () => {
     expect(heights(m.head, session)).toHaveLength(1);
   });
 
+  it("refuses malformed replacements and accepts an explicit empty rule map to clear a layer", () => {
+    const m = new Model();
+    m.settings("Project", LOW);
+    const replace = (rules: unknown) => planRuleSettings(m.head, RULES, { layer: "Project", replace: true, rules: rules as never });
+    for (const rules of [[], { [RULE]: [] }, { [RULE]: { params: [] } }, { [RULE]: { severty: "info" } }]) {
+      expect(replace(rules)).toMatchObject({ ok: false });
+    }
+    expect(replace({})).toMatchObject({ ok: true, changed: [RULE], entry: { rules: {} } });
+  });
+
   it("preserves future rule IDs and untouched parameters without accepting new undeclared parameters", () => {
     const m = new Model();
     const future = { "future.rule": { severity: "info" } };

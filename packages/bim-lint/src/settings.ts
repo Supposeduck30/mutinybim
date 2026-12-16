@@ -119,6 +119,7 @@ export type RuleSettingsPlan =
     }
   | { readonly ok: false; readonly problem: string };
 
+const isSettingsMap = (value: unknown): boolean => Object.prototype.toString.call(value) === "[object Object]";
 const SEVERITIES: ReadonlySet<string> = new Set(["error", "warning", "info"]);
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -151,6 +152,10 @@ function patched(prior: RuleOverride | undefined, patch: RuleSettingPatch): Rule
  * and each parameter one the rule declares, of its type and within its range.
  */
 export function planRuleSettings(model: { readonly elements: Elements }, rules: readonly RuleDef[], change: RuleSettingsChange): RuleSettingsPlan {
+  // Scripts can supply untyped input. Reject malformed replacements before starting from an empty layer.
+  if (change.replace !== undefined && typeof change.replace !== "boolean") return { ok: false, problem: "replace must be true or false" };
+  if (!isSettingsMap(change.rules)) return { ok: false, problem: "rules must be an object keyed by rule id" };
+  if (change.note !== undefined && typeof change.note !== "string") return { ok: false, problem: "note must be text" };
   const known = new Map(rules.map((r) => [r.id, r] as const));
   const record = model.elements[lintSettingsElementId(change.layer)];
   // A tolerant read may omit a newer setting. Saving that partial view would erase it.
@@ -169,7 +174,11 @@ export function planRuleSettings(model: { readonly elements: Elements }, rules: 
       delete next[ruleId];
       continue;
     }
-    if (typeof patch !== "object") return { ok: false, problem: `${ruleId} takes { enabled?, severity?, params? } or null` };
+    if (!isSettingsMap(patch)) return { ok: false, problem: `${ruleId} takes { enabled?, severity?, params?, note? } or null` };
+    const unknown = Object.keys(patch).find((key) => key !== "enabled" && key !== "severity" && key !== "params" && key !== "note");
+    if (unknown !== undefined) return { ok: false, problem: `${ruleId} has no setting "${unknown}" (use enabled, severity, params or note)` };
+    if (patch.note !== undefined && patch.note !== null && typeof patch.note !== "string") return { ok: false, problem: `${ruleId} note must be text` };
+    if (patch.params !== undefined && !isSettingsMap(patch.params)) return { ok: false, problem: `${ruleId} params must be an object keyed by parameter name` };
     if (patch.severity !== undefined && patch.severity !== null && !SEVERITIES.has(patch.severity)) return { ok: false, problem: `${ruleId} severity is "error", "warning" or "info"; "${String(patch.severity)}" was given` };
     if (patch.enabled !== undefined && patch.enabled !== null && typeof patch.enabled !== "boolean") return { ok: false, problem: `${ruleId} enabled is true or false` };
     // Validate the supplied values, leaving untouched parameters from newer add-ons intact.

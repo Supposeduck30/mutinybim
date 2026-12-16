@@ -1678,22 +1678,22 @@ function optInHint(): { readonly opt_in_add_ons?: string; readonly carried_add_o
 }
 
 const referenceIndex = (keepsScripts: boolean, reads = scriptAddOnReads()) => ({
-  start_here: 'bim_script_reference({example:"<name>"})',
+  start_here: '{example:"<name>"}',
   // Keep the lookup name and omit the title only when it repeats the name.
   examples: KIT_EXAMPLES.map(({ name, title }) => (name.replaceAll("-", " ").toLowerCase() === title.toLowerCase() ? name : `${name}: ${title}`)),
   workflow: "bim_check_output->bim_run_script->bim_apply_output",
   ...(keepsScripts ? { send_once: `script_id:{id}|{id,replace:[{old,new}]}; topic:"${SENDING_SCRIPTS.name}"` } : {}),
-  read_more: "stage|namespace(+search)|search|topic|command|example",
+  read_more: "stage|namespace(+search)|search|topic|command",
   module: '@permitzip/bim-script: export default defineScript({kind,reads,parameters,run})',
   kit: kitIndexLines(),
   ...(reads.length ? { addon_reads: reads } : optInHint()),
   tasks: Object.fromEntries(allKitRecipes().map((r) => [r.task, r.name])),
   rules: {
     levels: "ctx.model.levels()",
-    parts: "parts.part + ctx.parts.define -> equipment.place",
-    reads: "walls for spaces, segments/fittings/systems for routes",
+    parts: "parts.part+ctx.parts.define->equipment.place",
+    reads: "spaces:walls, routes:segments/fittings/systems",
     provenance: "strictProvenance; blocking_decisions: ctx.decisions.supersede",
-    native_first: "documents.diagram/schedule/formSchedule/placeLegend, cost.takeoff, not hand-drawn schematics/tables",
+    native_first: "Prefer documents.diagram/schedule/formSchedule/placeLegend, cost.takeoff",
     see_values: "ctx.report:50/16KB; await",
     units: "Kit:units.*; ctx.edit:mm",
   },

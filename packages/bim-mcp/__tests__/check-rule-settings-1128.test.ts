@@ -162,6 +162,18 @@ describe("check rule settings through the core tools (#1128)", () => {
     await fresh.client.close();
   });
 
+  it("refuses a text replacement flag before a script can stage removal of stored settings", async () => {
+    const { client, call } = await connect();
+    try {
+      const source = script('    checks.configureRules(ctx, { rules: {}, replace: "false" });');
+      const result = await call("bim_run_script", { model_id: "rules-demo", script: { source } });
+      expect(result.apply_with).toBeUndefined();
+      expect(JSON.stringify(result)).toContain("replace must be true or false");
+    } finally {
+      await client.close();
+    }
+  });
+
   it("refuses a rule the model doesn't run and a parameter the rule doesn't declare, in words, before anything is staged", async () => {
     const { client, call } = await connect();
     const unknownRule = await call("bim_run_script", { model_id: "rules-demo", script: { source: script('    checks.configureRules(ctx, { rules: { "clash-sof": { severity: "error" } } });') } });

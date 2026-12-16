@@ -754,7 +754,7 @@ export const checks = {
     const plan = onWorking(ctx, "checks.configureRules", (model) => planRuleSettings(model, activeLintRules(), {
       layer: LAYER_NAME[layer],
       rules: spec.rules,
-      ...(spec.replace ? { replace: true } : {}),
+      ...(spec.replace !== undefined ? { replace: spec.replace } : {}),
       ...(spec.note !== undefined ? { note: spec.note } : {}),
     }));
     if (!plan.ok) throw new ScriptBuildError(`checks.configureRules: ${plan.problem}. checks.rules(ctx) lists every rule and its parameters.`);
