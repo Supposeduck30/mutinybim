@@ -220,7 +220,7 @@ Input: `project_id`, `model_id`, `level`?, `zone`?, `base_revision`?, `dx_ft`, `
 
 Once per session: how each saved edit's `lint` block checks (defaults: tolerance 0.5 in., clearances 1 in. services / 2 in. structure, radius 10 ft; snapshot after_edit adds a picture). Saved per thread (for=me: your model default). Returns settings and rules not available.
 
-Input: `project_id`, `model_id`, `ruleset`?, `tolerance_in`?, `soft_clearance_in`?, `structure_clearance_in`?, `scope_radius_ft`?, `include_linked`?, `max_findings`?, `snapshot`?, `disabled_rules`?, `for`?, `reset`?
+Input: `project_id`, `model_id`, `ruleset`?, `tolerance_in`?, `soft_clearance_in`?, `structure_clearance_in`?, `scope_radius_ft`?, `include_linked`?, `max_findings`?, `snapshot`?, `disabled_rules`?, `rule_overrides`?, `for`?, `reset`?
 
 ### bim_lint_check
 

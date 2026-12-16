@@ -109,6 +109,8 @@ export const serviceLinkCommandSchemas = [
     positions: positionsSchema.optional(),
     description: z.string().trim().max(120).optional(),
     electrical: electricalEditSchema.optional(),
+    /** Replace the explicit physical segment IDs. Omit to keep the current assignment, or send [] to clear. */
+    realizedBy: z.array(idSchema).optional(),
     sourcePort: z.string().trim().min(1).max(40).optional(),
     design: z.record(z.string().trim().min(1).max(40), z.record(z.string().max(64), z.unknown())).optional(),
   }),
@@ -435,9 +437,23 @@ function createLink(model: ModelState, command: CreateLinkCommand): ExecuteResul
   return finish(reader, working, [linkId, sourcePart.id, ...members.map((m) => m.part.id)], [{ elementId: linkId, field: "service", value: serviceFingerprint(link) }], linkIntent(link));
 }
 
+/** Several services can share a segment. A reference assigns no ports or loads. */
+function assignRuns(reader: TrackedReader, link: ServiceLink, ids: readonly string[]): ServiceLink {
+  const assigned = new Set<ElementId>();
+  for (const id of ids) {
+    const segment = reader.get(asElementId(id));
+    if (segment.kind !== "run_segment") refuse("wrong_kind", `To assign a physical run to ${link.id}, name a run segment. ${id} is a ${segment.kind.replace(/_/g, " ")}`, [link.id, segment.id]);
+    if (assigned.has(segment.id)) refuse("invalid_value", `Run segment ${id} is listed twice for ${link.id}`, [link.id, segment.id]);
+    assigned.add(segment.id);
+  }
+  const { realizedBy: _previous, ...rest } = link;
+  return assigned.size ? { ...rest, realizedBy: [...assigned] } : rest;
+}
+
 function editLink(model: ModelState, command: Extract<ServiceLinkCommand, { type: "edit_service_link" }>): ExecuteResult {
   const reader = new TrackedReader(model);
-  const link = requireLink(reader, command.linkId);
+  const current = requireLink(reader, command.linkId);
+  const link = command.realizedBy === undefined ? current : assignRuns(reader, current, command.realizedBy);
   const moving = command.sourceId !== undefined && command.sourceId !== link.source.elementId;
   if (
     command.sourceId === undefined &&
@@ -447,7 +463,11 @@ function editLink(model: ModelState, command: Extract<ServiceLinkCommand, { type
     command.sourcePort === undefined &&
     command.design === undefined
   ) {
-    refuse("invalid_value", "Nothing to change: give a new source, positions, description or design value");
+    if (command.realizedBy === undefined) refuse("invalid_value", "Nothing to change: give a new source, positions, description, run segments or design value");
+    // A physical assignment does not require reselecting a source or rechecking the adapter's design.
+    const working = draftElements(model.elements);
+    working[link.id] = link;
+    return finish(reader, working, [link.id], [{ elementId: link.id, field: "service", value: serviceFingerprint(link) }], linkIntent(link));
   }
   const linkAdapter = link.adapter ?? link.trade;
   if (link.adapter !== undefined) {
@@ -494,7 +514,7 @@ function editLink(model: ModelState, command: Extract<ServiceLinkCommand, { type
   if (repositions) checkMembers(reader, ctx, positions, members, link.role);
   const next: ServiceLink = {
     ...editLinkDesign(link, command),
-    source: { elementId: ctx.part.id, port: command.sourcePort ?? ctx.info.port, positions },
+    source: { elementId: ctx.part.id, port: command.sourcePort ?? (moving ? ctx.info.port : link.source.port), positions },
     ...(command.description !== undefined ? { description: command.description } : {}),
   };
   const working = draftElements(model.elements);
