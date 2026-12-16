@@ -10,6 +10,7 @@ import {
   RAIL_CLASS,
   RAIL_COMMAND,
   RAIL_LINT,
+  RAIL_PARAM,
   RAIL_PACK,
   type RailOleWireRecord,
 } from "../src";
@@ -580,14 +581,42 @@ describe("Rail geometry, quantities and placement", () => {
     });
   });
 
+  it.each(["absent", "stale"])("exports the native category when the stored parameter is %s", (state) => {
+    withPackSet(packs, () => {
+      const model = exec(line(), {
+        type: RAIL_COMMAND.placeSignalingAsset, id: "s", levelId: "lv-rail", alignmentId: "align",
+        mark: "S", category: "axle_counter", distanceAlongMm: 1000,
+      });
+      // Models saved before the parameter existed have only the native category.
+      const values: Record<string, string> = {};
+      if (state === "stale") values[RAIL_PARAM.signalingCategory] = "aws_tpws";
+      const s = { ...model.elements.s!, values };
+      const source = file({ ...model, elements: { ...model.elements, s } });
+      const result = importIfc(source, { ...opts, model: makeBaseModel() });
+      expect(result.records).toContainEqual(expect.objectContaining({
+        classId: RAIL_CLASS.sensor, railSignal: expect.objectContaining({ category: "axle_counter" }),
+      }));
+      expect(values[RAIL_PARAM.signalingCategory]).toBe(state === "stale" ? "aws_tpws" : undefined);
+    });
+  });
+
   it("refuses a signaling asset whose stated category disagrees with its IFC class", () => {
     withPackSet(packs, () => {
       const source = file(exec(line(), {
         type: RAIL_COMMAND.placeSignalingAsset, id: "s", levelId: "lv-rail", alignmentId: "align",
         mark: "S", category: "axle_counter", distanceAlongMm: 1000,
-      })).replace("'axle_counter'", "'telecom_mast'");
-      const result = importIfc(source, { ...opts, model: makeBaseModel() });
-      expect(result.records.filter((r) => "classId" in r && r.classId === RAIL_CLASS.sensor)).toHaveLength(0);
+      }));
+      expect(source).toContain("'axle_counter'");
+      expect(source).toContain(".TRAINSENSOR.");
+      for (const altered of [
+        source.replace("'axle_counter'", "'telecom_mast'"),
+        source.replace("'axle_counter'", "'unknown_signal'"),
+        source.replace(".TRAINSENSOR.", ".SMOKESENSOR."),
+      ]) {
+        const result = importIfc(altered, { ...opts, model: makeBaseModel() });
+        expect(result.report.stayLinked).toBeGreaterThan(0);
+        expect(result.records.some((r) => "railSignal" in r)).toBe(false);
+      }
     });
   });
 
@@ -630,6 +659,10 @@ END-ISO-10303-21;`;
       const result = importIfc(mixed, { ...opts, model: makeBaseModel() });
       expect(result.report.converted).toBe(2);
       expect(result.report.stayLinked).toBe(4);
+      expect(result.records).toEqual(expect.arrayContaining([
+        expect.objectContaining({ railSignal: expect.objectContaining({ category: "etcs_balise" }) }),
+        expect.objectContaining({ railSignal: expect.objectContaining({ category: "lineside_cabinet" }) }),
+      ]));
       expect(result.records.filter((r) => "classId" in r && r.classId === RAIL_CLASS.sensor)).toHaveLength(1);
       expect(result.records.filter((r) => "classId" in r && r.classId === RAIL_CLASS.commsAppliance)).toHaveLength(1);
     });

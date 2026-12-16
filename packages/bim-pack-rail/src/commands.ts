@@ -28,6 +28,8 @@ import {
   findAlignmentSpec,
   DROPPER_RADIUS_MM,
   oleWireLengthM,
+  signalingCategorySchema,
+  signalingClass,
   RAIL_MASS_KG_PER_M,
   type RailClearanceEnvelopeRecord,
   type RailOleStructureRecord,
@@ -143,7 +145,7 @@ const placeSignalingAssetSchema = z
     id: z.string().trim().min(1).max(120),
     levelId: z.string().trim().min(1),
     mark: z.string().trim().min(1).max(80),
-    category: z.enum(["signal", "etcs_balise", "axle_counter", "aws_tpws", "lineside_cabinet", "telecom_mast"]),
+    category: signalingCategorySchema,
     aspectOrModel: z.string().trim().min(1).max(80).optional(),
     alignmentId: z.string().trim().min(1),
     distanceAlongMm: z.number().finite().min(0),
@@ -535,12 +537,7 @@ function execPlaceSignalingAsset(model: ModelState, command: PackCommand): Execu
     verticalOffsetMm: d.offsetVerticalMm,
   });
 
-  const classId =
-    d.category === "signal"
-      ? RAIL_CLASS.signal
-      : d.category === "lineside_cabinet" || d.category === "telecom_mast"
-        ? RAIL_CLASS.commsAppliance
-        : RAIL_CLASS.sensor;
+  const classId = signalingClass[d.category];
 
   const rec: RailSignalingAssetRecord = {
     id,
@@ -550,7 +547,6 @@ function execPlaceSignalingAsset(model: ModelState, command: PackCommand): Execu
     levelId: d.levelId,
     classId,
     values: {
-      [RAIL_PARAM.signalingCategory]: d.category,
       ...(d.meta?.assetId ? { [RAIL_PARAM.assetId]: d.meta.assetId } : {}),
       ...(d.meta?.uniclassCode ? { [RAIL_PARAM.uniclassCode]: d.meta.uniclassCode } : {}),
     },

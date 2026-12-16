@@ -256,7 +256,18 @@ export interface RailOleWireRecord {
   readonly railWire: RailOleWireSpec;
 }
 
-export type SignalingAssetCategory = "signal" | "etcs_balise" | "axle_counter" | "aws_tpws" | "lineside_cabinet" | "telecom_mast";
+export const signalingCategorySchema = z.enum(["signal", "etcs_balise", "axle_counter", "aws_tpws", "lineside_cabinet", "telecom_mast"]);
+export type SignalingAssetCategory = z.infer<typeof signalingCategorySchema>;
+
+/** Authoring and IFC input must agree on which categories share a class. */
+export const signalingClass = {
+  signal: RAIL_CLASS.signal,
+  etcs_balise: RAIL_CLASS.sensor,
+  axle_counter: RAIL_CLASS.sensor,
+  aws_tpws: RAIL_CLASS.sensor,
+  lineside_cabinet: RAIL_CLASS.commsAppliance,
+  telecom_mast: RAIL_CLASS.commsAppliance,
+} as const satisfies Record<SignalingAssetCategory, string>;
 
 export interface RailSignalingAssetSpec {
   readonly mark: string;
@@ -595,6 +606,10 @@ export const RAIL_ELEMENT_KINDS: readonly ElementKindItem[] = [
       return r ? signalingSolidShape(r) : null;
     },
     tagText: (el) => decodeRailSignalingAsset(el)?.railSignal.mark ?? null,
+    ifcParameters: (el) => {
+      const asset = decodeRailSignalingAsset(el);
+      return asset ? { [RAIL_PARAM.signalingCategory]: asset.railSignal.category } : null;
+    },
   },
   {
     kind: RAIL_KIND.clearanceEnvelope,
@@ -737,11 +752,8 @@ function makeTrackImportRule(classId: string, label: string): ImportRuleDef {
   };
 }
 
-function makeSignalingImportRule(
-  classId: string,
-  defaultCategory: SignalingAssetCategory,
-  allowedCategories: readonly SignalingAssetCategory[] = [defaultCategory],
-): ImportRuleDef {
+function makeSignalingImportRule(fallback: SignalingAssetCategory): ImportRuleDef {
+  const classId = signalingClass[fallback];
   return {
     id: classId,
     label: classId,
@@ -751,15 +763,14 @@ function makeSignalingImportRule(
       if (!box) return { ok: false, reason: "it has no readable placement or bounds" };
       const level = ctx.level(product);
       if (!level) return { ok: false, reason: "it isn't on a storey this model has a level for" };
-      const stated = product.properties.MutinyBIM_Parameters?.[RAIL_PARAM.signalingCategory];
-      let category: SignalingAssetCategory = defaultCategory;
-      if (stated !== undefined) {
-        if (typeof stated !== "string" || !allowedCategories.includes(stated as SignalingAssetCategory)) {
-          return { ok: false, reason: "its signaling category disagrees with its IFC class" };
-        }
-        category = stated as SignalingAssetCategory;
-      }
       const mesh = mergeImportMeshes(product.geometry.meshes);
+      // The IFC entity and predefined type select this rule first. An explicit
+      // subtype may narrow that class, never turn a building product into rail.
+      const supplied = product.properties.MutinyBIM_Parameters?.[RAIL_PARAM.signalingCategory];
+      const category = signalingCategorySchema.safeParse(supplied === undefined ? fallback : supplied);
+      if (!category.success || signalingClass[category.data] !== classId) {
+        return { ok: false, reason: "its signaling category disagrees with its IFC class" };
+      }
       const rec: RailSignalingAssetRecord = {
         id: asElementId(ctx.idFor(product.sourceId)),
         kind: RAIL_KIND.signalingAsset,
@@ -767,10 +778,10 @@ function makeSignalingImportRule(
         authoredRev: {},
         levelId: level.id,
         classId,
-        values: { [RAIL_PARAM.signalingCategory]: category },
+        values: {},
         railSignal: {
           mark: product.tag ?? product.name ?? product.sourceId,
-          category,
+          category: category.data,
           xMm: box.cx,
           yMm: box.cy,
           zMm: box.cz,
@@ -905,7 +916,7 @@ export const RAIL_IFC_IMPORT_RULES: readonly ImportRuleDef[] = [
       return { ok: true, records: [importedElement(rec, product, ctx, level)] };
     },
   },
-  makeSignalingImportRule(RAIL_CLASS.signal, "signal", ["signal"]),
-  makeSignalingImportRule(RAIL_CLASS.sensor, "etcs_balise", ["etcs_balise", "axle_counter", "aws_tpws"]),
-  makeSignalingImportRule(RAIL_CLASS.commsAppliance, "lineside_cabinet", ["lineside_cabinet", "telecom_mast"]),
+  makeSignalingImportRule("signal"),
+  makeSignalingImportRule("etcs_balise"),
+  makeSignalingImportRule("lineside_cabinet"),
 ];
