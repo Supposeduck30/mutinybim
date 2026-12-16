@@ -847,3 +847,33 @@ it.each(["0.", "-1.", "#404"])("rejects a stated invalid polygonal fillet and it
     expect(rounded.sweptDisks).toContainEqual(expect.objectContaining({ filletRadiusMm: 50 }));
   }
 });
+
+it("keeps the stated bend radius or withholds a set whose trims cannot fit", () => {
+  for (const items of ["#30,#7", "#7,#30"]) {
+    const pair = (fillet: number) => diskPair(
+      `#29=IFCPOLYLINE((#1,#2,#3));\n#30=IFCSWEPTDISKSOLIDPOLYGONAL(#29,8.,$,$,$,${fillet}.);`, items,
+    );
+    const fits = pair(990);
+    expect(fits.unread).toBeNull();
+    expect(fits.sweptDisks.map((path) => sweptDiskPathLengthMm(path))).toContainEqual(
+      expect.closeTo(3000 + 990 * (Math.PI / 2 - 2), 7),
+    );
+    const tooLong = pair(1010);
+    expect(tooLong.unread).toMatch(/fillet/);
+    expect(tooLong.sweptDisks).toHaveLength(0);
+  }
+});
+
+it("closes tangent fillets with the first index and no zero-length seam", () => {
+  const pointsMm = [ { x: 0, y: 0, z: 0 }, { x: 200, y: 0, z: 0 }, { x: 200, y: 200, z: 0 }, { x: 0, y: 200, z: 0 } ];
+  const graph = new StepGraph();
+  new GeometryWriter(graph, graph.add("IFCGEOMETRICREPRESENTATIONSUBCONTEXT", [])).sweptDisks([
+    { pointsMm, closed: true, radiusMm: 8, filletRadiusMm: 100 },
+  ]);
+  const curve = graph.all().find((e) => e.type === "IFCINDEXEDPOLYCURVE");
+  expect(curve?.attrs[1]).toEqual({
+    list: [[1, 2, 3], [3, 4, 5], [5, 6, 7], [7, 8, 1]].map((indices) => ({
+      typed: "IFCARCINDEX", value: { list: indices.map((n) => ({ int: n })) },
+    })),
+  });
+});
