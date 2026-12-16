@@ -420,6 +420,7 @@ export function useElectricalWorkflow(input: ElectricalWorkflowInput): Electrica
         submit={submit}
         editBlocked={editBlocked}
         onManageTypes={() => setDialog({ kind: 'types', tab: 'connection' })}
+        onManageProfiles={() => setDialog({ kind: 'types', tab: 'demand' })}
       />
     ) : model && unreadyWhy ? (
       <Alert data-testid="electrical-not-ready">
