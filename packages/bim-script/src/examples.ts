@@ -29,6 +29,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "linked-wall-receptacle", title: "Linked wall receptacle",
     builds: "Locks a duplex to the nearest linked finish face on the first level and reports its IFC GlobalId and station.",
     topics: ["snapToLinkedWall", "linked wall", "IFC wall", "receptacle", "wall hosting"] },
+  { name: "plumbing-venting-check", title: "Plumbing venting check",
+    builds: "Lays out a lavatory with a dry vent, a water closet and a floor drain on a wet-vented 3 in. branch, then runs the plumbing venting rules by name (checks.rules, onlyRules) and reports trap to vent, wet vent, dry vent and air admittance valve findings with their IPC clauses.",
+    topics: ["plumbing", "venting", "vent", "trap arm", "trap to vent", "IPC 909", "Table 909.1", "wet vent", "IPC 912", "dry vent", "IPC 905", "air admittance valve", "AAV", "IPC 918", "vent header", "lint", "code check", "onlyRules", "named rules", "checks.rules", "large model"] },
   { name: "short-pipe-takeoff", title: "Short pipe takeoff", builds: "Continues a level branch into its main across a 30 mm gap with one takeoff and no short straight stub.",
     topics: ["pipe", "branch", "takeoff", "short gap", "open end"] },
   { name: "pipe-plan-offset", title: "Pipe plan offset",
@@ -44,7 +47,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["parts", "formula", "inverse trig", "asin", "acos", "atan", "atan2", "angle"] },
   { name: "folding-door-mechanism", title: "Folding door mechanism", builds: "Two rigid leaves with a driven jamb pivot and a fold hinge solved by a head track.", topics: ["folding door", "rigid bodies", "joints", "closures"] },
   { name: "folding-door-positions", title: "Folding door positions and travel", builds: "A folding door with flat and folded positions and a travel sweep; places it and sets it to Folded.", topics: ["folding door", "position", "travel", "sweep"] },
-  { name: "technical-room-fit", title: "Technical room plan fit",
+  { name: "technical-room-fit", title: "Technical room fit",
     builds: "One fixed equipment instance and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit.",
     topics: ["technical room", "equipment fit", "service clearance", "space", "variants", "coordination"] },
   {

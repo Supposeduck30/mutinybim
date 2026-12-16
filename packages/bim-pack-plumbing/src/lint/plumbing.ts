@@ -23,7 +23,8 @@ import {
 } from "@permitzip/bim-kernel";
 import { clip, feet, type RuleContext, type RuleDef } from "@permitzip/bim-lint";
 import { sizeGasSystem, type GasFindingCode } from "../calc/plumbing/gas-system";
-import { checkCircuitVenting, checkIslandVenting, checkStackVenting, checkTrapVenting } from "../checks/venting";
+import { analyzeVentLayout, type VentLayoutRule } from "../checks/vent-layout";
+import { checkCircuitVenting, checkIslandVenting, checkStackVenting, checkTrapVenting, type VentingFinding } from "../checks/venting";
 import { wetVentCheck, wetVentStretch } from "../checks/wet-vent";
 import { drainOutletSides, plumbingSourceRole } from "../connections/plumbing/adapter";
 import { missingCleanoutFindings } from "../drainage/cleanouts";
@@ -62,6 +63,7 @@ import { backflowDeviceKindOf } from "./backflow";
  *   gas-appliance-venting-check          gas-fired water heater/furnace/boiler with unconnected flue/combustion-air port or missing venting specification (IFGC 501.2 / 304)
  *   water-pressure-prv-required          domestic cold water system with static supply pressure > 80 psi and no PRV (IPC 604.8)
  *   gas-system-sizing-lint               IFGC gas system sizing, pressure-zone regulator, minimum inlet pressure and sediment-trap checks (IFGC 402.4 / 408.4 / 410)
+ *   trap-arm-length … vent-header-sizing  where vents connect and how they are laid out (IPC 904.5, 905, 909, 912, 918; `ventLayoutRules`, #1128)
  */
 
 type Elements = Readonly<Record<string, BimElement>>;
@@ -776,6 +778,123 @@ function gasFindingFix(code: GasFindingCode): { readonly tool: string; readonly 
   }
 }
 
+// ------------------------------------------------------------------ venting scans, made once per check run
+
+/**
+ * The venting checks read the whole model, and their rules run once per pipe
+ * system. Each scan is made once per check run (`ctx.once`) and its findings
+ * are filed under the systems they belong to, so a model with hundreds of
+ * sanitary systems costs one scan, not hundreds.
+ */
+interface VentingBySystem {
+  readonly all: readonly VentingFinding[];
+  readonly bySystem: ReadonlyMap<string, readonly VentingFinding[]>;
+}
+
+/** File findings under the systems of the run segments they name. */
+function byNamedSegments(els: Elements, findings: readonly VentingFinding[]): VentingBySystem {
+  const bySystem = new Map<string, VentingFinding[]>();
+  for (const f of findings) {
+    const systems = new Set<string>();
+    for (const id of f.elementIds) {
+      const item = els[id];
+      if (item?.kind === "run_segment") systems.add(item.systemId);
+    }
+    for (const systemId of systems) {
+      const list = bySystem.get(systemId);
+      if (list) list.push(f);
+      else bySystem.set(systemId, [f]);
+    }
+  }
+  return { all: findings, bySystem };
+}
+
+/** File each fixture's finding under the systems of the pipes joined to the fixture. */
+function byFixturePiping(els: Elements, findings: readonly VentingFinding[]): VentingBySystem {
+  const bySystem = new Map<string, VentingFinding[]>();
+  for (const f of findings) {
+    const part = els[f.anchorId];
+    if (part?.kind !== "part") continue;
+    const def = partDef(els, part);
+    if (!def) continue;
+    const systems = new Set<string>();
+    for (const c of resolveConnectors(def, part.values)) {
+      if (c.domain !== "pipe") continue;
+      for (const nb of runNeighbours(els, `${part.id}#${c.id}`)) {
+        const nbEl = els[nb];
+        if (nbEl?.kind === "run_segment" || nbEl?.kind === "run_fitting") systems.add(nbEl.systemId);
+      }
+    }
+    for (const systemId of systems) {
+      const list = bySystem.get(systemId);
+      if (list) list.push(f);
+      else bySystem.set(systemId, [f]);
+    }
+  }
+  return { all: findings, bySystem };
+}
+
+/** Each system's pipes, in model order: read once per check run, so a per-system rule doesn't scan every pipe for every system. */
+const segmentsBySystem = (ctx: RuleContext): ReadonlyMap<string, readonly RunSegment[]> =>
+  ctx.once("plumbing.segments-by-system", () => {
+    const bySystem = new Map<string, RunSegment[]>();
+    for (const seg of elementsOfKind(ctx.model.elements, "run_segment")) {
+      const list = bySystem.get(seg.systemId);
+      if (list) list.push(seg);
+      else bySystem.set(seg.systemId, [seg]);
+    }
+    return bySystem;
+  });
+
+const circuitVenting = (ctx: RuleContext): VentingBySystem => ctx.once("plumbing.venting.circuit", () => byNamedSegments(ctx.model.elements, checkCircuitVenting(ctx.model)));
+const stackVenting = (ctx: RuleContext): VentingBySystem => ctx.once("plumbing.venting.stack", () => byNamedSegments(ctx.model.elements, checkStackVenting(ctx.model)));
+const islandVenting = (ctx: RuleContext): readonly VentingFinding[] => ctx.once("plumbing.venting.island", () => checkIslandVenting(ctx.model));
+const trapVenting = (ctx: RuleContext): VentingBySystem => ctx.once("plumbing.venting.trap", () => byFixturePiping(ctx.model.elements, checkTrapVenting(ctx.model)));
+const ventLayout = (ctx: RuleContext) => ctx.once("plumbing.venting.layout", () => analyzeVentLayout(ctx.model));
+
+const isDrainSystem = (el: BimElement): el is MepSystem => el.kind === "mep_system" && (el.systemKind === "sanitary" || el.systemKind === "grease_waste");
+const isVentSystem = (el: BimElement): el is MepSystem => el.kind === "mep_system" && el.systemKind === "vent";
+
+/** One of the venting layout rules (#1128): its findings for this system, from the run's one walk of the piping. */
+function ventLayoutRule(spec: { readonly id: VentLayoutRule; readonly title: string; readonly severity: "error" | "warning"; readonly fixTool: string }): RuleDef {
+  return {
+    id: spec.id,
+    version: 1,
+    pack: "systems",
+    severity: spec.severity,
+    title: spec.title,
+    scope: "system",
+    run: (ctx, el) => {
+      if (!isDrainSystem(el) && !isVentSystem(el)) return;
+      const els = ctx.model.elements;
+      for (const f of ventLayout(ctx).byRule.get(spec.id)?.get(el.id) ?? []) {
+        const anchor = els[f.anchorId] ?? el;
+        ctx.emit({
+          rule: spec.id,
+          severity: f.severity,
+          elementIds: [...f.elementIds],
+          at: { level: ctx.levelNameOf(anchor), x_ft: feet(f.at.x), y_ft: feet(f.at.y), z_ft: feet(f.at.z) },
+          message: clip(f.message),
+          fix: { tool: spec.fixTool, hint: f.fixHint },
+        });
+      }
+    },
+  };
+}
+
+/** The venting layout rules (#1128), each with its own id so a project can turn one off or change its severity. */
+export const ventLayoutRules: readonly RuleDef[] = [
+  ventLayoutRule({ id: "trap-arm-length", severity: "error", fixTool: "bim_run_script", title: "Fixture drain longer from trap weir to vent than its trap size allows (IPC 909.1 / Table 909.1)" }),
+  ventLayoutRule({ id: "trap-arm-fall", severity: "error", fixTool: "bim_run_script", title: "Fixture drain falls more than its own diameter between the trap and its vent (IPC 909.2)" }),
+  ventLayoutRule({ id: "fixture-drain-vertical-before-vent", severity: "error", fixTool: "bim_run_script", title: "Fixture drain drops vertically before any vent connection, so the trap can siphon (IPC 909.2 / 1002.1)" }),
+  ventLayoutRule({ id: "wet-vent-order", severity: "error", fixTool: "bim_run_script", title: "More than one wet-vented fixture drain upstream of the dry-vented fixture drain connection on a horizontal wet vent (IPC 912.2.1)" }),
+  ventLayoutRule({ id: "wet-vent-connections", severity: "error", fixTool: "bim_run_script", title: "Horizontal wet vent takes a fixture outside the bathroom group or its floor, or two fixture drains through one connection (IPC 912.1)" }),
+  ventLayoutRule({ id: "dry-vent-rise", severity: "error", fixTool: "bim_run_script", title: "Dry vent turns level or joins other vent piping less than 6 in. above the flood level rim of the highest fixture served (IPC 905.4 / 905.5)" }),
+  ventLayoutRule({ id: "vent-drain-back", severity: "warning", fixTool: "bim_run_script", title: "Vent pipe that cannot drain back to a drain by gravity, or is joined to no drain (IPC 905.2)" }),
+  ventLayoutRule({ id: "air-admittance-valve-check", severity: "error", fixTool: "bim_run_script", title: "Air admittance valve off its fixtures' floor, off a horizontal branch, too low, on too long a vent, or with no vent to the open air in the system (IPC 918.3.1 / 918.4 / 918.7)" }),
+  ventLayoutRule({ id: "vent-header-sizing", severity: "error", fixTool: "bim_resize_run", title: "Vent header smaller than the summed fixture units of its stacks and the longest developed length need (IPC 904.5 / Table 906.1)" }),
+];
+
 // ------------------------------------------------------------------ rules
 
 /** The 4 batch-5c plumbing rules (kept in their original rank-900 slot; grease rules now evaluate both load_point and modeled part). */
@@ -1328,8 +1447,8 @@ export const plumbingCodeRules: readonly RuleDef[] = [
       if (el.kind !== "mep_system" || el.systemKind !== "vent") return;
       const els = ctx.model.elements;
       const checked = new Set<string>();
-      for (const seg of elementsOfKind(els, "run_segment")) {
-        if (seg.systemId !== el.id || checked.has(seg.id)) continue;
+      for (const seg of segmentsBySystem(ctx).get(el.id) ?? []) {
+        if (checked.has(seg.id)) continue;
         const stretch = wetVentStretch(els, seg.id);
         if (!stretch) continue;
         for (const id of stretch.segmentIds) checked.add(id);
@@ -1354,15 +1473,10 @@ export const plumbingCodeRules: readonly RuleDef[] = [
     title: "Circuit-vented horizontal branch exceeds fixture limit, undersizes circuit vent, or lacks relief vent (IPC 914)",
     scope: "system",
     run: (ctx, el) => {
-      if (el.kind !== "mep_system" || (el.systemKind !== "sanitary" && el.systemKind !== "grease_waste")) return;
+      if (!isDrainSystem(el)) return;
       const els = ctx.model.elements;
-      for (const f of checkCircuitVenting(ctx.model)) {
+      for (const f of circuitVenting(ctx).bySystem.get(el.id) ?? []) {
         const anchor = els[f.anchorId];
-        const belongsHere = f.elementIds.some((id) => {
-          const item = els[id];
-          return item?.kind === "run_segment" && item.systemId === el.id;
-        });
-        if (!belongsHere) continue;
         ctx.emit({
           rule: "circuit-vent-check",
           severity: f.severity,
@@ -1384,7 +1498,7 @@ export const plumbingCodeRules: readonly RuleDef[] = [
     run: (ctx, el) => {
       if (el.kind !== "mep_system" || (el.systemKind !== "sanitary" && el.systemKind !== "grease_waste" && el.systemKind !== "vent")) return;
       const els = ctx.model.elements;
-      for (const f of checkIslandVenting(ctx.model)) {
+      for (const f of islandVenting(ctx)) {
         const anchor = els[f.anchorId];
         ctx.emit({
           rule: "island-vent-check",
@@ -1405,15 +1519,10 @@ export const plumbingCodeRules: readonly RuleDef[] = [
     title: "Stack-vented vertical drain exceeds story/DFU limits or narrows the stack vent continuation (IPC 910 / 913)",
     scope: "system",
     run: (ctx, el) => {
-      if (el.kind !== "mep_system" || (el.systemKind !== "sanitary" && el.systemKind !== "grease_waste")) return;
+      if (!isDrainSystem(el)) return;
       const els = ctx.model.elements;
-      for (const f of checkStackVenting(ctx.model)) {
+      for (const f of stackVenting(ctx).bySystem.get(el.id) ?? []) {
         const anchor = els[f.anchorId];
-        const belongsHere = f.elementIds.some((id) => {
-          const item = els[id];
-          return item?.kind === "run_segment" && item.systemId === el.id;
-        });
-        if (!belongsHere) continue;
         ctx.emit({
           rule: "stack-vent-check",
           severity: f.severity,
@@ -1433,23 +1542,12 @@ export const plumbingCodeRules: readonly RuleDef[] = [
     title: "Connected sanitary/waste plumbing fixture trap has no individual, wet, circuit, or stack vent (IPC 901.2 / 909.1)",
     scope: "system",
     run: (ctx, el) => {
-      if (el.kind !== "mep_system" || (el.systemKind !== "sanitary" && el.systemKind !== "grease_waste")) return;
+      if (!isDrainSystem(el)) return;
       const els = ctx.model.elements;
-      // Only emit once per fixture under the sanitary/waste system serving it
-      const systemSegIds = new Set(elementsOfKind(els, "run_segment").filter((s) => s.systemId === el.id).map((s) => s.id));
-      for (const f of checkTrapVenting(ctx.model)) {
+      // Emitted under each sanitary or waste system whose pipes join the fixture.
+      for (const f of trapVenting(ctx).bySystem.get(el.id) ?? []) {
         const part = els[f.anchorId];
-        if (!part || part.kind !== "part") continue;
-        const def = partDef(els, part);
-        if (!def) continue;
-        const belongsHere = resolveConnectors(def, part.values).some((c) => {
-          if (c.domain !== "pipe") return false;
-          return runNeighbours(els, `${part.id}#${c.id}`).some((nb) => {
-            const nbEl = els[nb];
-            return (nbEl?.kind === "run_segment" && systemSegIds.has(nbEl.id)) || (nbEl?.kind === "run_fitting" && nbEl.systemId === el.id);
-          });
-        });
-        if (!belongsHere) continue;
+        if (!part) continue;
         ctx.emit({
           rule: "unvented-fixture-trap",
           severity: f.severity,
@@ -1463,4 +1561,4 @@ export const plumbingCodeRules: readonly RuleDef[] = [
   },
 ];
 
-export const plumbingRules: readonly RuleDef[] = [...batch5cPlumbingRules, ...plumbingCodeRules];
+export const plumbingRules: readonly RuleDef[] = [...batch5cPlumbingRules, ...plumbingCodeRules, ...ventLayoutRules];

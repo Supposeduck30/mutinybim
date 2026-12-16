@@ -123,6 +123,8 @@ import {
   GAS_SIZING_TEMPLATE_ID,
   OUTFALL_AUDIT_TEMPLATE_ID,
   PLUMBING_FIXTURE_SCHEDULE,
+  VENT_LAYOUT_RULES,
+  analyzeVentLayout,
   PUMP_SCHEDULE,
   WATER_HEATER_SCHEDULE,
   WATER_PRESSURE_LOSS_TEMPLATE_ID,
@@ -233,6 +235,30 @@ function mustBuiltin(id: string) {
   const entry = builtinPartType(id);
   if (!entry) throw new Error(`showcase: missing built-in part type ${id}`);
   return entry;
+}
+
+/**
+ * The P-102 venting note: the fixtures as the plumbing venting rules read them (how each trap is
+ * vented, and its distance to the vent against IPC Table 909.1), and what the rules found.
+ * Worked out from the model when the Showcase is built, so the note says what the design is.
+ * It names no lengths: the note is text, and the model's display units can change after it is written.
+ */
+export function showcaseVentingCheckNote(model: ModelState): { runs: { text: string; bold?: boolean }[] }[] {
+  const { fixtures, findings } = analyzeVentLayout(model);
+  const names = (list: readonly { readonly mark: string }[]) => list.map((f) => f.mark).join(", ");
+  const own = fixtures.filter((f) => f.ventedBy === "own");
+  const wet = fixtures.filter((f) => f.ventedBy === "wet");
+  const other = fixtures.filter((f) => f.ventedBy !== "own" && f.ventedBy !== "wet");
+  const longest = own.filter((f) => f.limitMm !== null).reduce<(typeof own)[number] | null>((m, f) => (!m || f.trapArmMm > m.trapArmMm ? f : m), null);
+  const lines = [
+    `${fixtures.length} fixtures, ${VENT_LAYOUT_RULES.length} venting layout rules, ${findings.length === 0 ? "no findings" : `${findings.length} finding${findings.length === 1 ? "" : "s"}`}.`,
+    ...(own.length > 0 ? [`Dry vent at the fixture: ${names(own)}.${longest ? ` Longest trap to vent: ${longest.mark}, at ${Math.round((100 * longest.trapArmMm) / (longest.limitMm || 1))}% of its Table 909.1 length.` : ""}`] : []),
+    ...(wet.length > 0 ? [`Horizontal wet vent (912): ${names(wet)}, each joined on its own, downstream of a dry-vented lavatory on its floor. Water closets are not limited by Table 909.1.`] : []),
+    ...(other.length > 0 ? [`Other: ${other.map((f) => `${f.mark} (${f.ventedBy ?? "no vent found"})`).join(", ")}.`] : []),
+    "KS-1 joins the building drain downstream of the Level 1 wet vent (912.1). The vent stack starts at the Level 1 branch vent and drains back to the fixtures (905.2).",
+    ...findings.slice(0, 4).map((f) => f.message),
+  ];
+  return [{ runs: [{ text: "VENTING CHECK (IPC CHAPTER 9)", bold: true }] }, ...lines.map((text) => ({ runs: [{ text }] }))];
 }
 
 function findSeg(
@@ -2103,6 +2129,10 @@ function buildShowcase(modelId: string): ModelState {
 
   const sanZ = (xMm: number) => Math.round(-867 - (19.5 * FT - xMm) / 96);
   const sanSeg = () => findSeg(m, "san-main", (s) => Math.abs(s.end.x - s.start.x) > 500);
+  /** Where the kitchenette sink joins the building drain: between WC-1 (4'-0") and the L2 stack (2'-2"), below the wet vent. */
+  const KS_JOIN_X = 3.1 * FT;
+  /** Where the sink's 2" drain turns level under the slab: 19'-7" of pipe at 1/4" per ft above the building drain at the joint (the route sets the fall). */
+  const KS_UNDER_SLAB_Z = Math.round(sanZ(KS_JOIN_X) + (17.7 * FT - KS_JOIN_X + (Y_SAN - 15.0 * FT)) / 48);
   m = runCmds(m, [
     {
       type: "route_run",
@@ -2113,11 +2143,14 @@ function buildShowcase(modelId: string): ModelState {
       elevationMm: 450,
       system: SAN_SYS,
       from: { kind: "part", partId: "ks-101", connectorId: "w" },
+      // IPC 912.1: only the bathroom group drains into the horizontal wet vent (lavatories down to WC-1 at 4'-0").
+      // The kitchenette sink runs under the slab on its own and joins the building drain downstream of WC-1.
       points: [
         { x: Math.round(X_CORE_EAST_FACE + 349), y: Math.round(15.0 * FT), elevationMm: 450 },
         { x: Math.round(17.7 * FT), y: Math.round(15.0 * FT), elevationMm: 450 },
-        { x: Math.round(17.7 * FT), y: Math.round(15.0 * FT), elevationMm: sanZ(17.7 * FT) },
-        { x: Math.round(17.7 * FT), y: Math.round(Y_SAN), elevationMm: sanZ(17.7 * FT) },
+        { x: Math.round(17.7 * FT), y: Math.round(15.0 * FT), elevationMm: KS_UNDER_SLAB_Z },
+        { x: Math.round(KS_JOIN_X), y: Math.round(15.0 * FT), elevationMm: KS_UNDER_SLAB_Z },
+        { x: Math.round(KS_JOIN_X), y: Math.round(Y_SAN), elevationMm: KS_UNDER_SLAB_Z },
       ],
       to: { kind: "run_branch", segmentId: sanSeg() },
     },
@@ -2219,6 +2252,8 @@ function buildShowcase(modelId: string): ModelState {
     // IPC 708.1.5 stack-base cleanout (within 2 ft of base of 3" drainage stack) & IPC 708.1.4 L2 horizontal direction-change cleanout (within 3 ft of 90° bend, between WC-3 & WC-4)
     { type: "place_run_accessory", accessoryId: "co-stack-base", segmentId: sanSeg(), atMm: sanStackBaseAtMm, family: "dwv.cleanout_wye" },
     { type: "place_run_accessory", accessoryId: "co-stack-l2", segmentId: sanL2Header(), atMm: Math.round(2.8 * FT), family: "dwv.cleanout_wye" },
+    // IPC 708.1.4: the kitchenette sink's drain turns 90° under the slab on its way round the wet vent; a cleanout just past the turn.
+    { type: "place_run_accessory", accessoryId: "co-ks-bend", segmentId: findSeg(m, "san-ks1", (s) => s.start.z < 0 && Math.abs(s.end.y - s.start.y) > 500), atMm: Math.round(1.0 * FT), family: "dwv.cleanout_wye" },
     {
       type: "route_run",
       idPrefix: "san-wc3",
@@ -2291,7 +2326,8 @@ function buildShowcase(modelId: string): ModelState {
       levelId: "L1",
       domain: "pipe",
       size: pvc(3),
-      elevationMm: Math.round(4.5 * FT),
+      // IPC 905.2: the stack starts one elbow above the L1 branch vent (5'-0") and turns into it, so no capped leg hangs below the branch holding water.
+      elevationMm: Math.round(5.0 * FT) + 230,
       system: VENT_SYS,
       points: [{ x: Math.round(9.5 * FT), y: Math.round(Y_VENT) }],
       to: { kind: "part", partId: "vtr-1", connectorId: "v" },
@@ -2305,9 +2341,8 @@ function buildShowcase(modelId: string): ModelState {
       size: pvc(2),
       elevationMm: Math.round(5.0 * FT),
       system: VENT_SYS,
-      from: { kind: "run_branch", segmentId: "vent-stack-s1" },
+      from: { kind: "run_end", elementId: "vent-stack-s1", port: "start" },
       points: [
-        pt(9.5 * FT, Y_VENT),
         pt(17.5 * FT, Y_VENT),
         pt(17.5 * FT, 15.0 * FT),
         { x: Math.round(17.5 * FT), y: Math.round(15.0 * FT), elevationMm: 916 },
@@ -4443,6 +4478,16 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "DRAINAGE COORDINATION", bold: true }] },
         { runs: [{ text: "Metric routing messages show the drain grade as a percentage. Changing message units does not change the pipe slope." }] },
       ],
+    },
+
+    // IPC Chapter 9 venting check (#1128): what the venting rules read on this model, as a note beside the plans.
+    {
+      type: "create_text_note",
+      itemId: "note-p102-venting-check",
+      ownerId: "sheet-p102",
+      at: { x: 276, y: 392 },
+      width: 185,
+      paragraphs: showcaseVentingCheckNote(m),
     },
 
     // ---- Sheet P-103: Level 1 & Roof Fuel Gas Plans (cleanly split so zero L2 furniture bleeds!), ASPE Fuel Gas Riser, Gas Schedules, and Live IFGC Gas Sizing Calc Sheet ----

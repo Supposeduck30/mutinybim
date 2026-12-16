@@ -71,6 +71,13 @@ export interface RuleContext {
   /** Floor elevation of one of our levels by name (exact or normalised), or null. */
   elevationOfLevel(name: string): number | null;
   name(id: string): string;
+  /**
+   * A value worked out once per check run and shared by every call of every rule in that run.
+   * A rule that runs per system (or per element) but needs a read of the whole model asks for it
+   * here, so the read is made once however many systems the run visits. `key` names the value;
+   * start it with the rule's or the add-on's own name. Nothing is kept between runs.
+   */
+  once<T>(key: string, compute: () => T): T;
   emit(f: Omit<Finding, "id" | "elementIds"> & { readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[] }): void;
 }
 

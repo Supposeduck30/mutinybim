@@ -80,14 +80,14 @@ const IPC_913_4_MAX_DFU: ReadonlyArray<{ readonly sizeIn: number; readonly maxDf
   { sizeIn: 6, maxDfu: 100 },
 ];
 
-const WATER_CLOSET_OR_URINAL_RE = /\b(water[- ]?closet|toilet|urinal|wc[- ]?f[tv]|wc)\b/i;
+export const WATER_CLOSET_OR_URINAL_RE = /\b(water[- ]?closet|toilet|urinal|wc[- ]?f[tv]|wc)\b/i;
 
-function partDefOf(els: Elements, part: PartInstance): PartTypeDefinition | null {
+export function partDefOf(els: Elements, part: PartInstance): PartTypeDefinition | null {
   const t = els[part.typeId];
   return t?.kind === "part_type" ? t.definition : null;
 }
 
-function readPartParam(def: PartTypeDefinition, part: PartInstance, name: string): unknown {
+export function readPartParam(def: PartTypeDefinition, part: PartInstance, name: string): unknown {
   const v = paramValue(def, part.values, name);
   if (v !== undefined) return v;
   if (name in part.values) return part.values[name];
@@ -95,7 +95,7 @@ function readPartParam(def: PartTypeDefinition, part: PartInstance, name: string
   return undefined;
 }
 
-function readPartText(def: PartTypeDefinition, part: PartInstance): string {
+export function readPartText(def: PartTypeDefinition, part: PartInstance): string {
   return [
     def.familyName,
     def.typeName,
@@ -127,7 +127,77 @@ function isVentSegment(els: Elements, el: BimElement | undefined): el is RunSegm
   return sys?.kind === "mep_system" && serviceOf(sys.systemKind) === "vent";
 }
 
-function isPlumbingFixturePart(els: Elements, part: PartInstance): boolean {
+/**
+ * Where the vent pipes' ends are, read once per model: the checks below ask "which vent pipes end
+ * near this point" for every branch and stack, and a scan of every pipe for each made them cost
+ * (branches x pipes). The pipes keep the order `elementsOfKind` gives them, so findings come out
+ * in the order they always did.
+ */
+interface VentEnds {
+  /** Every vent pipe, in model order. */
+  readonly segs: readonly RunSegment[];
+  /** Pipe ends by plan cell: the pipe's place in `segs`, and the end's world position. */
+  readonly cells: ReadonlyMap<string, readonly { readonly at: number; readonly x: number; readonly y: number; readonly z: number }[]>;
+  /** Vent pipes linked to a part at either end, by the part's id. */
+  readonly byPart: ReadonlyMap<string, readonly number[]>;
+  /** The first load point attached to each part, as a scan in model order finds it. */
+  readonly loadOfPart: ReadonlyMap<string, Extract<BimElement, { kind: "load_point" }>>;
+}
+
+const VENT_END_CELL_MM = 1000;
+const ventEndsCache = new WeakMap<object, VentEnds>();
+
+function ventEndsOf(els: Elements): VentEnds {
+  const hit = ventEndsCache.get(els);
+  if (hit) return hit;
+  const segs: RunSegment[] = [];
+  const cells = new Map<string, { at: number; x: number; y: number; z: number }[]>();
+  const byPart = new Map<string, number[]>();
+  for (const seg of elementsOfKind(els, "run_segment")) {
+    if (!isVentSegment(els, seg)) continue;
+    const at = segs.length;
+    segs.push(seg);
+    for (const end of ["start", "end"] as const) {
+      const p = seg[end];
+      const key = `${Math.floor(p.x / VENT_END_CELL_MM)}:${Math.floor(p.y / VENT_END_CELL_MM)}`;
+      const entry = { at, x: p.x, y: p.y, z: worldZ(els, seg.levelId, p.z) };
+      const list = cells.get(key);
+      if (list) list.push(entry);
+      else cells.set(key, [entry]);
+      const linked = seg.links[end]?.elementId;
+      if (linked && els[linked]?.kind === "part") {
+        const mine = byPart.get(linked);
+        if (!mine) byPart.set(linked, [at]);
+        else if (mine[mine.length - 1] !== at) mine.push(at);
+      }
+    }
+  }
+  const loadOfPart = new Map<string, Extract<BimElement, { kind: "load_point" }>>();
+  for (const lp of elementsOfKind(els, "load_point")) {
+    if (lp.attachedPartId && !loadOfPart.has(lp.attachedPartId)) loadOfPart.set(lp.attachedPartId, lp);
+  }
+  const index: VentEnds = { segs, cells, byPart, loadOfPart };
+  ventEndsCache.set(els, index);
+  return index;
+}
+
+/** The vent pipe ends in the plan cells a box (grown by `reach`) touches. */
+function ventEndsNear(index: VentEnds, minX: number, minY: number, maxX: number, maxY: number, reach: number): { readonly at: number; readonly x: number; readonly y: number; readonly z: number }[] {
+  const out: { at: number; x: number; y: number; z: number }[] = [];
+  const x0 = Math.floor((minX - reach) / VENT_END_CELL_MM);
+  const x1 = Math.floor((maxX + reach) / VENT_END_CELL_MM);
+  const y0 = Math.floor((minY - reach) / VENT_END_CELL_MM);
+  const y1 = Math.floor((maxY + reach) / VENT_END_CELL_MM);
+  for (let cx = x0; cx <= x1; cx++) {
+    for (let cy = y0; cy <= y1; cy++) {
+      const list = index.cells.get(`${cx}:${cy}`);
+      if (list) out.push(...list);
+    }
+  }
+  return out;
+}
+
+export function isPlumbingFixturePart(els: Elements, part: PartInstance): boolean {
   const def = partDefOf(els, part);
   if (!def || def.category !== "plumbing_fixture") return false;
   if (isCleanoutPart(els, part)) return false;
@@ -136,20 +206,27 @@ function isPlumbingFixturePart(els: Elements, part: PartInstance): boolean {
   );
 }
 
-/** A valve on the fixture's own vent path. A mark such as "AAV-1" alone is insufficient. */
+/** A placed air admittance valve, told by its starter type or its family and type names. A mark such as "AAV-1" alone is insufficient. */
+export function isAirAdmittanceValvePart(els: Elements, valve: BimElement | undefined): valve is PartInstance {
+  if (valve?.kind !== "part" || valve.planned !== undefined) return false;
+  const def = partDefOf(els, valve);
+  if (!def) return false;
+  const role = readPartParam(def, valve, "default_connection_type");
+  return (typeof role === "string" && /^AAV$/i.test(role.trim())) ||
+    /\bair[\s-]+admittance[\s-]+valve\b/i.test(`${def.familyName} ${def.typeName}`) ||
+    [def.familyName, def.typeName].some((name) => /^AAV$/i.test(name.trim()));
+}
+
+/** A valve on the fixture's own vent path. */
 function isAirAdmittanceVent(els: Elements, node: string, levelId: string): boolean {
   const hash = node.indexOf("#");
   if (hash < 0) return false;
   const valve = els[node.slice(0, hash)];
-  if (valve?.kind !== "part" || valve.levelId !== levelId || valve.planned !== undefined) return false;
+  if (!isAirAdmittanceValvePart(els, valve) || valve.levelId !== levelId) return false;
   const def = partDefOf(els, valve);
   if (!def) return false;
-  const role = readPartParam(def, valve, "default_connection_type");
-  const isValve = typeof role === "string" && /^AAV$/i.test(role.trim()) ||
-    /\bair[\s-]+admittance[\s-]+valve\b/i.test(`${def.familyName} ${def.typeName}`) ||
-    [def.familyName, def.typeName].some((name) => /^AAV$/i.test(name.trim()));
   const port = node.slice(hash + 1);
-  return isValve && resolveConnectors(def, valve.values).some((c) => c.id === port && c.domain === "pipe" && serviceOf(c.systemKind) === "vent");
+  return resolveConnectors(def, valve.values).some((c) => c.id === port && c.domain === "pipe" && serviceOf(c.systemKind) === "vent");
 }
 
 /**
@@ -174,7 +251,7 @@ function reachesVentThroughFittings(els: Elements, start: string, aavLevelId?: s
   return false;
 }
 
-function fixtureHasOwnVent(els: Elements, part: PartInstance, acceptAav = false): boolean {
+export function fixtureHasOwnVent(els: Elements, part: PartInstance, acceptAav = false): boolean {
   const def = partDefOf(els, part);
   if (!def) return false;
   for (const c of resolveConnectors(def, part.values)) {
@@ -184,7 +261,7 @@ function fixtureHasOwnVent(els: Elements, part: PartInstance, acceptAav = false)
   return false;
 }
 
-function fixtureDfu(els: Elements, part: PartInstance): number {
+export function fixtureDfu(els: Elements, part: PartInstance): number {
   const def = partDefOf(els, part);
   if (!def) return 0;
   for (const key of ["dfu", "fixture_units"]) {
@@ -197,16 +274,15 @@ function fixtureDfu(els: Elements, part: PartInstance): number {
     }
   }
   // Fallback from attached load_point if any
-  for (const lp of elementsOfKind(els, "load_point")) {
-    if (lp.attachedPartId === part.id) return loadPointTotals(els, lp).dfu;
-  }
+  const lp = ventEndsOf(els).loadOfPart.get(part.id);
+  if (lp) return loadPointTotals(els, lp).dfu;
   const text = `${def.familyName} ${def.typeName}`;
   if (WATER_CLOSET_OR_URINAL_RE.test(text)) return 3;
   if (/\b(lavator\w*|hand[- ]?sink)\b/i.test(text)) return 1;
   return 2;
 }
 
-function partVentMethod(els: Elements, part: PartInstance): string {
+export function partVentMethod(els: Elements, part: PartInstance): string {
   const def = partDefOf(els, part);
   if (!def) return "";
   const m = readPartParam(def, part, "vent_method");
@@ -315,32 +391,27 @@ export function checkCircuitVenting(model: Pick<ModelState, "elements">, rulesOv
     if (branchSegs.length === 0) continue;
     const fixtures = [...fixtureParts.values()];
     // Also discover any vent segments tapping a fixture's vent connector or starting directly on this horizontal branch (within 600 mm).
-    for (const seg of elementsOfKind(els, "run_segment")) {
-      if (!isVentSegment(els, seg) || ventSegs.has(seg.id)) continue;
-      if (fixtures.some((f) => seg.links.start?.elementId === f.id || seg.links.end?.elementId === f.id)) {
-        ventSegs.set(seg.id, seg);
-        continue;
+    const ventEnds = ventEndsOf(els);
+    const found = new Set<number>();
+    for (const f of fixtures) for (const at of ventEnds.byPart.get(f.id) ?? []) found.add(at);
+    for (const bs of branchSegs) {
+      const bz = worldZ(els, bs.levelId, bs.start.z);
+      const ax = bs.end.x - bs.start.x;
+      const ay = bs.end.y - bs.start.y;
+      const l2 = ax * ax + ay * ay;
+      if (l2 < 1) continue;
+      for (const p of ventEndsNear(ventEnds, Math.min(bs.start.x, bs.end.x), Math.min(bs.start.y, bs.end.y), Math.max(bs.start.x, bs.end.x), Math.max(bs.start.y, bs.end.y), 600)) {
+        if (found.has(p.at) || Math.abs(p.z - bz) > 600) continue;
+        const t = Math.max(0, Math.min(1, ((p.x - bs.start.x) * ax + (p.y - bs.start.y) * ay) / l2));
+        const px = bs.start.x + t * ax;
+        const py = bs.start.y + t * ay;
+        if (Math.hypot(p.x - px, p.y - py) <= 600) found.add(p.at);
       }
-      const pStart = { x: seg.start.x, y: seg.start.y, z: worldZ(els, seg.levelId, seg.start.z) };
-      const pEnd = { x: seg.end.x, y: seg.end.y, z: worldZ(els, seg.levelId, seg.end.z) };
-      for (const bs of branchSegs) {
-        const bz = worldZ(els, bs.levelId, bs.start.z);
-        const ax = bs.end.x - bs.start.x;
-        const ay = bs.end.y - bs.start.y;
-        const l2 = ax * ax + ay * ay;
-        if (l2 < 1) continue;
-        for (const p of [pStart, pEnd]) {
-          if (Math.abs(p.z - bz) > 600) continue;
-          const t = Math.max(0, Math.min(1, ((p.x - bs.start.x) * ax + (p.y - bs.start.y) * ay) / l2));
-          const px = bs.start.x + t * ax;
-          const py = bs.start.y + t * ay;
-          if (Math.hypot(p.x - px, p.y - py) <= 600) {
-            ventSegs.set(seg.id, seg);
-            break;
-          }
-        }
-        if (ventSegs.has(seg.id)) break;
-      }
+    }
+    // In model order, as a scan of every pipe would add them.
+    for (const at of [...found].sort((a, b) => a - b)) {
+      const seg = ventEnds.segs[at] as RunSegment;
+      if (!ventSegs.has(seg.id)) ventSegs.set(seg.id, seg);
     }
     const sys = systemOf(els, branchSegs[0]!.systemId);
     const taggedCircuit =
@@ -577,7 +648,7 @@ export function checkIslandVenting(model: Pick<ModelState, "elements">, rulesOve
 // ------------------------------------------------------------------ 3. Stack Venting (IPC 910 / 913)
 
 /** A vertical drain shorter than this is not a story-high stack (the same height the trap check takes for a stack). */
-const STACK_MIN_RISE_MM = 1800;
+export const STACK_MIN_RISE_MM = 1800;
 
 /** The contiguous vertical drain segments (and the fittings joining them) that `seedId` belongs to. */
 function verticalDrainStack(els: Elements, seedId: string): { readonly ids: Set<string>; readonly segs: RunSegment[] } {
@@ -622,7 +693,7 @@ function stackBottomZ(els: Elements, stackSegs: readonly RunSegment[]): number {
 }
 
 /** How far off the stack's axis a vent pipe may start and still read as the stack going on up (drawing tolerance). */
-const STACK_VENT_AXIS_TOL_MM = 50;
+export const STACK_VENT_AXIS_TOL_MM = 50;
 
 /**
  * The stack goes on up as a vent: a vertical vent pipe rises from its top on the same axis, starting
@@ -633,8 +704,12 @@ const STACK_VENT_AXIS_TOL_MM = 50;
 function stackContinuesAsFullSizeVent(els: Elements, stackSegs: readonly RunSegment[]): boolean {
   const top = stackTop(els, stackSegs);
   const stackSizeIn = Math.max(...stackSegs.map((s) => nominalInOf(s.size)));
-  return elementsOfKind(els, "run_segment").some((vs) => {
-    if (!isVentSegment(els, vs) || !isVertical(vs)) return false;
+  const ventEnds = ventEndsOf(els);
+  // Only a vent pipe with an end at the stack's top can be its continuation.
+  const near = new Set(ventEndsNear(ventEnds, top.x, top.y, top.x, top.y, STACK_VENT_AXIS_TOL_MM).map((p) => p.at));
+  return [...near].some((at) => {
+    const vs = ventEnds.segs[at] as RunSegment;
+    if (!isVertical(vs)) return false;
     if (nominalInOf(vs.size) + 1e-6 < stackSizeIn) return false;
     const zStart = worldZ(els, vs.levelId, vs.start.z);
     const zEnd = worldZ(els, vs.levelId, vs.end.z);
@@ -786,8 +861,11 @@ export function checkStackVenting(model: Pick<ModelState, "elements">, rulesOver
       if (zA > topZ) { topZ = zA; topX = s.start.x; topY = s.start.y; }
       if (zB > topZ) { topZ = zB; topX = s.end.x; topY = s.end.y; }
     }
-    for (const vs of elementsOfKind(els, "run_segment")) {
-      if (!isVentSegment(els, vs) || stackVentSegs.has(vs.id)) continue;
+    const ventEnds = ventEndsOf(els);
+    const nearTop = new Set(ventEndsNear(ventEnds, topX, topY, topX, topY, 600).map((p) => p.at));
+    for (const at of [...nearTop].sort((a, b) => a - b)) {
+      const vs = ventEnds.segs[at] as RunSegment;
+      if (stackVentSegs.has(vs.id)) continue;
       const dStart = Math.hypot(vs.start.x - topX, vs.start.y - topY, worldZ(els, vs.levelId, vs.start.z) - topZ);
       const dEnd = Math.hypot(vs.end.x - topX, vs.end.y - topY, worldZ(els, vs.levelId, vs.end.z) - topZ);
       if (Math.min(dStart, dEnd) <= 600) {

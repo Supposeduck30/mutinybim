@@ -990,6 +990,7 @@ type RunClashesInput =
       readonly structure_clearance_in?: number;
       readonly max_findings?: number;
       readonly skip_rules?: readonly string[];
+      readonly only_rules?: readonly string[];
     };
 
 function resolveRunClashOptions(raw: RunClashesInput | undefined, defaultLevel?: string): RawClashReportOptions | null {
@@ -1006,7 +1007,8 @@ function resolveRunClashOptions(raw: RunClashesInput | undefined, defaultLevel?:
   if (raw.enabled === false) return null;
   return {
     scope: raw.scope ?? "touched",
-    ruleset: raw.ruleset ?? "coordination",
+    // Named rules are looked for in every rule set unless the caller names one (as checks.clashes does).
+    ruleset: raw.ruleset ?? (raw.only_rules ? "issue" : "coordination"),
     ...(raw.types ? { types: raw.types } : {}),
     ...(raw.min_severity ? { minSeverity: raw.min_severity } : {}),
     detail: raw.detail ?? "compact",
@@ -1017,6 +1019,7 @@ function resolveRunClashOptions(raw: RunClashesInput | undefined, defaultLevel?:
     ...(raw.structure_clearance_in !== undefined ? { structureClearanceIn: raw.structure_clearance_in } : {}),
     ...(raw.max_findings !== undefined ? { maxFindings: raw.max_findings } : {}),
     ...(raw.skip_rules ? { skipRules: raw.skip_rules } : {}),
+    ...(raw.only_rules ? { onlyRules: raw.only_rules } : {}),
   };
 }
 
@@ -2291,6 +2294,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       structure_clearance_in: z.number().min(0).max(24).optional(),
       max_findings: z.number().int().min(1).max(100).optional(),
       skip_rules: z.array(z.string().min(1).max(60)).max(40).optional(),
+      only_rules: z.array(z.string().min(1).max(60)).min(1).max(40).optional(),
     })
     .strict();
 

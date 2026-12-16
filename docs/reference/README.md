@@ -6,7 +6,7 @@ Generated from the code on every change, for people and for agents. For guides a
 
 ## Writing scripts
 
-- [Example scripts](examples.md): 59 whole scripts to copy
+- [Example scripts](examples.md): 60 whole scripts to copy
 - [Recipes](recipes.md): 59 worked tasks
 - Script kit: 490 functions
   - [ctx: the script context](script-kit/ctx.md): 33 functions
@@ -39,5 +39,5 @@ Generated from the code on every change, for people and for agents. For guides a
 ## The platform
 
 - [Add-ons](add-ons.md): 10 add-ons and what each contributes
-- [Check rules](check-rules.md): 126 check rules with their default severity and parameters
+- [Check rules](check-rules.md): 135 check rules with their default severity and parameters
 - [Tool server tools](mcp-tools.md): core MCP server (at most 10 tools) + 168 total tools across 12 families (non-core MCP servers/families deprecated in favor of scripting)

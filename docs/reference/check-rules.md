@@ -2,7 +2,7 @@
 
 # Check rules
 
-The default rule set: every check (lint) rule MutinyBIM and the first-party add-ons run, as shipped: 126 rules in 10 packs, 1 with parameters. Read from the rules themselves, so a new rule or a changed default appears here in the same commit.
+The default rule set: every check (lint) rule MutinyBIM and the first-party add-ons run, as shipped: 135 rules in 10 packs, 1 with parameters. Read from the rules themselves, so a new rule or a changed default appears here in the same commit.
 
 ## Rulesets
 
@@ -170,7 +170,7 @@ A stored `enabled: true` undoes a lower layer's `enabled: false`. It never adds 
 
 ## systems
 
-48 rules, built in.
+57 rules, built in.
 
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
@@ -211,6 +211,15 @@ A stored `enabled: true` undoes a lower layer's `enabled: false`. It never adds 
 | `unvented-fixture-trap` | error | 1 | `default`, `issue` | none | Connected sanitary/waste plumbing fixture trap has no individual, wet, circuit, or stack vent (IPC 901.2 / 909.1) |
 | `backflow-protection-missing` | error | 1 | `default`, `issue` | none | Potable water connected to non-potable, hydronic or hazard-bearing equipment without an upstream backflow preventer |
 | `backflow-protection-insufficient` | error | 1 | `default`, `issue` | none | Upstream backflow preventer does not meet the required IPC/ASPE protection level |
+| `trap-arm-length` | error | 1 | `default`, `issue` | none | Fixture drain longer from trap weir to vent than its trap size allows (IPC 909.1 / Table 909.1) |
+| `trap-arm-fall` | error | 1 | `default`, `issue` | none | Fixture drain falls more than its own diameter between the trap and its vent (IPC 909.2) |
+| `fixture-drain-vertical-before-vent` | error | 1 | `default`, `issue` | none | Fixture drain drops vertically before any vent connection, so the trap can siphon (IPC 909.2 / 1002.1) |
+| `wet-vent-order` | error | 1 | `default`, `issue` | none | More than one wet-vented fixture drain upstream of the dry-vented fixture drain connection on a horizontal wet vent (IPC 912.2.1) |
+| `wet-vent-connections` | error | 1 | `default`, `issue` | none | Horizontal wet vent takes a fixture outside the bathroom group or its floor, or two fixture drains through one connection (IPC 912.1) |
+| `dry-vent-rise` | error | 1 | `default`, `issue` | none | Dry vent turns level or joins other vent piping less than 6 in. above the flood level rim of the highest fixture served (IPC 905.4 / 905.5) |
+| `vent-drain-back` | warning | 1 | `default`, `issue` | none | Vent pipe that cannot drain back to a drain by gravity, or is joined to no drain (IPC 905.2) |
+| `air-admittance-valve-check` | error | 1 | `default`, `issue` | none | Air admittance valve off its fixtures' floor, off a horizontal branch, too low, on too long a vent, or with no vent to the open air in the system (IPC 918.3.1 / 918.4 / 918.7) |
+| `vent-header-sizing` | error | 1 | `default`, `issue` | none | Vent header smaller than the summed fixture units of its stacks and the longest developed length need (IPC 904.5 / Table 906.1) |
 | `zone-pressure-off-target` | warning | 1 | `default`, `issue` | none | A zone positive where it should be negative (or the reverse) |
 | `building-pressure-off-target` | warning | 1 | `default`, `issue` | none | The building's net air against its slightly positive target |
 | `pressurization-airflow-missing` | info | 1 | `default`, `issue` | none | An exhaust fan, makeup air unit or unit with no airflow typed |
