@@ -479,10 +479,10 @@ Configure pipe system design (fuel gas, water flow test, DHWR, storm, drainage),
 
 1. Route piping with `routes.along` / `routes.branch` / `routes.connectInto` and set system design via `plumbing.setSystemDesign` (fuel gas 2 psi vs 7 in. w.c., domestic water `flowTest`, `dhwr`, `rainfallInPerHr`).
 2. Place inline regulators, shutoffs, drip legs, check/balancing valves, backwater valves (`backwater_valve`), or backflow devices (`rpz`/`dcva`/`pvb`) with `plumbing.placeAccessory`, and run `plumbing.proposeCleanouts(ctx, { system, apply: true })` on horizontal drains.
-3. Size the system with `plumbing.sizeSystem(ctx, { system, apply: true })`, name vertical stacks with `plumbing.manageStack`, set project pipe insulation with `plumbing.setInsulationSchedule`, and inspect `plumbing.gasReport`, `plumbing.waterReport`, and `plumbing.outfallReport`.
+3. Size the system with `plumbing.sizeSystem(ctx, { system, apply: true })`, name vertical stacks with `plumbing.manageStack` (move one with `plumbing.moveStack`), set project pipe insulation with `plumbing.setInsulationSchedule`, and inspect `plumbing.gasReport`, `plumbing.waterReport`, and `plumbing.outfallReport`.
 4. Route gas-fired water heater/boiler exhaust and combustion air intake with `plumbing.connectCombustionVent`.
 
-Uses: `plumbing.setSystemDesign`, `plumbing.sizeSystem`, `plumbing.placeAccessory`, `plumbing.proposeCleanouts`, `plumbing.manageStack`, `plumbing.setInsulationSchedule`, `plumbing.gasReport`, `plumbing.waterReport`, `plumbing.outfallReport`, `plumbing.connectCombustionVent`
+Uses: `plumbing.setSystemDesign`, `plumbing.sizeSystem`, `plumbing.placeAccessory`, `plumbing.proposeCleanouts`, `plumbing.manageStack`, `plumbing.moveStack`, `plumbing.setInsulationSchedule`, `plumbing.gasReport`, `plumbing.waterReport`, `plumbing.outfallReport`, `plumbing.connectCombustionVent`
 
 ## Mechanical HVAC kit
 

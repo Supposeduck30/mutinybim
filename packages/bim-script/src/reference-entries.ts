@@ -799,6 +799,20 @@ export default defineScript({
     topics: ["continue", "existing open end", "short gap", "tap", "takeoff", "connect to side"],
   },
   {
+    name: "routes.riser",
+    summary: "Collects everything that belongs to a riser from any one piece of it: the plumb pieces on every level, fittings in line between them, the takeoffs hosted on them and the open stubs that hang on it alone. A read. Takeoffs whose branch goes on to a fixture or another trunk are listed in `connectedTakeoffIds`.",
+    signature: "riser(ctx: ScriptContext, riser: string | RouteHandle): RiserCollection",
+    example: KIT_EXAMPLE_SOURCES["move-stack"]!,
+    topics: ["riser", "stack", "collect stack", "whole stack", "vertical pipe", "stub", "takeoff", "plumb", "select riser"],
+  },
+  {
+    name: "routes.moveRiser",
+    summary: "Moves a whole riser in plan (`to` a point or `by` a distance) with one `move_elements`: its plumb pieces on every level, takeoffs and open stubs go together. A branch from its foot to a sloped trunk keeps its slope: the takeoff slides along the trunk and follows its fall, and the plumb piece at the foot takes up the change in height. The kernel refuses with the reason when a connected branch cannot follow.",
+    signature: "moveRiser(ctx: ScriptContext, spec: MoveRiserSpec): MovedRiser",
+    example: KIT_EXAMPLE_SOURCES["move-stack"]!,
+    topics: ["move riser", "move stack", "relocate riser", "shift riser", "slide along sloped trunk", "move vertical pipe", "move duct riser", "re-fit lateral", "follow slope"],
+  },
+  {
     name: "routes.removeBranch",
     summary: "Cleanly removes a routed branch — its segments, elbows/transitions/caps, and its hosted trunk takeoff (`tap`, `tee`, or `wye`) — while leaving the trunk intact and freeing connected part connectors.",
     signature: "removeBranch(ctx: ScriptContext, spec: { from: string | RouteHandle | { part: string | { id: string }; connector: string }; includeSubBranches?: boolean; policy?: \"disconnect\" | \"cascade\" }): { removedIds: readonly string[]; segmentIds: readonly string[]; fittingIds: readonly string[]; takeoffIds: readonly string[]; trunkIds: readonly string[]; freedParts: readonly { partId: string; connectorId: string }[] }",
@@ -3197,6 +3211,13 @@ export default defineScript({
     topics: ["plumbing", "cleanouts", "cleanout spacing", "drainage", "dwv", "ipc 708", "propose cleanouts"],
   },
   {
+    name: "plumbing.moveStack",
+    summary: "Moves a whole sanitary, vent, storm or condensate stack in plan in one undo step, without a delete and re-lay. `stack` is any one of its pipes, a takeoff or stub on it, the route that drew it, or a named stack's id, number or name. The vertical pipe on every level, the vent above it, every takeoff and open stub move together. The lateral from its foot keeps its slope, its wye slides along the sloped building drain and follows the drain's fall, and the vertical piece at the foot takes up the change in height.",
+    signature: "moveStack(ctx: ScriptContext, spec: MoveStackSpec): MovedRiser",
+    example: KIT_EXAMPLE_SOURCES["move-stack"]!,
+    topics: ["plumbing", "move stack", "relocate stack", "shift stack", "stack", "soil stack", "vent stack", "lateral", "building drain", "sloped drain", "combination wye", "slide wye", "redline", "move riser", "align stack with water closet"],
+  },
+  {
     name: "plumbing.manageStack",
     summary: "Typed wrapper for vertical plumbing stacks (sanitary, vent, storm, and condensate `CD`): name/create stacks (`name_stacks`), edit or reassign stack tags/rooms/pipes (`edit_stack`), remove stack names (`delete_stacks`), set base-of-stack clearance checks (`set_stack_checks`), or list stacks (`bim_plumbing_catalog`).",
     signature: "manageStack(ctx: ScriptContext, spec: ManageStackSpec): ManageStackResult",
@@ -4234,7 +4255,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     steps: [
       "Route piping with `routes.along` / `routes.branch` / `routes.connectInto` and set system design via `plumbing.setSystemDesign` (fuel gas 2 psi vs 7 in. w.c., domestic water `flowTest`, `dhwr`, `rainfallInPerHr`).",
       "Place inline regulators, shutoffs, drip legs, check/balancing valves, backwater valves (`backwater_valve`), or backflow devices (`rpz`/`dcva`/`pvb`) with `plumbing.placeAccessory`, and run `plumbing.proposeCleanouts(ctx, { system, apply: true })` on horizontal drains.",
-      "Size the system with `plumbing.sizeSystem(ctx, { system, apply: true })`, name vertical stacks with `plumbing.manageStack`, set project pipe insulation with `plumbing.setInsulationSchedule`, and inspect `plumbing.gasReport`, `plumbing.waterReport`, and `plumbing.outfallReport`.",
+      "Size the system with `plumbing.sizeSystem(ctx, { system, apply: true })`, name vertical stacks with `plumbing.manageStack` (move one with `plumbing.moveStack`), set project pipe insulation with `plumbing.setInsulationSchedule`, and inspect `plumbing.gasReport`, `plumbing.waterReport`, and `plumbing.outfallReport`.",
       "Route gas-fired water heater/boiler exhaust and combustion air intake with `plumbing.connectCombustionVent`.",
     ],
     uses: [
@@ -4243,6 +4264,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
       "plumbing.placeAccessory",
       "plumbing.proposeCleanouts",
       "plumbing.manageStack",
+      "plumbing.moveStack",
       "plumbing.setInsulationSchedule",
       "plumbing.gasReport",
       "plumbing.waterReport",
