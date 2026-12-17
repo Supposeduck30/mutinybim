@@ -396,6 +396,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["demand profile", "demand factors", "load calculation", "electrical.loads", "panel loads", "override", "formula", "facts", "diversity", "firm standard", "save demand profile", "demand_profile", "project profile"],
   },
   {
+    name: "dual-rated-voltage",
+    title: "Dual-rated (208/230 V) equipment",
+    builds: "A 208/230 V air handler whose power connector lists both ratings (`voltage: [208, 230]`), circuited with create_service_link from a 120/208 V single-phase unit panel that refuses 230 V-only equipment. electrical.loads reads its 20 A MCA at the 208 V the panel supplies: 4,160 VA, 20 A on the circuit.",
+    topics: ["dual-rated", "dual rated", "208/230", "208-230", "rated voltages", "voltage", "air handler", "heat pump", "split system", "create_service_link", "electrical.loads", "profile_incompatible", "can't serve it", "120/208 V single-phase"],
+  },
+  {
     name: "change-equipment-type",
     title: "Change equipment type",
     builds: "A fused disconnect placed as P2, then changed to a 225A main-breaker panelboard. The part stays where it was; the panelboard's parameters and single-line symbol follow the new type.",

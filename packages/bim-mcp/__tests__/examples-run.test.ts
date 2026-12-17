@@ -721,6 +721,20 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(label).toMatch(/^\d+ receptacles \(meets NEC 210\.52\), 2 circuits on 1 unit\. LP-1 \d+ VA connected$/);
   }, 120_000);
 
+  it("dual-rated-voltage: a 208/230 V air handler is circuited from a 120/208 V panel and loads at 208 V", async () => {
+    const { model: m, label, report } = await run("dual-rated-voltage");
+    const panel = ofKind(m, "part").find((p) => field<string>(p, "mark") === "LP-1A");
+    const unit = ofKind(m, "part").find((p) => field<string>(p, "mark") === "1A-AH");
+    const link = m.elements["ckt-1a-ah"];
+    expect([field<{ elementId: string }>(link, "source")?.elementId, field<readonly { elementId: string }[]>(link, "members")?.[0]?.elementId]).toEqual([panel?.id, unit?.id]);
+    const type = m.elements["example.air-handler.208-230"];
+    const power = field<{ connectors: readonly { id: string; voltage?: unknown; values?: Record<string, unknown> }[] }>(type, "definition")?.connectors.find((c) => c.id === "power");
+    expect(power).toMatchObject({ voltage: 230, values: { "electrical.rated_voltages": "208/230" } });
+    expect(fieldText(m.elements, unit?.id ?? "", "voltage_phase")).toBe("208/230 V 1PH");
+    expect(report?.[0]?.value).toEqual({ va: 4160, amps: 20, from: "mca" });
+    expect(label).toBe("1A-AH (208/230 V) on LP-1A (120/208 V): 4160 VA, 20 A");
+  }, 120_000);
+
   it("prestressed-double-tee: the calc checks the tee through ctx.calc and puts a live block on S-502 that names it (#1224)", async () => {
     const { model: m, label, report } = await run("prestressed-double-tee");
     expect(label).toBe("DT-1 passes with 12 strands");

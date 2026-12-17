@@ -396,6 +396,8 @@ export const serverCommandSchemas = strictCommands([
     discipline: z.string().min(1).max(100),
     disciplines: z.array(z.string().min(1).max(100)).min(1).max(64).optional(),
     label: z.string().trim().min(1).max(160),
+    /** Branch-to-branch merges (#1339): the source branch's head this landing carried, so the next merge between the two starts from it. */
+    sourceRevision: z.number().int().min(0).optional(),
   }),
   /** Publish approved wording for an internal determination note, on the host's exact reviewed revision. */
   z.object({
