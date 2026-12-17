@@ -107,6 +107,21 @@ every pull request runs the **proof-pack** check on its commits.
 Model server tests that need Postgres run against a throwaway local database.
 See `services/bim-authority/README.md`.
 
+### Check the script reference and tool budgets
+
+Run `npm run reference:budget` on your branch. The full response to
+`bim_script_reference({})` must stay below 7,000 characters. The ten core tools
+together must fit in 4,300 estimated tokens (serialized characters divided by
+four, rounded up). The report shows which hints and titles fit, the largest
+sections, and each tool's description and schema sizes in characters.
+Use `npm run --silent reference:budget -- --json` for machine-readable output.
+The report only reads the current checkout. The cap tests enforce the limits.
+
+Changes that fit separately can overflow together. From a clean working tree,
+run `git fetch origin`, then `git merge --no-commit --no-ff origin/main`.
+Run the report again on the combined result. If a merge is in progress, run
+`git merge --abort` to return to your branch.
+
 ## The bedrock rule: build on the kernel, never beside it
 
 MutinyBIM serves every trade from one shared kernel. Every change follows

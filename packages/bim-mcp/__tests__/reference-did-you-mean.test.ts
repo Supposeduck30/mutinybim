@@ -7,6 +7,7 @@
  * reached route_run's capEnd. Each case fails on the reference before this
  * change; no tool is added.
  */
+import { assertBudget, indexBudget } from "../scripts/budgets";
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -136,11 +137,11 @@ describe("reference-did-you-mean", () => {
       const unavailable = await reference(scoped, false);
       expect(unavailable.script_machine).toMatchObject({ ready: false, message: expect.stringContaining("Synthetic runner not installed") });
       expect(unavailable.addon_reads).toEqual([read, expect.objectContaining({ name: "optintest.showcase_commands" })]);
-      expect(JSON.stringify(unavailable).length).toBeLessThan(7_000);
+      assertBudget("Reference index", indexBudget(unavailable));
       const disabled = await reference(scoped, "off");
       expect(disabled.script_machine).toMatchObject({ ready: false, message: expect.stringContaining("--no-scripts") });
       expect(disabled.addon_reads).toEqual(unavailable.addon_reads);
-      expect(JSON.stringify(disabled).length).toBeLessThan(7_000);
+      assertBudget("Reference index", indexBudget(disabled));
       const recipes = Object.fromEntries(allKitRecipes().map((r) => [r.task, r.name]));
       const standard = await reference({});
       const guide = await reference({ topic: "BIMScript rules" });

@@ -8,6 +8,7 @@
  * the session, which sends notifications/tools/list_changed). Raising the
  * budget or adding a core tool is the maintainer's call, never a test edit.
  */
+import { assertBudget, toolBudget } from "../scripts/budgets";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -73,7 +74,7 @@ describe("core-tool-budget", () => {
     try {
       const { tools } = await client.listTools();
       expect(tools.map(t => t.name)).toEqual(DEFAULT_LIST);
-      expect(Math.ceil(JSON.stringify(tools).length / 4)).toBeLessThanOrEqual(4_300);
+      assertBudget("Core tools", toolBudget(tools));
     } finally {
       await client.close();
     }
