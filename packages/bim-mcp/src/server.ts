@@ -126,6 +126,48 @@ const CORE_INSTRUCTIONS =
   "Nothing changes until the person approves; one result is one undo step. Pass base_revision = the revision you read; a stale preview is refused and you run it again. " +
   "Send a script's text once: when an answer carries script_id, name the script by it afterwards (script: { id }), and fix an error with script: { id, replace: [{ old, new }] } instead of sending it again.";
 
+const VALIDATION_KEYS = new Set(["$schema", "minLength", "maxLength", "minItems", "maxItems", "pattern"]);
+const SCHEMA_MAPS = new Set(["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"]);
+
+function isPlainStringSchema(value: unknown): boolean {
+  return typeof value === "object" && value !== null && "type" in value && value.type === "string" && Object.keys(value).length === 1;
+}
+
+/** Only schema keywords are removable. A field such as category_overrides.pattern is a real argument. */
+function listedSchema(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(listedSchema);
+  if (!schema || typeof schema !== "object") return schema;
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(schema)) {
+    if (VALIDATION_KEYS.has(key) || (key === "maximum" && value === Number.MAX_SAFE_INTEGER)) continue;
+    if (SCHEMA_MAPS.has(key)) {
+      result[key] = Object.fromEntries(Object.entries(value).map(([name, field]) => [name, listedSchema(field)]));
+    } else if (key === "default" || key === "const" || key === "enum" || key === "examples") {
+      result[key] = value;
+    } else {
+      const child = listedSchema(value);
+      if (key === "propertyNames" && isPlainStringSchema(child)) continue;
+      result[key] = child;
+    }
+  }
+  return result;
+}
+
+/** Wrap only the SDK's listing. tools/call still parses the original Zod schemas. */
+function compactToolList(server: McpServer): McpServer {
+  // SAFETY: The SDK has no public handler getter. After registration its tools/list handler
+  // returns a tool list. Forward the request and extra unchanged and preserve all other fields.
+  type Listed = { readonly tools: readonly { readonly inputSchema?: unknown }[] };
+  const handlers = (server.server as unknown as { _requestHandlers: Map<string, (request: unknown, extra: unknown) => Promise<Listed>> })._requestHandlers;
+  const original = handlers.get("tools/list");
+  if (!original) return server;
+  handlers.set("tools/list", async (request, extra) => {
+    const answer = await original(request, extra);
+    return { ...answer, tools: answer.tools.map((tool) => ({ ...tool, inputSchema: listedSchema(tool.inputSchema) })) };
+  });
+  return server;
+}
+
 /** Packs that would break the server: a core name, a name twice, an empty id. */
 export function packProblems(packs: readonly BimToolPack[]): string[] {
   const problems: string[] = [];
@@ -238,9 +280,9 @@ function registerPackControlTool(server: McpServer, rawServer: McpServer, tools:
     {
       title: "Turn on a legacy tool family",
       description:
-        "Prefer @permitzip/bim-script (bim_script_reference): 138 of 159 pack tools are already covered by scripts and slated for retirement; only 21 are host steps. " +
-        "No argument: lists the families and which are on. With `family`: turns that family on for this session and sends one notifications/tools/list_changed.",
-      inputSchema: { family: z.string().optional().describe(`A family: ${ids.join(", ")}.`) },
+        `List or enable legacy tools. Try @permitzip/bim-script first via bim_script_reference. Of ${totalLegacy} tools, ${coveredCount} have script equivalents and will retire. The other ${hostStepCount} are host steps. ` +
+        "With no arguments, see which families are available and enabled. Pass family to enable one for this session. A change sends one notifications/tools/list_changed notification. Unknown names return an error.",
+      inputSchema: { family: z.string().optional().describe(`Choose from ${ids.join(", ")}.`) },
     },
     async ({ family }, extra) => {
       if (family === undefined) {
@@ -312,7 +354,7 @@ export function createBimToolServer(options: BimToolServerOptions): McpServer {
     pack.register(recordingTools(packTarget, handles), options.host);
     for (const [name, handle] of handles) tools.set(name, { handle, family: toolFamily(name) ?? pack.id });
   }
-  if (options.families === "all") return server;
+  if (options.families === "all") return compactToolList(server);
   const here = familiesHere(tools, packs);
   const on = new Set<string>();
   for (const name of options.families ?? []) {
@@ -322,5 +364,5 @@ export function createBimToolServer(options: BimToolServerOptions): McpServer {
   }
   for (const tool of tools.values()) if (!on.has(tool.family)) tool.handle.disable();
   if (tools.size > 0) registerPackControlTool(target, server, tools, here);
-  return server;
+  return compactToolList(server);
 }

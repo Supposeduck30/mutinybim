@@ -56,8 +56,8 @@ export interface LocalHostOptions {
   readonly linkedSurfaces?: BimToolHost["linkedSurfaces"];
 }
 
-export const LOCAL_RUNS_WHERE = "in a fresh local process (1 GB, 30 s, 2 MB; this computer only, not network-sealed)";
-export const CONTAINER_RUNS_WHERE = "in a fresh sealed container (no network, read-only file system, user nobody; 1 GB, 30 s, 2 MB)";
+export const LOCAL_RUNS_WHERE = "in a fresh process on this computer only (network access possible, 1 GB memory, 30 s, 2 MB output)";
+export const CONTAINER_RUNS_WHERE = "in a fresh sealed container (no network, read-only file system, user nobody, 1 GB memory, 30 s, 2 MB output)";
 
 export interface LocalHost extends BimToolHost {
   readonly person: string;
