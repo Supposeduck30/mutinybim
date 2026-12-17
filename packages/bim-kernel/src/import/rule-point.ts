@@ -93,7 +93,7 @@ export interface ImportGroupContext {
   readonly options: Readonly<Record<string, string | number | boolean>>;
   /** The element id a group (and an optional suffix for a second record) becomes. Stable for a source. */
   idFor(sourceId: string, suffix?: string): ElementId;
-  /** A product of the file by its id (one of the group's members), to name it in a reason. Null: the reader left it out, or it isn't a product. */
+  /** A product of the file by its id (one of the group's members), to name it in a reason. Null: the reader left it out, it isn't a product, or another product has its id. */
   product(sourceId: string): ImportProduct | null;
   /** The record a product became in this import, or null when it stays on the linked model. */
   converted(sourceId: string): BimElement | null;

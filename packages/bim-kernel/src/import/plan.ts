@@ -125,6 +125,16 @@ function carriesOwnValue(values: unknown, classId: string, recognised: string | 
   return fields.fieldsFor(classId).some((f) => f.key !== undefined && !theirs.has(f.key) && f.key in values);
 }
 
+/**
+ * The file's products by GlobalId. A GlobalId two products share maps to null: neither can be told apart, so a rule
+ * naming one in a reason (the element a door is in) would name whichever the file wrote last.
+ */
+function productsById(products: readonly ImportProduct[]): Map<string, ImportProduct | null> {
+  const out = new Map<string, ImportProduct | null>();
+  for (const p of products) out.set(p.sourceId, out.has(p.sourceId) ? null : p);
+  return out;
+}
+
 /** Why a product stays linked when another object in the file has its GlobalId. */
 function sameIdReason(globalId: string): string {
   return `another object in the file has the same GlobalId (${globalId}), so neither can be told apart`;
@@ -464,7 +474,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     return ao - bo || ap - bp;
   });
   // The file's products by id, read once when a rule first names one.
-  let productOf: Map<string, ImportProduct> | null = null;
+  let productOf: Map<string, ImportProduct | null> | null = null;
   // Doors and windows the file doesn't link to a wall are put in the one wall they sit inside; counted for the report.
   const hostOf = hostFinder(
     chosen.flatMap((c) => (c.choice.rule.forKinds?.includes("wall") ? [c.product] : [])),
@@ -533,7 +543,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
       }, null),
       partition: (level) => ({ level: level.name, zone: "Z1", discipline: cls.discipline }),
       converted: convertedRecord,
-      product: (sourceId) => (productOf ??= new Map(source.products.map((p) => [p.sourceId, p]))).get(sourceId) ?? null,
+      product: (sourceId) => (productOf ??= productsById(source.products)).get(sourceId) ?? null,
       joinedTo,
       sameType,
       group: (sourceId) => groups.get(sourceId) ?? null,
@@ -636,7 +646,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
       fields: answer.choice.fields,
       options: answer.choice.options,
       idFor: (sourceId, suffix) => importElementId(opts.sourceKey, sourceId, suffix),
-      product: (sourceId) => (productOf ??= new Map(source.products.map((p) => [p.sourceId, p]))).get(sourceId) ?? null,
+      product: (sourceId) => (productOf ??= productsById(source.products)).get(sourceId) ?? null,
       converted: convertedRecord,
       record: planned,
       written: (g, command) => writtenValues(cls, g, command),
