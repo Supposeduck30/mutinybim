@@ -175,6 +175,7 @@ import { showcaseOpeningSills } from "./showcase-opening-sills";
 import { showcaseBuildingCodeGarage, showcaseBuildingCodeSheet } from "./showcase-building-code";
 import { AIRFLOW_GRILLES, AIRFLOW_SYSTEM, showcaseAirTerminalAirflowRuns, showcaseAirTerminalAirflowSheet } from "./showcase-air-terminal-airflow";
 import { SHORT_TAKEOFF_SYSTEM, showcaseShortTakeoffRuns, showcaseShortTakeoffSheet } from "./showcase-short-takeoff";
+import { showcaseCrossBusLineup } from "./showcase-cross-bus";
 import { TYPICAL_FLOOR_SYSTEM, TYPICAL_FLOOR_TERMINALS, showcaseTypicalFloorCopy, showcaseTypicalFloorSheet, showcaseTypicalFloorUnit } from "./showcase-typical-floors";
 import { showcasePrecastBay, showcasePrecastBeam, showcasePrecastSheet } from "./showcase-precast";
 import { showcaseBeamConcreteSheet, showcaseConcreteTieBeams } from "./showcase-beam-concrete";
@@ -7457,6 +7458,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseAirTerminalAirflowSheet(Object.keys(m.elements).filter((id) => /^m401-/.test(id))));
   m = runCmds(m, showcaseShortTakeoffRuns());
   m = runCmds(m, showcaseShortTakeoffSheet(m));
+  m = runCmds(m, showcaseCrossBusLineup());
   // S-501: a precast parking bay from the Structural pack's precast catalogue (#1209).
   m = runCmds(m, showcasePrecastBay());
   m = runCmds(m, showcasePrecastSheet(m));
