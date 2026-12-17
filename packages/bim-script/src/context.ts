@@ -947,6 +947,9 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       if (step.type === "connect_into" && result.summary && result.summary.length > 1) {
         ctx.report(`Step ${n} (connect_into): not all connected`, result.summary.join(". "));
       }
+      // A resize stretch whose end was on a tap moved that end clear of it; say where it went.
+      const movedOffTap = step.type === "resize_stretch" ? (result.summary ?? []).filter((line) => / of the stretch at .* was on the /.test(line)) : [];
+      if (movedOffTap.length > 0) ctx.report(`Step ${n} (resize_stretch): stretch end moved off a tap`, movedOffTap.join(". "));
     },
     parts: {
       define(typeId, def) {

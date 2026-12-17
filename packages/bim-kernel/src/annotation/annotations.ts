@@ -419,6 +419,13 @@ function pointOf(model: Pick<ModelState, "elements">, el: BimElement): Point3 | 
     }
     case "run_fitting":
       return el.position;
+    case "slab": {
+      // A slab (a deck, a flange) anchors at its outline's centroid, on its top face.
+      const at = outlineCentroid(el.placement?.kind === "area" ? el.placement.outline : el.outline);
+      if (!at) return null;
+      const lvlZ = el.placement?.kind === "area" ? levelZ(model, el.placement.levelId) + el.placement.offsetMm : (viewModelLevel(model, el.partition?.level)?.elevationMm ?? 0);
+      return { ...at, z: lvlZ };
+    }
     case "room":
     case "space": {
       const outline = floorOutlineOf(model, el);
@@ -899,6 +906,19 @@ export function drawDimension(ctx: AnnotationDrawContext, item: DrawingItem): An
 
 // ── Tags ─────────────────────────────────────────────────────────────────────
 
+/**
+ * An element's mark as tags print it: its own `mark`, else the `mark` value a
+ * typed element keeps (a beam's or a wall's piece mark), as schedules read it.
+ * "" when it has none.
+ */
+export function elementMarkText(el: BimElement): string {
+  if ("mark" in el && typeof el.mark === "string" && el.mark.trim()) return el.mark;
+  if (el.kind === "load_point") return "";
+  const values = "values" in el ? (el.values as Readonly<Record<string, unknown>> | undefined) : undefined;
+  const value = values?.mark;
+  return typeof value === "string" ? value.trim() : "";
+}
+
 /** Fields every tag can read, in the order a picker lists them; parts add their own parameter names. */
 export const TAG_FIELDS = [
   { name: "size", label: "Size" },
@@ -969,7 +989,7 @@ export function tagFieldValue(model: Pick<ModelState, "elements"> & { readonly s
     const resolved = fieldText(model.elements, el.id, name, { unitSystem });
     if (resolved || el.kind === "part" || el.kind === "service_link") return resolved;
   }
-  const mark = "mark" in el && typeof el.mark === "string" ? el.mark : "";
+  const mark = elementMarkText(el);
   if (el.kind === "part") {
     const type = model.elements[el.typeId];
     // Instance value, else the type's, else the parameter's default: a part left at a default still tags that value.
@@ -1243,9 +1263,7 @@ export function tagLines(model: Pick<ModelState, "elements"> & { readonly settin
   }
   const template = spec.template === "auto" ? autoTemplate(model, el) : spec.template;
   const partType = el.kind === "part" ? model.elements[el.typeId] : undefined;
-  const mark =
-    ("mark" in el && typeof el.mark === "string" && el.mark) ||
-    (partType?.kind === "part_type" ? (partType.definition.typeMark ?? "") : "");
+  const mark = elementMarkText(el) || (partType?.kind === "part_type" ? (partType.definition.typeMark ?? "") : "");
   const param = (name: string): string => tagFieldValue(model, el, name);
   const typeName = partType?.kind === "part_type" ? partType.definition.typeName : "typeName" in el && typeof el.typeName === "string" ? el.typeName : "";
   const baseLines = ((): string[] => {

@@ -1070,6 +1070,11 @@ function spaceLabelsShown(view: ViewElement): boolean {
   return generatedTagsShown(view) && categoryLook(view, "space_labels").visible;
 }
 
+/** Whether a plan prints its rooms' and spaces' automatic name and number labels (Rooms shown, space labels and tags on). */
+export function automaticSpaceLabelsShown(view: ViewElement): boolean {
+  return categoryLook(view, "rooms").visible && spaceLabelsShown(view);
+}
+
 function runInsulationHidden(view: Pick<ViewElement, "props">): boolean {
   return insulationHiddenInView(view);
 }

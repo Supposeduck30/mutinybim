@@ -2338,7 +2338,7 @@ export interface ActivityStageMap {
   readonly activities: readonly { readonly id: string; readonly label: string; readonly kind: "work" | "payment" | "procurement" | "milestone"; readonly locator: ActivitySourceLocator; readonly coverage: "linked" | "unlinked_work" | "without_geometry"; readonly geometry: "linked_work" | "unlinked_work" | "non_geometric"; readonly links: readonly ActivityStageLink[] }[];
 }
 export interface ScheduleClassFields { readonly id: string; readonly label: string; readonly fields: readonly { readonly path: string; readonly label: string; readonly valueType: string; readonly kind?: string; readonly unit?: string; readonly totals?: string }[]; readonly relationships: readonly { readonly id: string; readonly label: string; readonly to: string }[] }
-export type AutoTagCategory = "duct" | "pipe" | "air_terminal" | "equipment" | "fixture" | "part" | "room" | "space" | "opening";
+export type AutoTagCategory = "duct" | "pipe" | "air_terminal" | "equipment" | "fixture" | "part" | "room" | "space" | "opening" | "beam" | "column" | "wall" | "slab" | "footing";
 /** A piece of equipment in a one-line you describe: kind ("utility", "switchboard", "panelboard", "transformer"…), name, ratings, what it feeds. */
 export interface OneLineNode { readonly id: string; readonly kind: string; readonly name: string; readonly ratings?: readonly string[]; readonly main?: { readonly device: string; readonly label?: string }; readonly feeder?: Readonly<Record<string, string | number | undefined>>; readonly children?: readonly OneLineNode[]; readonly placeholder?: boolean }
 /** A surface found over or under a point: its elevation (mm) and height above the floor. */
@@ -2534,6 +2534,7 @@ export interface TrimExtendRunsOptions {
 export interface ResizeRunsOptions {
   readonly segments: readonly string[];
   readonly size: RunSize;
+  /** One segment: only this stretch of it. An end on a tap moves just clear of it, the tap staying on the larger main. */
   readonly from?: Measure;
   readonly to?: Measure;
   readonly transition?: Extract<EditCommand, { type: "resize_stretch" }>["transition"];
@@ -2628,7 +2629,7 @@ export interface PlanViewSpec {
   hideElements?: readonly string[];
   showClearanceLabels?: boolean;
   hideDeviceMarks?: boolean;
-  /** Drafting categories hidden on this view. tags hides equipment labels and automatic marks; enlarged-plan callouts stay until callouts is listed. */
+  /** Drafting categories hidden on this view. tags hides every tag, placed ones included (explicit_tags hides only the placed ones); enlarged-plan callouts stay until callouts is listed. */
   hideDrafting?: readonly ("detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds" | "run_labels" | "run_insulation" | "part_marks" | "space_labels" | "explicit_tags" | "pipe_labels" | "room_labels")[];
   categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
   crop?: { from: PlanPoint; to: PlanPoint };
@@ -2656,7 +2657,7 @@ export interface ViewChanges {
   hideElements?: readonly string[];
   showClearanceLabels?: boolean;
   hideDeviceMarks?: boolean;
-  /** Drafting categories hidden on this view. tags hides equipment labels and automatic marks; enlarged-plan callouts stay until callouts is listed. */
+  /** Drafting categories hidden on this view. tags hides every tag, placed ones included (explicit_tags hides only the placed ones); enlarged-plan callouts stay until callouts is listed. */
   hideDrafting?: readonly ("detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds" | "run_labels" | "run_insulation" | "part_marks" | "space_labels" | "explicit_tags" | "pipe_labels" | "room_labels")[];
   /** Replaces the view's category override map; pass {} to clear all overrides. */
   categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
@@ -2923,6 +2924,8 @@ export interface ClashCheckSpec {
   readonly level?: string;
   /** Only findings within the scope radius (10 ft) of each id, or that depend on one. Scattered ids never check the span between them. */
   readonly ids?: readonly string[];
+  /** With ids: only findings that name one of the ids (the panel and the duct in its space), not every finding near them. */
+  readonly involving?: boolean;
   readonly includeLinked?: boolean;
   readonly tolerance?: Measure;
   readonly softClearance?: Measure;
@@ -2938,6 +2941,9 @@ export interface CheckRulesSpec { readonly search?: string; readonly ruleset?: "
 export interface CompactClashFinding {
   readonly rule: string;
   readonly severity: "error" | "warning" | "info";
+  /** The elements the finding names (as Finding.elementIds on detail "full"). */
+  readonly elementIds: readonly string[];
+  /** Same list as elementIds, kept for older scripts. */
   readonly elements: readonly string[];
   readonly linked?: readonly LinkedRef[];
   readonly level: string;
@@ -2956,6 +2962,8 @@ export interface ClashReport {
   readonly linked_models?: number;
   readonly by_severity: { readonly error: number; readonly warning: number; readonly info: number };
   readonly by_rule: Readonly<Record<string, number>>;
+  /** With ids: "near" (default) or "involving", how many were given, and ids the model doesn't have. */
+  readonly ids?: { readonly match: "near" | "involving"; readonly given: number; readonly notFound?: readonly string[] };
   readonly turned_off?: readonly { readonly rule: string; readonly title: string; readonly setBy: "firm" | "project"; readonly note?: string }[];
   readonly findings?: readonly (CompactClashFinding | Finding)[];
 }

@@ -100,8 +100,15 @@ export interface ClashCheckSpec {
   /**
    * Only findings near these elements: within the scope radius (10 ft by default) of each one,
    * plus findings that depend on them. Scattered ids never widen the check to the span between them.
+   * A finding near an id need not name it (two other pipes crossing within 10 ft of it): set
+   * `involving: true` to keep only the findings that name one of the ids.
    */
   readonly ids?: readonly string[];
+  /**
+   * With `ids`: keep only the findings that name one of them as an element (the panel and the duct
+   * in its dedicated space), not every finding near them. Default false.
+   */
+  readonly involving?: boolean;
   /** Include clashes and clearances against linked IFC/reference models attached to the run (default true when linked models are present). */
   readonly includeLinked?: boolean;
   /** Distance threshold for hard clashes and junction findings (default 1/2"). */
@@ -110,7 +117,7 @@ export interface ClashCheckSpec {
   readonly softClearance?: Measure;
   /** Minimum clearance to architecture/structure (default 2"). */
   readonly structureClearance?: Measure;
-  /** Maximum findings to return (default 20, max 100). */
+  /** Maximum findings to return: `checks.clashReport` default 20, `checks.clashes` default all; at most 1000 (`MAX_CLASH_FINDINGS`; a larger number is held to it and the report says so). */
   readonly maxFindings?: number;
   /** Rules to leave out. */
   readonly skipRules?: readonly string[];
@@ -135,6 +142,7 @@ export interface RawClashReportOptions {
   readonly detail?: ClashDetailLevel;
   readonly level?: string;
   readonly ids?: readonly string[];
+  readonly involving?: boolean;
   readonly includeLinked?: boolean;
   readonly toleranceIn?: number;
   readonly softClearanceIn?: number;
@@ -189,6 +197,9 @@ export interface CheckRulesSpec {
 export interface CompactClashFinding {
   readonly rule: string;
   readonly severity: Severity;
+  /** The elements the finding names, as on a full finding (`Finding.elementIds`). */
+  readonly elementIds: readonly string[];
+  /** The same list as `elementIds`, kept for scripts that read it. */
   readonly elements: readonly string[];
   readonly linked?: readonly LinkedRef[];
   readonly level: string;
@@ -211,6 +222,8 @@ export interface ClashReport {
   readonly linked_models?: number;
   readonly by_severity: { readonly error: number; readonly warning: number; readonly info: number };
   readonly by_rule: Readonly<Record<string, number>>;
+  /** With `ids`: how the findings were narrowed ("near" or "involving" them), how many ids were given, and the ids the model doesn't have (they narrow nothing). */
+  readonly ids?: { readonly match: "near" | "involving"; readonly given: number; readonly notFound?: readonly string[] };
   /** Rules this check skipped because the firm's or the project's stored settings turned them off, with who and why. Absent: none. */
   readonly turned_off?: readonly RuleTurnedOff[];
   readonly findings?: readonly (CompactClashFinding | Finding)[];
@@ -377,10 +390,12 @@ export function evaluateClashes(
   const rules = allowedRules(options.types);
   const idSet = ids?.length ? new Set(ids) : null;
   const touched = scope === "touched" ? idSet : null;
+  const involving = options.involving && options.ids?.length ? idSet : null;
   const affected = new Map<string, Set<string>>();
   const partial = slice && !slice.complete && !slice.reads.all
     ? { holdsAll: (kind: string) => sliceHoldsAll(slice, kind) } : null;
-  if (partial || touched) {
+  // An exact match on a complete model needs no second scan for dependent readers.
+  if (partial || (touched && !involving)) {
     for (const rule of rulesFor(activeLintRules(), effectiveLintConfig(model, config))) {
       if ((rules && !rules.has(rule.id)) || (only && !only.includes(rule.id))) continue;
       if (partial && only) {
@@ -424,7 +439,7 @@ export function evaluateClashes(
   });
 
   const minRank = options.minSeverity ? SEVERITY_RANK[options.minSeverity] : 2;
-  const previous = touched && input && (!rules || rules.has(STAIR_ARRIVAL_RULE))
+  const previous = !involving && touched && input && (!rules || rules.has(STAIR_ARRIVAL_RULE))
     ? previousArrivalReaders(model, input.elements, touched) : undefined;
   let wantedLevel: string | null = null;
   if (options.level) {
@@ -438,6 +453,8 @@ export function evaluateClashes(
     if (rules && !rules.has(f.rule)) return false;
     if (SEVERITY_RANK[f.severity] > minRank) return false;
     if (wantedLevel !== null && !findingOnLevel(f, model, wantedLevel)) return false;
+    // A touched dependency can trigger a recheck without being named in its finding.
+    if (involving) return f.elementIds.some(id => involving.has(id));
     if (touched && !f.elementIds.some(id => touched.has(id) || affected.get(f.rule)?.has(id))) {
       return f.rule === STAIR_ARRIVAL_RULE && !!previous && f.elementIds.some(id => previous.has(id));
     }
@@ -449,11 +466,19 @@ export function evaluateClashes(
   });
 }
 
+/** The most findings `checks.clashes` and `checks.clashReport` list at once (`maxFindings` is held to it; `total` still counts every finding). */
+export const MAX_CLASH_FINDINGS = 1000;
+
+function clashFindingCap(asked: number): number {
+  return Math.max(1, Math.min(MAX_CLASH_FINDINGS, Math.round(Number.isFinite(asked) ? asked : 20)));
+}
+
 /** A finding as the compact report lists it. */
 export function compactClashFinding(f: Finding): CompactClashFinding {
   return {
     rule: f.rule,
     severity: f.severity,
+    elementIds: f.elementIds,
     elements: f.elementIds,
     ...(f.linked && f.linked.length > 0 ? { linked: f.linked } : {}),
     level: f.at.level,
@@ -478,7 +503,7 @@ export function evaluateClashReport(
 ): ClashReport {
   const scope: ClashScope = options.scope ?? "all";
   const detail: ClashDetailLevel = options.detail ?? "compact";
-  const maxFindings = Math.max(1, Math.min(100, Math.round(options.maxFindings ?? 20)));
+  const maxFindings = clashFindingCap(options.maxFindings ?? 20);
   const slice = input && "format" in input ? input : undefined;
   const resolvedLinked = linkedSources ?? slice?.linkedSources ?? [];
   const effectiveIncludeLinked = options.includeLinked !== false && resolvedLinked.length > 0;
@@ -497,13 +522,19 @@ export function evaluateClashReport(
     : scope === "all" && options.level
       ? "This report is limited to a level or zone. Remove the level and zone filters to check the whole model."
       : undefined;
+  const capped = options.maxFindings !== undefined && options.maxFindings > MAX_CLASH_FINDINGS && all.length > MAX_CLASH_FINDINGS
+    ? `maxFindings is held to ${MAX_CLASH_FINDINGS}; total counts all ${all.length}. Narrow with types, level, ids or onlyRules to list the rest.`
+    : undefined;
   const turnedOff = clashRulesTurnedOff(model, options);
+  const givenIds = options.ids && options.ids.length > 0 ? [...new Set(options.ids)] : null;
+  const notFound = givenIds?.filter((id) => !Object.hasOwn(model.elements, id) || !model.elements[id]) ?? [];
   const report = {
     ...(turnedOff.length > 0 ? { turned_off: turnedOff } : {}),
     scope, detail, total: all.length,
     include_linked: effectiveIncludeLinked, linked_models: linkedModels,
     by_severity: bySeverity, by_rule: byRule,
-    ...(warning ? { warning } : {}),
+    ...(givenIds ? { ids: { match: options.involving ? "involving" as const : "near" as const, given: givenIds.length, ...(notFound.length > 0 ? { notFound: notFound.slice(0, 20) } : {}) } } : {}),
+    ...(warning || capped ? { warning: [warning, capped].filter(Boolean).join(" ") } : {}),
   };
   if (detail === "summary") return { ...report, shown: 0 };
   const sliced = all.slice(0, maxFindings);
@@ -520,6 +551,7 @@ function toRawOptions(spec: ClashCheckSpec & { readonly detail?: ClashDetailLeve
     ...(spec.detail ? { detail: spec.detail } : {}),
     ...(spec.level ? { level: spec.level } : {}),
     ...(spec.ids ? { ids: spec.ids } : {}),
+    ...(spec.involving !== undefined ? { involving: spec.involving } : {}),
     ...(spec.includeLinked !== undefined ? { includeLinked: spec.includeLinked } : {}),
     ...(spec.tolerance ? { toleranceIn: inches(spec.tolerance, "Tolerance") } : {}),
     ...(spec.softClearance ? { softClearanceIn: inches(spec.softClearance, "Soft clearance") } : {}),
@@ -819,7 +851,7 @@ export const checks = {
           offReported.set(ctx, seen);
         }
       }
-      return spec.maxFindings !== undefined ? all.slice(0, Math.max(1, Math.min(100, Math.round(spec.maxFindings)))) : all;
+      return spec.maxFindings !== undefined ? all.slice(0, clashFindingCap(spec.maxFindings)) : all;
     });
   },
   /** Configurable clash & clearance report (`detail: "summary" | "compact" | "full"`) with counts by severity and rule. */

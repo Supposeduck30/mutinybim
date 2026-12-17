@@ -1,5 +1,9 @@
 import { moveTrimEnd } from "./trim-end";
-import { finish, refuse, type ExecuteResult } from "../command-core";
+import { finish, refuse, type CommandError, type ExecuteResult } from "../command-core";
+import type { Command } from "../commands";
+import { serviceById } from "../services/registry";
+import { Chain, stepCode } from "./command-chain";
+import { fittingFamily } from "./fittings/library";
 import { lengthText, unitSystemOf, type UnitSystem } from "../display-units";
 import { TrackedReader } from "../model";
 import { draftElements } from "../store";
@@ -12,8 +16,8 @@ import { isPumpedSegment, turnOrientation } from "./pipe/gravity";
 import { hostedPipeLayout, hostedSlidePlan } from "./pipe/run-checks";
 import { pipeTurnAngles } from "./pipe/turn-angles";
 import { anyAngleTurnLimit, elbowTurnFor } from "./route-angles";
-import { fittingLabel, sameSize, sizeLabel, systemRules } from "./rules";
-import { ELBOW_FITTING, type MepSystem, type RunFitting, type RunPoint, type RunSegment } from "./types";
+import { fittingLabel, sameSize, sizeLabel, systemRules, transitionReason } from "./rules";
+import { ELBOW_FITTING, type MepSystem, type RunFitting, type RunPoint, type RunSegment, type RunSize } from "./types";
 import { PIPE_TURN_TOLERANCE_DEG, branchClearance, runLabel } from "./validate";
 
 /**
@@ -28,10 +32,17 @@ import { PIPE_TURN_TOLERANCE_DEG, branchClearance, runLabel } from "./validate";
  * - `toFittingId` trims the run back to a takeoff hosted on it (a
  *   header tee on a riser, say). The run ends there, the cap that closed the trimmed
  *   leg goes, and the takeoff becomes the fitting the two remaining legs
- *   need: an elbow when the branch is the run's size and the turn is one
- *   the system's elbows make, else (`closeWith: "cap"`, or `"auto"` when
- *   no elbow fits) the takeoff stays and the run is capped as close past it
- *   as its fittings allow.
+ *   need: an elbow when the turn is one the system's elbows make, else
+ *   (`closeWith: "cap"`, or `"auto"` when no elbow fits) the takeoff stays
+ *   and the run is capped as close past it as its fittings allow.
+ * - A branch smaller than the run turns on an elbow at the run's size with a
+ *   reducer on the branch just past it (the branch's first stretch takes the
+ *   run's size through `resize_stretch`, then the same-size elbow trim runs,
+ *   in one edit), or on one reducing elbow where the system's elbow family
+ *   is made reducing (`FittingFamily.reducing`). `closeWith` elbow does
+ *   this; `"auto"` does it on systems whose service drains back by gravity
+ *   (a capped leg below the takeoff can't drain), and caps past the takeoff
+ *   elsewhere.
  */
 export interface AxisTrimCommand {
   readonly primaryId: string;
@@ -44,6 +55,38 @@ export interface AxisTrimCommand {
 }
 
 type End = "start" | "end";
+type Execute = (model: ModelState, command: Command) => ExecuteResult;
+
+/** The fitting a takeoff can become: an elbow turning `deg`, reducing when the branch is smaller than the run; or why none. */
+type ElbowPlan = { readonly deg: number; readonly reducing: boolean } | string;
+
+/** Services that drain back by gravity: a capped leg below a takeoff holds water, so trim prefers an elbow there. */
+function drainsBack(sys: MepSystem): boolean {
+  return serviceById(sys.systemKind)?.regime === "gravity";
+}
+
+/** Across a size, for comparing a branch with its run (null: shapes that don't compare). */
+function across(size: RunSize): readonly number[] | null {
+  switch (size.shape) {
+    case "pipe":
+      return [size.nominalMm];
+    case "round":
+      return [size.diameter];
+    case "rect":
+    case "oval":
+      return [size.width, size.height];
+    default:
+      return [size.tradeSizeMm];
+  }
+}
+
+/** True when `branch` is no larger than `run` every way across (and not the same size). */
+function smallerThan(branch: RunSize, run: RunSize): boolean {
+  const b = across(branch);
+  const r = across(run);
+  if (!b || !r || b.length !== r.length || sameSize(branch, run)) return false;
+  return b.every((v, i) => v <= r[i]! + 1e-6);
+}
 
 const other = (end: End): End => (end === "start" ? "end" : "start");
 
@@ -125,10 +168,14 @@ function checkHosted(model: ModelState, working: Record<string, BimElement>, bef
     refuse("min_straight_length", `The ${name} would be too short for its takeoffs: they need ${lengthText(now.needMm, units, { round: "up" })} of straight pipe and it would have ${lengthText(now.haveMm, units)}`, [before.id, ...before.branches]);
   }
   const first = now.slides[0]!;
-  refuse("min_straight_length", `Trimming the ${name} there leaves no room for the ${first.name} (${first.id}) at its end; trim back to it with toFittingId, or stop further from it`, [before.id, asElementId(first.id)]);
+  // What the takeoff's body needs past its centre, and the straight pipe the trim leaves there.
+  const layout = hostedPipeLayout(working, after);
+  const span = layout.spans.find((sp) => sp.id === first.id);
+  const room = span ? `: it needs ${lengthText(span.half, units, { round: "up" })} of straight pipe past its centre and the trim leaves ${lengthText(Math.max(0, Math.min(span.s - layout.lo, layout.hi - span.s)), units)}` : "";
+  refuse("min_straight_length", `Trimming the ${name} there leaves no room for the ${first.name} (${first.id}) at its end${room}; trim back to it with toFittingId, or stop further from it`, [before.id, asElementId(first.id)]);
 }
 
-export function executeAxisTrimExtend(model: ModelState, cmd: AxisTrimCommand): ExecuteResult {
+export function executeAxisTrimExtend(model: ModelState, cmd: AxisTrimCommand, exec?: Execute): ExecuteResult {
   const given = [cmd.toHeightMm, cmd.byMm, cmd.toFittingId].filter((v) => v !== undefined).length;
   if (given !== 1) refuse("invalid_value", "Axis trim/extend takes exactly one of toHeightMm, byMm or toFittingId");
   if (cmd.closeWith !== undefined && cmd.toFittingId === undefined) refuse("invalid_value", "closeWith applies only when trimming back to a takeoff (toFittingId)");
@@ -232,21 +279,30 @@ export function executeAxisTrimExtend(model: ModelState, cmd: AxisTrimCommand): 
   const dirIntoRun = dir3(sub3(seg[fixed], corner));
   const dirIntoBranch = branchPort.direction;
 
-  const elbowWhyNot = ((): string | number => {
+  const plan = ((): ElbowPlan => {
     if (branchEl?.kind !== "run_segment") return `the ${runLabel(model.elements, f)}'s branch joins the ${anyLabel(model, branchEl)}, not a straight piece`;
-    if (!sameSize(seg.size, branchPort.size)) return `its branch is ${sizeLabel(branchPort.size)} and the run ${sizeLabel(seg.size)}, and trim/extend places no reducing elbow`;
+    const sizes = `its branch is ${sizeLabel(branchPort.size)} and the run ${sizeLabel(seg.size)}`;
+    const same = sameSize(seg.size, branchPort.size);
+    if (!same && !smallerThan(branchPort.size, seg.size)) return `${sizes}, and a branch larger than its run takes no elbow here`;
+    if (!same) {
+      const why = transitionReason(branchPort.size, seg.size);
+      if (why) return `${sizes}: ${why.charAt(0).toLowerCase()}${why.slice(1)}`;
+      if (!exec) return `${sizes}, and this caller can't place a reducer`;
+    }
     if (f.host!.t !== undefined && Math.abs(f.host!.t) > 0.5) return "its branch leaves off the run's centreline";
     const turn = Math.round((180 - angleBetween(dirIntoRun, dirIntoBranch)) * 100) / 100;
     const isPipe = seg.domain === "pipe";
     const pipeAngles = isPipe && seg.size.shape === "pipe" ? pipeTurnAngles(sys.systemKind, seg.size) : undefined;
     const maxTurn = anyAngleTurnLimit(seg.domain) ?? undefined;
     const elbow = elbowTurnFor(isPipe, turn, isPipe ? PIPE_TURN_TOLERANCE_DEG : 0.5, 1, pipeAngles, maxTurn);
-    return elbow;
+    return typeof elbow === "string" ? elbow : { deg: elbow, reducing: !same };
   })();
 
-  if (closeWith === ELBOW_FITTING && typeof elbowWhyNot === "string") {
-    refuse("unsupported_geometry", `The ${runLabel(model.elements, f)} can't become an elbow: ${elbowWhyNot}. Trim with closeWith: "cap" to plug the run past it`, [seg.id, f.id]);
+  if (closeWith === ELBOW_FITTING && typeof plan === "string") {
+    refuse("unsupported_geometry", `The ${runLabel(model.elements, f)} can't become an elbow: ${plan}. Trim with closeWith: "cap" to plug the run past it`, [seg.id, f.id]);
   }
+  // A smaller branch: "auto" turns it with a reducer only where a capped leg would fail to drain back.
+  const elbowWanted = typeof plan !== "string" && closeWith !== "cap" && (!plan.reducing || closeWith === ELBOW_FITTING || drainsBack(sys));
 
   const removeTrimmedCap = (): void => {
     if (state.kind !== "cap") return;
@@ -254,8 +310,15 @@ export function executeAxisTrimExtend(model: ModelState, cmd: AxisTrimCommand): 
     removed.push(state.cap.id);
   };
 
-  if (closeWith !== "cap" && typeof elbowWhyNot === "number" && branchEl?.kind === "run_segment") {
-    const elbowDeg = elbowWhyNot;
+  if (elbowWanted && typeof plan !== "string" && branchEl?.kind === "run_segment") {
+    const elbowDeg = plan.deg;
+    const gravity = seg.domain === "pipe" && isGravity(sys.systemKind) && !isPumpedSegment(seg) && !isPumpedSegment(branchEl);
+    const orientation = gravity ? turnOrientation(dirIntoRun, dirIntoBranch) : undefined;
+    const choice = chooseFitting(sys, ELBOW_FITTING, seg.domain, [seg.size, branchEl.size], elbowDeg, undefined, orientation);
+    // No reducing elbow in the system's library: the branch's first stretch takes the run's size, then the takeoff becomes a plain elbow.
+    if (plan.reducing && fittingFamily(choice.fields.family ?? "")?.reducing !== true) {
+      return reduceBranchThenElbow(model, cmd, exec!, seg, f, branchEl, branchLink.port as End, units);
+    }
     const next0 = moved(station);
     const elbowId = uniqueId(working, `${cmd.idPrefix}-f1`);
     // The branch piece now ends on the elbow; bring its end onto the run's centreline if the takeoff set it off.
@@ -273,9 +336,6 @@ export function executeAxisTrimExtend(model: ModelState, cmd: AxisTrimCommand): 
     branch = withLink(branch, bEnd, { elementId: elbowId, port: "b" }) as RunSegment;
     const next = withLink({ ...next0, branches: next0.branches.filter((b) => b !== f.id) }, end, { elementId: elbowId, port: "a" }) as RunSegment;
 
-    const gravity = seg.domain === "pipe" && isGravity(sys.systemKind) && !isPumpedSegment(seg) && !isPumpedSegment(branch);
-    const orientation = gravity ? turnOrientation(dirIntoRun, dirIntoBranch) : undefined;
-    const choice = chooseFitting(sys, ELBOW_FITTING, seg.domain, [seg.size, branch.size], elbowDeg, undefined, orientation);
     const insulation = seg.insulation ?? branch.insulation;
     const elbow: RunFitting = {
       id: elbowId,
@@ -312,7 +372,7 @@ export function executeAxisTrimExtend(model: ModelState, cmd: AxisTrimCommand): 
     checkHosted(model, working, seg, next, units);
     checkHosted(model, working, branchEl, branch, units);
     summary.push(`Trimmed the ${endName} of the ${name} back to the ${runLabel(model.elements, f)} (${lengthText(length - keptLength, units)} removed)`);
-    summary.push(`The ${runLabel(model.elements, f)} is now a ${elbowDeg}° elbow (${elbowId})${state.kind === "cap" ? "; the trimmed leg's cap is gone" : ""}`);
+    summary.push(`The ${runLabel(model.elements, f)} is now a ${elbowDeg}° ${plan.reducing ? `reducing elbow, ${sizeLabel(seg.size)} by ${sizeLabel(branch.size)}` : ELBOW_FITTING} (${elbowId})${state.kind === "cap" ? "; the trimmed leg's cap is gone" : ""}`);
     return finish(reader, working, touched, [], () => [], { removedIds: removed, summary });
   }
 
@@ -381,9 +441,76 @@ export function executeAxisTrimExtend(model: ModelState, cmd: AxisTrimCommand): 
   const room = roomForFittings(working, placed, units);
   if (room) refuse("min_straight_length", `No room to plug the ${name}: it ${room}`, [seg.id]);
   checkHosted(model, working, seg, placed, units);
-  const why = typeof elbowWhyNot === "string" ? ` (no elbow: ${elbowWhyNot})` : "";
+  const why =
+    typeof plan === "string"
+      ? ` (no elbow: ${plan})`
+      : plan.reducing && closeWith !== "cap"
+        ? ` (its branch is ${sizeLabel(branchPort.size)}; closeWith: "${ELBOW_FITTING}" turns it on a ${sizeLabel(seg.size)} elbow with a reducer on the branch instead)`
+        : "";
   summary.push(`Trimmed the ${endName} of the ${name} back to ${lengthText(stub, units)} past the ${runLabel(model.elements, f)} and capped it${why}`);
   return finish(reader, working, touched, [], () => [], { removedIds: removed, summary });
+}
+
+/** Refusals a longer reducer stub can't cure: stop trying lengths. */
+const FINAL_CODES: ReadonlySet<CommandError["code"]> = new Set(["profile_incompatible", "invalid_value", "element_not_found", "wrong_kind", "already_exists", "forbidden"]);
+
+/**
+ * A takeoff whose branch is smaller than its run, with no reducing elbow in the
+ * system's library: the branch's first stretch past the takeoff takes the run's
+ * size (`resize_stretch` places the system's reducer and refits the takeoff),
+ * then the same-size takeoff becomes a plain elbow. One edit, one undo step.
+ * The stretch is the shortest whole inch (25 mm) that fits the elbow, the
+ * reducer and the straight pipe between.
+ */
+function reduceBranchThenElbow(model: ModelState, cmd: AxisTrimCommand, exec: Execute, seg: RunSegment, f: RunFitting, branch: RunSegment, branchEnd: End, units: UnitSystem): ExecuteResult {
+  const tee = runLabel(model.elements, f);
+  const total = len3(sub3(branch.end, branch.start));
+  const step = units === "imperial" ? 25.4 : 25;
+  const rest = shortestStraightMm(model.settings, branch.size);
+  const first = Math.max(step, Math.ceil(shortestStraightMm(model.settings, seg.size) / step - 1e-6) * step);
+  const r3 = (v: number) => Math.round(v * 1000) / 1000;
+  let last: CommandError | null = null;
+  for (let stub = first, tries = 0; stub <= total - rest + 1e-6 && tries < 48; stub += step, tries++) {
+    const chain = new Chain(model, exec);
+    const resize: Command = {
+      type: "resize_stretch",
+      idPrefix: `${cmd.idPrefix}-r`,
+      segmentIds: [branch.id],
+      ...(branchEnd === "start" ? { toMm: r3(stub) } : { fromMm: r3(total - stub) }),
+      size: seg.size,
+    };
+    const resized = chain.attempt(resize);
+    if (!resized.ok) {
+      last = resized.error;
+      if (FINAL_CODES.has(last.code)) break;
+      continue;
+    }
+    const trim: Command = { type: "trim_extend_runs", mode: "axis", primaryId: seg.id, ...(cmd.end ? { end: cmd.end } : {}), toFittingId: f.id, closeWith: ELBOW_FITTING, idPrefix: cmd.idPrefix };
+    const trimmed = chain.attempt(trim);
+    if (!trimmed.ok) {
+      last = trimmed.error;
+      if (FINAL_CODES.has(last.code)) break;
+      continue;
+    }
+    // The trim step names the takeoff as the reducer step refit it (at the run's size): say the one the person picked.
+    const refitTee = resized.model.elements[f.id];
+    const refit = refitTee?.kind === "run_fitting" ? runLabel(resized.model.elements, refitTee) : tee;
+    const named = (line: string) => line.split(refit).join(tee);
+    const done = chain.result("");
+    const reducer = resized.changedIds.find((id) => {
+      const el = done.model.elements[id];
+      return el?.kind === "run_fitting" && el.fittingType === "transition";
+    });
+    return {
+      ...done,
+      summary: [
+        ...(trimmed.summary ?? []).map(named),
+        `The ${sizeLabel(branch.size)} branch takes ${sizeLabel(seg.size)} for its first ${lengthText(stub, units)}, through a ${sizeLabel(seg.size)} by ${sizeLabel(branch.size)} reducer${reducer ? ` (${reducer})` : ""}, so the ${tee} becomes a plain ${sizeLabel(seg.size)} elbow`,
+      ],
+    };
+  }
+  const why = last ? last.message : `the ${runLabel(model.elements, branch)} is ${lengthText(total, units)} long, too short for an elbow, a reducer and the straight pipe between`;
+  refuse(last ? stepCode(last.code) : "min_straight_length", `The ${tee} can't become a ${sizeLabel(seg.size)} elbow with a reducer on its ${sizeLabel(branch.size)} branch: ${why}`, [seg.id, f.id, branch.id]);
 }
 
 function anyLabel(model: ModelState, el: BimElement | undefined): string {

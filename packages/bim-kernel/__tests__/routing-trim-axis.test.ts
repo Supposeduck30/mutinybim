@@ -9,8 +9,15 @@
  */
 import {
   DEFAULT_SETTINGS,
+  FITTING_FAMILY_POINT,
+  fittingFamily,
+  slotFor,
+  systemDefault,
+  type FittingFamily,
+  type MepSystem,
   applyChangeset,
   canonicalJson,
+  executeCommand,
   planCommit,
   validateModel,
   withUpgradePolicy,
@@ -22,6 +29,7 @@ import {
   type RunSegment,
 } from "../src";
 import { hostedPipeLayout } from "../src/routing/pipe/run-checks";
+import { PACK_CONTRACT_VERSION, PackSet, contribute, definePack, withPackSet } from "../src/packs";
 
 const FT = 304.8;
 const IN = 25.4;
@@ -226,15 +234,108 @@ describe("trim_extend_runs mode axis: a vertical run along its own axis", () => 
     expect(validateModel(m.head)).toEqual([]);
   });
 
-  it("plugs past a smaller header tee instead of placing a reducing elbow, and says why when an elbow is demanded", () => {
-    const m = vtr("vtr-reducing", PIPE2);
-    expect(m.refused(axis({ toFittingId: "hdr-f1", closeWith: "elbow" }))).toMatch(/can't become an elbow: its branch is 2.*no reducing elbow/);
-    m.ok(axis({ toFittingId: "hdr-f1" }));
+  /** The header's pieces from the riser out, and the fitting joining the riser's moved end. */
+  function reducedHeader(m: TestModel) {
     const riser = m.seg("vtr-s1");
-    expect(riser.branches).toEqual(["hdr-f1"]);
-    expect(m.fitting(riser.links.end!.elementId)?.fittingType).toBe("cap");
-    expect(riser.end.z).toBeLessThan(10 * FT);
+    const elbow = m.fitting(riser.links.end!.elementId)!;
+    const stub = m.seg(elbow.ports.find((p) => p.id === "b")!.link!.elementId);
+    const farEnd = stub.links.start?.elementId === elbow.id ? "end" : "start";
+    const reducer = m.fitting(stub.links[farEnd]!.elementId)!;
+    const rest = m.seg(reducer.ports.find((p) => p.link?.elementId !== stub.id)!.link!.elementId);
+    return { riser, elbow, stub, reducer, rest };
+  }
+
+  it.each([undefined, "elbow"] as const)("turns a 3 in. vent riser onto its 2 in. header on a 3 in. elbow with a 3x2 reducer past it (closeWith %s)", (closeWith) => {
+    const m = vtr(`vtr-reducing-${closeWith ?? "auto"}`, PIPE2);
+    const capId = m.seg("vtr-s1").links.end!.elementId;
+    const dry = withUpgradePolicy(() => true, () => executeCommand(m.head, axis({ toFittingId: "hdr-f1", ...(closeWith ? { closeWith } : {}) })));
+    const said = dry.ok ? (dry.summary ?? []).join(" | ") : dry.error.message;
+    const cs = m.ok(axis({ toFittingId: "hdr-f1", ...(closeWith ? { closeWith } : {}) }));
+    const { riser, elbow, stub, reducer, rest } = reducedHeader(m);
+    // The dead leg is gone: the riser ends on the elbow at the tee's height, with no cap anywhere.
+    expect(riser.end.z).toBeCloseTo(10 * FT, 3);
+    expect(riser.branches).toEqual([]);
+    expect(m.fitting(capId)).toBeUndefined();
+    expect(m.fitting("hdr-f1")).toBeUndefined();
+    expect(m.fittings().filter((f) => f.fittingType === "cap")).toEqual([]);
+    // A plain 3 in. elbow, then a short 3 in. stub, then a 3x2 reducer onto the 2 in. header.
+    expect(elbow.fittingType).toBe("elbow");
+    expect(elbow.angleDeg).toBe(90);
+    expect(elbow.ports.map((p) => p.size)).toEqual([PIPE3, PIPE3]);
+    expect(stub.size).toEqual(PIPE3);
+    expect(reducer.fittingType).toBe("transition");
+    expect(reducer.ports.map((p) => p.size.shape === "pipe" && p.size.nominalMm).sort()).toEqual([2 * IN, 3 * IN].sort());
+    expect(rest.size).toEqual(PIPE2);
+    const stubLength = Math.hypot(stub.end.x - stub.start.x, stub.end.y - stub.start.y, stub.end.z - stub.start.z);
+    expect(stubLength).toBeLessThanOrEqual(12 * IN);
+    // The header's far end didn't move.
+    expect(rest.end.x).toBeCloseTo(10 * FT, 3);
+    expect(cs.revision).toBe(m.head.revision);
+    expect(said).toMatch(/back to the Vent tee \(2" PVC\)/);
+    expect(said).toMatch(/3" PVC by 2" PVC reducer/);
     expect(validateModel(m.head)).toEqual([]);
+  });
+
+  it("undoes the reducing trim as one step: the leg, its cap, the tee and the 2 in. header come back", () => {
+    const m = vtr("vtr-reducing-undo", PIPE2);
+    // Undo restores every field; the version and authored-revision stamps move on (the reducer step authored the header's size).
+    const unversioned = (els: ModelState["elements"]) => canonicalJson(Object.fromEntries(Object.entries(els).map(([id, el]) => [id, { ...el, version: 0, authoredRev: {} }])));
+    const before = unversioned(m.head.elements);
+    const cs = m.ok(axis({ toFittingId: "hdr-f1" }));
+    m.ok({ type: "undo", revision: cs.revision });
+    expect(unversioned(m.head.elements)).toBe(before);
+  });
+
+  it("on a pressure system, auto still plugs past a smaller takeoff, and closeWith elbow places the reducer", () => {
+    const water = { id: "sys-hw", kind: "heating_water_supply" as const, name: "HWS" };
+    const CU3 = { shape: "pipe" as const, nominalMm: 3 * IN, material: "copper" as const };
+    const CU2 = { shape: "pipe" as const, nominalMm: 2 * IN, material: "copper" as const };
+    const build = (id: string) => {
+      const m = new TestModel(id);
+      m.ok({ type: "route_run", idPrefix: "vtr", levelId: "lvl-1", domain: "pipe", size: CU3, system: water, elevationMm: 20 * FT, points: [{ x: 0, y: 0, elevationMm: 20 * FT }, { x: 0, y: 0, elevationMm: 6 * FT }], capEnd: true });
+      m.ok({ type: "route_run", idPrefix: "hdr", levelId: "lvl-1", domain: "pipe", size: CU2, system: water, elevationMm: 10 * FT, from: { kind: "run_branch", segmentId: "vtr-s1" }, points: [{ x: 0, y: 0 }, { x: 10 * FT, y: 0 }] });
+      return m;
+    };
+    const auto = build("hw-auto");
+    auto.ok(axis({ toFittingId: "hdr-f1" }));
+    expect(auto.seg("vtr-s1").branches).toEqual(["hdr-f1"]);
+    expect(auto.fitting(auto.seg("vtr-s1").links.end!.elementId)?.fittingType).toBe("cap");
+    const elbow = build("hw-elbow");
+    elbow.ok(axis({ toFittingId: "hdr-f1", closeWith: "elbow" }));
+    const { elbow: el, reducer, rest } = reducedHeader(elbow);
+    expect(el.fittingType).toBe("elbow");
+    expect(reducer.fittingType).toBe("transition");
+    expect(rest.size).toEqual(CU2);
+    expect(validateModel(elbow.head)).toEqual([]);
+  });
+
+  it("uses one reducing elbow where the system's elbow family is made reducing", () => {
+    const m = vtr("vtr-reducing-elbow", PIPE2);
+    const slot = slotFor("elbow", [PIPE3], { angleDeg: 90, gravity: false });
+    const plain = systemDefault(m.head.elements["sys-vent"] as MepSystem, slot, PIPE3);
+    const base = fittingFamily(plain.family);
+    if (!base) throw new Error(`no elbow family ${plain.family}`);
+    const REDUCING: FittingFamily = { ...base, id: "zzre.reducing_elbow", name: "Reducing elbow", reducing: true };
+    const ADDON = definePack({ id: "zzre", name: "Reducing elbow test add-on", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` }, [contribute(FITTING_FAMILY_POINT, [{ family: REDUCING, defaults: [] }])]);
+    withPackSet(PackSet.create([ADDON]), () => {
+      m.ok({ type: "set_system_design", systemId: "sys-vent", fittingDefaults: { [slot]: { family: REDUCING.id } } });
+      m.ok(axis({ toFittingId: "hdr-f1" }));
+      const riser = m.seg("vtr-s1");
+      const elbow = m.fitting(riser.links.end!.elementId)!;
+      expect(elbow.family).toBe(REDUCING.id);
+      expect(elbow.ports.map((p) => p.size)).toEqual([PIPE3, PIPE2]);
+      expect(m.seg("hdr-s1").size).toEqual(PIPE2);
+      expect(m.fittings().filter((f) => f.fittingType === "transition")).toEqual([]);
+      expect(validateModel(m.head)).toEqual([]);
+    });
+  });
+
+  it("still refuses an elbow onto a branch larger than its run", () => {
+    const m = new TestModel("vtr-bigger-branch");
+    m.ok({ type: "route_run", idPrefix: "vtr", levelId: "lvl-1", domain: "pipe", size: PIPE2, system: VENT, elevationMm: 20 * FT, points: [{ x: 0, y: 0, elevationMm: 20 * FT }, { x: 0, y: 0, elevationMm: 6 * FT }], capEnd: true });
+    const tee = m.submit({ type: "route_run", idPrefix: "hdr", levelId: "lvl-1", domain: "pipe", size: PIPE3, system: VENT, elevationMm: 10 * FT, from: { kind: "run_branch", segmentId: "vtr-s1" }, points: [{ x: 0, y: 0 }, { x: 10 * FT, y: 0 }] });
+    if (!tee.ok) return; // The system refuses a branch larger than its run outright: nothing to trim.
+    expect(m.refused(axis({ toFittingId: "hdr-f1", closeWith: "elbow" }))).toMatch(/can't become an elbow: its branch is 3.*larger than its run/);
   });
 
   it("caps an open foot it plugs past", () => {
@@ -312,7 +413,7 @@ describe("trim_extend_runs mode axis: refusals", () => {
 
   it("refuses a trim that leaves no room for a takeoff at the new end", () => {
     const m = vtr("vtr-crowded");
-    expect(m.refused(axis({ end: "top", toHeightMm: 10 * FT + 5 }))).toMatch(/leaves no room for the Vent tee .*\(hdr-f1\).*toFittingId/);
+    expect(m.refused(axis({ end: "top", toHeightMm: 10 * FT + 5 }))).toMatch(/leaves no room for the Vent tee .*\(hdr-f1\) at its end: it needs \d.* of straight pipe past its centre and the trim leaves \d.*; trim back to it with toFittingId/);
   });
 
   it("refuses a trim shorter than the shortest straight piece", () => {

@@ -300,7 +300,7 @@ export interface TrimExtendRunsOptions {
   readonly by?: Measure;
   /** `axis`: trim back to this takeoff (tee, wye, tap) hosted on the run. */
   readonly toFitting?: string;
-  /** `axis` with `toFitting`: `elbow` (the takeoff becomes an elbow), `cap` (keep it, plug the run just past it), or `auto` (default: an elbow where one fits, else the cap). */
+  /** `axis` with `toFitting`: `elbow` (the takeoff becomes an elbow, with a reducer on a smaller branch), `cap` (keep it, plug the run just past it), or `auto` (default: an elbow where one fits; for a smaller branch only on drainage and vent systems; else the cap). */
   readonly closeWith?: "auto" | "elbow" | "cap";
   readonly id?: string;
 }
@@ -313,7 +313,14 @@ export interface ResizeRunsOptions {
   /** The straight pieces that take the new size (a run's `segment(n)` ids). */
   readonly segments: readonly string[];
   readonly size: RunSize;
-  /** With one segment: only the stretch between these distances from its start. */
+  /**
+   * With one segment: only the stretch between these distances from its start.
+   * Taps and wyes on the segment stay where they are, each on the piece that
+   * holds it. An end that lands on a tap (within its end clearance) moves just
+   * clear of it so the tap stays on the larger main: past the tap when the new
+   * size is smaller, over it when larger. The preview reports
+   * "stretch end moved off a tap" with where it went.
+   */
   readonly from?: Measure;
   readonly to?: Measure;
   /** The transition placed where a neighbour keeps its size; absent: the system's default. */
@@ -568,8 +575,10 @@ export const routes = {
    * - `mode: "axis"` trims or extends `primaryId` along its own axis: the only trim a vertical run (riser, stack) takes.
    *   Give one of `toHeight`, `by` or `toFitting`. The moved end is open or capped (a cap moves with it).
    *   `toFitting` trims back to a takeoff hosted on the run, e.g. a capped dead leg below a vent's header tee:
-   *   the leg and its cap go and the tee becomes an elbow, or (`closeWith: "cap"`, or when no elbow fits)
-   *   the tee stays and the run is capped just past it.
+   *   the leg and its cap go and the tee becomes an elbow. A smaller branch gets an elbow at the run's size
+   *   and a reducer on the branch just past it (or one reducing elbow from the library), in the same undo step:
+   *   always with `closeWith: "elbow"`, and with `auto` on drainage and vent systems. With `closeWith: "cap"`
+   *   (or `auto` elsewhere, or when no elbow fits) the tee stays and the run is capped just past it.
    */
   trimExtend(ctx: ScriptContext, opts: TrimExtendRunsOptions): void {
     assertKnownOptions(opts, TRIM_EXTEND_OPTIONS, "routes.trimExtend");

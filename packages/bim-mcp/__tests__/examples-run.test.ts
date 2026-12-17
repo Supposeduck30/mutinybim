@@ -366,7 +366,8 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(near[0]).toMatchObject({ rule: "clash-hard", elements: expect.arrayContaining([west]) });
     expect(near[0]?.elements).not.toContain(east);
     expect(report?.slice(2)).toEqual([
-      { label: "Report near the new pipes", value: expect.objectContaining({ scope: "all", total: 1, by_rule: { "clash-hard": 1 } }) },
+      { label: "Report near the new pipes", value: expect.objectContaining({ scope: "all", total: 1, by_rule: { "clash-hard": 1 }, ids: { match: "near", given: 2 } }) },
+      { label: "Clashes the new pipes are in", value: [near[0]?.elements] },
       { label: "Whole model", value: expect.objectContaining({ total: 2, by_rule: { "clash-hard": 2 } }) },
     ]);
   }, 120_000);
