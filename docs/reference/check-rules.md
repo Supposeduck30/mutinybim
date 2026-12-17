@@ -34,6 +34,8 @@ From an add-on.
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
 | `architecture.stair_arrival` | warning | 1 | `default`, `coordination`, `issue` | none | Check the stair exit against its named upper slab |
+| `architecture.door_clearance` | warning | 1 | `default`, `coordination`, `issue` | [`code_basis`](#architecturedoor_clearance), [`landing_depth_in`](#architecturedoor_clearance), [`width_allowance_in`](#architecturedoor_clearance); limits: Coordination only. Check adopted code, occupancy and exceptions separately. The 2021 VCC permits 36 in. in Groups R-3 and U and within individual Group R-2 units. These rectangles do not check ADA maneuvering clearances. The landing screen starts 25 mm above the floor and stops at the lower of the head and 80 in. Native swings extend to the head. Linked doors use approximate footprint frames and inferred exterior status, without a swing. Rule parameters code_basis, landing_depth_in and width_allowance_in, the same on architecture.door_clearance and architecture.exterior_door_landing (checks.rules lists them; checks.doorClearance sets both; checks.clashes takes ruleParams by rule id). | Pipe, duct, part or floor-standing component in a door's leaf swing or landing (IRC R311.3 / IBC 1010.1.5) |
+| `architecture.exterior_door_landing` | error | 1 | `default`, `coordination`, `issue` | [`code_basis`](#architectureexterior_door_landing), [`landing_depth_in`](#architectureexterior_door_landing), [`width_allowance_in`](#architectureexterior_door_landing); limits: Coordination only. Check adopted code, occupancy and exceptions separately. The 2021 VCC permits 36 in. in Groups R-3 and U and within individual Group R-2 units. These rectangles do not check ADA maneuvering clearances. The landing screen starts 25 mm above the floor and stops at the lower of the head and 80 in. Native swings extend to the head. Linked doors use approximate footprint frames and inferred exterior status, without a swing. Rule parameters code_basis, landing_depth_in and width_allowance_in, the same on architecture.door_clearance and architecture.exterior_door_landing (checks.rules lists them; checks.doorClearance sets both; checks.clashes takes ruleParams by rule id). | Pipe, duct, part or floor-standing component in an exterior door's landing (IRC R311.3 / IBC 1010.1.5) |
 | `architecture.stair_riser_tread` | error | 1 | `default`, `issue` | [`riser_min_in`](#architecturestair_riser_tread), [`riser_max_in`](#architecturestair_riser_tread), [`tread_min_in`](#architecturestair_riser_tread), [`uniformity_in`](#architecturestair_riser_tread); limits: Parameters default to IBC 2021 1011.5.2, 1011.5.4; a project sets its own with checks.configureRules. | Stair riser height, tread depth and their uniformity in a flight, the floor slabs included (IBC 2021 1011.5.2, 1011.5.4) |
 | `architecture.stair_width` | error | 1 | `default`, `issue` | [`min_width_in`](#architecturestair_width), [`reduced_min_width_in`](#architecturestair_width), [`reduced_below_occupants`](#architecturestair_width), [`occupant_load`](#architecturestair_width); limits: Parameters default to IBC 2021 1011.2; a project sets its own with checks.configureRules. | Stair narrower than the minimum width (IBC 2021 1011.2) |
 | `architecture.stair_landing` | error | 1 | `default`, `issue` | [`straight_run_cap_in`](#architecturestair_landing); limits: Parameters default to IBC 2021 1011.6; a project sets its own with checks.configureRules. | Stair landing shallower than the stair width in the direction of travel (IBC 2021 1011.6) |
@@ -255,6 +257,26 @@ Built in.
 ## Parameters
 
 The parameters each rule declares, with the value it uses when nobody has set one.
+
+### architecture.door_clearance
+
+Pipe, duct, part or floor-standing component in a door's leaf swing or landing (IRC R311.3 / IBC 1010.1.5). Pack `architecture`, warning.
+
+| Parameter | Type | Default | Unit | Range | What it changes |
+| --- | --- | --- | --- | --- | --- |
+| `code_basis` | string | `IRC R311.3` |  | `IRC R311.3`, `IBC 1010.1.5`, `IBC 1010.1.5 Exception`, `IBC 1010.1.6` | Where the landing depth comes from: IRC R311.3 / VRC (36 in., exterior doors), 2021 IBC 1010.1.5 / VCC (44 in.), or its exception for Groups R-3 and U and within individual R-2 units (36 in.). IBC 1010.1.6 is a legacy 44 in. preset. |
+| `landing_depth_in` | number | `0` | in | 0 to 120 | Landing depth from the wall face in the direction of travel; 0 uses the code basis's depth. |
+| `width_allowance_in` | number | `3` | in | 0 to 24 | How far the landing extends past each jamb beyond the door's width. |
+
+### architecture.exterior_door_landing
+
+Pipe, duct, part or floor-standing component in an exterior door's landing (IRC R311.3 / IBC 1010.1.5). Pack `architecture`, error.
+
+| Parameter | Type | Default | Unit | Range | What it changes |
+| --- | --- | --- | --- | --- | --- |
+| `code_basis` | string | `IRC R311.3` |  | `IRC R311.3`, `IBC 1010.1.5`, `IBC 1010.1.5 Exception`, `IBC 1010.1.6` | Where the landing depth comes from: IRC R311.3 / VRC (36 in., exterior doors), 2021 IBC 1010.1.5 / VCC (44 in.), or its exception for Groups R-3 and U and within individual R-2 units (36 in.). IBC 1010.1.6 is a legacy 44 in. preset. |
+| `landing_depth_in` | number | `0` | in | 0 to 120 | Landing depth from the wall face in the direction of travel; 0 uses the code basis's depth. |
+| `width_allowance_in` | number | `3` | in | 0 to 24 | How far the landing extends past each jamb beyond the door's width. |
 
 ### architecture.stair_riser_tread
 

@@ -98,7 +98,7 @@ export interface RuleDef {
    * Include this add-on rule in coordination checks and their named category
    * (`checks.clashReport({ types: ["junctions"] })`, `["structure"]`).
    */
-  readonly coordinationGroup?: "junctions" | "structure";
+  readonly coordinationGroup?: "junctions" | "structure" | "door_clearance";
   /** The rule reports solids that overlap, so a check for hard clashes (`types: ["hard"]`) runs it too. */
   readonly hardClash?: boolean;
   readonly severity: Severity;

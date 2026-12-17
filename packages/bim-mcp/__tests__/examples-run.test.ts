@@ -645,6 +645,25 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(value(far).messages?.join(" | ")).toMatch(/VC-FD1 .*2 in\. trap allows 8 ft \(IPC Table 909\.1\)/);
   }, 120_000);
 
+  it("door-clearance-mep: a drain stack in front of an exterior door is an error; a pipe above the head and a sink beside it are clear", async () => {
+    type Out = { findings?: { severity: string; elements: string[]; message: string }[]; ibc?: string[]; landing60in?: string[]; linkedDoors?: number; parameters?: { name: string; value: unknown }[] };
+    const r = await run("door-clearance-mep");
+    const out = (r.report?.find((x) => x.label === "Door clearance")?.value ?? {}) as Out;
+    expect(r.label).toMatch(/^Door DC-1: [1-9]\d* clearance finding\(s\) on the drain stack; overhead pipe and sink clear$/);
+    const door = ofKind(r.model, "opening").find((o) => field<string>(o, "mark") === "DC-1");
+    expect(door).toBeDefined();
+    expect(out.findings?.length).toBeGreaterThan(0);
+    for (const f of out.findings ?? []) {
+      expect(f).toMatchObject({ severity: "error" });
+      expect(f.elements).toContain(door?.id);
+      expect(f.message).toMatch(/Door DC-1 \(exterior\).*landing.*IRC R311\.3\/VRC 36 in\./);
+    }
+    expect(out.ibc?.join(" | ")).toMatch(/2021 IBC 1010\.1\.5\/VCC 44 in\./);
+    expect(out.landing60in?.join(" | ")).toMatch(/60 in\. set/);
+    expect(out.linkedDoors).toBe(0);
+    expect(out.parameters?.map((p) => p.name)).toEqual(["code_basis", "landing_depth_in", "width_allowance_in"]);
+  }, 120_000);
+
   it("title-block-fit: long values wrap to fit and pass Print Proof; a value too long for any slot and a plan under the title block are reported", async () => {
     const r = await run("title-block-fit");
     expect(r.label).toBe("Fit long title block values and proof the sheets");
