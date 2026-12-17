@@ -25,8 +25,6 @@ export interface PipeProductSize {
   readonly wallMm: number;
   /** A size name other than the nominal inch ("20 mm", "EHD 19"). */
   readonly label?: string;
-  /** Optional catalogue designation for nominal size on metric drawings. */
-  readonly metricLabel?: string;
   /** The row's own dimension ratio where it differs within the product. */
   readonly designation?: string;
 }
@@ -54,6 +52,9 @@ export interface PipeProduct {
   readonly standard: string;
   /** Services it is made for (the service words `serviceOf` reads, or a pack's own). */
   readonly services: readonly string[];
+  /** Optional nominal designations on metric tags, keyed by a listed nominal inch size.
+   * Display data stays separate from the size rows used for legacy model readback. */
+  readonly metricSizeLabels?: Readonly<Record<number, string>>;
   /** Sizes made, ascending. */
   readonly sizes: readonly PipeProductSize[];
   /** Absolute roughness, mm (new pipe). */
