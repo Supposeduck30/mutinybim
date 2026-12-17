@@ -1153,7 +1153,9 @@ describe("load evidence in printed demand schedules", () => {
   it("identifies recorded-only script totals on an unpopulated feeder without rejecting real zeros", () => {
     const b = referenceDistribution();
     const loads = () => ELECTRICAL_SCRIPT_READS.find((r) => r.id === "electrical.loads")!.run(b.head, { panel: "L1", nec_edition: "2023" });
-    expect(loads()).toMatchObject({ incomplete: true, refused: expect.stringContaining("incomplete loads"), links: [] });
+    // Scripts still read an incomplete panel (to list what is missing); the flag and note keep it out of sizing.
+    expect(loads()).not.toHaveProperty("refused");
+    expect(loads()).toMatchObject({ incomplete: true, links: [], demand: { notes: expect.arrayContaining([expect.stringContaining("incomplete loads")]) } });
     b.ok({ type: "create_service_link", linkId: "spare", sourceId: "l1", positions: [17], members: [], electrical: { ratingA: 20 } });
     expect(loads()).not.toHaveProperty("refused");
     expect(loads()).toMatchObject({ connectedVa: 0, demand: { demandVa: 0 } });

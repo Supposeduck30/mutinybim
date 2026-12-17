@@ -313,7 +313,7 @@ function loadsRead(model: ModelState, input: unknown) {
   if (notes.length === 0) return report;
   return {
     ...report,
-    ...(partial ? { incomplete: true, refused: partial } : {}),
+    ...(partial ? { incomplete: true } : {}),
     demand: { ...report.demand, notes: [...report.demand.notes, ...notes] },
     ...(own ? { override: { profile: own.profile, reason: own.reason, used: own.used } } : {}),
     ...(r.note ? { codeNote: r.note } : {}),
