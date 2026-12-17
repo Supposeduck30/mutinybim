@@ -107,12 +107,14 @@ import { spaceUseCatalog, spaceUseRateTargets } from "@permitzip/bim-library";
 import { measure, measureIn, to as qtyIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { readCampusDisciplineHandoff } from "./kit-campus-disciplines";
+import { copyToLevels } from "./kit-level-copy";
 export type { CampusDisciplineHandoff, CampusDisciplineHandoffResult, CampusMemberCheck, CampusZoneCheck } from "./kit-campus-disciplines";
 import { readCampusFootprints, scaffoldCampus } from "./kit-campus";
 export type { CampusFootprint, CampusFootprintReview, CampusScaffold, CampusFootprintReviewResult, CampusScaffoldResult } from "./kit-campus";
 import { existingLevel, levelOf } from "./levels";
 import { materialFlow } from "./kit-material-flow";
 import { compareMaterialFlowAlternatives } from "./kit-material-flow-alternatives";
+export type { CopyTargetSpec, CopyToLevelsResult, CopyToLevelsSpec, LevelCopyResult } from "./kit-level-copy";
 export type { MaterialFlowAlternativesSpec, MaterialFlowAlternativesReview } from "./kit-material-flow-alternatives";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { compareWallAlternatives, type WallAlternativesResult, type WallAlternativesSpec } from "./wall-alternatives";
@@ -896,6 +898,8 @@ function arrivalSlabValue<T extends string | null>(ctx: ScriptContext, slabId: T
 }
 
 export const building = {
+  /** Copies parts, runs, fittings (hosted taps included) and ceilings or soffits to other levels as one edit: typical floors. Links inside the set are rewired; links leaving it are reported as open ends. */
+  copyToLevels,
   readCampusFootprints,
   scaffoldCampus,
   readCampusDisciplineHandoff,

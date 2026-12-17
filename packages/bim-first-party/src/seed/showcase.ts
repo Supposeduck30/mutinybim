@@ -175,6 +175,7 @@ import { showcaseOpeningSills } from "./showcase-opening-sills";
 import { showcaseBuildingCodeGarage, showcaseBuildingCodeSheet } from "./showcase-building-code";
 import { AIRFLOW_GRILLES, AIRFLOW_SYSTEM, showcaseAirTerminalAirflowRuns, showcaseAirTerminalAirflowSheet } from "./showcase-air-terminal-airflow";
 import { SHORT_TAKEOFF_SYSTEM, showcaseShortTakeoffRuns, showcaseShortTakeoffSheet } from "./showcase-short-takeoff";
+import { TYPICAL_FLOOR_SYSTEM, TYPICAL_FLOOR_TERMINALS, showcaseTypicalFloorCopy, showcaseTypicalFloorSheet, showcaseTypicalFloorUnit } from "./showcase-typical-floors";
 import { showcasePrecastBay, showcasePrecastBeam, showcasePrecastSheet } from "./showcase-precast";
 import { showcaseBeamConcreteSheet, showcaseConcreteTieBeams } from "./showcase-beam-concrete";
 import { RISER_TAKEOFF_SYSTEM, showcaseDuctRiserTakeoffRuns, showcaseDuctRiserTakeoffSheet } from "./showcase-duct-riser-takeoffs";
@@ -220,7 +221,7 @@ const dbArea = conduitInternalAreas(pvc4).find((row) => row.type === "pvc40");
 
 // These detail sheets illustrate isolated runs without equipment. Keep them out of
 // the building air schematics while preserving normal disconnected-unit checks.
-const STANDALONE_AIR_SYSTEMS = [RISER_TAKEOFF_SYSTEM, RISER_DATUM_SYSTEM, AIRFLOW_SYSTEM];
+const STANDALONE_AIR_SYSTEMS = [RISER_TAKEOFF_SYSTEM, RISER_DATUM_SYSTEM, AIRFLOW_SYSTEM, TYPICAL_FLOOR_SYSTEM];
 
 const EXT_T = Math.round(10 * IN);
 const CORE_T = Math.round(8 * IN);
@@ -7272,8 +7273,8 @@ function buildShowcase(modelId: string): ModelState {
             showInternalSections: true,
             showControls: true,
             // The combined schematic also draws standalone equipment. Exclude the
-            // M-401 demo terminals alongside their run, leaving building equipment visible.
-            hidden: [...STANDALONE_AIR_SYSTEMS, ...AIRFLOW_GRILLES],
+            // M-401 and M-205 demo terminals alongside their runs, leaving building equipment visible.
+            hidden: [...STANDALONE_AIR_SYSTEMS, ...AIRFLOW_GRILLES, ...TYPICAL_FLOOR_TERMINALS],
           },
         },
       },
@@ -7464,6 +7465,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseBeamConcreteSheet(m));
   m = runCmds(m, showcaseDuctRiserTakeoffRuns());
   m = runCmds(m, showcaseDuctRiserTakeoffSheet(m));
+  m = runCmds(m, showcaseTypicalFloorUnit(m));
+  m = runCmds(m, showcaseTypicalFloorCopy(m));
+  m = runCmds(m, showcaseTypicalFloorSheet(m));
   m = runCmds(m, showcaseDwvFittingRuleRuns());
   m = runCmds(m, showcaseDwvFittingRuleSheet(m));
   m = runCmds(m, showcaseAavTrapArmRuns());

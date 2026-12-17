@@ -1614,6 +1614,17 @@ export default defineScript({
     topics: ["ceiling grid", "ceiling tile", "snap to tile", "troffer", "diffuser", "register", "2x4", "2x2", "rcp", "reflected ceiling"],
   },
   {
+    name: "building.copyToLevels",
+    summary: "Copies placed parts, run segments, run fittings (taps hosted on copied trunks included) and ceilings or soffits from one level to one or more others as one edit: typical floors (Revit's Paste Aligned to Selected Levels). Name them by `ids`, or by id `prefixes` (`[\"sa-1b-\", \"sd-1b-\"]`: every part, run, fitting and ceiling read or made this run whose id starts so). Heights stay level-relative (a part's offset, a run's z and a ceiling's height are measured from the new level). Links among the copied elements are rewired to the copies; a link to anything left out becomes an open end in `openEnds`. New ids replace the level token (`fromToken: \"1b\"` turns `sa-1b-main` into `sa-2b-main` on Level 2; a level's token defaults to `fromToken` with the source level's number swapped for the target's) or come from a target's `idMap`. Marks are cleared, or renumbered by the token with `marks: \"renumber\"` (`1B-SD-1` → `2B-SD-1`). Refused in words: an id that already exists, the source level as a target, a tap without its host, and a run piece that leaves its storey (a riser) on the source or a target level. See the copy-to-typical-floors example.",
+    signature: "copyToLevels(ctx: ScriptContext, spec: CopyToLevelsSpec): CopyToLevelsResult",
+    example: layout(`    const l1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const typical = building.level(ctx, { name: "Typical floor", elevation: units.ft(12) });
+    const soffit = building.ceiling(ctx, { id: "soffit-1b-1", level: l1, form: "soffit", height: units.ft(9), outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }, { x: units.ft(20), y: units.ft(3) }, { x: units.ft(0), y: units.ft(3) }] });
+    const copy = building.copyToLevels(ctx, { ids: [soffit], levels: [{ level: typical, token: "2b" }], fromToken: "1b" });
+    ctx.report("Copied", { ids: copy.copies[0]?.ids, openEnds: copy.openEnds });`),
+    topics: ["copy to levels", "typical floor", "typical floors", "paste aligned", "paste aligned to selected levels", "copy to level", "repeat floor", "copy ductwork", "copy runs", "copy parts", "copy soffits", "copy ceilings", "duplicate level", "multi-story", "open ends", "level token"],
+  },
+  {
     name: "building.siteLocation",
     summary: "Reads the model's site geographic location, climate/weather reference, design-day conditions, true north angle, and derived ISA barometric pressure.",
     signature: "siteLocation(ctx: ScriptContext): SiteLocationReport",
