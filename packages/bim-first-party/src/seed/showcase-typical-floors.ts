@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { replaceLevelToken, type Command, type ModelState } from "@permitzip/bim-kernel";
-import { SHOWCASE_DIFFUSER } from "./showcase-parts";
+import { builtinPartType, replaceLevelToken, type Command, type ModelState } from "@permitzip/bim-kernel";
 
 const pt = (x: number, y: number) => ({ x, y });
 const FT = 304.8;
@@ -26,8 +25,7 @@ export const TYPICAL_FLOOR_VIEWS = { L1: "view-m205-level-1", L2: "view-m205-lev
 export const TYPICAL_FLOOR_VIEWPORTS = { L1: "vp-m205-level-1", L2: "vp-m205-level-2" } as const;
 /** Unit 1B on Level 1, by id prefix: what `copy_to_levels` copies to Level 2 as unit 2B. */
 export const TYPICAL_FLOOR_PREFIXES = ["m205-sa-1b-", "m205-sd-1b-", "m205-soffit-1b-"] as const;
-/** The building's own supply diffuser (SD-1's type), so M-101's air device schedule gains no type row for the demo. */
-const DIFFUSER = SHOWCASE_DIFFUSER.id;
+const DIFFUSER = "builtin:supply-diffuser-24@1";
 
 /**
  * M-205 (#1275): unit 1B's supply trunk off a shared main, a tapped branch,
@@ -40,7 +38,9 @@ const DIFFUSER = SHOWCASE_DIFFUSER.id;
  */
 export function showcaseTypicalFloorUnit(model: ModelState): readonly Command[] {
   const system = { id: TYPICAL_FLOOR_SYSTEM, kind: "supply_air" as const, name: "Typical Floor Supply (M-205 demo)" };
-  const typeIn = model.elements[DIFFUSER] ? {} : { partType: SHOWCASE_DIFFUSER.definition };
+  const type = builtinPartType(DIFFUSER);
+  if (!type) throw new Error(`showcase: missing built-in part type ${DIFFUSER}`);
+  const typeIn = model.elements[DIFFUSER] ? {} : { partType: type.definition };
   const trunk = { shape: "rect" as const, width: 14 * IN, height: 10 * IN };
   // Bare sheet metal: the copy is about links and heights, and a wrap on fittings has no IFC body yet (export-score ratchet).
   return [

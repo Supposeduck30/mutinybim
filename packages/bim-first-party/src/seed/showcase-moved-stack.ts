@@ -143,16 +143,15 @@ export function showcaseMovedStackSheet(model: ModelState): readonly Command[] {
       props: { level: "Level 2", discipline: "plumbing", scale: 24, showLineCodes: false, groupDisplay: { [groupId]: "show" } },
     },
     // Size, slope and fall direction read from the pipes: the drain, then each lateral.
-    // Stack C's two legs show their slope only: the move changes their length on the slope, not their size (3", as the note says).
     ...[
       { id: "drain", element: `${MOVED_STACK_DRAIN}-s1`, at: pt(X0 + 14 * FT, Y0 - 1.6 * FT), t: 0.45 },
       { id: "lateral-a", element: `${MOVED_STACK_AS_DRAWN}-lateral-s1`, at: pt(X0 + 4.2 * FT, Y0 + 3 * FT), t: 0.5 },
       { id: "lateral-b", element: `${MOVED_STACK_MOVED}-lateral-s1`, at: pt(X0 + 25 * FT, Y0 + 3 * FT), t: 0.5 },
-      { id: "lateral-c-north", element: `${MOVED_STACK_LEGS}-lateral-s1`, at: pt(X0 + 27.8 * FT, Y0 + 1.5 * FT), t: 0.5, slopeOnly: true },
-      { id: "lateral-c-east", element: `${MOVED_STACK_LEGS}-lateral-s2`, at: pt(X0 + 29 * FT, Y0 + 6.5 * FT), t: 0.5, slopeOnly: true },
-    ].map(({ id, element, at, t, slopeOnly }): Command => ({
+      { id: "lateral-c-north", element: `${MOVED_STACK_LEGS}-lateral-s1`, at: pt(X0 + 27.8 * FT, Y0 + 1.5 * FT), t: 0.5 },
+      { id: "lateral-c-east", element: `${MOVED_STACK_LEGS}-lateral-s2`, at: pt(X0 + 29 * FT, Y0 + 6.5 * FT), t: 0.5 },
+    ].map(({ id, element, at, t }): Command => ({
       type: "add_drawing_item", itemId: `tag-p104-${id}`, ownerId: MOVED_STACK_VIEW, shape: "tag", points: [at],
-      tag: { elementId: element, template: "fields", fields: slopeOnly ? ["pipe.slope"] : ["pipe.size", "pipe.slope"], leader: true, anchorT: t, mask: true },
+      tag: { elementId: element, template: "fields", fields: ["pipe.size", "pipe.slope"], leader: true, anchorT: t, mask: true },
     })),
     ...[MOVED_STACK_AS_DRAWN, MOVED_STACK_MOVED].map((prefix, i): Command => ({
       type: "add_drawing_item", itemId: `tag-p104-stub-${i === 0 ? "a" : "b"}`, ownerId: MOVED_STACK_VIEW_L2, shape: "tag", points: [pt(X0 + (i === 0 ? 11 : 24) * FT, Y0 + 4.2 * FT)],
