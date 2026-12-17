@@ -687,6 +687,26 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(r.label).toBe(`Shaft riser: unit 1 north and unit 2 south at 8'-6"; 1 opposed-takeoff warning(s) on the level main`);
   }, 120_000);
 
+  it("cap-open-duct-riser: an open riser foot capped in place, a dead leg capped at its tap's end clearance, one trimmed to a height and capped (#1345)", async () => {
+    const r = await run("cap-open-duct-riser");
+    const value = (r.report?.find((x) => x.label === "capped")?.value ?? {}) as { openFeetBefore?: number; openFeetAfter?: number; footMm?: Record<string, number> };
+    expect(value).toEqual({ openFeetBefore: 3, openFeetAfter: 0, footMm: { a: 305, b: 614, c: 610 } });
+    const seg = (id: string) => r.model.elements[id] as unknown as { start: { z: number }; end: { z: number }; links: { start?: { elementId: string }; end?: { elementId: string } }; branches: string[] };
+    for (const name of ["a", "b", "c"]) {
+      const piece = seg(`demo-oa-${name}-s1`);
+      const foot = piece.start.z < piece.end.z ? "start" : "end";
+      const cap = r.model.elements[piece.links[foot]?.elementId ?? ""];
+      expect(field<string>(cap, "fittingType")).toBe("cap");
+      // The tap stays on the riser, clear of the capped end.
+      expect(piece.branches).toHaveLength(1);
+    }
+    // A was capped where it was: its foot still at 1 ft. B stops at the tap (3 ft) less the 300 mm end clearance.
+    const b = seg("demo-oa-b-s1");
+    const tapB = r.model.elements[b.branches[0]!];
+    expect(field<{ z: number }>(tapB, "position")!.z - Math.min(b.start.z, b.end.z)).toBeCloseTo(300, 0);
+    expect(r.label).toBe("Capped 3 open riser feet: A in place, B at its tap's end clearance, C at the height given");
+  }, 120_000);
+
   it("copy-to-typical-floors: unit 1B's runs, tap, diffusers and soffit copied to Levels 2 and 3 with links rewired and the main's end open (#1275)", async () => {
     const r = await run("copy-to-typical-floors");
     const levelOf = (id: string) => field<string>(r.model.elements[id], "levelId");
