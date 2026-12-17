@@ -1,3 +1,4 @@
+import { unitSystemOf } from "../display-units";
 import { scaleLabel, type Viewport } from "../documents";
 import { documentIndex } from "../commands/views";
 import { elementsOfKind, kindsWrittenSince } from "../store";
@@ -79,7 +80,7 @@ export function sheetScaleText(model: ModelState, sheet: Sheet): string {
   for (const { viewport, view } of placedViews(model, sheet)) {
     if (view.viewType === "schedule" || view.viewType === "three_d") continue;
     if (view.viewType === "detail" && viewport.scale === 1) continue;
-    labels.add(scaleLabel(viewport.scale));
+    labels.add(scaleLabel(viewport.scale, unitSystemOf(model)));
   }
   if (labels.size === 0) return "NONE";
   if (labels.size > 1) return "AS NOTED";

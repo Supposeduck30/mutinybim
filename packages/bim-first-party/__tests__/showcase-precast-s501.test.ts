@@ -7,7 +7,7 @@
  * and weight from the takeoff) and the printed sheet, and stay off every
  * other view.
  */
-import { buildSheetSceneFor, buildViewScene, evaluateScheduleV2, fieldProviderRegistry, sceneToSvg, sheetProof, takeoffTotals, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, buildViewScene, executeCommand, evaluateScheduleV2, fieldProviderRegistry, sceneToSvg, sheetProof, takeoffTotals, type ModelState } from "@permitzip/bim-kernel";
 import { buildRowSet, validateScheduleDefinition } from "@permitzip/bim-kernel/schedules";
 import { footingUnsupportedAll, PRECAST_SCHEDULE, precastSectionById, profileProperties } from "@permitzip/bim-pack-structural";
 import { to } from "@permitzip/bim-units";
@@ -68,4 +68,13 @@ it("keeps S-501's labels clear and the bay off the campus sheets", () => {
   expect(findings).toEqual([]);
   const s102 = sceneToSvg(buildSheetSceneFor(model, "sheet-s102", { projectName: "Showcase" }));
   expect(s102).not.toContain("DT-1");
+});
+
+it("honors metric units in the precast and sloped ramp schedules and viewport scales", () => {
+  const result = executeCommand(model, { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
+  if (!result.ok) throw new Error(result.error.message);
+  for (const id of [PRECAST_SHEET, "sheet-s202"]) {
+    const proof = sheetProof(result.model, id, { projectName: "Showcase" });
+    expect(proof.findings.filter((finding) => finding.kind === "unit_leak" && finding.source === "generated")).toEqual([]);
+  }
 });

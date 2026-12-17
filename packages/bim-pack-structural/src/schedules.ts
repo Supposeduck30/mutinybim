@@ -57,7 +57,7 @@ export const BEAM_SCHEDULE = list(
   "mark",
 );
 
-/** Precast members with their catalogue designation and the takeoff's concrete volume and weight (true section area × length). */
+/** Precast members with their catalogue designation and the takeoff's concrete volume and weight (true section area × plan length for plumb-ended beams). */
 export const PRECAST_SCHEDULE = list(
   "PRECAST CONCRETE MEMBER SCHEDULE",
   ["struct.beam_precast", "struct.column_precast"],
@@ -66,9 +66,9 @@ export const PRECAST_SCHEDULE = list(
     field("section", "SECTION"),
     field("level", "LEVEL"),
     field("depth", "DEPTH"),
-    { id: "qto.length", kind: "field", path: "qto.length", heading: "LENGTH", unit: "ft", precision: { kind: "decimals", digits: 1 } },
-    { id: "qto.volume", kind: "field", path: "qto.volume", heading: "CONCRETE", unit: "yd3", precision: { kind: "decimals", digits: 2 } },
-    { id: "qto.mass", kind: "field", path: "qto.mass", heading: "WEIGHT", unit: "lb", precision: { kind: "decimals", digits: 0 } },
+    field("qto.length", "LENGTH"),
+    field("qto.volume", "CONCRETE"),
+    field("qto.mass", "WEIGHT"),
   ],
   "mark",
 );

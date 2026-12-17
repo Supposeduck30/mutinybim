@@ -931,7 +931,8 @@ export function dualScaleLabel(hScale: number, vScale: number, unitSystem?: "imp
   return `${engineeringScaleLabel(hScale, unitSystem)} H, ${engineeringScaleLabel(vScale, unitSystem)} V`;
 }
 
-export function scaleLabel(scale: number): string {
+export function scaleLabel(scale: number, unitSystem?: "imperial" | "metric"): string {
+  if (unitSystem === "metric") return engineeringScaleLabel(scale, unitSystem);
   return (
     STANDARD_SCALES.find((s) => Math.abs(s.scale - scale) < 1e-9)?.label ??
     ENGINEERING_SCALES.find((s) => Math.abs(s.scale - scale) < 1e-9)?.label ??

@@ -3467,7 +3467,7 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
           ? `SCALE: ${dualScaleLabel(view.props.profile.horizontalScale, view.props.profile.verticalScale, view.props.profile.stationStyle === "metric" ? "metric" : "imperial")}`
           : view.viewType === "detail" && viewport.scale === 1
             ? "SCALE: NONE"
-            : `SCALE: ${scaleLabel(viewport.scale)}`;
+            : `SCALE: ${scaleLabel(viewport.scale, unitSystemOf(model))}`;
     const backRef = referencingSheet(model, view);
     const bubble = !!backRef && shown.number;
     const tl = viewportTitleLayout(frame, viewport, view.name, !!backRef);
