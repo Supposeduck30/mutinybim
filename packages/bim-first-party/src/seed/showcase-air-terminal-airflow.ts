@@ -9,6 +9,7 @@ const FT = 304.8;
 const X0 = 320_000;
 const Y = 250_000;
 
+export const AIRFLOW_GROUP = "group-m401-airflow";
 export const AIRFLOW_SYSTEM = "sys-m401-ea";
 export const AIRFLOW_RUN = "m401-ea";
 export const AIRFLOW_GRILLES = ["m401-eg-1", "m401-eg-2", "m401-eg-3"] as const;
@@ -80,7 +81,7 @@ export function showcaseAirTerminalAirflowRuns(): readonly Command[] {
 
 /** M-401 with the plan of the run and grilles and an air device schedule whose CFM column reads each grille's design airflow. Run after `showcaseAirTerminalAirflowRuns`. */
 export function showcaseAirTerminalAirflowSheet(ids: readonly string[]): readonly Command[] {
-  const groupId = "group-m401-airflow";
+  const groupId = AIRFLOW_GROUP;
   return [
     { type: "create_group", groupId, name: "M-401 Air terminal design airflow", description: "Three bath exhaust grilles on an ERV exhaust run, shown only on M-401.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids: [...ids], groupId },
