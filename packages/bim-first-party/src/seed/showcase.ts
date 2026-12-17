@@ -173,7 +173,9 @@ import { SHORT_TAKEOFF_SYSTEM, showcaseShortTakeoffRuns, showcaseShortTakeoffShe
 import { showcasePrecastBay, showcasePrecastSheet } from "./showcase-precast";
 import { DWV_RULES_SYSTEM, showcaseDwvFittingRuleRuns, showcaseDwvFittingRuleSheet } from "./showcase-dwv-fitting-rules";
 import { AAV_SYSTEMS, showcaseAavTrapArmRuns, showcaseAavTrapArmSheet } from "./showcase-aav-trap-arm";
+import { DOUBLE_FITTINGS_SYSTEM, showcaseDoubleFittingRuns, showcaseDoubleFittingSheet } from "./showcase-double-fittings";
 import { MOVED_STACK_SYSTEM, showcaseMovedStackBranches, showcaseMovedStackMove, showcaseMovedStackRuns, showcaseMovedStackSheet } from "./showcase-moved-stack";
+import { VENT_DEAD_LEG_DRAIN_SYSTEM, VENT_DEAD_LEG_SYSTEM, showcaseVentDeadLegRuns, showcaseVentDeadLegSheet, showcaseVentDeadLegTrim } from "./showcase-vent-dead-leg";
 
 /**
  * MutinyBIM flagship default showcase model:
@@ -3505,6 +3507,25 @@ function buildShowcase(modelId: string): ModelState {
       ],
     },
 
+    // G-058 describes the intentionally synthetic, runnable native subsystem example.
+    { type: "create_sheet", sheetId: "sheet-g058", number: "G-058", name: "NATIVE SUBSYSTEM INTERFACES", discipline: "general", group: "General", sortOrder: 98 },
+    {
+      type: "create_text_note",
+      itemId: "note-g058-interface-review",
+      ownerId: "sheet-g058",
+      at: { x: 70, y: 120 },
+      width: 650,
+      textSize: 4,
+      paragraphs: [
+        { runs: [{ text: "NATIVE SUBSYSTEM REVIEW", bold: true }] },
+        { runs: [{ text: "Run the native-subsystem-layout kit example. It places exact catalog parts and checks the named native connectors and routes on two levels." }] },
+        { runs: [{ text: "GREENHOUSE: confirm the hydronic buffer-to-growpipe and gutter-to-drain runs. The screen and climate references align. The fertigation route is unresolved." }] },
+        { runs: [{ text: "ASSEMBLY BOUNDARIES: separately named equipment groups pass only when their exact native path is joined." }] },
+        { runs: [{ text: "MECHANICAL ROOM: the same contract checks the air-handler-to-supply-terminal route." }] },
+        { runs: [{ text: "Run native-equipment-interface for mounted ports across two levels. Verified geometry and reciprocal joins are reported separately." }] },
+        { runs: [{ text: "Aligned references are not connections. This review does not select, size or approve equipment." }] },
+      ],
+    },
     // ---- Mechanical Views & Sheets (M-101 + M-201) ----
     // Separate Rooftop Unit Schedule, Exhaust Fan Schedule (only relevant columns per equipment type!), and Type-Based Air Device Schedule!
     {
@@ -4511,14 +4532,14 @@ function buildShowcase(modelId: string): ModelState {
       viewId: "view-plumb-riser-dwv",
       name: "Sanitary, Vent & Storm Riser Diagram",
       viewType: "detail",
-      props: { discipline: "plumbing", diagram: { kind: "plumbing_riser", hints: { systemKinds: ["sanitary", "vent", "storm"], compact: true, maxWidthMm: 460, hidden: [DWV_RULES_SYSTEM, ...AAV_SYSTEMS, MOVED_STACK_SYSTEM] } } },
+      props: { discipline: "plumbing", diagram: { kind: "plumbing_riser", hints: { systemKinds: ["sanitary", "vent", "storm"], compact: true, maxWidthMm: 460, hidden: [DWV_RULES_SYSTEM, ...AAV_SYSTEMS, MOVED_STACK_SYSTEM, DOUBLE_FITTINGS_SYSTEM, VENT_DEAD_LEG_SYSTEM, VENT_DEAD_LEG_DRAIN_SYSTEM] } } },
     },
     {
       type: "create_view",
       viewId: "view-plumb-iso",
       name: "Sanitary, Vent & Storm Isometric Diagram",
       viewType: "detail",
-      props: { discipline: "plumbing", diagram: { kind: "plumbing_isometric", hints: { systemKinds: ["sanitary", "vent", "storm"], hidden: [DWV_RULES_SYSTEM, ...AAV_SYSTEMS, MOVED_STACK_SYSTEM] } } },
+      props: { discipline: "plumbing", diagram: { kind: "plumbing_isometric", hints: { systemKinds: ["sanitary", "vent", "storm"], hidden: [DWV_RULES_SYSTEM, ...AAV_SYSTEMS, MOVED_STACK_SYSTEM, DOUBLE_FITTINGS_SYSTEM, VENT_DEAD_LEG_SYSTEM, VENT_DEAD_LEG_DRAIN_SYSTEM] } } },
     },
     { type: "create_sheet", sheetId: "sheet-p102", number: "P-102", name: "SANITARY, VENT & STORM PLANS, RISER & ISO", discipline: "plumbing", group: "Plumbing", sortOrder: 602 },
     { type: "place_viewport", viewportId: "vp-dwv-l1", sheetId: "sheet-p102", viewId: "view-plumb-dwv-l1", center: { x: 145, y: 100 } },
@@ -7198,11 +7219,16 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseDwvFittingRuleRuns());
   m = runCmds(m, showcaseDwvFittingRuleSheet(m));
   m = runCmds(m, showcaseAavTrapArmRuns());
-  m = runCmds(m, showcaseAavTrapArmSheet(m, ["sys-vent"]));
+  m = runCmds(m, showcaseAavTrapArmSheet(m, ["sys-vent", VENT_DEAD_LEG_SYSTEM]));
+  m = runCmds(m, showcaseDoubleFittingRuns());
+  m = runCmds(m, showcaseDoubleFittingSheet(m));
   m = runCmds(m, showcaseMovedStackRuns(H1));
   m = runCmds(m, showcaseMovedStackBranches(m));
   m = runCmds(m, showcaseMovedStackMove(m));
   m = runCmds(m, showcaseMovedStackSheet(m));
+  m = runCmds(m, showcaseVentDeadLegRuns(m));
+  m = runCmds(m, showcaseVentDeadLegTrim(m));
+  m = runCmds(m, showcaseVentDeadLegSheet(m));
   m = runCmds(m, showcaseAcoustics());
   const foldingDoor = exampleFoldingLeaves();
   const foldingDoorAt = pt(W_ALL + 4 * FT, D_ALL / 2);

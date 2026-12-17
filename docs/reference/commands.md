@@ -1357,6 +1357,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - questionId: string
 - text: string
+- exchange?: { expectedPacketDigest: string; packet: { schema: "mutiny-question-exchange/v1"; question: {…}; subject: {…}; pdf: {…}; publicTitle: string; publicQuestion: string; owner: string; discipline: string; digest: string }; response: { schema: "mutiny-question-exchange-response/v1"; packetDigest: string; question: {…}; claimedResponder: string; message: string; digest: string } }
 - at?: string
 
 ## reposition_service_links
@@ -1935,11 +1936,16 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 ## trim_extend_runs
 
-- mode: "corner"|"single"|"multiple"
+- mode: "corner"|"single"|"multiple"|"axis"
 - primaryId: string
-- targetIds: string[]
+- targetIds?: string[]
 - keepSide?: "auto"|"start"|"end"
 - idPrefix?: string
+- end?: "start"|"end"|"top"|"bottom"
+- toHeightMm?: number
+- byMm?: number
+- toFittingId?: string
+- closeWith?: "auto"|"elbow"|"cap"
 
 ## undemolish_elements
 
