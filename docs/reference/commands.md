@@ -1020,6 +1020,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - through: string
 - idPrefix: string
 - face?: "top"|"bottom"
+- runOn?: "shortest"
 
 ## ensure_starter_level
 
