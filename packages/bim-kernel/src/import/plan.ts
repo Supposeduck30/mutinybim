@@ -463,8 +463,14 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     const [bo, bp] = orderOf(b);
     return ao - bo || ap - bp;
   });
-  // The file's products by id, read once when a rule first names one.
-  let productOf: Map<string, ImportProduct> | null = null;
+  // A repeated GlobalId names no single product. Neither a product nor a
+  // group rule should get whichever object happened to come last in the file.
+  let productsById: Map<string, ImportProduct> | null = null;
+  const productOf = (sourceId: string): ImportProduct | null => {
+    if (sharedIds.has(sourceId)) return null;
+    productsById ??= new Map(source.products.map((p) => [p.sourceId, p]));
+    return productsById.get(sourceId) ?? null;
+  };
   // Doors and windows the file doesn't link to a wall are put in the one wall they sit inside; counted for the report.
   const hostOf = hostFinder(
     chosen.flatMap((c) => (c.choice.rule.forKinds?.includes("wall") ? [c.product] : [])),
@@ -533,7 +539,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
       }, null),
       partition: (level) => ({ level: level.name, zone: "Z1", discipline: cls.discipline }),
       converted: convertedRecord,
-      product: (sourceId) => (productOf ??= new Map(source.products.map((p) => [p.sourceId, p]))).get(sourceId) ?? null,
+      product: productOf,
       joinedTo,
       sameType,
       group: (sourceId) => groups.get(sourceId) ?? null,
@@ -636,7 +642,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
       fields: answer.choice.fields,
       options: answer.choice.options,
       idFor: (sourceId, suffix) => importElementId(opts.sourceKey, sourceId, suffix),
-      product: (sourceId) => (productOf ??= new Map(source.products.map((p) => [p.sourceId, p]))).get(sourceId) ?? null,
+      product: productOf,
       converted: convertedRecord,
       record: planned,
       written: (g, command) => writtenValues(cls, g, command),
