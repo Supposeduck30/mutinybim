@@ -5,6 +5,7 @@ import { elementsOfKind } from "../store";
 import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
 import { lineLengthsMm, polygonAreaAndCentroid, profileAreaMm2 } from "../placement/geometric-math";
+import { slabSlopeGradient } from "../placement/slab-top";
 import { columnVerticalSpan } from "../placement/top-tie";
 import { activeClassRegistry } from "../registry";
 import { spaceAreaM2 } from "../spaces/space-geometry";
@@ -134,11 +135,19 @@ const SLAB_RULE: MeasureRuleDef = {
   id: "kernel.slab",
   label: "Floors and slabs",
   kinds: ["slab"],
-  measures: [primary({ key: "qto.area", kind: "area", unit: "m2", from: "plan area less its holes", label: "Area" }), { key: "qto.volume", kind: "volume", unit: "m3", from: "area × thickness", label: "Volume" }, COUNT, MASS_UNIT],
+  measures: [
+    primary({ key: "qto.area", kind: "area", unit: "m2", from: "plan area less its holes", label: "Area" }),
+    { key: "qto.area_surface", kind: "area", unit: "m2", from: "top surface area along its slope, less its holes", label: "Surface area" },
+    { key: "qto.volume", kind: "volume", unit: "m3", from: "plan area × plumb thickness", label: "Volume" },
+    COUNT,
+    MASS_UNIT,
+  ],
   measure(el, elements) {
     if (el.kind !== "slab") return {};
     const area = Math.abs(polygonAreaAndCentroid(el.outline, holesOfPlacement(el)).areaMm2) / MM2_PER_M2;
-    const out: Record<string, number> = { "qto.area": area, "qto.count": 1 };
+    // A sloped floor (a ramp) is one plane: its top is longer than its plan by the slope; its plumb thickness keeps the volume plan area × thickness.
+    const g = slabSlopeGradient(el);
+    const out: Record<string, number> = { "qto.area": area, "qto.area_surface": g ? area * Math.sqrt(1 + g.x * g.x + g.y * g.y) : area, "qto.count": 1 };
     const t = num(el.thickness);
     if (t !== null && t > 0) out["qto.volume"] = (area * t) / MM_PER_M;
     withUnitMass(out, elements, el, 1);

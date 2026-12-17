@@ -2,7 +2,7 @@
 
 # Pack reads (ctx.read)
 
-What the add-ons let a script read with `ctx.read("<id>", input)`: 30 reads. A read never edits.
+What the add-ons let a script read with `ctx.read("<id>", input)`. A read never edits.
 
 | Read | What it returns |
 | --- | --- |

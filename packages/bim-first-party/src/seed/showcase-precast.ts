@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Command, ModelState } from "@permitzip/bim-kernel";
-import { PRECAST_SCHEDULE } from "@permitzip/bim-pack-structural";
+import { to } from "@permitzip/bim-units";
+import { PRECAST_SCHEDULE, precastSectionById } from "@permitzip/bim-pack-structural";
 
 /**
  * S-501: one bay of a precast parking structure drawn from the Structural
@@ -39,25 +40,24 @@ export const PRECAST_ELEMENT_IDS: readonly string[] = [
   "s501-lb1", "s501-it1", "s501-dt1", "s501-dt2", "s501-dt3", "s501-sp1", "s501-sp2",
 ];
 
-const SECTIONS = {
-  "PC24X24": { widthMm: 24 * IN, depthMm: 24 * IN },
-  "L42/24": { widthMm: 30 * IN, depthMm: 42 * IN },
-  "IT42/24": { widthMm: 36 * IN, depthMm: 42 * IN },
-  "12DT30": { widthMm: 144 * IN, depthMm: 30 * IN },
-  "SP72/8": { widthMm: 8 * IN, depthMm: 72 * IN },
-} as const;
+function precastSize(section: string) {
+  const row = precastSectionById(section);
+  if (!row) throw new Error(`Missing precast catalogue section ${section}`);
+  return { widthMm: to(row.width, "mm"), depthMm: to(row.depth, "mm") };
+}
 
-function beam(id: string, section: keyof typeof SECTIONS, mark: string, from: { x: number; y: number }, to: { x: number; y: number }, baseOffsetMm?: number): Command {
+export function showcasePrecastBeam(id: string, section: string, mark: string, from: { x: number; y: number }, to: { x: number; y: number }, baseOffsetMm?: number, levelId = "L2", endOffsetMm?: number): Command {
   return {
     type: "create_element",
     elementId: id,
-    levelId: "L2",
+    levelId,
     kind: "beam",
     classId: "struct.beam_precast",
     label: section,
     placement: { kind: "line", start: from, end: to },
     ...(baseOffsetMm !== undefined ? { baseOffsetMm } : {}),
-    size: SECTIONS[section],
+    ...(endOffsetMm !== undefined ? { endOffsetMm } : {}),
+    size: precastSize(section),
     values: { "struct.section": section, "material.id": PRECAST, mark },
   };
 }
@@ -69,18 +69,18 @@ export function showcasePrecastBay(): readonly Command[] {
     const mark = c.toUpperCase();
     out.push(
       { type: "create_element", elementId: `s501-ftg-${c}`, levelId: "L1", kind: "component", category: "footing", classId: "struct.footing_pad", placement: { kind: "point", position: at(x, y) }, size: { widthMm: 8 * FT, depthMm: 8 * FT }, values: { "struct.footing_thickness_mm": 30 * IN, mark: `F${mark.slice(1)}` } },
-      { type: "create_element", elementId: `s501-col-${c}`, levelId: "L1", kind: "column", classId: "struct.column_precast", material: "concrete", placement: { kind: "point", position: at(x, y) }, size: SECTIONS["PC24X24"], topLevelId: "L2", topOffsetMm: -42 * IN, values: { "struct.section": "PC24X24", "material.id": PRECAST, mark } },
+      { type: "create_element", elementId: `s501-col-${c}`, levelId: "L1", kind: "column", classId: "struct.column_precast", material: "concrete", placement: { kind: "point", position: at(x, y) }, size: precastSize("PC24X24"), topLevelId: "L2", topOffsetMm: -42 * IN, values: { "struct.section": "PC24X24", "material.id": PRECAST, mark } },
     );
   }
   out.push(
     // West to east, so the L-beam's ledge is on its north side, under the tees.
-    beam("s501-lb1", "L42/24", "LB-1", at(0, 0), at(BAY, 0)),
-    beam("s501-it1", "IT42/24", "IT-1", at(0, SPAN), at(BAY, SPAN)),
-    beam("s501-dt1", "12DT30", "DT-1", at(6, 1), at(6, SPAN - 1)),
-    beam("s501-dt2", "12DT30", "DT-2", at(18, 1), at(18, SPAN - 1)),
-    beam("s501-dt3", "12DT30", "DT-3", at(30, 1), at(30, SPAN - 1)),
-    beam("s501-sp1", "SP72/8", "SP-1", at(-16 / 12, 0), at(-16 / 12, SPAN), 42 * IN),
-    beam("s501-sp2", "SP72/8", "SP-2", at(BAY + 16 / 12, 0), at(BAY + 16 / 12, SPAN), 42 * IN),
+    showcasePrecastBeam("s501-lb1", "L42/24", "LB-1", at(0, 0), at(BAY, 0)),
+    showcasePrecastBeam("s501-it1", "IT42/24", "IT-1", at(0, SPAN), at(BAY, SPAN)),
+    showcasePrecastBeam("s501-dt1", "12DT30", "DT-1", at(6, 1), at(6, SPAN - 1)),
+    showcasePrecastBeam("s501-dt2", "12DT30", "DT-2", at(18, 1), at(18, SPAN - 1)),
+    showcasePrecastBeam("s501-dt3", "12DT30", "DT-3", at(30, 1), at(30, SPAN - 1)),
+    showcasePrecastBeam("s501-sp1", "SP72/8", "SP-1", at(-16 / 12, 0), at(-16 / 12, SPAN), 42 * IN),
+    showcasePrecastBeam("s501-sp2", "SP72/8", "SP-2", at(BAY + 16 / 12, 0), at(BAY + 16 / 12, SPAN), 42 * IN),
   );
   return out;
 }
@@ -144,7 +144,7 @@ export function showcasePrecastSheet(model: ModelState): readonly Command[] {
         { runs: [{ text: "PRECAST CATALOGUE BASIS", bold: true }] },
         { runs: [{ text: "1. SECTIONS FROM THE STRUCTURAL PACK'S PRECAST CATALOGUE: TYPICAL PCI DESIGN HANDBOOK (8TH ED.) PROPORTIONS, NOT CHECKED AGAINST THE HANDBOOK. THE PRODUCER'S SHOP DRAWINGS GOVERN." }] },
         { runs: [{ text: "2. 12DT30 DOUBLE TEES BEAR ON THE 6 × 12 IN. LEDGES OF L42/24 AND IT42/24 WITH TOPS FLUSH. STEMS ARE DASHED IN PLAN." }] },
-        { runs: [{ text: "3. CONCRETE AND WEIGHT ARE THE TAKEOFF'S: TRUE SECTION AREA × LENGTH, 150 PCF NORMAL-WEIGHT CONCRETE." }] },
+        { runs: [{ text: "3. SCHEDULE INCLUDES THE S-202 RAMP. BEAM VOLUME USES PROFILE AREA × PLAN LENGTH FOR PLUMB ENDS. WEIGHT ASSUMES 150 PCF CONCRETE." }] },
       ],
     },
   ];

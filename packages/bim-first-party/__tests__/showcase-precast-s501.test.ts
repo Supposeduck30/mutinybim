@@ -49,11 +49,16 @@ it("schedules each member's designation, concrete volume and weight from the tak
   expect(validateScheduleDefinition(model, PRECAST_SCHEDULE, ctx)).toEqual([]);
   const rows = buildRowSet(model, PRECAST_SCHEDULE, ctx);
   const result = evaluateScheduleV2(rows, PRECAST_SCHEDULE);
-  expect(result.elementIds.flat().sort()).toEqual(PRECAST_ELEMENT_IDS.filter((id) => !id.includes("ftg")).sort());
+  const ramp = ["ramp-dt-1", "ramp-dt-2", "ramp-sp-s", "ramp-sp-n"];
+  const bay = PRECAST_ELEMENT_IDS.filter((id) => !id.includes("ftg"));
+  expect(result.elementIds.flat().sort()).toEqual([...bay, ...ramp].sort());
   const vol = takeoffTotals(model.elements).filter((t) => t.classId === "struct.beam_precast" && t.measure.key === "qto.volume").reduce((s, t) => s + t.value, 0);
   // 3 × 12DT30 × 60 ft + L42/24 and IT42/24 × 36 ft + 2 × SP72/8 × 62 ft, m³.
   const a = (id: string) => to(precastSectionById(id)!.area, "m2");
-  expect(vol).toBeCloseTo((3 * a("12DT30") * 60 + (a("L42/24") + a("IT42/24")) * 36 + 2 * a("SP72/8") * 62) * FT * 1e-3, 6);
+  const bayVolume = (3 * a("12DT30") * 60 + (a("L42/24") + a("IT42/24")) * 36 + 2 * a("SP72/8") * 62) * FT * 1e-3;
+  // Plumb ends and vertical depth give the ramp members their plan run in this calculation.
+  const rampVolume = 2 * (a("12DT30") + a("SP60/8")) * 59.5 * FT * 1e-3;
+  expect(vol).toBeCloseTo(bayVolume + rampVolume, 6);
   const page = sceneToSvg(buildSheetSceneFor(model, PRECAST_SHEET, { projectName: "Showcase" }));
   for (const text of ["12DT30", "IT42/24", "L42/24", "SP72/8", "PC24X24", "PRECAST CONCRETE MEMBER SCHEDULE"]) expect(page).toContain(text);
 });

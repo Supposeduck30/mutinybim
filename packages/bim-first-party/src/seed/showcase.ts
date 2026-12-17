@@ -170,7 +170,7 @@ import { showcaseAcoustics } from "./showcase-acoustics";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
 import { SHORT_TAKEOFF_SYSTEM, showcaseShortTakeoffRuns, showcaseShortTakeoffSheet } from "./showcase-short-takeoff";
-import { showcasePrecastBay, showcasePrecastSheet } from "./showcase-precast";
+import { showcasePrecastBay, showcasePrecastBeam, showcasePrecastSheet } from "./showcase-precast";
 import { DWV_RULES_SYSTEM, showcaseDwvFittingRuleRuns, showcaseDwvFittingRuleSheet } from "./showcase-dwv-fitting-rules";
 import { AAV_SYSTEMS, showcaseAavTrapArmRuns, showcaseAavTrapArmSheet } from "./showcase-aav-trap-arm";
 import { DOUBLE_FITTINGS_SYSTEM, showcaseDoubleFittingRuns, showcaseDoubleFittingSheet } from "./showcase-double-fittings";
@@ -7539,6 +7539,65 @@ function buildShowcase(modelId: string): ModelState {
       sheetId: "sheet-g026",
       viewId: "sched-mep-systems-summary",
       center: { x: 565, y: 390 },
+    },
+  ]);
+
+  // Sheet S-202 (#1208): a short precast parking ramp east of the parcel. Two 59.5 ft double tees and two
+  // spandrels slope 5% (each end's top offset differs), and a 3 in topping slopes with them (one plane rising
+  // east from its low edge). The plan shows the slope arrow; the section cuts the topping as a sloped band.
+  const RAMP_X0 = 290 * FT;
+  const RAMP_FT = 59.5;
+  const RAMP_RISE = Math.round(RAMP_FT * 0.05 * FT);
+  const rampPt = (xFt: number, yFt: number) => pt(RAMP_X0 + xFt * FT, yFt * FT);
+  const rampBeam = (id: string, yFt: number, mark: string, section: string, startMm: number) =>
+    showcasePrecastBeam(id, section, mark, rampPt(0, yFt), rampPt(RAMP_FT, yFt), startMm, "L1", startMm + RAMP_RISE);
+  m = runCmds(m, [
+    rampBeam("ramp-dt-1", 6, "DT-R1", "12DT30", 0),
+    rampBeam("ramp-dt-2", 18, "DT-R2", "12DT30", 0),
+    rampBeam("ramp-sp-s", -1 / 3, "SP-S", "SP60/8", 3 * FT),
+    rampBeam("ramp-sp-n", 24 + 1 / 3, "SP-N", "SP60/8", 3 * FT),
+    {
+      type: "create_element", elementId: "ramp-topping", levelId: "L1", kind: "slab",
+      placement: { kind: "area", outline: [rampPt(0, 0), rampPt(RAMP_FT, 0), rampPt(RAMP_FT, 24), rampPt(0, 24)], slope: { directionDeg: 0, rise: 0.05 } },
+      size: { thicknessMm: Math.round(3 * IN) }, baseOffsetMm: Math.round(3 * IN), values: { mark: "RAMP TOPPING" },
+    },
+    {
+      type: "create_view", viewId: "view-ramp-plan", name: "Parking Ramp — Framing Plan", viewType: "floor_plan",
+      crop: { min: rampPt(-6, -6), max: rampPt(RAMP_FT + 6, 30) },
+      props: { level: "Level 1", scale: 96, discipline: "structure" },
+    },
+    {
+      type: "create_view", viewId: "view-ramp-sec", name: "Parking Ramp — Section Along the Ramp", viewType: "section",
+      crop: { min: pt(-1 * FT, -4 * FT), max: pt((RAMP_FT + 6.5) * FT, 9 * FT) },
+      props: {
+        scale: 48,
+        discipline: "structure",
+        section: { start: rampPt(-4, 9), end: rampPt(RAMP_FT + 4, 9), depthMm: Math.round(20 * FT), direction: 1, referencingViewId: "view-ramp-plan", showInDisciplines: ["structure"] },
+      },
+    },
+    {
+      type: "create_view", viewId: "view-ramp-xsec", name: "Parking Ramp — Cross Section Mid-Ramp", viewType: "section",
+      crop: { min: pt(3 * FT, -4 * FT), max: pt(34 * FT, 9 * FT) },
+      props: {
+        scale: 48,
+        discipline: "structure",
+        section: { start: rampPt(30, 30), end: rampPt(30, -6), depthMm: Math.round(10 * FT), direction: 1, referencingViewId: "view-ramp-plan", showInDisciplines: ["structure"] },
+      },
+    },
+    { type: "create_sheet", sheetId: "sheet-s202", number: "S-202", name: "SLOPED PRECAST PARKING RAMP", discipline: "structure", group: "Structural", sortOrder: 355 },
+    { type: "place_viewport", viewportId: "vp-ramp-plan", sheetId: "sheet-s202", viewId: "view-ramp-plan", center: { x: 230, y: 190 } },
+    { type: "place_viewport", viewportId: "vp-ramp-sec", sheetId: "sheet-s202", viewId: "view-ramp-sec", center: { x: 320, y: 430 } },
+    { type: "place_viewport", viewportId: "vp-ramp-xsec", sheetId: "sheet-s202", viewId: "view-ramp-xsec", center: { x: 680, y: 430 } },
+    {
+      type: "create_text_note", itemId: "note-s202-ramp", ownerId: "sheet-s202", at: { x: 470, y: 110 }, width: 250, textSize: 2.3,
+      paragraphs: [
+        { runs: [{ text: "SLOPED RAMP FRAMING", bold: true }] },
+        { runs: [{ text: "1. DOUBLE TEES DT-R1, DT-R2: 12DT30, 59'-6\" LONG, TOP RISING 5% (2'-11 3/4\") FROM LEVEL 1 AT THE WEST END." }] },
+        { runs: [{ text: "2. SPANDRELS SP-S, SP-N: 8\" × 5'-0\", FOLLOWING THE SAME SLOPE, TOP 3'-0\" ABOVE THE TEES." }] },
+        { runs: [{ text: "3. TOPPING: 3\" CAST-IN-PLACE, ONE PLANE RISING 5% EAST, 3\" ABOVE LEVEL 1 ALONG ITS LOW EDGE." }] },
+        { runs: [{ text: "4. QUANTITIES MEASURE MEMBERS ALONG THEIR SLOPE (59.57 FT) AND THE TOPPING'S SURFACE AREA ALONG ITS SLOPE." }] },
+        { runs: [{ text: "SYNTHETIC DEMO FRAMING: NOT FOR CONSTRUCTION.", bold: true }] },
+      ],
     },
   ]);
 

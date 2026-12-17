@@ -67,6 +67,18 @@ describe("building.beam and building.column with a precast section", () => {
     expect(vol("struct.column_precast")).toBeCloseTo(0.6096 * 0.6096 * 11 * FT * 1e-3, 9);
   });
 
+  it("reports slope length and plan-run volume for a catalogue ramp tee with plumb ends", async () => {
+    const model = await run((ctx) => {
+      levels(ctx);
+      building.beam(ctx, { id: "ramp", level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(60), y: units.ft(0) },
+        section: "12DT30", startOffset: units.ft(1), endOffset: units.ft(4) });
+    });
+    const measures = takeoffTotals(model.elements).filter((row) => row.classId === "struct.beam_precast");
+    const value = (key: string) => measures.find((row) => row.measure.key === key)?.value;
+    expect(value("qto.length")).toBeCloseTo(Math.hypot(60, 3) * FT * 1e-3, 6);
+    expect(value("qto.volume")).toBeCloseTo(to(precastSectionById("12DT30")!.area, "m2") * 60 * FT * 1e-3, 6);
+  });
+
   it("refuses a size or class that would disagree with a precast section", async () => {
     await expect(run((ctx) => {
       levels(ctx);
