@@ -10,6 +10,8 @@ import {
   exampleRooftopUnit,
   executeCommand,
   fieldText,
+  resolveField,
+  tagLines,
   pipeMaterialShortCode,
   planCommit,
   withUpgradePolicy,
@@ -169,6 +171,27 @@ describe("pipe.material_code, default pipe TagStyle on auto run labels, and gran
     const ciSegId = Object.keys(m.elements).find((id) => id.startsWith("ci") && m.elements[id]?.kind === "run_segment")!;
     expect(fieldText(m.elements, cwSegId, "pipe.material_code")).toBe("C");
     expect(fieldText(m.elements, ciSegId, "pipe.material_code")).toBe("CI");
+  });
+
+  it("uses the product designation for metric pipe tags while retaining the nominal size", () => {
+    const m = buildTestModel();
+    const id = Object.keys(m.elements).find((key) => key.startsWith("ci") && m.elements[key]?.kind === "run_segment")!;
+    const seg = m.elements[id];
+    if (seg?.kind !== "run_segment") throw new Error("missing segment");
+    const spec = { elementId: seg.id, template: "fields" as const, fields: ["pipe.size"], leader: true };
+    for (const material of ["pvc", "steel"] as const) {
+      const pipe = { ...seg, size: pipeSize(3, material) };
+      const imperial = { ...m, elements: { ...m.elements, [id]: pipe } };
+      const metric = run(imperial, { type: "set_model_unit_system", expected: "imperial", unitSystem: "metric" });
+      expect(tagLines(imperial, spec)).toEqual(['3"']);
+      expect(tagLines(metric, spec)).toEqual(["NPS 3"]);
+      expect(resolveField(metric.elements, id, "pipe.size", { unitSystem: "metric" })).toMatchObject({ value: 3, text: "NPS 3" });
+    }
+    // No designation is inferred for unrelated tubing or an absent catalogue row.
+    for (const size of [pipeSize(3, "copper"), pipeSize(3, "pvc", "custom.absent")]) {
+      const elements = { ...m.elements, [id]: { ...seg, size } };
+      expect(fieldText(elements, id, "pipe.size", { unitSystem: "metric" })).toBe('3"');
+    }
   });
 
   it("formats automatic pipe run labels with the model's default pipe TagStyle when defined", () => {
