@@ -7,7 +7,7 @@ import { localToolPacks } from "@permitzip/bim-mcp-packs";
 import { z } from "zod";
 import { indexBudget, largest, toolBudget } from "./budgets";
 
-const help = `Measure the local MCP answers without writing files or opening a model.
+const help = `Measure both default and programmable MCP answers without writing files or opening a model.
 On your branch run npm run reference:budget or npm run --silent reference:budget -- --json.
 To check the combined result, start with a clean working tree, run git fetch origin
 and git merge --no-commit --no-ff origin/main, then run the report again.
@@ -62,7 +62,11 @@ if (process.argv.includes("--help")) {
   console.log(help);
 } else {
   installFirstPartyAddOns();
-  const report = await measure();
+  // Only this CLI process changes modes. Each server captures its mode on registration.
+  delete process.env.MUTINYBIM_REFERENCE_INDEX;
+  const standard = await measure();
+  process.env.MUTINYBIM_REFERENCE_INDEX = "programmable";
+  const report = { standard, programmable: await measure() };
   if (process.argv.includes("--json")) console.log(JSON.stringify(report));
-  else printReport(report);
+  else for (const entry of Object.values(report)) printReport(entry);
 }

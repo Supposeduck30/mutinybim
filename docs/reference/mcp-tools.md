@@ -12,7 +12,7 @@ Turn it on: `/mcp` (the default list).
 
 ### bim_script_reference
 
-Get the kit index with no arguments before writing a script. Use search for keywords, topic for a name, example for runnable source or command for edit fields. Use stage for recipes or namespace for functions. Narrow either with search. For a recent script, pass script_id. For saved scripts, use library with list or read with key. The server rejects script_id and library together.
+Start with no arguments for the kit index. Use search for keywords, topic for a name, example for runnable source or command for edit fields. Use stage for recipes or namespace for functions. Narrow either with search. For a recent script, pass script_id. For saved scripts, use library with list or read with key. The server rejects script_id and library together.
 
 Input: `example`?, `namespace`?, `offset`?, `search`?, `stage`?, `target_add_ons`?, `topic`?, `command`?, `library`?, `key`?, `version`?, `script_id`?, `lines`?, `grep`?, `context`?
 

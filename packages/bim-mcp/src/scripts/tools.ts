@@ -1,3 +1,4 @@
+import { discover, discoveryGuide, DISCOVERY_LIMIT, grepDeclarations, programmableDiscovery, scriptExport, scriptRules } from "./discovery";
 import { compactExampleNames, compactReferenceHints, REFERENCE_INDEX_LIMIT, withExampleTitles } from "./example-index";
 import { cappedElementIds, stringifyToolJson } from "../answers";
 import { createHash } from "node:crypto";
@@ -65,6 +66,7 @@ import {
   type OutputCheck,
   type RawClashReportOptions,
   type RecipeStage,
+  type ReferenceHit,
   type ScriptAnalysisRequest,
   type ScriptBranchAction,
   type ScriptImpactReport,
@@ -1727,15 +1729,7 @@ const KEPT_HOURS = Math.round(KEPT_SCRIPT_KEEP_MS / 3_600_000);
 const SCRIPT_RULES = {
   kind: "topic",
   name: "BIMScript rules",
-  rules: {
-    levels: "ctx.model.levels()",
-    parts: "parts.part+ctx.parts.define->equipment.place",
-    reads: "spaces:walls, routes:segments/fittings/systems",
-    provenance: "strictProvenance; blocking_decisions: ctx.decisions.supersede",
-    native_first: "documents.diagram/schedule/formSchedule/placeLegend, cost.takeoff",
-    see_values: "ctx.report:50/16KB; await",
-    units: "Kit:units.*; ctx.edit:mm",
-  },
+  rules: scriptRules,
 } as const;
 
 const indexRules = (compact: boolean) => compact
@@ -1792,32 +1786,86 @@ function referenceTopic(name: string) {
   return kit ?? read ?? null;
 }
 
+// Extract the call itself, including multiline arguments and nested calls.
+// PartBuilder examples use a local receiver or chain off the previous call.
+function usage(name: string, example: string) {
+  const member = name.replace(/^PartBuilder/, "");
+  const start = new RegExp(member.replaceAll(".", "\\.") + "(?!\\w)");
+  const source = example.replace(/^\s*(?:import |\/\/).*$/gm, "");
+  const pos = source.search(start);
+  if (pos < 0) return;
+  const call = source.slice(pos);
+  const before = source.slice(0, pos).split("\n").at(-1) ?? "";
+  const receiver = before.match(/\w+$/)?.[0] ?? before.split(" = ").at(-1)?.trim() ?? "";
+  const prefix = member.startsWith(".") ? receiver : "";
+  let depth = 0;
+  for (const match of call.matchAll(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`[^`]*`|[()]/g)) {
+    if (match[0] === "(") depth++;
+    if (match[0] !== ")") continue;
+    // Properties such as parts.faces appear in a for-of statement.
+    if (!depth) {
+      const line = (before + call.split("\n")[0]).trim();
+      return line.length <= 1100 ? line : undefined;
+    }
+    if (--depth === 0) {
+      const snippet = prefix + call.slice(0, match.index + 1).replace(/\s*\n\s*/g, " ");
+      if (snippet.length <= 1100) return snippet;
+      break;
+    }
+  }
+  return;
+}
+
+function searchCard(hit: ReferenceHit) {
+  if (hit.kind === "recipe") return { kind: hit.kind, name: hit.name, summary: hit.summary, read: `bim_script_reference({ topic: "${hit.name}" })` };
+  if (hit.kind !== "function") return hit;
+  const sentence = hit.summary.replace(/\s+/g, " ").split(/(?<=\.) /, 1)[0] ?? "";
+  const summary = sentence.length <= 220 ? sentence : sentence.slice(0, 219).replace(/\s+\S*$/, "") + "…";
+  const example = usage(hit.name, hit.example);
+  return { ...hit, summary, example, ...(!example ? { read: `bim_script_reference({ topic: "${hit.name}" })` } : {}) };
+}
+
 /**
  * What a search returns: the best FULL_HITS functions and recipes whole
  * (each carries a complete example script), the rest by name and one line,
  * read whole one at a time with `topic`. Commands and example scripts are
  * already one line each.
  */
-function searchHits(query: string) {
+function searchHits(query: string, cards: boolean) {
+  const ranked = searchReference(query);
+  const q = query.toLowerCase();
+  const sending = SENDING_WORDS.some((w) => q.includes(w)) ? [{ kind: "topic", name: SENDING_SCRIPTS.name, summary: SENDING_SCRIPTS.summary, read: `bim_script_reference({ topic: "${SENDING_SCRIPTS.name}" })` }] : [];
+  if (cards) {
+    const hits: (ReturnType<typeof searchCard> | typeof sending[number])[] = [...sending];
+    let remaining = DISCOVERY_LIMIT - JSON.stringify({ search: query, hits }).length;
+    for (const hit of ranked) {
+      const card = searchCard(hit);
+      remaining -= JSON.stringify(card).length + (hits.length ? 1 : 0);
+      if (remaining < 0) break;
+      hits.push(card);
+    }
+    return hits;
+  }
   let whole = 0;
-  const found = searchReference(query).map((h) => {
+  const found = ranked.map((h) => {
     if (h.kind !== "function" && h.kind !== "recipe") return h;
     whole += 1;
     if (whole <= FULL_HITS) return h;
     const options = h.kind === "function" && h.options ? { options: h.options } : {};
     return { kind: h.kind, name: h.name, summary: h.summary, ...options, read: `bim_script_reference({ topic: "${h.name}" })` };
   });
-  const q = query.toLowerCase();
-  const sending = SENDING_WORDS.some((w) => q.includes(w)) ? [{ kind: "topic", name: SENDING_SCRIPTS.name, summary: SENDING_SCRIPTS.summary, read: `bim_script_reference({ topic: "${SENDING_SCRIPTS.name}" })` }] : [];
   return [...sending, ...found];
 }
 
 type ReferenceLookup = Partial<Record<"example" | "command" | "topic" | "search" | "namespace", string | undefined>> & { offset?: number | undefined };
 
 /** Detailed answers run synchronously inside the model's pack scope. */
-function referenceDetail(args: ReferenceLookup, note?: string): ToolResult | null {
-  const found = referenceDetailBody(args, note ? jsonBytes({ note }) : 0);
-  return found === null ? null : json(note ? { ...found, note } : found);
+function referenceDetail(args: ReferenceLookup, programmable: boolean, note?: string): ToolResult | null {
+  const found = referenceDetailBody(args, programmable, note ? jsonBytes({ note }) : 0);
+  if (found === null) return null;
+  const body = note ? { ...found, note } : found;
+  if (programmable && "hits" in found) return { content: [{ type: "text", text: JSON.stringify(body) }] };
+  return json(body);
 }
 
 const INSPECT_READS = "lines, grep and context read one script's text";
@@ -1835,7 +1883,7 @@ function inspectIgnoredNote(args: { grep?: string | undefined; namespace?: strin
   return `${INSPECT_READS} (script_id, or library: "read" with key); they were not used for this lookup.${narrow}`;
 }
 
-function referenceDetailBody(args: ReferenceLookup, reservedBytes: number): object | null {
+function referenceDetailBody(args: ReferenceLookup, programmable: boolean, reservedBytes: number): object | null {
   if (args.example) {
     const x = kitExample(args.example);
     if (!x) {
@@ -1917,7 +1965,7 @@ function referenceDetailBody(args: ReferenceLookup, reservedBytes: number): obje
     return { ...result, ...nothing };
   }
   if (args.search) {
-    const hits = searchHits(args.search);
+    const hits = searchHits(args.search, programmable);
     return { search: args.search, hits, ...(hits.length === 0 ? { message: "Nothing on that topic. Try a shorter word (wall, run, part, sheet) or ask for the index (no arguments)." } : {}) };
   }
   return null;
@@ -1984,7 +2032,7 @@ const referenceIndex = (keepsScripts: boolean, kit: string[], recipes: ReturnTyp
   workflow: "bim_check_output->bim_run_script->bim_apply_output",
   ...(keepsScripts ? { send_once: `script_id:{id}|{id,replace:[{old,new}]}; topic:"${SENDING_SCRIPTS.name}"` } : {}),
   read_more: "stage|namespace(+search)|search|topic|command",
-  module: '@permitzip/bim-script: export default defineScript({kind,reads,parameters,run(ctx,values)})',
+  module: `@permitzip/bim-script: ${scriptExport}`,
   kit,
   ...(reads.length ? { addon_reads: reads } : optInHint()),
   tasks: Object.fromEntries(recipes.map((r) => [r.task, r.name])),
@@ -2589,18 +2637,24 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
   const landedPreviews = createLandedPreviewLedger();
   const pendingWritebacks = new Map<string, Promise<void>>();
   const target = { project_id: (options.schemas ?? PROJECT_SCHEMAS).scripts.project_id, model_id: MODEL_ID };
+  const programmable = programmableDiscovery();
   server.registerTool(
     "bim_script_reference",
     {
       title: "Script kit reference",
       annotations: READ_ONLY_TOOL,
       description:
-        "Get the kit index with no arguments before writing a script. Use search for keywords, topic for a name, example for runnable source or command for edit fields. " +
+        (programmable
+          ? "Start with no arguments for the discovery guide. To batch lookups, set discover to a synchronous JavaScript arrow function such as kit => kit.list('routes.').names.slice(0,5).map(n => [n,kit.signature(n)]). " +
+            "kit.list(prefix,offset=0) returns {names,next}. Use kit.search(words), kit.topic(name) or kit.example(name). For TypeScript declarations, kit.lines(term) returns string[] and kit.declarations(term) returns text. Use grep alone to find literal text in declarations with 0 to 5 context lines on each side (default 0). "
+          : "Start with no arguments for the kit index. ") +
+        "Use search for keywords, topic for a name, example for runnable source or command for edit fields. " +
         "Use stage for recipes or namespace for functions. Narrow either with search. For a recent script, pass script_id. For saved scripts, use library with list or read with key. The server rejects script_id and library together.",
       inputSchema: {
+        ...(programmable ? { discover: z.string().trim().min(1).max(3000).optional() } : {}),
         example: z.string().min(1).max(80).optional(),
         namespace: z.string().min(1).max(60).optional(),
-        offset: z.number().int().min(0).optional().describe("Repeat the namespace query with next_offset."),
+        offset: z.number().int().min(0).optional().describe("Repeat the query with offset set to next_offset."),
         search: z.string().min(1).max(200).optional(),
         stage: z.enum(RECIPE_STAGES).optional(),
         target_add_ons: z.array(z.string()).optional().describe("Include reads from these add-ons."),
@@ -2610,15 +2664,27 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         key: z.string().max(120).optional(),
         version: z.string().max(40).optional(),
         script_id: z.string().min(1).max(120).optional(),
-        lines: z.object({ start: z.number().int().min(1), end: z.number().int().min(1).optional() }).optional(),
+        lines: z.object({ start: z.number().int().min(1), end: z.number().int().min(1).optional() }, { error: "Use lines with start and optional end for a script, or grep for text." }).optional(),
         grep: z.string().min(1).max(200).optional(),
         context: z.number().int().min(0).max(5).optional(),
       },
     },
     async (args, extra) => {
       try {
+        if (programmable && args.discover !== undefined) {
+          const extras = Object.keys(args).filter(key => key !== "discover" && key !== "offset" && key !== "target_add_ons");
+          if (extras.length) return failure(`Remove ${extras.join(", ")}. Pass discover with optional offset and target_add_ons.`);
+          const scope = args.target_add_ons && targetAddOnSet(args.target_add_ons);
+          if (scope && "refused" in scope) return failure(scope.refused);
+          try {
+            const text = await discover(args.discover, query => searchHits(query, true), referenceTopic, args.offset, scope?.set);
+            return { content: [{ type: "text" as const, text }] };
+          } catch (error) {
+            return failure(error instanceof Error ? error.message : "Discovery failed");
+          }
+        }
         if (args.offset !== undefined && (!args.namespace || args.stage || args.example || args.command || args.topic || args.script_id || args.library)) {
-          return failure("Use offset only with a namespace and the same search and target_add_ons.");
+          return failure(programmable ? "Repeat the discover or namespace query with next_offset." : "Use offset only with a namespace and the same search and target_add_ons.");
         }
           if (args.stage) {
             if (args.example || args.namespace || args.command || args.topic || args.library || args.key || args.version || args.script_id || args.lines || args.grep || args.context !== undefined) {
@@ -2647,18 +2713,23 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         if (!detail && args.library) {
           return await libraryAnswer(helpers, extra, args.library, args.key, args.version, { lines: args.lines, grep: args.grep, context: args.context });
         }
-        if (!detail && (args.lines !== undefined || args.grep !== undefined || args.context !== undefined)) {
+        const grep = programmable && !detail && !args.lines ? args.grep : undefined;
+        if (grep && !grep.trim()) return failure("Supply a nonempty declaration keyword for grep.");
+        if (!detail && !grep && (args.lines !== undefined || args.grep !== undefined || args.context !== undefined)) {
           return failure(inspectNeedsScript(args.grep));
         }
-        const blocked = detail ? null : await machineWords(helpers, extra);
+        const blocked = detail || grep ? null : await machineWords(helpers, extra);
         const ignored = detail && (args.lines !== undefined || args.grep !== undefined || args.context !== undefined) ? inspectIgnoredNote(args) : undefined;
         const answer = () => {
-          const result = referenceDetail(args, ignored);
-          if (result) return result;
+          if (grep) return { content: [{ type: "text" as const, text: grepDeclarations(grep, args.context) }] };
+          const lookup = referenceDetail(args, programmable, ignored);
+          if (lookup) return lookup;
+          const script_machine = blocked ? { ready: false, message: blocked } : { ready: true };
+          if (programmable) return json({ script_machine, ...discoveryGuide });
           const catalog = kitNamespaceCatalog(1);
           const recipes = allKitRecipes();
           return json(withExampleTitles({
-            script_machine: blocked ? { ready: false, message: blocked } : { ready: true },
+            script_machine,
             ...referenceIndex(helpers.previews !== undefined, catalog.map(formatKitNamespaceLine), recipes),
           }, KIT_EXAMPLES.map(({ title }) => title), REFERENCE_INDEX_LIMIT, (index) => {
             const hints = {

@@ -45,5 +45,8 @@
     "@permitzip/bim-sync": "*",
     "tsx": "*",
     "zod": "^4.0.0"
+  },
+  "dependencies": {
+    "quickjs-emscripten": "0.32.0"
   }
 }

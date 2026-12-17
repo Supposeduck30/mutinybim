@@ -1,3 +1,4 @@
+import { programmableDiscovery } from "./scripts/discovery";
 import { McpServer, type RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { BIM_TOOL_PACKS, CORE_PACK_ID, bimPack, bimPackOfTool } from "@permitzip/bim-plugin";
@@ -119,9 +120,11 @@ export type ToolCallWrapper = (name: string, next: ToolHandler) => ToolHandler;
 
 export const BIM_TOOL_SERVER_VERSION = "0.1.0";
 
-const CORE_INSTRUCTIONS =
+const coreInstructions = () =>
   "MutinyBIM tool server: read and change a MutinyBIM building model by writing scripts with the open-source kit. " +
-  "Start with bim_script_reference (no arguments: the workflow, the kit's functions, whether scripts can run here), then bim_model_summary. " +
+  (programmableDiscovery()
+    ? "Start with bim_script_reference (no arguments) and bim_model_summary({ model_id }) together. Then batch relevant signatures and examples in one bim_script_reference({ discover }) call. "
+    : "Start with bim_script_reference (no arguments: the workflow, the kit's functions, whether scripts can run here), then bim_model_summary. ") +
   "Workflow: write the script → bim_check_output → bim_run_script (a preview; nothing is saved) → show the person → bim_apply_output (or bim_save_part_type) with apply_with.args. " +
   "Nothing changes until the person approves; one result is one undo step. Pass base_revision = the revision you read; a stale preview is refused and you run it again. " +
   "Send a script's text once: when an answer carries script_id, name the script by it afterwards (script: { id }), and fix an error with script: { id, replace: [{ old, new }] } instead of sending it again.";
@@ -343,7 +346,7 @@ export function createBimToolServer(options: BimToolServerOptions): McpServer {
   const packLine = packs.length > 0 ? ` Legacy tool families stay off until enabled with ${PACK_CONTROL_TOOL}; prefer scripts (bim_script_reference) unless you need a host-step tool.` : "";
   const server = new McpServer(
     { name: options.name ?? "mutinybim", version: options.version ?? BIM_TOOL_SERVER_VERSION },
-    { instructions: `${CORE_INSTRUCTIONS}${packLine}${options.instructions ? ` ${options.instructions}` : ""}` },
+    { instructions: `${coreInstructions()}${packLine}${options.instructions ? ` ${options.instructions}` : ""}` },
   );
   const target = options.aroundTool ? wrappingTools(server, options.aroundTool) : server;
   registerBimCoreTools(target, options.host, options);
