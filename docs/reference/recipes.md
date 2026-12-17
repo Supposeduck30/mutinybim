@@ -251,9 +251,9 @@ Task: dimensions
 
 A dimension tied to the elements it measures, so it follows them when they move.
 
-1. A plan view; documents.autoDimension for every run, wall or grid line (each, or one chain); documents.dimension for one between two points, with refs to the elements' ends.
+1. A plan view; documents.autoDimension for every run, wall or grid line (each, or one chain); a grid chain sits inside the bubbles on a side, with `overall: true` for the first-to-last string; documents.dimension for one between two points, with refs to the elements' ends; drafting.dimension with three or more points for a string through points you choose.
 
-Uses: `documents.planView`, `documents.autoDimension`, `documents.dimension`
+Uses: `documents.planView`, `documents.autoDimension`, `documents.dimension`, `drafting.dimension`
 
 ## Checks and lint
 

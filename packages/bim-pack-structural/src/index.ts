@@ -64,3 +64,4 @@ export {
 } from "./load-path";
 export { footingUnsupported, footingUnsupportedAll, FOOTING_UNSUPPORTED_RULE_ID, type StructFinding } from "./lint";
 export { STRUCTURAL_MATERIAL, STRUCTURAL_MATERIALS } from "./materials";
+export { STRUCTURAL_COMPONENT_FORMS, STRUCTURAL_DETAIL_COMPONENTS, STRUCTURAL_DETAIL_SYMBOLS, BAR_SIZES, barDiameterMm, standardHook, hookCenterline, hatchBox, type StandardHook } from "./detail-components";

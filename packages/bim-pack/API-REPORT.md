@@ -30,6 +30,7 @@ Contract version: **1.14.0**
 | `kernel.clearance_purpose` | 1 | Clearance purposes |
 | `kernel.command` | 1 | Commands |
 | `kernel.command_builder` | 1 | Command builders |
+| `kernel.component_form` | 1 | Parametric detail components |
 | `kernel.connection_field` | 1 | Connection fields |
 | `kernel.connection_quantity_check` | 1 | Connection quantity checks |
 | `kernel.connector_end_type` | 1 | Connector end types |
@@ -243,6 +244,13 @@ Contract version: **1.14.0**
 - `type CommandBuilderDef`
 - `type CommandContext`
 - `compareLineages`
+- `COMPONENT_FORM_POINT`
+- `type ComponentDraft`
+- `type ComponentFormDef`
+- `type ComponentLabel`
+- `type ComponentOptionDef`
+- `type ComponentOptions`
+- `type ComponentSize`
 - `computeSolarPosition`
 - `type ConformanceOptions`
 - `type ConformanceResult`

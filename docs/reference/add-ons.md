@@ -20,7 +20,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Agent tools | 17 |
 | Block dependencies | 1 |
 | Block hops | 1 |
-| Built-in part types | 46 |
+| Built-in part types | 51 |
 | Calculations | 11 |
 | Catalog record types | 5 |
 | Commands | 1 |
@@ -138,7 +138,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Network couplings | 3 |
 | Outdoor-air readers | 1 |
 | Pack reads | 3 |
-| Parameter sets | 1 |
+| Parameter sets | 2 |
 | Pressure targets | 1 |
 | Route constraints | 3 |
 | Schematic role glyphs | 32 |
@@ -213,11 +213,13 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Measure rules | 3 |
 | Network adapters | 1 |
 | Parameter sets | 1 |
+| Parametric detail components | 13 |
 | Plan graphics by class | 6 |
 | Services | 1 |
 | Space uses | 1 |
 | Space-use rate values | 4 |
 | Space-use rates | 1 |
+| Symbols | 13 |
 | Zone purposes | 1 |
 
 ### Civil

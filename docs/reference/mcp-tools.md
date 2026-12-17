@@ -256,7 +256,7 @@ Input: `project_id`, `model_id`, `base_revision`?, `view`, `kind`, `points`, `di
 
 ### bim_auto_dimension
 
-Deterministic dimensions for elements in a plan or section: mode each puts one aligned dimension along every run, wall or grid given (its start to end, offset beside it); mode chain puts one continuous string across them (horizontal or vertical) through each one's centreline, ordered along the string. All of it is one edit and every dimension follows its element.
+Each measures every run, wall or grid from start to end. Chain measures across up to 50 elements through their centrelines, except plan grid chains sit 1/4 inch inside the top or left bubbles. Other offsets default to 3/8 inch. Dimensions follow their elements.
 
 Input: `project_id`, `model_id`, `base_revision`?, `view`, `element_ids`, `mode`, `direction`?, `offset_in`?
 

@@ -29,8 +29,13 @@ export interface ScriptRenderRequest {
   readonly kind: "sheet" | "view";
   readonly targetId: string;
   readonly label: string;
-  /** Optional crop region in paper millimetres from the top-left corner. */
+  /** Optional crop region in paper millimetres from the top-left corner (sheets and views alike). */
   readonly regionMm?: { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number } };
+  /** View renders: a crop in model millimetres (plan x/y, optional z), placed on the view's paper by the host. */
+  readonly modelRegionMm?: { readonly min: { readonly x: number; readonly y: number; readonly z?: number }; readonly max: { readonly x: number; readonly y: number; readonly z?: number } };
+  /** View renders: crop to these elements' boxes, grown by `aroundPadMm` (default 1000). */
+  readonly aroundIds?: readonly string[];
+  readonly aroundPadMm?: number;
   readonly markupCrop?: { readonly ids: readonly string[]; readonly padMm: number };
   /** Draw sheet review markups on top of the sheet (default true for sheet renders). */
   readonly includeMarkups?: boolean;
@@ -176,12 +181,16 @@ export type ScriptOutput =
 
 const reportSchema = z.array(z.object({ label: z.string().min(1).max(120), value: z.unknown() })).max(MAX_SCRIPT_REPORTS).optional();
 const ptSchema = z.object({ x: z.number().finite(), y: z.number().finite() }).strict();
+const pt3Schema = z.object({ x: z.number().finite(), y: z.number().finite(), z: z.number().finite().optional() }).strict();
 const renderRequestSchema = z
   .object({
     kind: z.enum(["sheet", "view"]),
     targetId: z.string().min(1).max(200),
     label: z.string().trim().min(1).max(160),
     regionMm: z.object({ min: ptSchema, max: ptSchema }).strict().optional(),
+    modelRegionMm: z.object({ min: pt3Schema, max: pt3Schema }).strict().optional(),
+    aroundIds: z.array(z.string().min(1).max(200)).min(1).max(200).optional(),
+    aroundPadMm: z.number().finite().min(0).max(100000).optional(),
     markupCrop: z.object({
       ids: z.array(z.string().min(1).max(200)).min(1).max(MAX_MARKUP_CROP_IDS),
       padMm: z.number().finite().min(5),

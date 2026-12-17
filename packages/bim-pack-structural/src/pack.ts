@@ -4,6 +4,7 @@ import {
   CLASS_PLAN_GRAPHICS_POINT,
   CLASS_POINT,
   CLASS_SOLIDS_POINT,
+  COMPONENT_FORM_POINT,
   DERIVED_ZONE_RULE_POINT,
   LIBRARY_ROWS_POINT,
   LINKED_PLAN_DISPLAY_POINT,
@@ -16,6 +17,7 @@ import {
   SPACE_USE_POINT,
   SPACE_USE_RATE_POINT,
   SPACE_USE_RATE_VALUE_POINT,
+  SYMBOL_POINT,
   ZONE_PURPOSE_POINT,
   contribute,
   definePack,
@@ -26,6 +28,7 @@ import { MEASURE_RULE_POINT } from "@permitzip/bim-kernel";
 import { STRUCTURAL_MANIFEST } from "@permitzip/bim-kernel/packs";
 import { CALC_SHEET_POINT } from "@permitzip/bim-kernel/calc-sheets";
 import { STRUCTURAL_BODIES } from "./bodies";
+import { STRUCTURAL_COMPONENT_FORMS, STRUCTURAL_DETAIL_SYMBOLS } from "./detail-components";
 import { SIMPLE_BEAM_CALC } from "./calc";
 import { FOOTING_BLOCK_DEPENDENCY, SPREAD_FOOTING_SHEET } from "./footing-sheet";
 import { RC_COLUMN_CALC } from "./rc-column";
@@ -95,4 +98,7 @@ export const STRUCTURAL_PACK = definePack(STRUCTURAL_MANIFEST, [
   contribute(LINKED_REFERENCE_POINT, STRUCTURAL_LINKED_REFERENCE),
   contribute(MATERIAL_POINT, STRUCTURAL_MATERIALS),
   contribute(MEASURE_RULE_POINT, STRUCTURAL_MEASURE_RULES),
+  // Structural and precast detail components (`structural.*`): default forms as symbols, options as parametric forms.
+  contribute(SYMBOL_POINT, STRUCTURAL_DETAIL_SYMBOLS),
+  contribute(COMPONENT_FORM_POINT, STRUCTURAL_COMPONENT_FORMS),
 ]);

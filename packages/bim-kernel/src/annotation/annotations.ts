@@ -137,13 +137,22 @@ export const dimensionStyleSchema = z
   .object({ units: z.enum(DIMENSION_UNITS), roundTo: z.number().positive().max(1000), terminator: z.enum(TERMINATORS), textSizeMm: z.number().min(1.5).max(10) })
   .partial()
   .strict();
+export const DIMENSION_MAX_OFFSET_MM = 200;
+const DIMENSION_MAX_POINTS = 50;
+
+export function dimensionChainLimitProblem(count: number): string | null {
+  return count > DIMENSION_MAX_POINTS
+    ? `A chain takes at most ${DIMENSION_MAX_POINTS} points; it has ${count}. Split it into strings of ${DIMENSION_MAX_POINTS} or fewer.`
+    : null;
+}
+
 export const dimSpecSchema = z
   .object({
     kind: z.enum(DIMENSION_KINDS),
     direction: z.enum(["horizontal", "vertical"]).optional(),
     chain: z.enum(["continuous", "baseline"]).optional(),
-    refs: z.array(anchorRefSchema.nullable()).max(50).readonly().optional(),
-    offsetMm: z.number().finite().min(-200).max(200),
+    refs: z.array(anchorRefSchema.nullable()).max(DIMENSION_MAX_POINTS).readonly().optional(),
+    offsetMm: z.number().finite().min(-DIMENSION_MAX_OFFSET_MM).max(DIMENSION_MAX_OFFSET_MM),
     textOverride: z.string().trim().min(1).max(80).optional(),
     prefix: z.string().max(20).optional(),
     suffix: z.string().max(20).optional(),
@@ -179,7 +188,7 @@ export function dimensionPointRange(spec: Pick<DimSpec, "kind" | "chain">): [num
   switch (spec.kind) {
     case "linear":
     case "aligned":
-      return spec.chain ? [2, 50] : [2, 2];
+      return spec.chain ? [2, DIMENSION_MAX_POINTS] : [2, 2];
     case "angular":
     case "arc_length":
       return [3, 3];
