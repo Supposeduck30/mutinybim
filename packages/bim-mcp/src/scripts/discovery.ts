@@ -1,6 +1,7 @@
 import { withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import { KIT_ENTRIES, KIT_EXAMPLES, allKitRecipes, kitDeclarations, kitFunctionIndex, searchReference } from "@permitzip/bim-script";
 import { MAX_GREP_CONTEXT } from "./source-inspect";
+import type { QuickJSHandle } from "quickjs-emscripten";
 
 export const programmableDiscovery = () => process.env.MUTINYBIM_REFERENCE_INDEX === "programmable";
 
@@ -140,7 +141,9 @@ export async function discover(source: string, searchHits: (query: string) => re
   try {
     vm.runtime.setMemoryLimit(24 * 1024 * 1024);
     vm.runtime.setMaxStackSize(256 * 1024);
-    const deadline = performance.now() + 250;
+    // The 250 ms bound is for the guest's own code. A host lookup can build a lazy index the first time,
+    // so its time extends the deadline; at most 16 reads bound the host work.
+    let deadline = performance.now() + 250;
     const expired = () => performance.now() > deadline;
     const timeout = "Discovery exceeded 250 ms. Narrow the search before processing results.";
     vm.runtime.setInterruptHandler(expired);
@@ -154,6 +157,14 @@ export async function discover(source: string, searchHits: (query: string) => re
     let declarations: string[] | undefined;
     const read = vm.newFunction("read", (op, arg, offsetArg) => {
       if (expired()) return refuse(timeout);
+      const started = performance.now();
+      try {
+        return hostRead(op, arg, offsetArg);
+      } finally {
+        deadline += performance.now() - started;
+      }
+    });
+    const hostRead = (op: QuickJSHandle, arg: QuickJSHandle, offsetArg: QuickJSHandle | undefined) => {
       if (--remaining < 0 || !op || !arg || vm.typeof(op) !== "string" || vm.typeof(arg) !== "string") {
         return refuse("Expected string arguments and at most 16 reads");
       }
@@ -188,7 +199,7 @@ export async function discover(source: string, searchHits: (query: string) => re
         case "examples": return vm.newString(JSON.stringify(KIT_EXAMPLES.map(({ name, title, builds }) => ({ name, title, builds }))));
         default: return refuse("Unknown lookup");
       }
-    });
+    };
     read.consume(handle => vm.setProp(vm.global, "read", handle));
     vm.newString(source).consume(handle => vm.setProp(vm.global, "query", handle));
     // Pack scopes are synchronous. All guest reads run during evaluation, after WASM startup.

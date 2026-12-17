@@ -2646,9 +2646,10 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       description:
         (programmable
           ? "Start with no arguments for the discovery guide. To batch lookups, set discover to a synchronous JavaScript arrow function such as kit => kit.list('routes.').names.slice(0,5).map(n => [n,kit.signature(n)]). " +
-            "kit.list(prefix,offset=0) returns {names,next}. Use kit.search(words), kit.topic(name) or kit.example(name). For TypeScript declarations, kit.lines(term) returns string[] and kit.declarations(term) returns text. Use grep alone to find literal text in declarations with 0 to 5 context lines on each side (default 0). "
-          : "Start with no arguments for the kit index. ") +
-        "Use search for keywords, topic for a name, example for runnable source or command for edit fields. " +
+            "kit.list(prefix,offset=0) returns {names,next}. Use kit.search(words), kit.topic(name) or kit.example(name). For TypeScript declarations, kit.lines(term) returns string[] and kit.declarations(term) returns text. kit has only these methods. Use grep alone to find literal text in declarations with 0 to 5 context lines on each side (default 0). " +
+            "Without discover, pass "
+          : "Start with no arguments for the kit index. Use ") +
+        "search for keywords, topic for a name, example for runnable source or command for edit fields. " +
         "Use stage for recipes or namespace for functions. Narrow either with search. For a recent script, pass script_id. For saved scripts, use library with list or read with key. The server rejects script_id and library together.",
       inputSchema: {
         ...(programmable ? { discover: z.string().trim().min(1).max(3000).optional() } : {}),
