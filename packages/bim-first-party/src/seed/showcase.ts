@@ -173,9 +173,9 @@ import { showcaseAcoustics } from "./showcase-acoustics";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
 import { showcaseBuildingCodeGarage, showcaseBuildingCodeSheet } from "./showcase-building-code";
-import { AIRFLOW_GRILLES, AIRFLOW_SYSTEM, showcaseAirTerminalAirflowRuns, showcaseAirTerminalAirflowSheet } from "./showcase-air-terminal-airflow";
+import { AIRFLOW_GRILLE_MARKS, AIRFLOW_GRILLES, AIRFLOW_SYSTEM, showcaseAirTerminalAirflowRuns, showcaseAirTerminalAirflowSheet } from "./showcase-air-terminal-airflow";
 import { SHORT_TAKEOFF_SYSTEM, showcaseShortTakeoffRuns, showcaseShortTakeoffSheet } from "./showcase-short-takeoff";
-import { TYPICAL_FLOOR_SYSTEM, TYPICAL_FLOOR_TERMINALS, showcaseTypicalFloorCopy, showcaseTypicalFloorSheet, showcaseTypicalFloorUnit } from "./showcase-typical-floors";
+import { TYPICAL_FLOOR_MARKS, TYPICAL_FLOOR_SYSTEM, TYPICAL_FLOOR_TERMINALS, showcaseTypicalFloorCopy, showcaseTypicalFloorSheet, showcaseTypicalFloorUnit } from "./showcase-typical-floors";
 import { showcasePrecastBay, showcasePrecastBeam, showcasePrecastSheet } from "./showcase-precast";
 import { showcaseBeamConcreteSheet, showcaseConcreteTieBeams } from "./showcase-beam-concrete";
 import { RISER_TAKEOFF_SYSTEM, showcaseDuctRiserTakeoffRuns, showcaseDuctRiserTakeoffSheet } from "./showcase-duct-riser-takeoffs";
@@ -3718,6 +3718,8 @@ function buildShowcase(modelId: string): ModelState {
         scheduleV2: {
           ...AIR_DEVICE_SCHEDULE,
           name: "AIR DEVICE SCHEDULE (BY TYPE)",
+          // The building's devices only: M-401's grilles and M-205's diffusers are demos shown only on their own sheets.
+          filters: [...AIRFLOW_GRILLE_MARKS, ...TYPICAL_FLOOR_MARKS].map((value) => ({ path: "mark", op: "not_equals" as const, value })),
           itemize: false,
           groups: [],
           columns: [

@@ -11,6 +11,8 @@ const at = (dx: number, dy: number) => pt(Math.round(X0 + dx * FT), Math.round(Y
 
 export const TYPICAL_FLOOR_SYSTEM = "sys-m205-typical-supply";
 export const TYPICAL_FLOOR_DIFFUSERS = ["m205-sd-1b-1", "m205-sd-1b-2"] as const;
+/** The diffusers' marks on Level 1 (unit 1B) and on their Level 2 copies (unit 2B, renumbered by the copy). */
+export const TYPICAL_FLOOR_MARKS = ["1B-SD-1", "1B-SD-2", "2B-SD-1", "2B-SD-2"] as const;
 const FROM_TOKEN = "1b";
 const TARGET = { levelId: "L2", token: "2b" };
 /** The building diagram also lists terminals without a visible run. Keep both demo floors separate. */
@@ -45,8 +47,8 @@ export function showcaseTypicalFloorUnit(model: ModelState): readonly Command[] 
   // Bare sheet metal: the copy is about links and heights, and a wrap on fittings has no IFC body yet (export-score ratchet).
   return [
     { type: "route_run", idPrefix: TYPICAL_FLOOR_MAIN, levelId: "L1", domain: "duct", size: trunk, elevationMm: Math.round(10 * FT), system, insulation: null, points: [at(-10, 0), at(0, 0)] },
-    { type: "place_part", partId: TYPICAL_FLOOR_DIFFUSERS[0], typeId: DIFFUSER, ...typeIn, levelId: "L1", position: at(20, 0), offsetMm: Math.round(8 * FT), mark: "1B-SD-1" },
-    { type: "place_part", partId: TYPICAL_FLOOR_DIFFUSERS[1], typeId: DIFFUSER, levelId: "L1", position: at(10, 4), offsetMm: Math.round(8 * FT), mark: "1B-SD-2" },
+    { type: "place_part", partId: TYPICAL_FLOOR_DIFFUSERS[0], typeId: DIFFUSER, ...typeIn, levelId: "L1", position: at(20, 0), offsetMm: Math.round(8 * FT), mark: TYPICAL_FLOOR_MARKS[0] },
+    { type: "place_part", partId: TYPICAL_FLOOR_DIFFUSERS[1], typeId: DIFFUSER, levelId: "L1", position: at(10, 4), offsetMm: Math.round(8 * FT), mark: TYPICAL_FLOOR_MARKS[1] },
     {
       type: "route_run", idPrefix: "m205-sa-1b-trunk", levelId: "L1", domain: "duct", size: trunk, elevationMm: Math.round(10 * FT), system, insulation: null, points: [],
       from: { kind: "run_end", elementId: `${TYPICAL_FLOOR_MAIN}-s1`, port: "end" }, to: { kind: "part", partId: TYPICAL_FLOOR_DIFFUSERS[0], connectorId: "neck" },
