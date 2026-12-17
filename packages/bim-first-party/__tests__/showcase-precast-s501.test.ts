@@ -57,7 +57,8 @@ it("schedules each member's designation, concrete volume and weight from the tak
   const a = (id: string) => to(precastSectionById(id)!.area, "m2");
   const bayVolume = (3 * a("12DT30") * 60 + (a("L42/24") + a("IT42/24")) * 36 + 2 * a("SP72/8") * 62) * FT * 1e-3;
   // Plumb ends and vertical depth give the ramp members their plan run in this calculation.
-  const rampVolume = 2 * (a("12DT30") + a("SP60/8")) * 59.5 * FT * 1e-3;
+  // Showcase snaps the 59.5 ft run to whole millimetres at placement.
+  const rampVolume = 2 * (a("12DT30") + a("SP60/8")) * Math.round(59.5 * FT) * 1e-3;
   expect(vol).toBeCloseTo(bayVolume + rampVolume, 6);
   const page = sceneToSvg(buildSheetSceneFor(model, PRECAST_SHEET, { projectName: "Showcase" }));
   for (const text of ["12DT30", "IT42/24", "L42/24", "SP72/8", "PC24X24", "PRECAST CONCRETE MEMBER SCHEDULE"]) expect(page).toContain(text);
