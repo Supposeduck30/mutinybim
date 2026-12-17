@@ -160,12 +160,12 @@ describe("a level beam keeps its height through an IFC round trip (#258)", () =>
 
   it("lands every showcase beam with its section, its top and its bottom where they were", () => {
     const showcase = createShowcaseDemoModel("beam-height-showcase");
-    // Steel framing only. S-202 and S-501 use precast mesh profiles, which import as links (#1217).
+    // Steel framing only. S-202 (four members) and S-501 (seven) use precast mesh profiles, which import as links (#1217).
     const originals = Object.values(showcase.elements).filter((e): e is Beam => e.kind === "beam" && e.classId === "struct.beam_steel");
     expect(originals).toHaveLength(72);
     const { back, after, of } = landed(showcase, exported(showcase));
     expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: 72, linked: [] });
-    expect(back.report.classes.find((c) => c.label === "Precast concrete beams")).toMatchObject({ converted: 0, linked: [{ reason: "its shape is a mesh", count: 7 }] });
+    expect(back.report.classes.find((c) => c.label === "Precast concrete beams")).toMatchObject({ converted: 0, linked: [{ reason: "its shape is a mesh", count: 11 }] });
     for (const before of originals) {
       const got = of(before.id);
       expect(elementTypeValue(after.elements, got, "struct.section")).toBe(elementTypeValue(showcase.elements, before, "struct.section"));

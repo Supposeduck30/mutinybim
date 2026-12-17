@@ -87,13 +87,13 @@ describe("exportIfc: a level beam's body runs along the beam (#258 item 11)", ()
 
   it("lands every showcase beam on import (all 72 campus beams convert cleanly)", () => {
     const model = createShowcaseDemoModel("beam-body-showcase");
-    // Steel framing only. S-202 and S-501 use precast mesh profiles, which import as links (#1217).
+    // Steel framing only. S-202 (four members) and S-501 (seven) use precast mesh profiles, which import as links (#1217).
     const steel = (list: readonly Extract<BimElement, { kind: "beam" }>[]) => list.filter((b) => b.classId === "struct.beam_steel");
     const level = steel(beams(model));
     expect(level).toHaveLength(72);
     const { back, of } = roundTrip(model);
     expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: 72, linked: [] });
-    expect(back.report.classes.find((c) => c.label === "Precast concrete beams")).toMatchObject({ converted: 0, linked: [{ reason: "its shape is a mesh", count: 7 }] });
+    expect(back.report.classes.find((c) => c.label === "Precast concrete beams")).toMatchObject({ converted: 0, linked: [{ reason: "its shape is a mesh", count: 11 }] });
     for (const el of level) {
       const got = of(el);
       if (got?.kind !== "beam") throw new Error(`${el.id} did not come back as a beam`);

@@ -4,7 +4,7 @@
  * A precast member goes out as its real outline (#1209): a double tee's body
  * in the file is the catalogue outline swept along the beam, written as a
  * triangle mesh, not the 12 ft × 30 in. box around it. Its volume is the
- * section's area times its length, and its corners span the beam's length
+ * section's area times its horizontal run, and its corners span the beam's length
  * and depth in the storey's frame.
  */
 import type { ModelState } from "@permitzip/bim-kernel";
@@ -17,9 +17,9 @@ import { ofType, ref, refs, text } from "./a13a-ifc-support";
 const PROJECT = { id: "6c1e9a52-4b7d-4f08-9a3e-d25b8c71f904", name: "Precast export" };
 const FT = 304.8;
 
-function bay(): ModelState {
+function bay(rise: number): ModelState {
   const m = twoLevels("precast-export");
-  m.ok({ type: "create_element", elementId: "dt1", levelId: "L2", kind: "beam", classId: "struct.beam_precast", label: "12DT30", placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 60 * FT, y: 0 } }, values: { "struct.section": "12DT30", mark: "DT-1" } });
+  m.ok({ type: "create_element", elementId: "dt1", levelId: "L2", kind: "beam", classId: "struct.beam_precast", label: "12DT30", placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 60 * FT, y: 0 } }, baseOffsetMm: 0, endOffsetMm: rise, values: { "struct.section": "12DT30", mark: "DT-1" } });
   return m.head;
 }
 
@@ -39,8 +39,8 @@ function faceSetsOf(file: StepFile, product: ReadEntity): { readonly corners: nu
   });
 }
 
-it("writes a double tee as its outline swept along the beam, with the section's area times its length as volume", () => {
-  const model = bay();
+it.each([0, 900, -900])("preserves a plumb double tee's profile and volume at %i mm rise", (rise) => {
+  const model = bay(rise);
   const out = exportIfc({ model, project: PROJECT, timeStamp: "2026-12-16T00:00:00" });
   const file = readStep(out.text);
   const product = ofType(file, "IFCBEAM").find((b) => text(b, 0) === out.report.globalIds["dt1"]);
@@ -56,12 +56,13 @@ it("writes a double tee as its outline swept along the beam, with the section's 
   const area = to(precastSectionById("12DT30")!.area, "mm2");
   expect(volume / (area * 60 * FT)).toBeCloseTo(1, 4);
   const xs = corners.map((c) => c[0]!);
-  const zs = corners.map((c) => c[2]!);
   expect(Math.min(...xs)).toBeCloseTo(0, 1);
   expect(Math.max(...xs)).toBeCloseTo(60 * FT, 1);
-  // Top at the storey (the beam's line is its top), 30 in. deep.
-  expect(Math.max(...zs)).toBeCloseTo(0, 1);
-  expect(Math.min(...zs)).toBeCloseTo(-30 * 25.4, 1);
+  for (const [x, top] of [[0, 0], [60 * FT, rise]] as const) {
+    const zs = corners.filter((p) => Math.abs(p[0]! - x) < 0.01).map((p) => p[2]!);
+    expect(Math.max(...zs)).toBeCloseTo(top, 1);
+    expect(Math.min(...zs)).toBeCloseTo(top - 30 * 25.4, 1);
+  }
   // Not the box: no warning that it has no body, and no extruded rectangle.
   expect(out.text).not.toMatch(/IFCRECTANGLEPROFILEDEF/);
 });
