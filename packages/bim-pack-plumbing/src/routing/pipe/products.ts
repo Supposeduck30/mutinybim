@@ -73,9 +73,7 @@ const SCH40: ReadonlyArray<readonly [number, number, number]> = [
   [10, 10.75, 0.365],
   [12, 12.75, 0.406],
 ];
-// ASME B36.10M sizes are designations. NPS 3 has a 3.5-inch OD, never a 76.2 mm diameter.
-const sch40 = (from: number, to: number) => byWall(SCH40.filter(([n]) => n >= from && n <= to))
-  .map((row) => ({ ...row, metricLabel: `NPS ${row.nominalIn}` }));
+const sch40 = (from: number, to: number) => byWall(SCH40.filter(([n]) => n >= from && n <= to));
 
 // CISPI 301 / ASTM A888 no-hub: OD and nominal wall (in).
 const NO_HUB: ReadonlyArray<readonly [number, number, number]> = [
@@ -220,6 +218,9 @@ function product(s: StoredSpec): PipeProduct {
     standard: s.standard,
     services: s.services,
     sizes: s.sizes,
+    // Schedule 40 uses nominal designations, not a conversion of its nominal
+    // inches to a measured diameter. For example, NPS 3 has a 3.5-inch OD.
+    ...(s.id === "sch40" || s.id === "dwv_sch40" ? { metricSizeLabels: Object.fromEntries(s.sizes.map((row) => [row.nominalIn, `NPS ${row.nominalIn}`])) } : {}),
     roughnessMm: s.roughnessMm,
     hazenWilliamsC: s.hazenWilliamsC,
     manningN: s.manningN,

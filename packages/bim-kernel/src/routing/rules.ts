@@ -221,9 +221,13 @@ export const inchSizeText = inches;
 /** A pipe's nominal size alone, as risers and tags print it (`1½"`); other runs print their full size. */
 export function nominalSizeText(size: RunSize, units?: "imperial" | "metric"): string {
   if (size.shape !== "pipe") return sizeLabel(size, units);
-  if (units === "metric" && (size.materialId === undefined || specOfSize(size)?.materialId === size.materialId)) {
-    const row = pipeRow(size);
-    if (row?.metricLabel) return row.metricLabel;
+  if (units === "metric") {
+    const product = specOfSize(size);
+    if (product?.metricSizeLabels && (size.materialId === undefined || product.materialId === size.materialId)) {
+      const row = pipeRow(size);
+      const label = row && product.metricSizeLabels[row.nominalIn];
+      if (label) return label;
+    }
   }
   return inches(size.nominalMm);
 }
