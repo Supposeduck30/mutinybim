@@ -186,7 +186,7 @@ Requests closing a finished or abandoned hosted branch by id, composite `<model>
 close(ctx: ScriptContext, spec: BranchCloseSpec): void
 ```
 
-Topics: close, finished, abandon, abandoned, archive, retire, read-only, keep history
+Topics: close, close branch, close a branch, finished, abandon, abandoned, archive, retire, read-only, keep history
 
 <details><summary>Example script</summary>
 
