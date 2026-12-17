@@ -218,9 +218,6 @@ function product(s: StoredSpec): PipeProduct {
     standard: s.standard,
     services: s.services,
     sizes: s.sizes,
-    // Schedule 40 uses nominal designations, not a conversion of its nominal
-    // inches to a measured diameter. For example, NPS 3 has a 3.5-inch OD.
-    ...(s.id === "sch40" || s.id === "dwv_sch40" ? { metricSizeLabels: Object.fromEntries(s.sizes.map((row) => [row.nominalIn, `NPS ${row.nominalIn}`])) } : {}),
     roughnessMm: s.roughnessMm,
     hazenWilliamsC: s.hazenWilliamsC,
     manningN: s.manningN,

@@ -4,6 +4,7 @@ import { COMMAND_POINT, LOCKABLE_CATEGORIES, SERVICE_LINE_CODE_POINT, activeServ
 import { PACK_READ_POINT, activePackSet, isFirstPartyPackId } from "@permitzip/bim-kernel/packs";
 import { KIT_EXAMPLES, KIT_EXAMPLES_PATH } from "./examples";
 import { OPT_IN_EXAMPLE_SOURCES } from "./examples.generated";
+import { namespacePage, type KitNamespaceQueryResult, type NamespacePageOptions } from "./namespace-page";
 import { stepRefusal } from "./output";
 import { KIT_ENTRIES as BASE_KIT_ENTRIES, KIT_NAMESPACE_SEARCH_PREFIXES, KIT_RECIPES, type KitEntry, type KitRecipe } from "./reference-entries";
 
@@ -1292,66 +1293,11 @@ export function nearNamespaceNames(guess: string, limit = 5): readonly string[] 
   return spelledNear(guess, namespaces).slice(0, limit);
 }
 
-/** Above this many functions in a namespace response, omit full example/signature blobs until narrowed by `search` or `topic`. */
-export const COMPACT_NAMESPACE_THRESHOLD = 12;
+export { COMPACT_NAMESPACE_THRESHOLD, type KitNamespaceFunctionFull, type KitNamespaceFunctionCompact,
+  type KitNamespaceRecipeFull, type KitNamespaceRecipeCompact, type KitNamespaceQueryResult } from "./namespace-page";
 
-export interface KitNamespaceFunctionFull {
-  readonly name: string;
-  readonly signature: string;
-  readonly summary: string;
-  readonly example: string;
-}
-
-export interface KitNamespaceFunctionCompact {
-  readonly name: string;
-  readonly summary: string;
-}
-
-export interface KitNamespaceRecipeFull {
-  readonly name: string;
-  readonly task: string;
-  readonly summary: string;
-  readonly steps: readonly string[];
-  readonly example: string;
-}
-
-export interface KitNamespaceRecipeCompact {
-  readonly name: string;
-  readonly task: string;
-  readonly summary: string;
-}
-
-export interface KitNamespaceQueryResult {
-  readonly namespace: string;
-  /** Every function in the namespace. */
-  readonly total: number;
-  /** With a `search` that narrows: how many of them matched (the length of `functions`). */
-  readonly matched?: number;
-  readonly compact: boolean;
-  readonly search?: string;
-  readonly functions: readonly (KitNamespaceFunctionFull | KitNamespaceFunctionCompact)[];
-  readonly recipes?: readonly (KitNamespaceRecipeFull | KitNamespaceRecipeCompact)[];
-  readonly read_more?: string;
-}
-
-/** Namespace listings are discovery aids. Keep whole sentences in a long
- * preview, signal omissions and keep the full text for ranking and topic lookup. */
-function namespacePreview(summary: string): string {
-  if (summary.length <= 240) return summary;
-  const sentence = summary.match(/^.{1,238}[.!?](?=\s)/u);
-  if (sentence) return sentence[0] + " …";
-  // No sentence ends in time: cut at the last word that fits, never return the whole summary.
-  const words = summary.match(/^.{1,238}(?=\s)/u);
-  return (words ? words[0] : summary.slice(0, 238)) + " …";
-}
-
-/**
- * Progressive-disclosure lookup for a kit namespace, with optional `search` filter.
- * Small namespaces (<= 12 matches) return full signatures and worked examples;
- * large namespaces return a compact `name + summary + read` catalog so one call
- * never dumps hundreds of kilobytes of code examples into agent context.
- */
-export function queryKitNamespace(namespace: string, search?: string): KitNamespaceQueryResult | null {
+/** Match against complete source text before projecting any results for discovery. */
+export function queryKitNamespace(namespace: string, search?: string, options?: NamespacePageOptions): KitNamespaceQueryResult | null {
   const wanted = namespace.trim().toLowerCase();
   const catalogEntry = kitNamespaceCatalog().find((n) => n.namespace.toLowerCase() === wanted && n.namespace !== "");
   if (!catalogEntry) return null;
@@ -1410,44 +1356,12 @@ export function queryKitNamespace(namespace: string, search?: string): KitNamesp
         .map((x) => x.recipe)
     : allRecipes;
 
-  const compact = matchedFns.length > COMPACT_NAMESPACE_THRESHOLD;
-  const functions = compact
-    ? matchedFns.map((e): KitNamespaceFunctionCompact => ({
-        name: e.name,
-        summary: namespacePreview(e.summary),
-      }))
-    : matchedFns.map((e): KitNamespaceFunctionFull => ({
-        name: e.name,
-        signature: e.signature,
-        summary: e.summary,
-        example: e.example,
-      }));
-  const recipes = matchedRecipes.length > 0
-    ? compact
-      ? matchedRecipes.map((r): KitNamespaceRecipeCompact => ({
-          name: r.name,
-          task: r.task,
-          summary: namespacePreview(r.summary),
-        }))
-      : matchedRecipes.map((r): KitNamespaceRecipeFull => ({
-          name: r.name,
-          task: r.task,
-          summary: r.summary,
-          steps: r.steps,
-          example: r.example,
-        }))
-    : undefined;
-
-  return {
+  return namespacePage({
     namespace: canonical,
     total: allFns.length,
     ...(q.length > 0 ? { matched: matchedFns.length } : {}),
-    compact,
     ...(search?.trim() ? { search: search.trim() } : {}),
-    functions,
-    ...(recipes ? { recipes } : {}),
-    ...(compact ? { read_more: `Pass { namespace: "${canonical}", search: "<keyword>" } or { topic: "<name>" } for full signatures and worked examples.` } : {}),
-  };
+  }, matchedFns, matchedRecipes, options);
 }
 
 export type KitTopicResult =
@@ -1478,7 +1392,8 @@ export function referenceTopic(name: string): KitTopicResult | null {
   const key = name.trim().toLowerCase();
   if (!key) return null;
   const recipes = allKitRecipes();
-  const exactRecipe = recipes.find((r) => r.name.toLowerCase() === key || r.task.toLowerCase() === key);
+  // A listing's exact recipe name must round-trip even when another recipe uses it as a task.
+  const exactRecipe = recipes.find((r) => r.name.toLowerCase() === key) ?? recipes.find((r) => r.task.toLowerCase() === key);
   if (exactRecipe) {
     return {
       kind: "recipe",

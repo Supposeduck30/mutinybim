@@ -102,7 +102,7 @@ describe("Showcase P-104: a stack moved with its lateral on a sloped drain (#111
       if (item?.kind !== "drawing_item" || !item.tag) throw new Error(`Missing stack C ${direction} tag`);
       expect(item.tag.elementId).toBe(`${MOVED_STACK_LEGS}-lateral-${segment}`);
       expect(tagLines(m, item.tag)?.[0]).toBe('3"');
-      expect(tagLines({ elements: m.elements, settings: { unitSystem: "metric" } }, item.tag)).toEqual(["NPS 3", "2.08%"]);
+      expect(tagLines({ elements: m.elements, settings: { unitSystem: "metric" } }, item.tag)).toEqual(["DN80", "2.08%"]);
     }
   });
 

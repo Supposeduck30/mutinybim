@@ -52,9 +52,6 @@ export interface PipeProduct {
   readonly standard: string;
   /** Services it is made for (the service words `serviceOf` reads, or a pack's own). */
   readonly services: readonly string[];
-  /** Optional nominal designations on metric tags, keyed by a listed nominal inch size.
-   * Display data stays separate from the size rows used for legacy model readback. */
-  readonly metricSizeLabels?: Readonly<Record<number, string>>;
   /** Sizes made, ascending. */
   readonly sizes: readonly PipeProductSize[];
   /** Absolute roughness, mm (new pipe). */
