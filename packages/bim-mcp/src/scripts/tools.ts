@@ -26,6 +26,7 @@ import {
   evaluateClashReport,
   evaluateSelfClashes,
   formatKitNamespaceLine,
+  jsonBytes,
   junctionInputRules,
   kitNamespaceCatalog,
   kitUseWarnings,
@@ -1562,9 +1563,11 @@ function searchHits(query: string) {
   return [...sending, ...found];
 }
 
+type ReferenceLookup = Partial<Record<"example" | "command" | "topic" | "search" | "namespace", string | undefined>> & { offset?: number | undefined };
+
 /** Detailed answers run synchronously inside the model's pack scope. */
-function referenceDetail(args: { example?: string | undefined; command?: string | undefined; topic?: string | undefined; search?: string | undefined; namespace?: string | undefined }, note?: string): ToolResult | null {
-  const found = referenceDetailBody(args);
+function referenceDetail(args: ReferenceLookup, note?: string): ToolResult | null {
+  const found = referenceDetailBody(args, note ? jsonBytes({ note }) : 0);
   return found === null ? null : json(note ? { ...found, note } : found);
 }
 
@@ -1583,7 +1586,7 @@ function inspectIgnoredNote(args: { grep?: string | undefined; namespace?: strin
   return `${INSPECT_READS} (script_id, or library: "read" with key); they were not used for this lookup.${narrow}`;
 }
 
-function referenceDetailBody(args: { example?: string | undefined; command?: string | undefined; topic?: string | undefined; search?: string | undefined; namespace?: string | undefined }): object | null {
+function referenceDetailBody(args: ReferenceLookup, reservedBytes: number): object | null {
   if (args.example) {
     const x = kitExample(args.example);
     if (!x) {
@@ -1646,7 +1649,7 @@ function referenceDetailBody(args: { example?: string | undefined; command?: str
     return found;
   }
   if (args.namespace) {
-    const result = queryKitNamespace(args.namespace, args.search);
+    const result = queryKitNamespace(args.namespace, args.search, { offset: args.offset ?? 0, reservedBytes });
     if (!result) {
       const namespaces = kitNamespaceCatalog().filter((n) => n.namespace).map((n) => n.namespace);
       const didYouMean = nearNamespaceNames(args.namespace, 5);
@@ -2233,6 +2236,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       inputSchema: {
         example: z.string().min(1).max(80).optional(),
         namespace: z.string().min(1).max(60).optional(),
+        offset: z.number().int().min(0).optional().describe("Repeat a namespace lookup with its next_offset."),
         search: z.string().min(1).max(200).optional(),
           stage: z.enum(RECIPE_STAGES).optional(),
           target_add_ons: z.array(z.string()).optional(),
@@ -2249,6 +2253,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
     },
     async (args, extra) => {
       try {
+        if (args.offset !== undefined && (!args.namespace || args.stage || args.example || args.command || args.topic || args.script_id || args.library)) {
+          return failure("Use offset only with a namespace and the same search and target_add_ons.");
+        }
           if (args.stage) {
             if (args.example || args.namespace || args.command || args.topic || args.library || args.key || args.version || args.script_id || args.lines || args.grep || args.context !== undefined) {
               return failure("Use a stage with optional search and target_add_ons, without other reference selectors.");
