@@ -89,6 +89,7 @@ export function namespacePage(
     // Reserve the widest continuation once, then charge each serialized row
     // and comma once. No repeated serialization of the growing response.
     let remaining = limit - jsonBytes({ ...page, ...continuation });
+    if (remaining <= 0) return null;
     for (let i = offset; i < count; i++) {
       const entry = i < functions.length ? functions[i]! : recipes[i - functions.length]!;
       const { name } = entry;

@@ -73,6 +73,13 @@ describe("catalog growth", () => {
     expect(names).toEqual([...functions, ...recipes].map(e => e.name));
   });
 
+  it("counts the envelope even when no rows match", () => {
+    const header = { namespace: "trade", total: 1, matched: 0, search: "none" };
+    expect(namespacePage(header, [], []).functions).toEqual([]);
+    expect(() => namespacePage(header, [], [], { reservedBytes: 45_000 })).toThrow("budget");
+    expect(() => queryKitNamespace("routes", "z".repeat(49_000))).toThrow("budget");
+  });
+
   it("keeps complete worked examples on narrow pages and handles a single oversized recipe", () => {
     const header = { namespace: "trade", total: 2, matched: 2, search: "layout" };
     const fn = { name: "trade.a", signature: "a()", summary: "Layout", example: "x".repeat(25000) };
