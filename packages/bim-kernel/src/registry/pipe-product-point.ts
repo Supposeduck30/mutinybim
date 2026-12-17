@@ -25,6 +25,8 @@ export interface PipeProductSize {
   readonly wallMm: number;
   /** A size name other than the nominal inch ("20 mm", "EHD 19"). */
   readonly label?: string;
+  /** Optional catalogue designation for nominal size on metric drawings. */
+  readonly metricLabel?: string;
   /** The row's own dimension ratio where it differs within the product. */
   readonly designation?: string;
 }
