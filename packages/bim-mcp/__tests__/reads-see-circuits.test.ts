@@ -135,7 +135,17 @@ describe("core reads see circuits (#302)", () => {
       return { elementId: id, connector: first.members[0]!.connector };
     });
     elements[first.id] = { ...first, members };
-    elements[second.id] = { ...second, members: [] };
+    // An unused breaker is zero. Attach an unrated device to exercise incomplete inventory.
+    const unrated = asElementId("unrated");
+    const type = elements[device.typeId];
+    if (type?.kind !== "part_type") throw new Error("Missing receptacle type");
+    const typeId = asElementId("unrated-type");
+    elements[typeId] = { ...type, id: typeId, definition: {
+      ...type.definition,
+      instanceParams: type.definition.instanceParams.map((p) => p.name === "load" && p.kind === "number" ? { ...p, default: 0 } : p),
+    } };
+    elements[unrated] = { ...device, id: unrated, typeId, values: {} };
+    elements[second.id] = { ...second, members: [{ elementId: unrated, connector: first.members[0]!.connector }] };
     const model_id = "long-circuit";
     await models.seed({ ...model, modelId: model_id, elements });
     const answer = await call("bim_run_script", { model_id, script: { source: recipe.example, reads: declaredReads(recipe.example) } });
