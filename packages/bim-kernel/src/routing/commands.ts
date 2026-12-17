@@ -842,7 +842,7 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
   const legOf: number[] = [];
   // A transition's body grows from its `near` side, so the piece beyond it gives up the length.
   const joints: Array<{ kind: "elbow"; angle: number; leg: number } | { kind: "transition"; nearIsBefore: boolean } | { kind: "straight" }> = [];
-  // A route across floors (to a connector on another one, or down through its own floor): its risers are cut where they pass a floor, so each piece is filed under the floor it runs through.
+  // A route across floors (to a connector on another one, or down through its own floor): its risers are cut where they pass a building story (never a ceiling, beam or roof datum), so each piece is filed under the floor it runs through.
   const levels = levelsByHeight(model);
   const crossing = levels.length > 1 && (b.otherLevels.size > 0 || pts.some((p) => leavesStorey(levels, level, p.z)));
   // A piece next to an elbow needs the elbow's takeoff plus the shortest straight piece.
@@ -852,7 +852,7 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
     const lo = Math.min(a.z, z.z) + level.elevationMm;
     const hi = Math.max(a.z, z.z) + level.elevationMm;
     const up = z.z > a.z;
-    const cuts = floorsBetween(levels, lo, hi).map((f) => round3(p3(a.x, a.y, f.elevationMm - level.elevationMm)));
+    const cuts = floorsBetween(levels, level, lo, hi).map((f) => round3(p3(a.x, a.y, f.elevationMm - level.elevationMm)));
     if (!up) cuts.reverse();
     const kept: RunPoint[] = [];
     let last = a;

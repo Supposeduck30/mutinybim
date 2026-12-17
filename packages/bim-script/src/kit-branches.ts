@@ -6,10 +6,10 @@ import { ScriptBuildError, recordBranchAction, workingSlice } from "./working";
 /**
  * Script-first hosted branching kit: inspect the active hosted branch, list
  * hosted branches on the model, create a new branch, switch the thread's
- * active branch, pull/rebase Main into the active branch, or propose merging
- * the current branch into Main.
+ * active branch, pull/rebase Main into the active branch, propose merging
+ * the current branch into Main, or close a finished branch (read-only, history kept).
  *
- * Branch lifecycle actions (`create`, `checkout`, `rebaseFromMain`, `proposeMerge`)
+ * Branch lifecycle actions (`create`, `checkout`, `rebaseFromMain`, `proposeMerge`, `close`)
  * are mutually exclusive with model edits and part-type definitions: run a branch
  * action in its own script first, then run edit scripts on that branch.
  */
@@ -28,6 +28,13 @@ export interface BranchCheckoutSpec {
 
 export interface BranchProposeMergeSpec {
   readonly summary?: string;
+}
+
+export interface BranchCloseSpec {
+  /** Branch id, composite `<model>~<branch id>`, or exact branch name. Never `"main"`. */
+  readonly target: string;
+  /** Why the branch is closed (shown on the approval and in the result). */
+  readonly reason?: string;
 }
 
 export type BranchRebaseResolution = ScriptBranchRebaseResolution;
@@ -135,6 +142,27 @@ export const branches = {
       action: "rebase_from_main",
       ...(summary !== undefined ? { summary } : {}),
       ...(resolutions && resolutions.length > 0 ? { resolutions } : {}),
+    });
+  },
+
+  /**
+   * Requests closing a hosted branch (by id, composite id or exact name). A closed branch keeps its
+   * history and becomes read-only; closing is never a delete. Main, merged or already-closed branches,
+   * and branches the person may not edit, are refused. A person approves every close.
+   */
+  close(ctx: ScriptContext, spec: BranchCloseSpec): void {
+    const target = validateBranchText(spec?.target, "Close target", 200);
+    if (target.toLowerCase() === "main") {
+      throw new ScriptBuildError("Main can't be closed. Name the branch to close (its id or exact name); see branches.list(ctx).");
+    }
+    let reason: string | undefined;
+    if (spec.reason !== undefined) {
+      reason = validateBranchText(spec.reason, "Close reason", 400);
+    }
+    recordBranchAction(ctx, "branches.close", {
+      action: "close",
+      target,
+      ...(reason !== undefined ? { reason } : {}),
     });
   },
 };

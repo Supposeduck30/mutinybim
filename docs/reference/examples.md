@@ -837,7 +837,7 @@ export default defineScript({
     const pipe = (inches: number) => routes.pipe(units.in(inches), "pvc");
     const base = { level, domain: "pipe" as const, system };
     const heightOf = (id: string, key: "start" | "end") => Number(Reflect.get(Reflect.get(ctx.model.get(id), key) as object, "z"));
-    // The kernel cuts a vertical run at every level it passes and numbers the pieces from its start.
+    // The kernel cuts a vertical run at every building story it passes (never at a datum) and numbers the pieces from its start.
     const pieces = (route: { segment(n: number): string }) => {
       const ids: string[] = [];
       for (let n = 1; ctx.model.find(route.segment(n)); n++) ids.push(route.segment(n));
@@ -945,6 +945,97 @@ export default defineScript({
 
     ctx.note({ publicNote: "Trim a capped vent dead leg back to its header tee and raise the VTR above the roof." });
     ctx.label("Trim the VTR's dead leg back to its header tee (now an elbow) and raise the terminal 12 in. above the roof");
+  },
+});
+```
+
+## Riser datum taps
+
+Routes a 12 in. supply riser from Level 1 through a "U.S. 2ND FLOOR BEAM" datum and the story above, and taps an 8 in. branch 6 in. above the datum. The riser is cut only at building stories, so it runs through the datum as one piece. Marks a "Pipe Rack" level a datum with building.setBuildingStory and reads both back with building.isBuildingStory.
+
+Run it: `npm run example -- riser-datum-taps`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/riser-datum-taps.ts`](../../packages/bim-script/examples/riser-datum-taps.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Tap a branch right above a beam datum on a riser (#1251).
+ *
+ * A supply riser rises from Level 1 through the "U.S. 2ND FLOOR BEAM" datum
+ * (2 ft below the next story up) and on through that story. A riser is cut only where it passes a building
+ * story, so it runs through the beam datum as one piece and a branch can be
+ * tapped 6 in. above the datum line. (Before, every datum cut the riser, and
+ * the takeoff end clearance kept branches about a foot clear of it.)
+ *
+ * The datum reads from its name: underside, bottom and top-of names ("U.S.",
+ * "B.O.", "T.O.", "TOS", "BOS"), beams, joists, trusses, bearings, ceilings
+ * and roofs. A level whose name reads as a story can be marked a datum with
+ * `building.setBuildingStory` (here, a pipe rack); `true` marks a datum-named
+ * level a story, and `null` goes back to its name.
+ *
+ * Synthetic, on its own system, far outside the building, so it runs on any
+ * model. Run it: `npm run example -- riser-datum-taps`.
+ */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+// Far outside the Showcase campus.
+const at = (x: number, y: number) => ({ x: units.mm(300_000 + x * 304.8), y: units.mm(300_000 + y * 304.8) });
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
+  parameters: {
+    tap_above_datum: { type: "quantity", kind: "length", unit: "in", label: "Branch height above the beam datum", default: inch(6) },
+  },
+  run(ctx, v) {
+    const level1 = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    // The next building story up: the model's own (Showcase's Level 2 at 12 ft), else a Level 2 at 13 ft.
+    const above = ctx.model.levels()
+      .filter((l) => l.elevationMm > 0 && building.isBuildingStory(ctx, l.id))
+      .sort((a, b) => a.elevationMm - b.elevationMm)[0];
+    const storyMm = above?.elevationMm ?? 13 * 304.8;
+    if (!above) building.level(ctx, { name: "Level 2", elevation: ft(13) });
+    // The beam underside, 2 ft below that story: its name reads as a datum.
+    const datumMm = storyMm - 2 * 304.8;
+    const beam = building.level(ctx, { name: "U.S. 2ND FLOOR BEAM", elevation: units.mm(datumMm) });
+    const rack = building.level(ctx, { name: "Pipe Rack", elevation: ft(8) });
+    // "Pipe Rack" reads as a story from its name; it is a datum.
+    building.setBuildingStory(ctx, rack, false);
+
+    const system = { id: ctx.id("riser-datum-sa"), kind: "supply_air" as const, name: "Riser datum demo" };
+    const base = { level: level1, domain: "duct" as const, system };
+    // 12" round supply at 7 ft, rising at x = 10 ft through the rack, the beam datum and the story above to 4 ft over it, then on east.
+    const riser = routes.along(ctx, {
+      ...base, id: "demo-riser-datum", size: routes.round(inch(12)), height: ft(7),
+      points: [at(0, 0), at(10, 0), { ...at(10, 0), height: units.mm(storyMm + 4 * 304.8) }, at(20, 0)],
+    });
+    // Heights of a piece's ends above Level 1, and the floor it is filed under.
+    const heightOf = (id: string, key: "start" | "end") => Number(Reflect.get(Reflect.get(ctx.model.get(id), key) as object, "z"));
+    const floorOf = (id: string) => String(Reflect.get(Reflect.get(ctx.model.get(id), "partition") as object, "level"));
+    const pieces: string[] = [];
+    for (let n = 1; ctx.model.find(riser.segment(n)); n++) pieces.push(riser.segment(n));
+    const plumb = pieces.filter((id) => Math.abs(heightOf(id, "start") - heightOf(id, "end")) > 1);
+    const tapHeightMm = datumMm + units.in_(v.tap_above_datum, "mm");
+    const host = plumb.find((id) => Math.min(heightOf(id, "start"), heightOf(id, "end")) < tapHeightMm && Math.max(heightOf(id, "start"), heightOf(id, "end")) > tapHeightMm);
+    if (!host) throw new Error("No riser piece at the tap height");
+
+    // The branch: off the riser's side just above the beam datum, 8 ft north.
+    routes.branch(ctx, {
+      ...base, id: "demo-riser-datum-branch", trunk: host, size: routes.round(inch(8)), height: units.mm(tapHeightMm),
+      points: [at(10, 0), at(10, 8)],
+    });
+
+    ctx.report("Riser through the beam datum", {
+      beamDatumIsStory: building.isBuildingStory(ctx, beam),
+      pipeRackIsStory: building.isBuildingStory(ctx, rack),
+      riserPieces: plumb.length,
+      // One piece per building story the riser runs through: Level 1, then the story above.
+      riserFloors: plumb.map(floorOf),
+      branchHostedOn: host,
+    });
+    ctx.note({ publicNote: "Route a riser through a beam datum and tap a branch just above it; the riser is cut only at building stories." });
+    ctx.label("Tap a branch just above a beam datum on a riser");
   },
 });
 ```
@@ -2971,6 +3062,67 @@ export default defineScript({
 });
 ```
 
+## Close a finished hosted branch
+
+Lists the model's hosted branches and which can be closed, then (step "close") closes the named branch with an optional reason. A person approves the close; the branch keeps its history and becomes read-only, never deleted. Main, merged and closed branches are refused.
+
+Run it: `npm run example -- branch-close`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-close.ts`](../../packages/bim-script/examples/branch-close.ts).
+
+```ts
+/**
+ * Close a finished or abandoned hosted branch without deleting it.
+ *
+ * Step "inspect" (the default) reports the branches on this model and which
+ * of them can be closed. It changes nothing, so it also runs on a model
+ * server without branches.
+ *
+ * Step "close" closes the branch named in `target` (its id, composite
+ * `<model>~<id>` or exact name) in its own script, with an optional reason.
+ * A person approves every close. The branch keeps its history and becomes
+ * read-only; nothing is deleted. Main, a merged or already-closed branch and
+ * a branch you may not edit are refused.
+ *
+ * On Showcase (`npm run demo`), sheet G-707 walks through closing the
+ * "MEP test branch (carried into unified set)" copy.
+ *
+ * Read-only start: npm run example -- branch-close
+ */
+import { defineScript, branches } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  notes: { publicNote: "Close a finished hosted branch; it keeps its history and becomes read-only." },
+  parameters: {
+    step: {
+      type: "choice", label: "Step", default: "inspect",
+      choices: [
+        { value: "inspect", label: "List branches and which can be closed" },
+        { value: "close", label: "Close the target branch" },
+      ],
+    },
+    target: { type: "text", label: "Branch to close (id or exact name)", default: "", maxLength: 200 },
+    reason: { type: "text", label: "Why it is closed (optional)", default: "", maxLength: 400 },
+  },
+  run(ctx, { step, target, reason }) {
+    const all = branches.list(ctx);
+    if (step === "close") {
+      if (!target.trim()) throw new Error("Name the branch to close in target (its id or exact name).");
+      branches.close(ctx, { target, ...(reason.trim() ? { reason } : {}) });
+      ctx.label(`Close branch "${target.trim()}"${reason.trim() ? `: ${reason.trim()}` : ""}`);
+      return;
+    }
+    if (step !== "inspect") throw new Error("Choose inspect or close.");
+    ctx.report("Branches", {
+      current: branches.current(ctx),
+      closable: all.filter((b) => b.state === "open" || b.state === "merge_proposed").map((b) => ({ id: b.id, name: b.name, state: b.state })),
+      notClosable: all.filter((b) => b.state !== "open" && b.state !== "merge_proposed").map((b) => ({ id: b.id, name: b.name, state: b.state })),
+      note: all.length === 0 ? "No hosted branches on this model (or this server edits Main only)." : "Run again with step \"close\" and a target to close one.",
+    });
+  },
+});
+```
+
 ## Grouped lengths
 
 Create a window using a metric width or read W101 on the metric Showcase Window Schedule. Check the grouped feet and inches from a site measurement too.
@@ -4396,6 +4548,106 @@ export default defineScript({
       ctx.note({ publicNote: "Checked the terrain at the exterior wall and compared the last 3 m with its design grade." });
     }
     ctx.label("Check terrain contact and design grade along an exterior wall");
+  },
+});
+```
+
+## Concrete footings and columns (ACI 318-19)
+
+Checks a precast parking garage's spread footings F9 and F16, wall footing WF4 and 34 x 34 in. precast column with struct.spread_footing, struct.wall_footing and struct.rc_column: soil bearing, punching and one-way shear, flexure and minimum steel, bar spacing and development, and the column's P-M strength by strain compatibility, each with its ACI 318-19 clause. Report only. Set showcase to check Showcase footing F2B from its gravity load path.
+
+Run it: `npm run example -- concrete-foundation-design`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/concrete-foundation-design.ts`](../../packages/bim-script/examples/concrete-foundation-design.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Concrete foundations and columns of a precast parking garage, checked to
+ * ACI 318-19 with three Structural calcs (#1225), report only (no edits):
+ *
+ * - struct.spread_footing: F9 (9 x 9 x 2 ft, 9 #7 each way) and F16
+ *   (16 x 16 x 3 ft, 16 #8 each way) under 34 x 34 in. precast columns;
+ * - struct.wall_footing: WF4 (6 ft x 24 in., #6 at 10 in.) under a 10 in.
+ *   precast wall panel;
+ * - struct.rc_column: the 34 x 34 in. precast column, 12 #9, f'c 6000 psi.
+ *
+ * Loads are service dead and live; each calc factors them (the larger of
+ * 1.4D and 1.2D + 1.6L) and reports every check with its clause. The
+ * allowable bearing pressure is the geotechnical report's number: 4,000 psf
+ * here is an assumption for the example. A licensed engineer reviews any
+ * result before it is used.
+ *
+ * Set showcase to true on the Showcase model to check pad footing F2B with
+ * the dead and live load its gravity load path carries, read from the Pad
+ * Footing Schedule (the same check S-101 prints live).
+ *
+ * Run it: `npm run example -- concrete-foundation-design`.
+ */
+import { defineScript, documents, units } from "@permitzip/bim-script";
+
+const ALLOWABLE_PSF = 4000;
+const COLUMN = { column_x_in: 34, column_y_in: 34 };
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["view", "component", "column", "beam", "slab", "part", "part_type", "element_type"] },
+  parameters: { showcase: { type: "boolean", label: "Check Showcase footing F2B from its load path", default: false } },
+  run(ctx, { showcase }) {
+    // One calc run, summed up: pass or fail, what governs, and the numbers a reviewer looks at first.
+    const check = (calc: string, inputs: Record<string, unknown>, keys: readonly string[]) => {
+      const r = ctx.calc({ calc, inputs });
+      if (!r.ok) throw new Error(r.reason);
+      const v = (key: string) => r.run.values.find((x) => x.key === key);
+      const errors = r.run.issues.filter((i) => i.severity === "error").map((i) => i.message);
+      return {
+        mark: String(inputs.mark),
+        passes: v("passes")?.value === true,
+        governing: v("governing")?.value ?? "Axial load and bending",
+        largestDemandOverCapacity: v("max_utilisation")?.value ?? v("utilisation")?.value,
+        values: Object.fromEntries(keys.map((k) => [k, `${v(k)?.value} ${v(k)?.unit === "1" ? "" : (v(k)?.unit ?? "")}`.trim()])),
+        errors,
+        // A passing ratio still needs the engineer's review and the limits of the method.
+        notices: r.run.issues.filter((i) => i.severity !== "error").map((i) => i.message),
+      };
+    };
+
+    if (showcase) {
+      // Schedule values use canonical SI. Changing the display units must not change the check.
+      const rows = documents.scheduleRows(ctx, "Pad Footing Schedule");
+      const f2b = rows.rows.find((row) => row.cells.mark === "F2B");
+      if (!f2b) throw new Error("Open the Showcase model: its Pad Footing Schedule has F2B.");
+      const n = (id: string) => {
+        const value = f2b.cells[id];
+        if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`F2B needs a numeric ${id} in the Pad Footing Schedule.`);
+        return value;
+      };
+      const kip = (id: string) => units.in_(units.of("force", n(id), "N"), "kip");
+      const result = check(
+        "struct.spread_footing",
+        {
+          mark: "F2B", width_x_ft: units.in_(units.m(n("width")), "ft"), width_y_ft: units.in_(units.m(n("depth")), "ft"), thickness_in: units.in_(units.m(n("thickness")), "in"),
+          column_x_in: 10, column_y_in: 10, column_type: "steel_base_plate", base_plate_x_in: 14, base_plate_y_in: 14,
+          dead_kip: kip("gravity_dead") + kip("gravity_equipment"), live_kip: kip("gravity_live"),
+          allowable_bearing_psf: 2500, bars_x: { size: "#6", count: 7 },
+        },
+        ["bearing_pressure", "pu", "phi_vc_two_way", "as_min_x", "as_provided_x"],
+      );
+      ctx.report("Showcase F2B spread footing (ACI 318-19)", result);
+      return;
+    }
+
+    const footings = [
+      check("struct.spread_footing", { mark: "F9", width_x_ft: 9, width_y_ft: 9, thickness_in: 24, ...COLUMN, dead_kip: 180, live_kip: 70, allowable_bearing_psf: ALLOWABLE_PSF, bars_x: { size: "#7", count: 9 } }, ["bearing_pressure", "pu", "vu_two_way", "phi_vc_two_way", "mu_y", "phi_mn_y"]),
+      check("struct.spread_footing", { mark: "F16", width_x_ft: 16, width_y_ft: 16, thickness_in: 36, ...COLUMN, dead_kip: 600, live_kip: 250, allowable_bearing_psf: ALLOWABLE_PSF, bars_x: { size: "#8", count: 16 } }, ["bearing_pressure", "pu", "vu_two_way", "phi_vc_two_way", "vu_one_way_y", "phi_vc_one_way_y", "as_min_y", "as_provided_y"]),
+    ];
+    const wall = check("struct.wall_footing", { mark: "WF4", width_ft: 6, thickness_in: 24, wall_thickness_in: 10, dead_klf: 10, live_klf: 4, allowable_bearing_psf: 3000, transverse_bars: { size: "#6", spacing_in: 10 }, longitudinal_bars: { size: "#6", count: 8 } }, ["bearing_pressure", "vu", "phi_vc", "mu", "phi_mn", "as_min", "as_provided"]);
+    const column = check("struct.rc_column", { mark: "C-34", b_in: 34, h_in: 34, fc_psi: 6000, bar_size: "#9", bars_per_b_face: 4, bars_per_h_face: 4, tie_size: "#4", tie_spacing_in: 16, pu_kip: 1400, mu_kip_ft: 250, unsupported_length_ft: 10.5 }, ["phi_pn_max", "phi_pn", "phi_mn", "rho_g", "klu_r"]);
+    ctx.report("Precast garage foundations and columns (ACI 318-19)", {
+      basis: `f'c 4,000 psi foundations, 6,000 psi precast column, Grade 60 bars; allowable soil pressure ${ALLOWABLE_PSF.toLocaleString("en-US")} psf (assumed: use the geotechnical report's value)`,
+      footings,
+      wall,
+      column,
+      allPass: [...footings, wall, column].every((c) => c.passes),
+    });
   },
 });
 ```

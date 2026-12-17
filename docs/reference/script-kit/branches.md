@@ -2,7 +2,7 @@
 
 # branches
 
-Hosted model branches: inspect the active branch and branch list, create an isolated branch, switch target branches, and propose merges back to Main.
+Hosted model branches: inspect the active branch and branch list, create an isolated branch, switch target branches, propose merges back to Main, and close finished branches (read-only, history kept).
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
@@ -12,6 +12,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`branches.checkout`](#branchescheckout): Requests switching this thread onto an existing open branch (by branch id or exact name), or `"main"` to return to Main.
 - [`branches.proposeMerge`](#branchesproposemerge): Requests proposing a merge of the current hosted branch into Main (a person approves the merge).
 - [`branches.rebaseFromMain`](#branchesrebasefrommain): Requests pulling/rebasing Main's latest changes into the current open hosted branch using field-level three-way merge.
+- [`branches.close`](#branchesclose): Requests closing a finished or abandoned hosted branch by id, composite `<model>~<id>` or exact name, with an optional `reason`.
 
 ## branches.current
 
@@ -171,6 +172,38 @@ export default defineScript({
       // resolutions: [{ elementId: "part-1", choose: "ours" }],
     });
     ctx.label("Rebase current branch from Main");
+  },
+});
+```
+
+</details>
+
+## branches.close
+
+Requests closing a finished or abandoned hosted branch by id, composite `<model>~<id>` or exact name, with an optional `reason`. The closed branch keeps its history and becomes read-only; closing is never a delete. Refused for Main, a merged or already-closed branch, or a branch the person may not edit. A person approves every close. Run in its own script without model edits.
+
+```ts
+close(ctx: ScriptContext, spec: BranchCloseSpec): void
+```
+
+Topics: close, finished, abandon, abandoned, archive, retire, read-only, keep history
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const done = branches.list(ctx).find((b) => b.name === "Test branch" && b.state === "open");
+    if (!done) {
+      ctx.report("Nothing to close", branches.list(ctx));
+      return;
+    }
+    branches.close(ctx, { target: done.id, reason: "Carried into the unified branch" });
+    ctx.label(`Close branch "${done.name}"`);
   },
 });
 ```

@@ -1,4 +1,4 @@
-import { roundBore } from "@permitzip/bim-kernel";
+import { isBuildingStoryLevel, roundBore } from "@permitzip/bim-kernel";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
   BOUNDING_ELEMENT_POINT,
@@ -1015,6 +1015,24 @@ export const building = {
     };
     ctx.edit(command);
     return command.levelId;
+  },
+  /**
+   * Marks a level a building story (true) or a reference datum (false: a
+   * ceiling, beam underside, top of steel, roof bearing), over what its name
+   * says; null goes back to reading it from the name. Risers routed after this
+   * are cut, and their pieces filed, at building stories only, so a branch can
+   * be tapped right next to a datum line.
+   */
+  setBuildingStory(ctx: ScriptContext, level: string, buildingStory: boolean | null): void {
+    if (buildingStory !== null && typeof buildingStory !== "boolean") throw new ScriptRunError("building.setBuildingStory takes true (a building story), false (a datum) or null (read it from the level's name).");
+    ctx.edit({ type: "update_level", levelId: levelOf(ctx, level), buildingStory });
+  },
+  /** Whether a level is a building story: its own `buildingStory` when set, else what its name says ("U.S. 4TH FLOOR BEAM", "T.O. STEEL", "Ceiling" are datums). Read the levels (`reads.levels`). */
+  isBuildingStory(ctx: ScriptContext, level: string): boolean {
+    const id = levelOf(ctx, level);
+    const el = ctx.model.find(id);
+    if (el?.kind !== "level") throw new ScriptRunError(`building.isBuildingStory: "${level}" isn't a level this script read. Set reads.levels to true.`);
+    return isBuildingStoryLevel(el);
   },
   /** A room found from the walls around a point; the kernel refuses an open room in words. Returns the space's id. */
   spaceInWalls(ctx: ScriptContext, spec: SpaceInWallsSpec): string {

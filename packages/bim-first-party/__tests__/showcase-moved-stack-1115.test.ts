@@ -39,8 +39,8 @@ describe("Showcase P-104: a stack moved with its lateral on a sloped drain (#111
   it("both stacks are whole risers through Level 1 and Level 2 with their stubs", () => {
     for (const prefix of [MOVED_STACK_AS_DRAWN, MOVED_STACK_MOVED]) {
       const r = collectRiserElements(m.elements, `${prefix}-stub1-s1` as ElementId);
-      // Lowest first. The Level 1 part is cut at the floor and at the L1 ceiling level it passes.
-      expect(r.segmentIds).toEqual([`${prefix}-lateral-s2`, `${prefix}-l1-s1`, `${prefix}-l1-s2`, `${prefix}-l1-s3`, `${prefix}-l2-s1`, `${prefix}-vent-s1`]);
+      // Lowest first. The Level 1 part is cut at the floor only: the L1 Ceiling datum it passes is not a story, so it doesn't cut it (#1251).
+      expect(r.segmentIds).toEqual([`${prefix}-lateral-s2`, `${prefix}-l1-s1`, `${prefix}-l1-s2`, `${prefix}-l2-s1`, `${prefix}-vent-s1`]);
       expect([...r.stubIds].sort()).toEqual([`${prefix}-stub1-s1`, `${prefix}-stub2-s1`]);
       expect(new Set(r.segmentIds.map((id) => seg(id).levelId))).toEqual(new Set(["L1", "L2"]));
     }
@@ -104,8 +104,8 @@ describe("Showcase P-104: a stack moved with its lateral on a sloped drain (#111
       expect(view?.kind === "view" && view.props?.diagram?.hints?.hidden).toContain(MOVED_STACK_SYSTEM);
     }
     const pieces = Object.values(m.elements).filter((el) => (el.kind === "run_segment" || el.kind === "run_fitting") && el.systemId === MOVED_STACK_SYSTEM);
-    // The drain, and for each stack 9 pipes (6 plumb, 2 stubs, the lateral) and 5 fittings (2 takeoffs, the elbow at the foot, the wye and the cleanout).
-    expect(pieces.length).toBe(1 + 2 * 14);
+    // The drain, and for each stack 8 pipes (5 plumb, 2 stubs, the lateral) and 5 fittings (2 takeoffs, the elbow at the foot, the wye and the cleanout).
+    expect(pieces.length).toBe(1 + 2 * 13);
     for (const el of pieces) expect("groupId" in el && el.groupId).toBe("group-p104-moved-stack");
   });
 

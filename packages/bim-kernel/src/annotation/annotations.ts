@@ -965,7 +965,8 @@ export function tagFieldValue(model: Pick<ModelState, "elements"> & { readonly s
   const feetInches = (mm: number) => tagLengthText(mm, opts.units, system);
   // Field paths shared with schedules and diagrams ("circuit", "panel.name", "pipe.size", "pipe.length_lf") read through the one resolver.
   if (isRelationshipField(name)) {
-    const resolved = fieldText(model.elements, el.id, name);
+    const unitSystem = !opts.units ? system : opts.units === "mm" || opts.units === "m" ? "metric" : "imperial";
+    const resolved = fieldText(model.elements, el.id, name, { unitSystem });
     if (resolved || el.kind === "part" || el.kind === "service_link") return resolved;
   }
   const mark = "mark" in el && typeof el.mark === "string" ? el.mark : "";

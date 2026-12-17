@@ -50,7 +50,7 @@ export * from "./kit-mechanical";
 export * from "./kit-thermal";
 export * from "./kit-civil";
 export * from "./kit-rendering";
-export { branches, type BranchCheckoutSpec, type BranchCreateSpec, type BranchProposeMergeSpec, type BranchRebaseFromMainSpec, type BranchRebaseResolution } from "./kit-branches";
+export { branches, type BranchCheckoutSpec, type BranchCloseSpec, type BranchCreateSpec, type BranchProposeMergeSpec, type BranchRebaseFromMainSpec, type BranchRebaseResolution } from "./kit-branches";
 export * from "./self-clash";
 export * from "./native-first-check";
 export * from "./lint";

@@ -28,6 +28,7 @@ import {
   paragraphsForCommand,
   resolveNote,
   scaleLabel,
+  unitSystemOf,
   type BatchCommand,
   type CategoryLineWeights,
   type Command,
@@ -336,6 +337,7 @@ function liveDiagramSummary(model: ModelState, v: ViewElement) {
 
 /** Views and sheets as an agent reads them: names, types, scales and where each view is placed. */
 export function listViewsAndSheets(model: ModelState) {
+  const units = unitSystemOf(model);
   const index = documentIndex(model);
   const sheetNumber = new Map<string, string>(index.sheets.map((s) => [s.id, s.number]));
   return {
@@ -345,7 +347,7 @@ export function listViewsAndSheets(model: ModelState) {
       name: v.name,
       type: v.viewType,
       level: v.props?.level ?? null,
-      scale: v.props?.scale ? scaleLabel(v.props.scale) : null,
+      scale: v.props?.scale ? scaleLabel(v.props.scale, units) : null,
       on_sheet: sheetNumber.get(index.viewportByView.get(v.id)?.sheetId ?? "") ?? null,
       ...(v.viewType === "detail" ? { notes: (index.itemsByOwner.get(v.id) ?? []).filter((i) => i.shape === "text").map(noteSummary), drawing: drawingSummary(index.itemsByOwner.get(v.id) ?? []) } : {}),
       ...(v.viewType === "schedule" && v.props?.schedule ? { schedule: v.props.schedule } : {}),
@@ -365,7 +367,7 @@ export function listViewsAndSheets(model: ModelState) {
       title_block: s.props?.titleBlock ?? "arch_d_mutinybim",
       fields: s.props?.fields ?? {},
       revisions: s.props?.revisions ?? [],
-      viewports: (index.viewportsBySheet.get(s.id) ?? []).map((vp) => ({ id: vp.id, view_id: vp.viewId, scale: scaleLabel(vp.scale), center_mm: vp.center, size_mm: vp.size, title: vp.title ?? "with_line" })),
+      viewports: (index.viewportsBySheet.get(s.id) ?? []).map((vp) => ({ id: vp.id, view_id: vp.viewId, scale: scaleLabel(vp.scale, units), center_mm: vp.center, size_mm: vp.size, title: vp.title ?? "with_line" })),
       notes: (index.itemsByOwner.get(s.id) ?? []).filter((i) => i.shape === "text").map(noteSummary),
       drawing: drawingSummary(index.itemsByOwner.get(s.id) ?? []),
       blocks: blockSummary(model, index.itemsByOwner.get(s.id) ?? []),

@@ -435,9 +435,13 @@ export interface PackSheetSpec {
   readonly mode?: "pack" | "grid";
   /** Grid only: how many columns. */
   readonly columns?: number;
-  /** Shrink a view to the largest standard scale that fits (never larger than it is now). */
+  /**
+   * Shrink a view to the largest standard architect's scale that fits (never larger than it is now).
+   * The steps, as scale numbers: 2 (6" = 1'-0"), 4 (3"), 8 (1 1/2"), 12 (1"), 16 (3/4"), 24 (1/2"),
+   * 32 (3/8"), 48 (1/4"), 64 (3/16"), 96 (1/8"), 128 (3/32"), 192 (1/16"), 384 (1/32" = 1'-0").
+   */
   readonly fitScales?: boolean;
-  /** Smallest drawing allowed when fitting (largest scale number), e.g. 96 for 1/8" = 1'-0". */
+  /** Smallest drawing allowed when fitting (largest scale number; default 192 = 1/16" = 1'-0", 384 allows 1/32"), e.g. 96 for 1/8" = 1'-0". */
   readonly minScale?: number;
   /** Viewports in this order, left to right, top to bottom; absent: the sheet's own order. */
   readonly order?: readonly string[];

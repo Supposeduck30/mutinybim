@@ -2003,6 +2003,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - levelId: string
 - name?: string
 - elevationMm?: number
+- buildingStory?: boolean|null
 
 ## update_phase
 

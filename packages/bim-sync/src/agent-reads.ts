@@ -18,6 +18,7 @@ import {
   resolveFitting,
   runLabel,
   scaleLabel,
+  unitSystemOf,
   sizeLabel,
   systemRules,
   validateModel,
@@ -292,7 +293,7 @@ function factsOf(el: BimElement, model: ModelState): Record<string, string | num
       return {
         sheet: sheet?.kind === "sheet" ? `${sheet.number} (${sheet.id})` : el.sheetId,
         view: view?.kind === "view" ? `${view.name} (${view.id})` : el.viewId,
-        scale: scaleLabel(el.scale),
+        scale: scaleLabel(el.scale, unitSystemOf(model)),
         title: el.title ?? "with_line",
         ...(el.northArrow !== undefined ? { north_arrow: el.northArrow } : {}),
       };

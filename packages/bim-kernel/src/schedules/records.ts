@@ -271,11 +271,12 @@ export function lastRevision(revisions: readonly SheetRevision[] | undefined): S
 }
 
 /** The same live values tags and form schedules print (fields/resolver.ts), never a copy typed into a parameter. */
-export function withRelationshipFields(model: Pick<ModelState, "elements">, id: string, rec: Record_, paths: readonly string[]): Record_ {
+export function withRelationshipFields(model: RecordModel, id: string, rec: Record_, paths: readonly string[]): Record_ {
   const values = { ...rec.values };
   const numbers = { ...rec.numbers };
+  const options = { unitSystem: unitSystemOf(model) };
   for (const p of paths) {
-    const v = resolveField(model.elements, id, p);
+    const v = resolveField(model.elements, id, p, options);
     values[p] = v.text;
     if (typeof v.value === "number") numbers[p] = v.value;
     else delete numbers[p];

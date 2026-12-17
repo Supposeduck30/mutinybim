@@ -11,7 +11,7 @@ import type { ModelAccess, ModelArgs, ToolResult } from "./host";
  * Host applications (such as hosted thread workspaces with durable branch
  * bookmarks) can supply their own `BranchActions` implementation; standalone
  * servers fall back to `sessionBranchActions`, which talks directly to the
- * model server via `branch_create` / `branch_list` / `branch_rebase` / `merge_preview`
+ * model server via `branch_create` / `branch_list` / `branch_rebase` / `branch_close` / `merge_preview`
  * and tracks the caller's active branch in memory.
  */
 
@@ -50,6 +50,14 @@ export type AgentBranchResult =
       readonly message: string;
     }
   | {
+      readonly status: "closed";
+      /** The branch as the model server saved it (`state: "closed"`): history kept, read-only. */
+      readonly branch: BranchRef;
+      /** "switched" when the closed branch was this caller's active branch and the thread went back to Main. */
+      readonly thread?: "switched" | "no_thread" | "not_switched";
+      readonly message: string;
+    }
+  | {
       readonly status: "proposed";
       readonly proposalId: string;
       readonly message: string;
@@ -77,6 +85,15 @@ export interface CallerBranchActions {
     readonly session: AgentSession;
     readonly summary?: string;
     readonly resolutions?: readonly ScriptBranchRebaseResolution[];
+  }): Promise<AgentBranchResult>;
+  /**
+   * Close a branch (by id, composite id or exact name): it keeps its history and becomes read-only.
+   * Never a delete. Optional for custom hosts; the tool falls back to `closeBranchSession`.
+   */
+  close?(input: {
+    readonly session: AgentSession;
+    readonly target: string;
+    readonly reason?: string;
   }): Promise<AgentBranchResult>;
   /** Propose this thread's branch to Main; people approve it. */
   proposeMerge(input: {
@@ -199,6 +216,37 @@ export function resolveBranchTarget(
   };
 }
 
+export const MAIN_CANNOT_CLOSE_MESSAGE =
+  "Main can't be closed. Name the branch to close (its id or exact name); see branches.list(ctx).";
+
+/**
+ * Resolves `branches.close`'s target and refuses what can't be closed: Main, an unknown or
+ * ambiguous branch, a composite id for another model, or a branch already merged or closed.
+ * Whether the caller may close it is the model server's decision (`branch_close`).
+ */
+export function resolveCloseTarget(
+  branches: readonly BranchRef[],
+  rawTarget: string,
+  baseModelId?: string,
+): { readonly ok: true; readonly branch: BranchRef } | { readonly ok: false; readonly message: string } {
+  const composite = parseBranchModelId(rawTarget.trim());
+  if (composite && baseModelId !== undefined && composite.baseModelId !== baseModelId) {
+    return { ok: false, message: `"${rawTarget.trim()}" is a branch of model ${composite.baseModelId}, not ${baseModelId}.` };
+  }
+  const resolved = resolveBranchTarget(branches, rawTarget);
+  if (!resolved.ok) return resolved;
+  if (!resolved.branch) return { ok: false, message: MAIN_CANNOT_CLOSE_MESSAGE };
+  const branch = resolved.branch;
+  // Never interpret a composite id as a name if access to the original target changed.
+  if ((composite && branch.modelId !== rawTarget.trim()) || (baseModelId !== undefined && branch.baseModelId !== baseModelId)) {
+    return { ok: false, message: "That branch isn't available on this model. Check branches.list(ctx) and preview again." };
+  }
+  if (!branchAcceptsEdits(branch.state)) {
+    return { ok: false, message: `Branch "${branch.name}" (${branch.branchId}) is already ${branch.state}; only an open branch can be closed.` };
+  }
+  return { ok: true, branch };
+}
+
 /** Lists hosted branches from a connected session, or returns `[]` when branches are unavailable. */
 export async function listSessionBranches(session: AgentSession): Promise<readonly BranchRef[]> {
   if (!session.branchesAvailable()) return [];
@@ -319,6 +367,36 @@ export async function rebaseBranchSession(input: {
 }
 
 /**
+ * Close a branch through the model server (`branch_close`). The server checks the caller may edit
+ * that branch and that it is still open; a closed branch keeps its history and refuses edits.
+ */
+export async function closeBranchSession(input: {
+  readonly session: AgentSession;
+  readonly target: string;
+  readonly reason?: string;
+}): Promise<AgentBranchResult> {
+  const { session, target, reason } = input;
+  if (!session.branchesAvailable()) {
+    return { status: "refused", message: NO_BRANCHES_MESSAGE };
+  }
+  const resolved = resolveCloseTarget(await listSessionBranches(session), target, baseModelIdOf(session));
+  if (!resolved.ok) return { status: "refused", message: resolved.message };
+  const reply = await session.request({ type: "branch_close", branchId: resolved.branch.branchId });
+  if (reply.type === "request_refused") {
+    return { status: "refused", message: reply.reason };
+  }
+  if (reply.type !== "branch_saved") {
+    return { status: "refused", message: `Unexpected model server reply (${reply.type}) while closing branch "${resolved.branch.name}".` };
+  }
+  const note = reason ? ` (${reason})` : "";
+  return {
+    status: "closed",
+    branch: reply.branch,
+    message: `Closed branch "${reply.branch.name}" (${reply.branch.branchId})${note}. Its history is kept and it is now read-only; nothing was deleted.`,
+  };
+}
+
+/**
  * Built-in standalone `BranchActions` that talks directly to the model server
  * over `AgentSession` (`branch_create`, `branch_list`, `branch_rebase`, `merge_preview`)
  * and optionally tracks the caller's active branch in an in-memory store.
@@ -389,6 +467,18 @@ export function sessionBranchActions(store?: ActiveBranchStore): BranchActions {
           ...(summary !== undefined ? { summary } : {}),
           ...(resolutions && resolutions.length > 0 ? { resolutions } : {}),
         });
+      },
+
+      async close({ session, target, reason }) {
+        const result = await closeBranchSession({ session, target, ...(reason !== undefined ? { reason } : {}) });
+        if (result.status !== "closed") return result;
+        const baseId = baseModelIdOf(session);
+        if (store && store.get(key, baseId) === result.branch.branchId) {
+          // The closed branch refuses edits; this thread's next script runs on Main.
+          store.set(key, baseId, null);
+          return { ...result, thread: "switched", message: `${result.message} This session is back on Main.` };
+        }
+        return { ...result, thread: store ? "not_switched" : "no_thread" };
       },
 
       async proposeMerge({ session, summary }) {

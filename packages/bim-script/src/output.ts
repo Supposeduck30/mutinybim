@@ -132,12 +132,14 @@ export interface ScriptBranchRebaseResolution {
   readonly value?: unknown;
 }
 
-/** A hosted branch lifecycle action requested by a script (`branches.create`, `branches.checkout`, `branches.proposeMerge`, `branches.rebaseFromMain`). */
+/** A hosted branch lifecycle action requested by a script (`branches.create`, `branches.checkout`, `branches.proposeMerge`, `branches.rebaseFromMain`, `branches.close`). */
 export type ScriptBranchAction =
   | { readonly action: "create"; readonly name: string; readonly fromRevision?: number }
   | { readonly action: "checkout"; readonly target: string }
   | { readonly action: "propose_merge"; readonly summary?: string }
-  | { readonly action: "rebase_from_main"; readonly summary?: string; readonly resolutions?: readonly ScriptBranchRebaseResolution[] };
+  | { readonly action: "rebase_from_main"; readonly summary?: string; readonly resolutions?: readonly ScriptBranchRebaseResolution[] }
+  /** Close a branch (by id, composite `<model>~<id>` or exact name): it keeps its history and becomes read-only. Never a delete. */
+  | { readonly action: "close"; readonly target: string; readonly reason?: string };
 
 export type ScriptOutput =
   | {
@@ -295,6 +297,19 @@ export const scriptBranchActionSchema = z.discriminatedUnion("action", [
       action: z.literal("rebase_from_main"),
       summary: branchSummaryText,
       resolutions: z.array(scriptBranchRebaseResolutionSchema).max(500).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("close"),
+      target: z
+        .string()
+        .trim()
+        .min(1)
+        .max(200)
+        .refine((v) => !hasControlChars(v), "must not contain control characters")
+        .refine((v) => v.toLowerCase() !== "main", "Main can't be closed; name a branch"),
+      reason: branchSummaryText,
     })
     .strict(),
 ]);

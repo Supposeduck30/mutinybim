@@ -10,6 +10,9 @@
  *   uses to mark up the busway run without touching the design record.
  * - "Owner review (DD)" is a proposal copy with no edits: a clean view of the
  *   design record at the revision it was made from.
+ * - "MEP test branch (carried into unified set)" is a finished test branch
+ *   whose change was carried into the unified set. Sheet G-707 closes it with
+ *   `branches.close` (#1244): it keeps its history and becomes read-only.
  *
  * Every copy pins its parent's revision. Notes, privacy and access rules are
  * the same as on a hosted model: the copies carry the Campus's party-scoped
@@ -18,6 +21,7 @@
 import { forkLineage, lineageModelId, ROOT_LINEAGE_ID, type LineageRoleId } from "@permitzip/bim-kernel/lineages";
 import { asRevision, type Command } from "@permitzip/bim-kernel";
 import type { InMemoryBranchHost } from "@permitzip/bim-sync";
+import { SHOWCASE_CLOSABLE_BRANCH } from "@permitzip/bim-first-party/seed";
 
 export interface ShowcaseCopy {
   readonly name: string;
@@ -54,6 +58,12 @@ export const SHOWCASE_COPIES: readonly ShowcaseCopy[] = [
     edits: [{ type: "set_parameters", id: "dc-crah-1", scope: "instance", values: { chw_loop: "Primary CHW (GC: confirm hanger spacing at busway)" } } as Command],
   },
   { name: "Owner review (DD)", role: "proposal", party: "owner", edits: [] },
+  {
+    name: SHOWCASE_CLOSABLE_BRANCH,
+    role: "coordination",
+    party: "firm:mep-eor",
+    edits: [{ type: "set_parameters", id: "dc-crah-1", scope: "instance", values: { serves: "Data Hall 01 (test: carried into the unified set)" } } as Command],
+  },
 ];
 
 /** Creates the Showcase copies once. Returns each copy's model id (for logs and tests). */
