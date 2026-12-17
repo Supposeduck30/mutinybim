@@ -140,6 +140,27 @@ const SAMPLE_COST_BOOK = `const ownerParty = { kind: "owner", id: "owner-1", lab
 
 const KIT_ENTRIES_ALL: readonly KitEntry[] = [
   {
+    name: "cost.procurementPlanDigest",
+    summary: "Pin a separately retained procurement plan before reviewing it. The digest does not approve spend or confirm a date.",
+    signature: "procurementPlanDigest(plan: ProcurementPlan): string",
+    topics: ["procurement", "plan", "source pin", "budget", "schedule"],
+    example: KIT_EXAMPLE_SOURCES["procurement-only-ledger"] ?? "",
+  },
+  {
+    name: "cost.reviewProcurement",
+    summary: "Review procurement-only rows against exact named budget and estimate inputs and retained schedule citations, purchased quantities and phase windows. Keeps stable budget and event identities across revisions, excludes geometry, design and sheets, and never derives payment status.",
+    signature: "reviewProcurement(budget: PinnedCostReport, estimate: PinnedCostReport, map: PinnedProcurementPlan, previous?: ProcurementLedger): ProcurementLedger",
+    topics: ["procurement", "exclusions", "budget", "schedule", "review", "revisions", "planned event"],
+    example: KIT_EXAMPLE_SOURCES["procurement-only-ledger"] ?? "",
+  },
+  {
+    name: "cost.reviewProcurementScopeSet",
+    summary: "Review retained procurement ledgers side by side. Keep matching local item keys separate by project and scope. No cross-scope or BIM quantity totals.",
+    signature: "reviewProcurementScopeSet(ledgers: readonly ProcurementLedger[]): ProcurementScopeSet",
+    topics: ["procurement", "scope", "quantities", "phase"],
+    example: KIT_EXAMPLE_SOURCES["procurement-only-ledger"] ?? "",
+  },
+  {
     name: "documents.componentCatalogDigest",
     summary: "Pin one retained component catalog. Unit kinds, each reported bound and its exact conditions are checked; a digest does not verify certification.",
     signature: "componentCatalogDigest(catalog: ComponentCatalog): string",
@@ -467,6 +488,27 @@ export default defineScript({
   },
 });
 `,
+  },
+  {
+    name: "cost.fundingBasis",
+    summary: "Read the saved model ID and revision to retain alongside exact quantity evidence. Do not mix with unsaved edits.",
+    signature: "fundingBasis(ctx: ScriptContext): { readonly id: string; readonly revision: number }",
+    topics: ["funding", "cost", "saved revision", "evidence"],
+    example: KIT_EXAMPLE_SOURCES["funding-scope"] ?? "",
+  },
+  {
+    name: "cost.fundingMapDigest",
+    summary: "Pin a retained funding classification map. A digest neither verifies a quoted source document nor grants eligibility.",
+    signature: "fundingMapDigest(map: FundingMap): string",
+    topics: ["funding", "classification", "source pin", "eligibility"],
+    example: KIT_EXAMPLE_SOURCES["funding-scope"] ?? "",
+  },
+  {
+    name: "cost.reviewFunding",
+    summary: "Report declared classifications, exact estimate lines, bounded saved quantity contributors and spatial split candidates. Procurement rows remain non-geometric. Use a complete model read for native evidence. Optionally compare exact approved budget lines without allocating them. Does not approve spending.",
+    signature: "reviewFunding(ctx: ScriptContext, estimate: PinnedCostReport, map: PinnedFundingMap, approvedBudget?: PinnedCostReport): FundingReview",
+    topics: ["funding", "eligibility", "estimate", "work breakdown", "procurement", "boundary", "quantity", "funding scope"],
+    example: KIT_EXAMPLE_SOURCES["funding-scope"] ?? "",
   },
   {
     name: "cost.reconcile",
@@ -807,10 +849,10 @@ export default defineScript({
   },
   {
     name: "routes.branch",
-    summary: "The kernel places a tap, tee or wye where the branch leaves the trunk (level run, sloped drain, or round/rectangular vertical riser). For a side branch on a level trunk, put the first point within its drawn width in plan (on single-line pipe, on the centreline). With `face: \"top\" | \"bottom\"`, pass `height` below/above the face plus horizontal waypoints to drop/rise straight out of the trunk face and turn horizontally with a 90° elbow (or omit `points` when connecting directly to a vertically aligned `to` connector); pass `offset` to shift across the face from centreline. For a pipe side branch, use `angleDeg: 45` for a lateral wye or `angleDeg: 90` for a square takeoff. A 45° wye enters the trunk pointing downstream, so draw its first leg heading back upstream at 45° to the trunk (a leg drawn that way is taken as a wye without `angleDeg`); a leg aimed any other way is refused with the point to aim at. A branch is on its trunk's system, except where the branch's service names the trunk's: a `vent` run may leave (or end on) a sanitary, grease waste or indirect waste pipe, which is how an air admittance valve (AAV) joins the trap arm it vents: `routes.branch({ trunk: <trap arm>, face: \"top\", system: { id, kind: \"vent\" }, to: routes.atConnector(<valve>, \"vent_in\"), … })`, as the `aav-trap-arm` example does. The same allowance lets a vent run continue from the open top of a drainage stack (the stack vent): `routes.along({ system: { id, kind: \"vent\" }, from: routes.atRunEnd(<stack segment>, \"end\"), … })`, through a reducer when the vent is smaller. `routes.connectInto` joins a vent run's open end to a drain when the drain is named (`into: <segment id>`); `into: \"nearest\"` keeps to the end's own system. Take a dry vent off the top of a horizontal drain. A side or bottom takeoff is flagged under IPC 905.3 and cannot protect the trap. The `air-admittance-valve-check` rule checks the valve’s branch, floor, height, vent length and access to open air through the drainage system (IPC 918.3.1, 918.4, 918.7). Verify listing, access, ventilation and location separately (IPC 918.1, 918.5, 918.8). The `aav-trap-arm` example demonstrates the valve connection only. A sanitary run onto the valve's vent connector stays refused. Afterwards `checks.openEnds` lists no open vent inlet, `plumbing.sizeSystem` on the vent system reads the fixture units vented, and the vent riser starts at the valve instead of printing NO SOURCE CONNECTED. Pick SMACNA duct tee families via `fittings: { branch_rect: { family: \"duct.tee.rect_vanes\" | \"duct.tee.bullhead\" | \"duct.wye.pants\" | \"duct.tee.rect\" } }`. Pass `pumped: true` for pressurized/lifted discharge on gravity systems.",
+    summary: "The kernel places a tap, tee or wye where the branch leaves the trunk (level run, sloped drain, or round/rectangular vertical riser). For a side branch on a level trunk, put the first point within its drawn width in plan (on single-line pipe, on the centreline). With `face: \"top\" | \"bottom\"`, pass `height` below/above the face plus horizontal waypoints to drop/rise straight out of the trunk face and turn horizontally with a 90° elbow (or omit `points` when connecting directly to a vertically aligned `to` connector); pass `offset` to shift across the face from centreline. For a pipe side branch, use `angleDeg: 45` for a lateral wye or `angleDeg: 90` for a square takeoff. A 45° wye enters the trunk pointing downstream, so draw its first leg heading back upstream at 45° to the trunk (a leg drawn that way is taken as a wye without `angleDeg`); a leg aimed any other way is refused with the point to aim at. A branch is on its trunk's system, except where the branch's service names the trunk's: a `vent` run may leave (or end on) a sanitary, grease waste or indirect waste pipe, which is how an air admittance valve (AAV) joins the trap arm it vents: `routes.branch({ trunk: <trap arm>, face: \"top\", system: { id, kind: \"vent\" }, to: routes.atConnector(<valve>, \"vent_in\"), … })`, as the `aav-trap-arm` example does. On a vertical riser, `face: \"top\"` with `to` (no points) goes on up out of its top straight into the connector directly above: an open top rises straight up; a top that is a two-way elbow (the riser turning into its trap arm) first becomes the system's tee (`elbow_to_tee` with `runOn: \"shortest\"`, the riser running on 100 mm past the branch or farther to clear a larger tee), then the vent rises through a reducer where the sizes differ (valve AAV-3 in `aav-trap-arm`; the script reads `run_segment` and `run_fitting`). A top joined to anything else is refused in words. The same allowance lets a vent run continue from the open top of a drainage stack (the stack vent): `routes.along({ system: { id, kind: \"vent\" }, from: routes.atRunEnd(<stack segment>, \"end\"), … })`, through a reducer when the vent is smaller. `routes.connectInto` joins a vent run's open end to a drain when the drain is named (`into: <segment id>`); `into: \"nearest\"` keeps to the end's own system. Take a dry vent off the top of a horizontal drain. A side or bottom takeoff is flagged under IPC 905.3 and cannot protect the trap. The `air-admittance-valve-check` rule checks the valve’s branch, floor, height, vent length and access to open air through the drainage system (IPC 918.3.1, 918.4, 918.7). Verify listing, access, ventilation and location separately (IPC 918.1, 918.5, 918.8). The `aav-trap-arm` example demonstrates the valve connection only. A sanitary run onto the valve's vent connector stays refused. Afterwards `checks.openEnds` lists no open vent inlet, `plumbing.sizeSystem` on the vent system reads the fixture units vented, and the vent riser starts at the valve instead of printing NO SOURCE CONNECTED. Pick SMACNA duct tee families via `fittings: { branch_rect: { family: \"duct.tee.rect_vanes\" | \"duct.tee.bullhead\" | \"duct.wye.pants\" | \"duct.tee.rect\" } }`. Pass `pumped: true` for pressurized/lifted discharge on gravity systems.",
     signature: "branch(ctx: ScriptContext, spec: Omit<RouteSpec, \"points\" | \"turnAtStart\"> & { trunk: string; face?: \"top\" | \"bottom\"; offset?: Measure; angleDeg?: 45 | 90; points?: RouteSpec[\"points\"] }): RouteHandle",
     example: route(`    const main = routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(units.in(24), units.in(12)), system: { id: "sa-1", kind: "supply_air" }, height: units.ft(12), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(40), y: units.ft(0) }] });\n    routes.branch(ctx, { trunk: main.segment(1), face: "bottom", level: "L1", domain: "duct", size: routes.rect(units.in(12), units.in(8)), system: { id: "sa-1", kind: "supply_air" }, height: units.ft(9), fittings: { branch_rect: { family: "duct.tee.rect_vanes", params: { vanes: "double" } } }, points: [{ x: units.ft(10), y: units.ft(0) }, { x: units.ft(10), y: units.ft(10) }] });`),
-    topics: ["branch", "tee", "tap", "wye", "combo wye", "45 degree", "angleDeg", "takeoff", "vertical drop", "top face", "bottom face", "bottom tap", "top tap", "face tap", "rooftop duct", "SMACNA", "turning vanes", "bullhead tee", "pants wye", "twin-elbow", "rectangular riser", "pumped", "force main", "vent off sanitary", "vent off sanitary pipe", "vent takeoff", "air admittance valve", "AAV", "trap arm", "island sink vent", "branch it on that system", "continue it on that system", "stack vent", "vent_in", "NO SOURCE CONNECTED"],
+    topics: ["branch", "tee", "tap", "wye", "combo wye", "45 degree", "angleDeg", "takeoff", "vertical drop", "top face", "bottom face", "bottom tap", "top tap", "face tap", "rooftop duct", "SMACNA", "turning vanes", "bullhead tee", "pants wye", "twin-elbow", "rectangular riser", "pumped", "force main", "vent off sanitary", "vent off sanitary pipe", "vent takeoff", "air admittance valve", "AAV", "trap arm", "island sink vent", "riser top elbow", "elbow to tee", "sanitary tee on riser", "vent up out of riser", "branch it on that system", "continue it on that system", "stack vent", "vent_in", "NO SOURCE CONNECTED"],
   },
   {
     name: "routes.resize",
@@ -2812,10 +2854,24 @@ export default defineScript({
   },
   {
     name: "documents.previewScheduleRebase",
-    summary: "Review a new implementation anchor without changing the model or the approved schedule. Weekly lanes shift by whole calendar weeks and monthly lanes keep their day if it exists. Offsets are relative to the parent lane's date or the common anchor. Preparatory intervals keep their prior dates. Missing dates and overlaps with preparation call for review, not automatic changes.",
-    signature: "previewScheduleRebase(input: { readonly approved: unknown; readonly proposed: unknown; readonly targetAnchor: unknown }): ScheduleRebasePreview",
+    summary: "Review a new implementation anchor without changing the model or the approved schedule. Weekly lanes shift by whole calendar weeks and monthly lanes keep their day if it exists. Offsets are relative to the parent lane's date or the common anchor. Preparatory intervals keep their prior dates. An exact-proposal dependency list can delay successors on their own lanes. Missing dates, cycles and fixed preparation conflicts call for review.",
+    signature: "previewScheduleRebase(input: { readonly approved: unknown; readonly proposed: unknown; readonly targetAnchor: unknown; readonly logic?: unknown }): ScheduleRebasePreview",
     example: KIT_EXAMPLE_SOURCES["schedule-baseline-rebase"] ?? "",
     topics: ["schedule", "rebase", "weekly", "monthly", "nested schedule", "planned periods", "baseline", "implementation anchor"],
+  },
+  {
+    name: "documents.reviewNativeStageDateRebase",
+    summary: "Review planned-date candidates for explicitly mapped implementation activities. Read all construction stages for connected native dependency checks. The review pins the source snapshots, mapping and saved stage records without making edits.",
+    signature: "reviewNativeStageDateRebase(ctx: ScriptContext, input: unknown): NativeStageDateRebaseReview",
+    example: layout(`    ctx.report("Native dates", "Supply the approved and proposed snapshots, target anchor, mapping source and exact lane/band/stage IDs to documents.reviewNativeStageDateRebase. No date changes are made by review.");`, '{ kinds: ["construction_stage"] }'),
+    topics: ["stage dates", "baseline", "schedule", "approval", "dependencies", "schedule dependency"],
+  },
+  {
+    name: "documents.applyNativeStageDateRebase",
+    summary: "Queue an exact previously reviewed native date mapping for normal human approval. All stage and schedule pins and graph blockers are rechecked on apply, with no change to baseline, progress, membership or other stages.",
+    signature: "applyNativeStageDateRebase(ctx: ScriptContext, input: unknown, reviewedDigest: string): NativeStageDateRebaseReview",
+    example: layout(`    ctx.report("Apply dates", "Pass the same mapping and the separately retained review digest to documents.applyNativeStageDateRebase, then approve the resulting native planned-date preview.");`, '{ kinds: ["construction_stage"] }'),
+    topics: ["stage dates", "baseline", "schedule", "approval", "dependencies"],
   },
   {
     name: "documents.reviewStyledGantt",
