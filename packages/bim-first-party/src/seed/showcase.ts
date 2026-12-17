@@ -3498,7 +3498,8 @@ function buildShowcase(modelId: string): ModelState {
           grandTotals: true,
           groups: [{ path: "section", header: false, footer: false, totals: false }],
           sort: [{ path: "section", direction: "asc" }],
-          filters: [{ path: "section", op: "present" }],
+          // Steel only: a steel section has a grade (A992); the S-501 precast columns (PC24X24) have a section but none.
+          filters: [{ path: "section", op: "present" }, { path: "grade", op: "present" }],
           columns: [
             { id: "section", kind: "field", path: "section", heading: "SECTION" },
             { id: "grade", kind: "field", path: "grade", heading: "GRADE" },
