@@ -2517,7 +2517,7 @@ export default defineScript({
   },
   {
     name: "ctx.read",
-    summary: "Runs one add-on read on the model as the script has it so far; returns plain data (type it with read<T>). Check `refused` first. When `electrical.loads` returns `incomplete: true`, its numbers are recorded loads only, not for sizing. For `electrical.loads`, `electrical.check`, and `electrical.feeder_proposal`, omit `nec_edition` to follow the model's `code_of_record.electrical` (else `jurisdiction` adoption, else connected load only); an explicit one that differs adds an override note. `ctx.read(\"electrical.conduit_fill\", { segmentId })` checks modeled EMT fill; it needs recorded NEC, assigned individual conductors and licensed review, and an unverified result names the missing evidence. The same three reads take `occupancy` (`dwelling`, `hospital`, `hotel`, `warehouse`; absent: all others) for the general lighting demand table, and `method` set to `dwelling_optional` for the optional method for one dwelling unit (220.82), which is unverified until licensed review, says so in its label and notes, and is refused in words without a positive floor area; the answer's `rules.id` (`nec-2023-dwelling`, `nec-2023-dwelling-optional`) is what `documents.formSchedule` takes as `rules`. Showcase E-204 compares `ctx.read(\"electrical.loads\", { panel: \"HP-1\", nec_edition: \"2023\" })` with the same read plus `occupancy: \"hospital\"`. On `electrical.feeder_proposal`, `loadBasis.sizingVa` (the profile's) and `loadBasis.feederSizingVa` (125% of continuous) can differ under the unverified optional profile; read `loadBasis.notes`. They also take `profile` (a saved profile's name, or a profile) and `facts` (`{ floor_area: 250 }`): the profile grammar, rules and load classes are under electrical.saveDemandProfile, a panel's own profile, facts and served area under electrical.setDemandProfile; copy `bim_script_reference({ example: \"demand-profile\" })`. A plan's command is sent with ctx.editSteps when the script keeps it. A refusal fails the run with the add-on's words.",
+    summary: "Runs an add-on read on the script's current model. A refusal stops the script with the add-on's reason. Send a plan's command with ctx.editSteps to keep it. For `electrical.loads`, `electrical.check` and `electrical.feeder_proposal`, omit `nec_edition` to use `code_of_record.electrical`, then `jurisdiction` adoption, else connected load only. An explicit edition differing from the model adds an override note. For incomplete loads use `electrical.load_inventory` with `{ panel }` for recorded VA and missing evidence only. Never size from a subtotal. The three design reads accept `occupancy` (`dwelling`, `hospital`, `hotel`, `warehouse`, default all others) for lighting demand. The `dwelling_optional` method (220.82, one dwelling) requires positive floor area and remains unverified pending licensed review. Pass the answer's `rules.id` as `rules` to documents.formSchedule. Showcase E-204 compares `ctx.read(\"electrical.loads\", { panel: \"HP-1\", nec_edition: \"2023\" })` with `occupancy: \"hospital\"`. Confirm both `loadBasis.sizingVa` (profile) and `loadBasis.feederSizingVa` (125% continuous) with an engineer. They can differ on the optional profile. See `loadBasis.notes`. For `profile` (saved name or profile) and `facts` (`{ floor_area: 250 }`), see electrical.saveDemandProfile for rules and load classes and electrical.setDemandProfile for panel facts and served area. Copy `bim_script_reference({ example: \"demand-profile\" })`. `ctx.read(\"electrical.conduit_fill\", { segmentId })` checks modeled EMT fill with recorded NEC and assigned individual conductors. It identifies missing evidence and requires licensed review.",
     signature: "read<T = unknown>(id: string, input?: unknown): T",
     example: route(`    const advice = ctx.read<{ suggested: { size: { width: number; height: number } } }>("mechanical.duct_size", { cfm: 1200, shape: "rect", height_mm: 305 });\n    const { width, height } = advice.suggested.size;\n    ctx.label(\`Supply main \${Math.round(width / 25.4)}x\${Math.round(height / 25.4)} for 1200 CFM\`);\n    routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(units.mm(width), units.mm(height)), system: { id: "sa-1", kind: "supply_air" }, height: units.ft(9), points: [{ x: units.ft(0), y: units.ft(10) }, { x: units.ft(30), y: units.ft(10) }] });`),
     topics: ["duct size", "suggest duct size", "panel loads", "phase totals", "read", "computed", "catalogue", "feeder size", "electrical.loads", "electrical.check", "electrical.feeder_proposal", "code_of_record", "nec_edition", "occupancy", "dwelling", "hospital lighting", "E-204", "HP-1", "demand method", "dwelling_optional", "demand factors", "demand profile", "profile", "facts", "220.82", "load calculation", "conduit fill", "raceway fill", "installed conduit", "electrical.conduit_fill", "conductor area", "shared raceway", "NEC Chapter 9", "EMT fill"],
@@ -4099,13 +4099,13 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     type Circuit = { id: string; trade: string; adapter?: string; description: string; source: { elementId: string; positions: number[] }; members: { elementId: string }[] };
     const links = ctx.model.ofKind("service_link") as unknown as Circuit[];
     const circuits = links.filter((l) => l.source.elementId === panel.id && (l.adapter ?? l.trade) === "electrical");
-    const loads = ctx.read<{ nodeId: string; connectedVa: number; links: readonly { linkId: string; inventory: { va: number } }[] }>("electrical.loads", { panel: panel.id });
+    type Row = { linkId: string; connected_load_complete: boolean; connected_load_va?: number; unquantified_loads?: number; connected_load?: string };
+    const loads = ctx.read<{ nodeId: string; recordedVa: number; complete: boolean; links: readonly Row[] }>("electrical.load_inventory", { panel: panel.id });
     if (loads.nodeId !== panel.id) throw new Error("The load report belongs to a different panel. Check the panel name and ID.");
-    const inventory = new Map(loads.links.map((l) => [l.linkId, l.inventory.va] as const));
-    type Row = { facts: { connected_load_complete?: boolean; unquantified_loads?: number; connected_load?: string } };
+    const inventory = new Map(loads.links.map((l) => [l.linkId, l] as const));
     const rows = circuits.map((c) => {
-      const facts = ctx.read<Row | null>("electrical.element_row_facts", { elementId: c.id })?.facts;
-      const va = inventory.get(c.id);
+      const facts = inventory.get(c.id);
+      const va = facts?.connected_load_va;
       const complete = facts?.connected_load_complete === true && va !== undefined;
       return {
         linkId: c.id, slots: c.source.positions.join(", "), description: c.description,
@@ -4129,8 +4129,8 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
       remaining -= chars;
     }
     ctx.report(mark + " circuits", page);
-    const complete = rows.length > 0 && rows.length === inventory.size && rows.every((r) => r.connected_load_complete);
-    ctx.report(mark + (complete ? " connected load, VA" : " recorded inventory only, VA (incomplete)"), Math.round(loads.connectedVa));
+    const complete = loads.complete && rows.length === inventory.size && rows.every((r) => r.connected_load_complete);
+    ctx.report(mark + (complete ? " connected load, VA" : " recorded inventory only, VA (incomplete)"), Math.round(loads.recordedVa));
     if (page.length < rows.length) {
       const next = firstCircuit + page.length;
       ctx.report("Circuit page", { firstCircuit, shown: page.length, total: rows.length, nextCircuit: next < rows.length ? next : null });
@@ -4139,12 +4139,12 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     summary: "List panel circuits, devices and connected VA. Flag missing load data on branches and feeders. Try MDP on Showcase.",
     steps: [
       "Set mark to a unique panel mark. Read part, service_link, service_catalog and load_point with organization for repeated groups and phases, and space, zone and room for area and occupant loads. Use the panel ID for the load report.",
-      "Join electrical.loads links by linkId to the service link id. Read electrical.element_row_facts for that id. Only report connected VA when connected_load_complete is true and inventory is present. A verified zero stays zero.",
+      "Join electrical.load_inventory links by linkId to the service link id. Each row uses the same evidence as electrical.element_row_facts. Report connected_load_va only when connected_load_complete is true. An unused breaker and a verified zero each contribute zero.",
       "For unknown loads show null, the reason and unquantified_loads when available. A partial panel total describes recorded inventory only. Do not infer spare capacity or demand from that value.",
       "For large panels set firstCircuit to the reported nextCircuit to continue. The total and completeness cover the whole panel on every page. Read a linkId with bim_query_elements for a long device list.",
     ],
     uses: ["ctx.model", "ctx.read", "ctx.report"],
-    topics: ["circuits on a panel", "what is on a circuit", "devices on each circuit", "receptacles on each circuit", "circuit members", "list circuits", "connected load per circuit", "service link", "branch circuit", "electrical.element_row_facts", "connected_load_complete", "unquantified_loads", "unknown circuit loads", "missing load data", "panel load completeness", "incomplete feeder load"],
+    topics: ["electrical.load_inventory", "circuits on a panel", "what is on a circuit", "devices on each circuit", "receptacles on each circuit", "circuit members", "list circuits", "connected load per circuit", "service link", "branch circuit", "electrical.element_row_facts", "connected_load_complete", "unquantified_loads", "unknown circuit loads", "missing load data", "panel load completeness", "incomplete feeder load"],
   },
   {
     name: "Drains with slope",

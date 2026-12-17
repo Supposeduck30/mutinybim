@@ -11,6 +11,7 @@ import { proposeFeederType } from "./calc/feeder-type";
 import { electricalCheck } from "./connections/check";
 import { ElectricalLoadEngine, hasIncompleteLoad, type ElectricalNodeReport, vaPerAmp } from "./connections/engine";
 import { distributionEquipment } from "./connections/panel";
+import { connectedLoadFacts } from "./planned-row-facts";
 import { planRebalance } from "./connections/rebalance";
 import { CONNECTED_LOAD_ONLY } from "./connections/rules";
 import { distributionOf } from "./connections/systems";
@@ -294,6 +295,25 @@ function refusable<T>(run: () => T): T | { readonly refused: string } {
   }
 }
 
+const INVENTORY_INPUT = LOADS_INPUT.pick({ panel: true }).strict();
+
+/** Diagnostic inventory only. A sizing refusal must still stop a script using electrical.loads. */
+function inventoryRead(model: ModelState, input: unknown) {
+  const parsed = INVENTORY_INPUT.safeParse(input);
+  if (!parsed.success) return issuesIn(parsed.error);
+  const panelId = findPanelId(model.elements, parsed.data.panel);
+  if (!panelId) return noPanel(model.elements, parsed.data.panel);
+  const report = new ElectricalLoadEngine(CONNECTED_LOAD_ONLY).report(model, panelId);
+  if (!report) return { refused: `${parsed.data.panel} has no load report.` };
+  const links = report.links.map((load) => {
+    const link = model.elements[load.linkId];
+    const evidence = link?.kind === "service_link" ? connectedLoadFacts(model, link, load) : { connected_load_complete: false };
+    return { linkId: load.linkId, ...evidence };
+  });
+  const complete = !hasIncompleteLoad(report) && links.every((row) => row.connected_load_complete);
+  return { nodeId: report.nodeId, recordedVa: report.connectedVa, complete, links };
+}
+
 function loadsRead(model: ModelState, input: unknown) {
   const parsed = LOADS_INPUT.safeParse(input);
   if (!parsed.success) return issuesIn(parsed.error);
@@ -313,7 +333,7 @@ function loadsRead(model: ModelState, input: unknown) {
   if (notes.length === 0) return report;
   return {
     ...report,
-    ...(partial ? { incomplete: true } : {}),
+    ...(partial ? { incomplete: true, refused: partial } : {}),
     demand: { ...report.demand, notes: [...report.demand.notes, ...notes] },
     ...(own ? { override: { profile: own.profile, reason: own.reason, used: own.used } } : {}),
     ...(r.note ? { codeNote: r.note } : {}),
@@ -493,6 +513,7 @@ function luminaireSourceRead(model: ModelState, input: unknown) {
 
 export const ELECTRICAL_SCRIPT_READS: readonly ElectricalPackRead[] = [
   { id: "electrical.conduit_products", label: "Conduit types, trade sizes, outside diameters, internal areas and bend radii", run: conduitProductsRead },
+  { id: "electrical.load_inventory", label: "Recorded panel VA and missing circuit data, without sizing", run: inventoryRead },
   { id: "electrical.loads", label: "A panel's connected and demand loads, per phase", run: loadsRead },
   { id: "electrical.check", label: "The electrical design check", run: checkRead },
   { id: "electrical.catalog", label: "Connection types, feeder types and room templates", run: catalogRead },

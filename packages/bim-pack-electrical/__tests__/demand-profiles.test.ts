@@ -1150,12 +1150,27 @@ describe("load evidence in printed demand schedules", () => {
     expect(loadWarnings(b)).toHaveLength(0);
   });
 
+  it("keeps diagnostic inventory available while refusing incomplete sizing reads", () => {
+    const b = referenceDistribution();
+    const read = ELECTRICAL_SCRIPT_READS.find((r) => r.id === "electrical.load_inventory")!;
+    const inventory = () => read.run(b.head, { panel: "L1" });
+    expect(inventory()).toMatchObject({ complete: false, recordedVa: 0, links: [] });
+    expect(read.run(b.head, { panel: "L1", profile: "unknown" })).toHaveProperty("refused");
+    expect(read.run(b.head, { panel: "missing" })).toHaveProperty("refused");
+    b.ok({ type: "create_service_link", linkId: "spare", sourceId: "l1", positions: [17], members: [], electrical: { ratingA: 20 } });
+    expect(inventory()).toMatchObject({ complete: true, recordedVa: 0, links: [{ connected_load_va: 0 }] });
+    b.place("unknown", "receptacle", { voltage: 120 });
+    b.ok({ type: "add_link_members", linkId: "spare", members: [{ elementId: "unknown" }] });
+    expect(inventory()).toEqual({ nodeId: "l1", complete: false, recordedVa: 0, links: [{ linkId: "spare", connected_load_complete: false, unquantified_loads: 1, connected_load: expect.any(String) }] });
+    expect(ELECTRICAL_SCRIPT_READS.find((r) => r.id === "electrical.loads")!.run(b.head, { panel: "L1" })).toHaveProperty("refused");
+    b.ok({ type: "set_parameters", id: "unknown", scope: "instance", values: { load_va: 0 } });
+    expect(inventory()).toMatchObject({ complete: true, recordedVa: 0, links: [{ connected_load_va: 0 }] });
+  });
+
   it("identifies recorded-only script totals on an unpopulated feeder without rejecting real zeros", () => {
     const b = referenceDistribution();
     const loads = () => ELECTRICAL_SCRIPT_READS.find((r) => r.id === "electrical.loads")!.run(b.head, { panel: "L1", nec_edition: "2023" });
-    // Scripts still read an incomplete panel (to list what is missing); the flag and note keep it out of sizing.
-    expect(loads()).not.toHaveProperty("refused");
-    expect(loads()).toMatchObject({ incomplete: true, links: [], demand: { notes: expect.arrayContaining([expect.stringContaining("incomplete loads")]) } });
+    expect(loads()).toMatchObject({ incomplete: true, refused: expect.stringContaining("incomplete loads"), links: [] });
     b.ok({ type: "create_service_link", linkId: "spare", sourceId: "l1", positions: [17], members: [], electrical: { ratingA: 20 } });
     expect(loads()).not.toHaveProperty("refused");
     expect(loads()).toMatchObject({ connectedVa: 0, demand: { demandVa: 0 } });
