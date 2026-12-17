@@ -327,6 +327,18 @@ Run an engineering calculation from a script and act on the answer.
 
 Uses: `ctx.calcs`, `ctx.calc`, `ctx.label`
 
+## Prestressed precast member check
+
+Task: prestressed member
+
+Check a simply supported pretensioned precast member (double tee, inverted tee, rectangular or L beam, with or without a composite topping) to ACI 318-19 with `struct.prestressed_member`: strand stresses, concrete stresses at transfer and service (Class U / T / C), φMn with the approximate fps against Mu, 1.2 Mcr, simplified shear at h/2, camber with the PCI long-time multipliers and live-load deflection. Inputs are plain numbers with the unit in the name (section properties, strands, eccentricity at the end and midspan, a lump-sum loss, topping, loads, load factors). Needs licensed review.
+
+1. ctx.calc({ calc: "struct.prestressed_member", inputs }) with the section (area_in2, inertia_in4, yb_in, h_in, top_width_in, top_flange_in, web_width_in), concrete (fci_psi, fc_psi), strands (strand_count, e_end_in, e_mid_in, loss_percent), topping (topping_in, topping_fc_psi) and loads (superimposed_dead_plf, live_plf; dead_factor / live_factor default 1.2 / 1.6).
+2. Read run.values by key: phi_mn_kip_ft, mu_kip_ft, flexure_ratio, service_class, phi_vc_kip, vu_kip, camber_final_in, live_deflection_in, checks_failed; each error or warning issue names its ACI 318-19 clause.
+3. To show it on a sheet: documents.placeCalcBlock(ctx, sheet, "struct.prestressed_member", at, { subjectId: beamId, options }) with the same inputs as options; with a beam as subject the block takes the span from the beam (and the live load from the gravity load path unless options give live_plf).
+
+Uses: `ctx.calc`, `building.beam`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
 ## Receptacles by code spacing
 
 Task: receptacles

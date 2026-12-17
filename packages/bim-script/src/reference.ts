@@ -2880,6 +2880,7 @@ export interface ClashCheckSpec {
   readonly minSeverity?: "error" | "warning" | "info";
   readonly scope?: "touched" | "level" | "all";
   readonly level?: string;
+  /** Only findings within the scope radius (10 ft) of each id, or that depend on one. Scattered ids never check the span between them. */
   readonly ids?: readonly string[];
   readonly includeLinked?: boolean;
   readonly tolerance?: Measure;

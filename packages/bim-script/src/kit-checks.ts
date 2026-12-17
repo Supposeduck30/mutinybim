@@ -95,7 +95,10 @@ export interface ClashCheckSpec {
   readonly scope?: ClashScope;
   /** One level's findings only (its name). */
   readonly level?: string;
-  /** Only findings near these elements. */
+  /**
+   * Only findings near these elements: within the scope radius (10 ft by default) of each one,
+   * plus findings that depend on them. Scattered ids never widen the check to the span between them.
+   */
   readonly ids?: readonly string[];
   /** Include clashes and clearances against linked IFC/reference models attached to the run (default true when linked models are present). */
   readonly includeLinked?: boolean;

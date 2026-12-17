@@ -132,7 +132,7 @@ import {
   WATER_HEATER_SCHEDULE,
   WATER_PRESSURE_LOSS_TEMPLATE_ID,
 } from "@permitzip/bim-pack-plumbing";
-import { BEAM_SCHEDULE, COLUMN_SCHEDULE, FOOTING_SCHEDULE, ROOF_ORDINARY_USE } from "@permitzip/bim-pack-structural";
+import { BEAM_SCHEDULE, COLUMN_SCHEDULE, FOOTING_SCHEDULE, PRESTRESSED_MEMBER_EXAMPLE, PRESTRESSED_MEMBER_SHEET_ID, ROOF_ORDINARY_USE } from "@permitzip/bim-pack-structural";
 import { installFirstPartyAddOns } from "../index";
 import { SHOWCASE_ISSUE_VARIANT_COMMANDS } from "./showcase-issue-variants";
 import { audienceDatesShowcaseCommands } from "./audience-dates-showcase";
@@ -3504,6 +3504,38 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "2. LIVE DEFL. / LIVE L/Δ: MODELED ONE-WAY DECK LIVE LOAD ONLY (50 PSF OFFICE FLOOR, 100 PSF BALCONY CORRIDOR, 20 PSF ORDINARY ROOF)." }] },
         { runs: [{ text: "3. TOTAL DEFL. / TOTAL L/Δ: SERVICE-LEVEL DEAD (BEAM SELF-WEIGHT) + LIVE + EQUIPMENT POINT LOADS (RTU-1 ON 22' CLEAR-SPAN GIRDER G2-B4, EF-1 ON ROOF)." }] },
         { runs: [{ text: "4. SPAN RATIOS ARE UNFACTORED INFORMATIONAL L/Δ VALUES; NO CODE SERVICEABILITY LIMIT IS EVALUATED." }] },
+      ],
+    },
+
+    // ---- S-502: a pretensioned precast member checked live (struct.prestressed_member, #1224) ----
+    // A field-topped 12DT34-like double tee over a 60 ft parking bay (idealised section, not the PCI table),
+    // the same member scripts check with ctx.calc and packages/bim-script/examples/prestressed-double-tee.ts places.
+    { type: "create_sheet", sheetId: "sheet-s502", number: "S-502", name: "PRESTRESSED DOUBLE TEE", discipline: "structure", group: "Structural", sortOrder: 357 },
+    {
+      type: "add_field_block",
+      itemId: "calc-s502-dt1",
+      sheetId: "sheet-s502",
+      at: { x: 40, y: 50 },
+      textSize: 1.85,
+      block: {
+        template: "Prestressed precast member (ACI 318-19)",
+        title: "DT-1 PRESTRESSED DOUBLE TEE CHECK (ACI 318-19)",
+        calc: { template: PRESTRESSED_MEMBER_SHEET_ID, options: { ...PRESTRESSED_MEMBER_EXAMPLE } },
+      },
+    },
+    {
+      type: "create_text_note",
+      itemId: "note-s502-basis",
+      ownerId: "sheet-s502",
+      at: { x: 250, y: 60 },
+      width: 260,
+      textSize: 2.3,
+      paragraphs: [
+        { runs: [{ text: "PRECAST PRESTRESSED MEMBER BASIS", bold: true }] },
+        { runs: [{ text: "1. DT-1: 12DT34-LIKE DOUBLE TEE (IDEALISED SECTION: 144 x 2 IN. FLANGE, TWO 32 IN. STEMS 3.75 TO 5.75 IN.), 3 IN. CIP TOPPING, 60 FT SIMPLE SPAN, 40 PSF PARKING LIVE LOAD." }] },
+        { runs: [{ text: "2. 12 x 1/2 IN. 270 KSI LOW-RELAXATION STRANDS AT 0.75 FPU, DEPRESSED AT MIDSPAN; F'CI 4,500 PSI, F'C 6,000 PSI, TOPPING 5,000 PSI; 20% LUMP-SUM LOSS, ELASTIC SHORTENING COMPUTED." }] },
+        { runs: [{ text: "3. ACI 318-19: STRAND STRESSES, TRANSFER AND SERVICE STRESSES (CLASS U/T/C), PHI MN WITH APPROXIMATE FPS, 1.2 MCR, SIMPLIFIED SHEAR AT H/2, LIVE DEFLECTION L/360; CAMBER BY PCI LONG-TIME MULTIPLIERS." }] },
+        { runs: [{ text: "4. NOT CHECKED: VCI/VCW AND STIRRUP DESIGN, TOPPING INTERFACE SHEAR, DEVELOPMENT REGION, LEDGES, BEARING, CONNECTIONS, HANDLING. NEEDS LICENSED REVIEW." }] },
       ],
     },
 

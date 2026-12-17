@@ -200,7 +200,8 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | --- | --- |
 | Add-on library rows | 6 |
 | Bodies by class | 4 |
-| Calculations | 1 |
+| Calculation sheets | 1 |
+| Calculations | 2 |
 | Derived-zone rules | 1 |
 | Element classes | 11 |
 | Field providers | 1 |
