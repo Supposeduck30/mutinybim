@@ -407,7 +407,12 @@ export interface ScheduleClassFields {
 export interface AutoTagSpec {
   /** The plan or section to tag in. */
   readonly view: string;
-  /** What gets a tag: "duct", "pipe", "air_terminal", "equipment", "fixture"… (the kernel's auto-tag categories). */
+  /**
+   * What gets a tag: "duct", "pipe", "air_terminal", "equipment", "fixture", "part", "room", "space", "opening",
+   * or a member tagged by its mark: "beam", "column", "wall", "slab", "footing" (the kernel's auto-tag categories).
+   * A placed tag replaces the plan's own label for its element (a beam's size), so tag members on a
+   * piece-mark plan rather than the plan that shows their sizes.
+   */
   readonly categories: readonly AutoTagCategory[];
   readonly leaders?: "always" | "never" | "when_away";
   /** Tag elements that already have a tag here too (default no). */
@@ -416,6 +421,12 @@ export interface AutoTagSpec {
   readonly only?: readonly string[];
   readonly textHeight?: Measure;
   readonly styleId?: string;
+  /**
+   * One tag per value of this tag field, usually "mark": elements that share it are one piece (a double
+   * tee's flange and two stems), so the first with a clear spot carries the tag and the rest are skipped
+   * (`code: "same_piece"`). A value already tagged in the view counts unless includeTagged is set.
+   */
+  readonly dedupeBy?: string;
 }
 
 export interface AutoDimensionSpec {
@@ -1279,7 +1290,7 @@ export interface PlanViewSpec {
   readonly hideDeviceMarks?: boolean;
   /**
    * Drafting categories to hide on this view only (tags, callouts, and the rest).
-   * tags hides placed equipment tags and automatic marks. Enlarged-plan callouts stay until callouts is listed.
+   * tags hides every tag: placed tags (documents.tag, documents.autoTag) and automatic labels and marks; to hide only the placed ones use explicit_tags. Enlarged-plan callouts stay until callouts is listed.
    * Granular toggles: `run_labels` (alias `pipe_labels`) hides automatic inline run labels only; `run_insulation`
    * hides run insulation graphics (insulation stays in the model and schedules); `part_marks` hides automatic marks;
    * `space_labels` (alias `room_labels`) hides automatic room/space labels; `explicit_tags` hides placed tags except room/space name tags.
@@ -1340,7 +1351,7 @@ export interface ViewChanges {
   readonly hideDeviceMarks?: boolean;
   /**
    * Drafting categories to hide on this view only (tags, callouts, and the rest).
-   * tags hides placed equipment tags and automatic marks. Enlarged-plan callouts stay until callouts is listed.
+   * tags hides every tag: placed tags (documents.tag, documents.autoTag) and automatic labels and marks; to hide only the placed ones use explicit_tags. Enlarged-plan callouts stay until callouts is listed.
    * Granular toggles: `run_labels` (alias `pipe_labels`), `run_insulation`, `part_marks`, `space_labels` (alias `room_labels`), `explicit_tags`.
    * Replaces the view's hidden drafting list (classic categories and granular toggles).
    */
@@ -1576,7 +1587,7 @@ export interface ViewTemplateSpec {
   readonly hide?: ViewProps["hiddenCategories"];
   readonly showClearanceLabels?: boolean;
   readonly hideDeviceMarks?: boolean;
-  /** Drafting categories this template hides. tags hides equipment labels and automatic marks; callouts stay until callouts is listed. Granular toggles (`run_labels`, `run_insulation`, `part_marks`, `space_labels`, `explicit_tags`) apply too. Applied when category_overrides is locked. */
+  /** Drafting categories this template hides. tags hides every tag, placed ones included (explicit_tags hides only the placed ones); callouts stay until callouts is listed. Granular toggles (`run_labels`, `run_insulation`, `part_marks`, `space_labels`, `explicit_tags`) apply too. Applied when category_overrides is locked. */
   readonly hideDrafting?: readonly HideDrafting[];
   readonly categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
   /** Add-on view graphics hints stored on the template (e.g. `{ circuitGraphics: ... }`), applied when `"pack_props"` is locked. */
@@ -3611,11 +3622,13 @@ export const documents = {
   },
   /**
    * Tags every element of these categories in a view, each head placed clear
-   * of the others and of notes and dimensions, as one edit. Returns how many
-   * it tagged, what it skipped (with why), and any tag that had to sit across
-   * a grid line or section cut (with their ids).
+   * of the others and of notes and dimensions, as one edit. Members (beams,
+   * columns, walls, slabs, footings) print their mark; a line member's tag sits
+   * at midspan. Returns how many it tagged, what it skipped (with why, and a
+   * `code` for a member with no mark or a piece already tagged), and any tag
+   * that had to sit across a grid line or section cut (with their ids).
    */
-  autoTag(ctx: ScriptContext, spec: AutoTagSpec): { readonly tagged: number; readonly skipped: readonly { readonly elementId: string; readonly reason: string }[]; readonly crossing: readonly { readonly elementId: string; readonly crosses: readonly string[] }[] } {
+  autoTag(ctx: ScriptContext, spec: AutoTagSpec): { readonly tagged: number; readonly skipped: readonly { readonly elementId: string; readonly reason: string; readonly code?: "no_mark" | "same_piece" }[]; readonly crossing: readonly { readonly elementId: string; readonly crosses: readonly string[] }[] } {
     const { view, plan } = onWorking(ctx, "documents.autoTag", (model) => {
       const v = viewIn(model, spec.view, "view");
       return {
@@ -3628,6 +3641,7 @@ export const documents = {
           ...(spec.textHeight ? { textSizeMm: mm(spec.textHeight, "Tag text height") } : {}),
           ...(spec.styleId ? { styleId: spec.styleId } : {}),
           ...(spec.only ? { onlyElementIds: new Set(spec.only) } : {}),
+          ...(spec.dedupeBy ? { dedupeBy: spec.dedupeBy } : {}),
         }),
       };
     });

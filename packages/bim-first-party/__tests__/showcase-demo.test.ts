@@ -870,6 +870,7 @@ describe("createShowcaseDemoModel", () => {
       "Q-211",
       "S-101",
       "S-102",
+      "S-103",
       "S-151",
       "S-201",
       "S-202",
@@ -1158,6 +1159,10 @@ describe("createShowcaseDemoModel", () => {
         expect(svg).toContain("FLOOR DECK (50 PSF LL)");
         expect(svg).toContain("ROOF DECK (20 PSF LL)");
         expect(svg).toContain("W18×35");
+      }
+      if (sh.number === "S-103") {
+        // The Level 2 framing piece-mark plan (#1238): beams and columns tagged with their marks.
+        expect(svg).toContain("B2-A3");
       }
       if (sh.number === "S-301") {
         expect(svg).toContain("STRUCTURAL COLUMN SCHEDULE");
