@@ -49,7 +49,10 @@ function storeyMatches(storeys: ReadonlyArray<{ name: string; elevationMm: numbe
 function sheetTexts(model: ModelState, sheet: Sheet, projectName: string): string[] {
   // The title block alone: a model holding only the sheet draws its border, title block and nothing else.
   const scene = buildSheetSceneFor({ ...model, elements: { [sheet.id]: sheet } }, sheet.id, { projectName });
-  return scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text.toUpperCase().trim()] : []));
+  const printed = scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text.toUpperCase().trim()] : []));
+  // A value wrapped onto two lines still prints whole; one cut short with "…" does not (Print Proof names it).
+  for (const fit of scene.titleBlockFits ?? []) if (fit.fits && fit.lines.length > 1) printed.push(fit.text.toUpperCase().trim());
+  return printed;
 }
 
 export const documentRules: readonly RuleDef[] = [

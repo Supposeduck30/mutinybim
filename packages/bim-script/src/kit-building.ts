@@ -19,6 +19,8 @@ import {
   assemblyThermalSummary,
   bagFromTotals,
   builtinPartType,
+  builtinPartTypes,
+  supersededBuiltinPartTypes,
   ceilingGrid,
   ceilingGridCellCenter,
   connectionTypeOf,
@@ -2587,6 +2589,22 @@ export interface WallMountSpec {
   readonly offset?: Measure;
 }
 
+const supersededNoted = new WeakMap<ScriptContext, Set<string>>();
+
+/** A script placing an earlier built-in version (kept readable for models that have it) is told, once, which version the library offers now. */
+function noteSupersededType(ctx: ScriptContext, typeId: string): void {
+  if (!supersededBuiltinPartTypes().some((t) => t.id === typeId)) return;
+  const seen = supersededNoted.get(ctx) ?? new Set<string>();
+  if (seen.has(typeId)) return;
+  seen.add(typeId);
+  supersededNoted.set(ctx, seen);
+  const base = typeId.replace(/@\d+$/, "@");
+  const current = builtinPartTypes().find((t) => t.id.startsWith(base));
+  ctx.report("Earlier part type version", current
+    ? `${typeId} is an earlier version kept for models that placed it; the library offers ${current.id}${current.definition.description ? ` (${current.definition.description})` : ""}.`
+    : `${typeId} is an earlier version kept for models that placed it.`);
+}
+
 export interface PlaceSpec {
   readonly level: string;
   /**
@@ -2599,7 +2617,11 @@ export interface PlaceSpec {
   readonly type: string;
   /** Plan position. Required unless `onWall` names a wall with `along` or `toward`. */
   readonly at?: PlanPoint;
-  /** Height of its base above the level (a unit on a roof curb, a heater on a stand, a receptacle at 18" AFF). */
+  /**
+   * Height of its base above the level (a unit on a roof curb, a heater on a stand, a receptacle at 18" AFF).
+   * For a wall cabinet (panelboard, switchboard) at version 2, the bottom of the enclosure; version 1
+   * (`builtin:panelboard-…@1`) drew the enclosure 300 mm above this height.
+   */
   readonly height?: Measure;
   readonly rotationDeg?: number;
   readonly mark?: string;
@@ -2719,6 +2741,7 @@ export const equipment = {
     // The working model when the script has one (it sees types outside the script's reads), else the slice.
     const known = onWorkingIfAny(ctx, (model) => model.elements[spec.type] !== undefined) ?? ctx.model.find(spec.type) !== undefined;
     const libraryDefinition = known ? undefined : (builtinPartType(spec.type)?.definition ?? ctx.model.libraryPart(spec.type));
+    if (!known && libraryDefinition) noteSupersededType(ctx, spec.type);
     const host: PartHost | undefined = wallMount ? wallMount.host : spec.onSlab ? { kind: "slab", elementId: spec.onSlab } : undefined;
     const rotationDeg = wallMount ? wallMount.rotationDeg : spec.rotationDeg;
     const command: PlacePart = {

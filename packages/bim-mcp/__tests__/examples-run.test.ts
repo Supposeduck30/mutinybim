@@ -599,6 +599,17 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(value(far).messages?.join(" | ")).toMatch(/VC-FD1 .*2 in\. trap allows 8 ft \(IPC Table 909\.1\)/);
   }, 120_000);
 
+  it("title-block-fit: long values wrap to fit and pass Print Proof; a value too long for any slot and a plan under the title block are reported", async () => {
+    const r = await run("title-block-fit");
+    expect(r.label).toBe("Fit long title block values and proof the sheets");
+    const value = r.report?.find((x) => x.label.startsWith("S-611:"))?.value as { fits: { findings: string[] }; tooLong: { findings: string[]; messages: string[] } };
+    expect(value.fits.findings).toEqual([]);
+    expect(value.tooLong).toMatchObject({ counts: { title_block_overflow: 1, viewport_overhang: 1 } });
+    expect(value.tooLong.findings).toEqual(["title_block_overflow", "viewport_overhang"]);
+    expect(value.tooLong.messages[0]).toMatch(/title block client .* does not fit its 3\.701" slot even at 0\.071" text/);
+    expect(ofKind(r.model, "sheet").map((s) => field<string>(s, "number")).sort()).toEqual(["S-611", "S-612"]);
+  }, 120_000);
+
   it("duct-riser-opposed-branches: unit exhaust branches leave a shaft riser north and south at one height; an opposed pair on a level main is a warning (#1247)", async () => {
     const r = await run("duct-riser-opposed-branches");
     const value = (r.report?.find((x) => x.label === "routed")?.value ?? {}) as { opposedTakeoffWarnings?: number; messages?: string[] };

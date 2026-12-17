@@ -20,7 +20,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Agent tools | 17 |
 | Block dependencies | 1 |
 | Block hops | 1 |
-| Built-in part types | 46 |
+| Built-in part types | 51 |
 | Calculations | 11 |
 | Catalog record types | 5 |
 | Commands | 1 |
@@ -138,7 +138,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Network couplings | 3 |
 | Outdoor-air readers | 1 |
 | Pack reads | 3 |
-| Parameter sets | 1 |
+| Parameter sets | 2 |
 | Pressure targets | 1 |
 | Route constraints | 3 |
 | Schematic role glyphs | 32 |
@@ -194,30 +194,31 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 
 Id `struct`, version 0.1.0, written for kernel contract ^1.14.0.
 
-Steel and precast concrete beams, columns and pad footings, wide-flange and precast section catalogues, live load by use, tributary areas and the gravity load path to the footings. One service-level load case.
+Steel beams, columns and pad footings, a wide-flange catalogue, live load by use, tributary areas and the gravity load path to the footings. One service-level load case.
 
 | What it contributes | Items |
 | --- | --- |
-| Add-on library rows | 6 |
+| Add-on library rows | 5 |
 | Block dependencies | 1 |
-| Bodies by class | 4 |
+| Bodies by class | 3 |
 | Calculation sheets | 2 |
 | Calculations | 5 |
 | Derived-zone rules | 1 |
-| Element classes | 11 |
+| Element classes | 9 |
 | Field providers | 1 |
 | Linked model categories in plans | 1 |
 | Linked model elements as reference geometry | 2 |
 | Lint rules | 1 |
-| Materials | 6 |
-| Measure rules | 3 |
+| Materials | 5 |
 | Network adapters | 1 |
 | Parameter sets | 1 |
-| Plan graphics by class | 6 |
+| Parametric detail components | 13 |
+| Plan graphics by class | 5 |
 | Services | 1 |
 | Space uses | 1 |
 | Space-use rate values | 4 |
 | Space-use rates | 1 |
+| Symbols | 13 |
 | Zone purposes | 1 |
 
 ### Civil
