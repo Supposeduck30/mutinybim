@@ -39,6 +39,18 @@ A tank water heater with cold, hot and gas connectors, placed and piped.
 
 Uses: `parts.part`, `PartBuilder.revolve`, `PartBuilder.cylinder`, `PartBuilder.connector`, `equipment.place`, `routes.along`, `routes.branch`
 
+## Piece-mark schedule with summed quantities
+
+Task: schedules
+
+One row per piece mark with a count and each mark's summed length and volume, the way a precast or steel piece schedule reads. A total column on a grouped row shows the aggregate of its pieces, never <varies>.
+
+1. documents.schedule with classes (e.g. ["struct.column"]), columns ["mark", "qto.length", "qto.volume"], groups: ["mark"], itemize: false and totals: true. The count column is added for you.
+2. Every column whose field adds (qto.length, qto.area, qto.volume, area, airflow…) gets total: true: each grouped row shows the sum of its own elements, the grand total row the sum of all. Columns without a total keep the members' shared value or <varies>.
+3. documents.scheduleRows reads each grouped row's summed cells (SI numbers in cells, formatted text in display) and the grand totals. A summed cell on a row of several elements refuses an edit: itemize to edit each piece.
+
+Uses: `documents.schedule`, `documents.scheduleRows`, `building.column`
+
 ## Add or edit a feeder type in a feeder schedule
 
 Task: electrical

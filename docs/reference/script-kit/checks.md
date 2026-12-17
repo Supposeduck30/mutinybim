@@ -19,6 +19,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.historyGraph`](#checkshistorygraph): Build a deterministic Git-style branch, commit and saved-version DAG (`lanes`, `nodes`, `edges` including fork and full/partial merge curves, ahead/behind counts) from Main and branch commits.
 - [`checks.collapseHistoryRows`](#checkscollapsehistoryrows): Collapse consecutive repetitive micro-commits on the same lane and actor into expandable groups while preserving branch tips, tags, fork points, and merge endpoints.
 - [`checks.orphanRuns`](#checksorphanruns): Segments and fittings that reach no equipment: by default no part joined to a run of `system`, directly (run_segment.links) or through a fitting port (run_fitting.ports[].link).
+- [`checks.groupedClashReport`](#checksgroupedclashreport): Read-only lint findings on the script's native working model, grouped by rule and level.
 
 ## checks.stairArrival
 
@@ -523,6 +524,38 @@ export default defineScript({
   run(ctx) {
     const r = checks.orphanRuns(ctx);
     ctx.report("Orphan runs", { segments: r.segments, fittings: r.fittings });
+  },
+});
+```
+
+</details>
+
+## checks.groupedClashReport
+
+Read-only lint findings on the script's native working model, grouped by rule and level. Exact counts cover all matching instances, even when detail is omitted. Each shown group carries up to one sample. Coverage counts rules actually called, skipped (disabled, outside the ruleset, or no targets), and unavailable with a reason. This does not certify every shape was checked. Read the kinds you want linted. A partial script slice is labeled as such, and linked models are not checked.
+
+```ts
+groupedClashReport(ctx: ScriptContext, spec?: GroupedLintOptions): GroupedLintReport
+```
+
+Topics: lint coverage, grouped findings, clash report, coordination, unchecked, unsupported
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["run_segment", "run_fitting", "mep_system", "part", "slab", "wall", "roof", "beam", "column", "covering"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Set up sample routes to inspect grouped lint findings." });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+    const size = routes.rect(units.in(20), units.in(12));
+    routes.along(ctx, { level, domain: "duct", size, system: { id: "supply", kind: "supply_air" }, height: units.ft(9), points: [at(2, 10), at(28, 10)] });
+    routes.along(ctx, { level, domain: "duct", size, system: { id: "return", kind: "return_air" }, height: units.ft(9), points: [at(15, 2), at(15, 18)] });
+    ctx.report("Grouped coordination findings", checks.groupedClashReport(ctx));
   },
 });
 ```

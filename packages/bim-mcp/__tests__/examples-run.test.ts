@@ -72,6 +72,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(named.map((l) => l.id)).toEqual(["level-1"]);
   }, 120_000);
 
+  it("plan-picks creates its own crossing without replacing the Showcase review plan", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["plan-picks"] ?? "", {
+      repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase",
+    });
+    expect(result.model.elements["view-overlap-picks"]).toMatchObject({ name: "Overlapping pick review" });
+    expect(result.model.elements["overlap-plan"]).toMatchObject({ name: "Crossing walls example" });
+    expect(result.report).toContainEqual({
+      label: "Overlapping picks",
+      value: expect.arrayContaining([{ id: "overlap-horizontal-1", kind: "wall" }, { id: "overlap-vertical-1", kind: "wall" }]),
+    });
+  }, 120_000);
+
   it.each([
     { name: "civil-site-constraints", why: "site constraints" },
     { name: "thermal-design-day-receipt", why: "thermal inputs" },
@@ -403,6 +415,21 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(label).toBe("Flip DEMO-1 and verify the Door Schedule handing");
   }, 120_000);
 
+  it("piece-mark-schedule: one row per mark with the summed length and volume of its pieces, not <varies>", async () => {
+    const { model, label, report } = await run("piece-mark-schedule");
+    expect(ofKind(model, "column")).toHaveLength(6);
+    expect(ofKind(model, "view").find((e) => field(e, "name") === "Precast Piece Marks")).toMatchObject({ props: { scheduleV2: {
+      itemize: false, grandTotals: true, groups: [expect.objectContaining({ path: "mark" })],
+      columns: [{ id: "mark", kind: "field", path: "mark" }, { id: "qto_length", kind: "field", path: "qto.length", total: true }, { id: "qto_volume", kind: "field", path: "qto.volume", total: true }],
+    } } });
+    // PC-1 is four 24 x 24 in. pieces, one an inch taller: 4 x 4 sq ft x 12 ft + 4 sq ft x 1/12 ft = 192.3 cu ft.
+    expect(report).toEqual([{ label: "Piece marks", value: {
+      rows: [{ mark: "PC-1", count: 4, length: "48'-1\"", volume: "192.3 ft³" }, { mark: "PC-2", count: 2, length: "20'-0\"", volume: "80.0 ft³" }],
+      totalVolume: expect.closeTo((192 + 1 / 3 + 80) * 0.3048 ** 3, 9),
+    } }]);
+    expect(label).toBe("Create a precast piece-mark schedule");
+  }, 120_000);
+
   it("small-office: two floors of walls, doors, windows, rooms from the walls, and a plan sheet each", async () => {
     const { model: m, label } = await run("small-office");
     expect(ofKind(m, "level")).toHaveLength(2);
@@ -541,6 +568,18 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(far.label).toBe("Bathroom group on a wet vent: 2 venting finding(s)");
     expect(value(far).byRule).toEqual({ "trap-arm-length": 1, "trap-arm-fall": 1 });
     expect(value(far).messages?.join(" | ")).toMatch(/VC-FD1 .*2 in\. trap allows 8 ft \(IPC Table 909\.1\)/);
+  }, 120_000);
+
+  it("duct-riser-opposed-branches: unit exhaust branches leave a shaft riser north and south at one height; an opposed pair on a level main is a warning (#1247)", async () => {
+    const r = await run("duct-riser-opposed-branches");
+    const value = (r.report?.find((x) => x.label === "routed")?.value ?? {}) as { opposedTakeoffWarnings?: number; messages?: string[] };
+    // Three takeoffs at 8'-6" on the riser (north, south, east), none refused, and the riser's takeoffs draw no warning.
+    const onRiser = ofKind(r.model, "run_fitting").filter((f) => field<{ segmentId: string }>(f, "host")?.segmentId === "ea-riser-s1");
+    expect(onRiser).toHaveLength(3);
+    expect(new Set(onRiser.map((f) => field<{ s: number }>(f, "host")?.s)).size).toBe(1);
+    expect(value.opposedTakeoffWarnings).toBe(1);
+    expect(value.messages?.[0]).toMatch(/^Opposed takeoffs 0'-0" apart on .*12"x8" exhaust air duct/);
+    expect(r.label).toBe(`Shaft riser: unit 1 north and unit 2 south at 8'-6"; 1 opposed-takeoff warning(s) on the level main`);
   }, 120_000);
 
   it("electrical-room: receptacles by code spacing, a circuit per room, and the panel schedule on a sheet", async () => {

@@ -45,6 +45,7 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "Receptacles by code spacing": { stage: "model", packs: ["electrical"] },
   "Room and space schedules": { stage: "document" },
   "Read a schedule's numbers": { stage: "document" },
+  "Piece-mark schedule with summed quantities": { stage: "document", packs: ["struct"] },
   "Rebalance a panel": { stage: "model", packs: ["electrical"] },
   "Room circuit templates": { stage: "model", packs: ["electrical"] },
   "Tag and dimension a plan": { stage: "document" },
