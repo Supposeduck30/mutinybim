@@ -146,6 +146,24 @@ describe("an outline pushed along its own direction", () => {
     expect(volume).toBeCloseTo(50 * 40 * 2000, -2);
   });
 
+  it("keeps the plan extents when the closest vertices straddle the ends", () => {
+    const profile = Array.from({ length: 64 }, (_, k): [number, number] => {
+      const offset = (k % 32) - 16;
+      const angle = Math.abs(offset) === 1 ? (k - offset) * Math.PI / 32 + offset * 0.08 : k * Math.PI / 32;
+      return [100 * Math.cos(angle), 100 * Math.sin(angle)];
+    });
+    const run = 900 * Math.cos(Math.PI / 6);
+    const symbol = primitivePlanSymbol({ kind: "oriented_extrusion", profile, z: 0, height: 900, axis: [run / 900, 0, 0.5] });
+    if (symbol.kind !== "polyline") throw new Error("expected a bar outline");
+    expect(symbol.points.length).toBeLessThanOrEqual(64);
+    const xs = symbol.points.map(([x]) => Number(x));
+    const ys = symbol.points.map(([, y]) => Number(y));
+    expect(Math.min(...xs)).toBeCloseTo(-50, 5);
+    expect(Math.max(...xs)).toBeCloseTo(run + 50, 5);
+    expect(Math.min(...ys)).toBeCloseTo(-100, 5);
+    expect(Math.max(...ys)).toBeCloseTo(100, 5);
+  });
+
   it("a sloped 64-sided bar keeps a plan symbol a part type can hold: at most 64 points, within a hair of its outline", () => {
     // A 40 mm round handrail of 64 sides, 900 long, rising at 30 degrees: the hull of its two ends has 66 corners.
     const profile = Array.from({ length: 64 }, (_, k) => [20 * Math.cos((k * Math.PI) / 32), 20 * Math.sin((k * Math.PI) / 32)] as [number, number]);
