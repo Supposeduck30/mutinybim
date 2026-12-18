@@ -1,0 +1,140 @@
+/**
+ * @jest-environment node
+ *
+ * A door or window is its own size; the hole it cuts in its wall can reach past it on each side (a frame, a fitting
+ * gap), by its values `opening.cut_start_mm`, `cut_end_mm`, `cut_below_mm` and `cut_above_mm`. Absent, the hole is
+ * the opening's own size, exactly as before. The hole must hold the opening (each reach is 0 or more), stay inside
+ * its wall and clear of the other holes in it, and it follows the opening when the opening is resized, undone and
+ * redone.
+ *
+ * Fails before this change: the hole was always the opening's own width and height, and the values were ignored.
+ */
+import { canonicalJson, hostVoidsOf, OPENING_CUT_KEYS, OPENING_VOID_ROW, openingCutOf, type ModelState } from "../src";
+import { element, twoLevels, type Log } from "./a13a-fixtures";
+
+const CUT = OPENING_CUT_KEYS;
+
+function wall(): Log {
+  const m = twoLevels("opening-hole-past-door");
+  m.ok({
+    type: "create_element", elementId: "w", kind: "wall", levelId: "L1",
+    placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 6000, y: 0 } },
+    size: { thicknessMm: 200, heightMm: 2800 },
+  });
+  return m;
+}
+
+function door(id: string, s: number, values?: Record<string, unknown>, widthMm = 930) {
+  return { type: "create_hosted", elementId: id, kind: "opening", openingType: "door", hostId: "w", s, side: 1, mark: id, size: { widthMm, heightMm: 2100 }, ...(values ? { values } : {}) };
+}
+
+/** The hole an opening cuts: [from, to] along the wall and [bottom, top] above its base. */
+function hole(m: ModelState, id: string): number[] {
+  const p = hostVoidsOf(m.elements, "w").find((v) => v.elementId === id)?.profile;
+  if (!p) throw new Error(`${id} cuts no hole`);
+  const xs = p.map((q) => q.x), ys = p.map((q) => q.y);
+  return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+}
+
+/** The door's size, type and values, without its edit count. */
+function shape(m: ModelState) {
+  const d = element(m, "d");
+  return d.kind === "opening" ? { width: d.width, height: d.height, offset: d.offset, typeId: d.typeId, values: d.values } : null;
+}
+
+describe("the hole a door or window cuts can reach past it", () => {
+  it("absent, the hole is the door's own size, the same profile as before", () => {
+    const m = wall();
+    m.ok(door("d", 2000));
+    const d = element(m.head, "d");
+    expect(d.kind === "opening" && d.values?.[CUT.start]).toBeUndefined();
+    expect(hostVoidsOf(m.head.elements, "w").find((v) => v.elementId === "d")?.profile).toEqual([
+      { x: 1535, y: 0 }, { x: 2465, y: 0 }, { x: 2465, y: 2100 }, { x: 1535, y: 2100 },
+    ]);
+    expect(openingCutOf(d)).toEqual({ start: 0, end: 0, below: 0, above: 0 });
+  });
+
+  it("a leaf smaller than its hole: the hole reaches past it on each side, off-centre when the reaches differ", () => {
+    const m = wall();
+    m.ok(door("d", 2000, { [CUT.start]: 40, [CUT.end]: 75, [CUT.above]: 90 }));
+    const d = element(m.head, "d");
+    // The door keeps its own size; only the hole is larger.
+    expect(d.kind === "opening" ? [d.width, d.height, d.offset] : null).toEqual([930, 2100, 2000]);
+    expect(hole(m.head, "d")).toEqual([1495, 2540, 0, 2190]);
+  });
+
+  it("a reach below a window lowers the hole's bottom and leaves the window where it is", () => {
+    const m = wall();
+    m.ok({ ...door("win", 3000), openingType: "window", size: { widthMm: 930, heightMm: 1200 }, values: { "opening.sill_mm": 900, [CUT.below]: 30 } });
+    expect(hole(m.head, "win")).toEqual([2535, 3465, 870, 2100]);
+  });
+
+  it("refuses a reach that isn't a length of 0 or more, and a hole that would run past the wall's end or base", () => {
+    const m = wall();
+    const before = m.head;
+    expect(m.refused(door("d", 2000, { [CUT.start]: -10 }))).toMatch(/opening\.cut_start_mm is how far the hole around the door reaches past it toward the wall's start: a length in mm, 0 or more/);
+    expect(m.refused(door("d", 2000, { [CUT.end]: "wide" }))).toMatch(/a length in mm, 0 or more/);
+    expect(m.refused(door("d", 500, { [CUT.start]: 60 }))).toMatch(/The hole around the door would run past the end of its wall/);
+    expect(m.refused(door("d", 2000, { [CUT.below]: 10 }))).toMatch(/The hole around the door would reach below the bottom of its wall/);
+    expect(m.head).toBe(before);
+  });
+
+  it("holes may not overlap: one door's hole reaching into its neighbour's is refused, on create and on a values edit", () => {
+    const m = wall();
+    m.ok(door("a", 1000));
+    // a ends at 1465; b starts at 1540 without a reach, at 1440 with a 100 mm one.
+    expect(m.refused(door("b", 2005, { [CUT.start]: 100 }))).toMatch(/would overlap door a in this wall/);
+    m.ok(door("b", 2005));
+    const before = m.head;
+    expect(m.refused({ type: "set_element_values", elementIds: ["b"], values: { [CUT.start]: 100 } })).toMatch(/would overlap door a in this wall/);
+    expect(m.refused({ type: "set_element_values", elementIds: ["b"], values: { [CUT.start]: -1 } })).toMatch(/0 or more/);
+    expect(m.head).toBe(before);
+  });
+
+  it("set and clear with set_element_values: null takes the hole back to the door's own size", () => {
+    const m = wall();
+    m.ok(door("d", 2000));
+    const own = canonicalJson(hostVoidsOf(m.head.elements, "w"));
+    m.ok({ type: "set_element_values", elementIds: ["d"], values: { [CUT.start]: 50, [CUT.end]: 50 } });
+    expect(hole(m.head, "d")).toEqual([1485, 2515, 0, 2100]);
+    m.ok({ type: "set_element_values", elementIds: ["d"], values: { [CUT.start]: null, [CUT.end]: null } });
+    expect(canonicalJson(hostVoidsOf(m.head.elements, "w"))).toBe(own);
+  });
+
+  it("resizing the door moves the hole with it, and undo and redo bring each size and hole back", () => {
+    const m = wall();
+    m.ok({ type: "create_element_type", typeId: "wide", forKinds: ["opening"], name: "Wide door", size: { widthMm: 1200, heightMm: 2400 } });
+    m.ok(door("d", 2000, { [CUT.start]: 50, [CUT.end]: 50, [CUT.above]: 90 }));
+    const narrow = shape(m.head);
+    const resized = m.ok({ type: "set_element_type", elementIds: ["d"], typeId: "wide" });
+    const d = element(m.head, "d");
+    expect(d.kind === "opening" ? [d.width, d.height] : null).toEqual([1200, 2400]);
+    expect(hole(m.head, "d")).toEqual([1350, 2650, 0, 2490]);
+    const wide = shape(m.head);
+    const undone = m.ok({ type: "undo", revision: resized.revision });
+    expect(shape(m.head)).toEqual(narrow);
+    expect(hole(m.head, "d")).toEqual([1485, 2515, 0, 2190]);
+    m.ok({ type: "undo", revision: undone.revision });
+    expect(shape(m.head)).toEqual(wide);
+    expect(hole(m.head, "d")).toEqual([1350, 2650, 0, 2490]);
+  });
+
+  it("a resize whose hole would cross its neighbour's is refused, though the door alone would fit", () => {
+    const m = wall();
+    m.ok({ type: "create_element_type", typeId: "wide", forKinds: ["opening"], name: "Wide door", size: { widthMm: 1000, heightMm: 2100 } });
+    m.ok(door("a", 1000));
+    // b's door at 1000 wide would span 1505–2505, clear of a (to 1465); its 60 mm reach toward the start would not be.
+    m.ok(door("b", 2005, { [CUT.start]: 10 }));
+    m.ok({ type: "set_element_values", elementIds: ["b"], values: { [CUT.start]: 60 } });
+    expect(m.refused({ type: "set_element_type", elementIds: ["b"], typeId: "wide" })).toMatch(/would overlap door a in this wall/);
+  });
+
+  it("the void row reads only the instance's values; a reach on its type is not the hole's", () => {
+    const m = wall();
+    m.ok({ type: "create_element_type", typeId: "framed", forKinds: ["opening"], name: "Framed", values: { [CUT.start]: 50 } });
+    m.ok({ ...door("d", 2000), typeId: "framed" });
+    const d = element(m.head, "d");
+    const host = element(m.head, "w");
+    expect(OPENING_VOID_ROW.voidOf(d, host, m.head.elements)?.profile[0]).toEqual({ x: 1535, y: 0 });
+  });
+});
