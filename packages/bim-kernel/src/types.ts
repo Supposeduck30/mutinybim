@@ -185,6 +185,78 @@ export interface ImportProvenance {
   /** Source parts folded into this one record by the import rule. Older imports only identify the whole. */
   readonly ifcPartGlobalIds?: readonly string[];
   readonly source?: string;
+  /**
+   * Every property set and quantity set the file gave the object (its type's sets merged under its own, as IFC
+   * reads them), kept as the file has them when it converted to a native element (`import/kept-sets.ts`). Fields the
+   * model maps are read from these too, but an edit changes the field, not this copy.
+   */
+  readonly ifcSets?: readonly IfcKeptSet[];
+  /**
+   * A fingerprint of the element as it landed, taken without its provenance. The kept quantity sets describe that
+   * shape: once the element no longer matches it, they are no longer written to IFC (`keptSetsCurrent`).
+   */
+  readonly ifcSetsOf?: string;
+}
+
+/** A text, number or truth value as a file gives it in a property. */
+export type IfcKeptScalar = string | number | boolean;
+
+/**
+ * How a number is measured, as the file says. `measure`: the IFC measure type it is written as (`IFCLENGTHMEASURE`,
+ * `IFCLABEL`). `unit`: the bim-units code its number is in, when the file settles one; a number whose measure has a
+ * unit the file doesn't settle keeps the file's number and no `unit`.
+ */
+export interface IfcKeptMeasure {
+  readonly measure?: string;
+  readonly unit?: string;
+}
+
+/** What one property or quantity holds, kept as the file writes it: one value, a list, a range, a choice, a table or a group of properties. */
+export type IfcKeptValue =
+  | (IfcKeptMeasure & { readonly kind: "single"; readonly value: IfcKeptScalar | null })
+  | (IfcKeptMeasure & { readonly kind: "list"; readonly values: readonly IfcKeptScalar[] })
+  | (IfcKeptMeasure & { readonly kind: "bounded"; readonly lower?: IfcKeptScalar; readonly upper?: IfcKeptScalar; readonly setPoint?: IfcKeptScalar })
+  | {
+      readonly kind: "enumerated";
+      readonly values: readonly IfcKeptScalar[];
+      readonly measure?: string;
+      /** The enumeration the values are chosen from, when the file names one. */
+      readonly enumeration?: { readonly name: string; readonly choices: readonly IfcKeptScalar[] };
+    }
+  | {
+      readonly kind: "table";
+      readonly defining: readonly IfcKeptScalar[];
+      readonly defined: readonly IfcKeptScalar[];
+      readonly definingMeasure?: IfcKeptMeasure;
+      readonly definedMeasure?: IfcKeptMeasure;
+      readonly expression?: string;
+      /** IFC4's `CurveInterpolation` (`LINEAR`, `LOG_LINEAR`, …). */
+      readonly interpolation?: string;
+    }
+  | { readonly kind: "complex"; readonly usage?: string; readonly properties: readonly IfcKeptProperty[] }
+  | {
+      readonly kind: "quantity";
+      /** The quantity's kind: `length`, `area`, `volume`, `weight`, `time`, `count` or `number` (IFC4.3's IfcQuantityNumber). */
+      readonly quantity: IfcKeptQuantityKind;
+      readonly value: number;
+      readonly unit?: string;
+      readonly formula?: string;
+    };
+
+export type IfcKeptQuantityKind = "length" | "area" | "volume" | "weight" | "time" | "count" | "number";
+
+export interface IfcKeptProperty {
+  readonly name: string;
+  readonly description?: string;
+  readonly value: IfcKeptValue;
+}
+
+/** A property set (`properties`) or quantity set (`quantities`) as the file gives it. */
+export interface IfcKeptSet {
+  readonly name: string;
+  readonly kind: "properties" | "quantities";
+  readonly description?: string;
+  readonly properties: readonly IfcKeptProperty[];
 }
 
 export interface ClassifiedCore {

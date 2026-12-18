@@ -9,7 +9,8 @@ import { withPackParameters } from "../fields/pack-parameters";
 import { activePackSet, withModelStatePacks } from "../packs/scope";
 import { elementsOfKind } from "../store";
 import { elementClass } from "../categories/element";
-import type { BimElement, ElementId, Level, ModelState, ParamValue, Vec2 } from "../types";
+import type { BimElement, ElementId, IfcKeptSet, Level, ModelState, ParamValue, Vec2 } from "../types";
+import { withKeptSets } from "./kept-sets";
 import { IFC_IMPORT_RULE_POINT, type ImportGroupContext, type ImportRuleContext, type ImportRuleDef, type ImportWrittenValue } from "./rule-point";
 import { reverseClassMap } from "./reverse-map";
 import { joinRuns, partConnectorAt } from "./joins";
@@ -748,6 +749,17 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
       },
     } : {}),
   };
+  // Each converted element keeps every set its own product came with, stamped as it is once the plan has joined it.
+  const keptBy = new Map<string, readonly IfcKeptSet[]>();
+  for (const p of source.products) if (p.keptSets?.length && !sharedIds.has(p.sourceId)) keptBy.set(p.sourceId, p.keptSets);
+  if (keptBy.size > 0) {
+    for (let i = 0; i < records.length; i++) {
+      const r = records[i] as BimElement;
+      const from = "provenance" in r ? r.provenance?.ifcGlobalId : undefined;
+      const sets = from ? keptBy.get(from) : undefined;
+      if (from && sets && converted.get(from) === r.id) records[i] = withKeptSets(r, sets);
+    }
+  }
   const objectEvidence = source.unreadableObjects && convertedRows && linkedRows
     ? { total: source.products.length + source.unreadable.reduce((total, entry) => total + entry.count, 0), rows: [...convertedRows, ...linkedRows, ...source.unreadableObjects] }
     : undefined;
