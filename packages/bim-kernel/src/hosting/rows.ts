@@ -125,7 +125,9 @@ export function openingCutValuesProblem(what: string, values: Readonly<Record<st
  * base. `width`, `height` and `sillMm` default to the opening's own (pass the new ones to check an edit).
  */
 export function openingHoleSpan(el: Opening, elements: Elements, size: { readonly width?: number; readonly height?: number; readonly sillMm?: number; readonly offset?: number } = {}): { readonly a: number; readonly b: number; readonly lo: number; readonly hi: number } {
-  const cut = openingCutOf(el);
+  // A round opening cuts its bore, never a reach (`OPENING_VOID_ROW`).
+  const round = el.openingType === "opening" && elementTypeValue(elements, el, OPENING_SHAPE_KEY) === "round";
+  const cut = round ? { start: 0, end: 0, below: 0, above: 0 } : openingCutOf(el);
   const w = size.width ?? el.width;
   const at = size.offset ?? el.offset;
   const lo = size.sillMm ?? effectiveSillMm(el, elements);

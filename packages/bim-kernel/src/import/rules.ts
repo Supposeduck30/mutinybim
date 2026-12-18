@@ -846,6 +846,9 @@ const opening: ImportRuleDef = {
 /** A hole that reaches no further past the door or window than this, mm, on a side, is its own size there. */
 const CUT_MATCH_MM = 1;
 
+/** A door or window drawn further than this, mm, from the hole the file cuts for it isn't moved into it. */
+const INTO_HOLE_MM = 100;
+
 /** A hole the file cuts in a wall: `from..to` along the wall from its start, `lo..hi` world heights, mm. */
 interface FileHole {
   readonly from: number;
@@ -858,7 +861,8 @@ interface FileHole {
  * How far to move a door or window, along its wall and up, to put it in the hole the file cuts for it: 0 when it is
  * already inside, within `CUT_MATCH_MM`. Its body places it, and a file can draw the body a little off the hole (a
  * window frame centred in a fitting gap, with the stated size the hole's); the hole is what the file cuts, so the
- * door or window goes in it. Null for one larger than the hole: no move puts it inside.
+ * door or window goes in it. Null for one larger than the hole (no move puts it inside), or drawn more than
+ * `INTO_HOLE_MM` from it.
  */
 function intoHole(hole: FileHole, offset: number, width: number, bottom: number, height: number): { along: number; up: number } | null {
   const axis = (from: number, to: number, a: number, b: number): number | null => {
@@ -867,6 +871,10 @@ function intoHole(hole: FileHole, offset: number, width: number, bottom: number,
     if (b > to + CUT_MATCH_MM) return Math.max(to - b, from - a);
     return 0;
   };
+  // Only a door or window drawn on or next to its hole goes in it; one drawn further away stays where its body is
+  // (the file's fill link may be wrong), as before.
+  const gap = (from: number, to: number, a: number, b: number) => Math.max(0, from - b, a - to);
+  if (gap(hole.from, hole.to, offset - width / 2, offset + width / 2) > INTO_HOLE_MM || gap(hole.lo, hole.hi, bottom, bottom + height) > INTO_HOLE_MM) return null;
   const along = axis(hole.from, hole.to, offset - width / 2, offset + width / 2);
   const up = axis(hole.lo, hole.hi, bottom, bottom + height);
   return along === null || up === null ? null : { along, up };

@@ -14,7 +14,7 @@
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { hostVoidsOf, landImport, OPENING_CUT_KEYS, openingSillMm, type BimElement, type ModelState, type Opening } from "@permitzip/bim-kernel";
-import { importIfc } from "../src";
+import { importIfc, scoreIfcImport, type IfcImportShapes, type IfcShapeMeasure } from "../src";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { exported, ofType } from "./a13a-ifc-support";
 import { hostModel, IfcText } from "./i9-fixtures";
@@ -123,6 +123,20 @@ describe("a door or window smaller than the opening it fills", () => {
     expect(hole(model, door!)).toEqual([2400, 3600, 890, 2090]);
   });
 
+  it("a door drawn 300 mm beside its same-size opening: stays where its body is, as before, with no hole values", () => {
+    const { plan, model, door } = imported(file("door", { at: 2000, width: 900, bottom: 0, height: 2100 }, { at: 3200, width: 900, bottom: 0, height: 2100 }, { width: 900, height: 2100 }));
+    expect(linkedReasons(plan)).toEqual([]);
+    expect(door).toMatchObject({ offset: 3200, width: 900, height: 2100 });
+    expect(cutValues(door)).toEqual({});
+    expect(hole(model, door!)).toEqual([2750, 3650, 0, 2100]);
+  });
+
+  it("a door drawn 60 mm beside its same-size opening: goes in the opening", () => {
+    const { door } = imported(file("door", { at: 2000, width: 900, bottom: 0, height: 2100 }, { at: 2960, width: 900, bottom: 0, height: 2100 }, { width: 900, height: 2100 }));
+    expect(door).toMatchObject({ offset: 2000, width: 900 });
+    expect(cutValues(door)).toEqual({});
+  });
+
   it("an opening smaller than the door: comes in as before, at its own size and place, with no hole values", () => {
     const { plan, model } = imported(file("door", { at: 2000, width: 900, bottom: 0, height: 2000 }, { at: 2000, width: 900, bottom: 0, height: 2100 }, { width: 900, height: 2100 }));
     expect(linkedReasons(plan)).toEqual([]);
@@ -162,5 +176,51 @@ describe("a model door in a larger hole, through IFC and back", () => {
       original.map((o) => [o.openingType, o.width, o.height, o.offset, cutValues(o), openingSillMm(o, source.elements)]),
     );
     expect(openings.map((o) => hole(landed, o))).toEqual(original.map((o) => hole(source, o)));
+  });
+});
+
+describe("the import score of a door or window in a larger hole", () => {
+  const box = (min: readonly [number, number, number], max: readonly [number, number, number]): IfcShapeMeasure => ({
+    minMm: min,
+    maxMm: max,
+    volumeM3: ((max[0] - min[0]) * (max[1] - min[1]) * (max[2] - min[2])) / 1e9,
+    closed: true,
+    triangles: 12,
+  });
+  // The file's door body and opening as the engine would draw them, and ours: the frame fills the hole beside and
+  // above the door, a reach below is left open.
+  function scored(text: string, name: string, body: IfcShapeMeasure, opening: IfcShapeMeasure, ours: IfcShapeMeasure) {
+    const guid = (entity: string) => new RegExp(`${entity}\\('([^']+)'`).exec(text)![1]!;
+    const door = guid(name === "Door" ? "IFCDOOR" : "IFCWINDOW");
+    const shapes: IfcImportShapes = {
+      engine: "hand-written boxes",
+      original: new Map([[door, body], [guid("IFCOPENINGELEMENT"), opening]]),
+      native(model: ModelState) {
+        const out = new Map<string, IfcShapeMeasure>();
+        for (const el of Object.values(model.elements)) if ((Reflect.get(el, "provenance") as { ifcGlobalId?: string } | undefined)?.ifcGlobalId === door) out.set(el.id, ours);
+        return out;
+      },
+    };
+    return scoreIfcImport(text, { fileName: "hole.ifc", host: hostModel(), shapes }).objects.find((o) => o.name === name);
+  }
+
+  it("a 900 leaf in a 1200 opening, brought in exactly, is within: the file's leaf is compared with our door, not our hole", () => {
+    const text = file("door", { at: 2000, width: 1200, bottom: 0, height: 2100 }, { at: 2000, width: 900, bottom: 0, height: 2100 }, { width: 900, height: 2100 });
+    const row = scored(text, "Door", box([1550, -25, 0], [2450, 25, 2100]), box([1400, -200, 0], [2600, 200, 2100]), box([1400, -100, 0], [2600, 100, 2100]));
+    expect(row).toMatchObject({ outcome: "redrawn", fit: "within", openingOffMm: 0, openingWidthMm: 0, openingHeightMm: 0 });
+    expect(row?.bodyBeyondTrim).toBeUndefined();
+  });
+
+  it("a window at sill 1000 in an opening reaching 130 below it is within", () => {
+    const text = file("window", { at: 3000, width: 1200, bottom: 870, height: 1230 }, { at: 3000, width: 1200, bottom: 1000, height: 1100 }, { width: 1200, height: 1100 });
+    const row = scored(text, "Window", box([2400, -25, 1000], [3600, 25, 2100]), box([2400, -200, 870], [3600, 200, 2100]), box([2400, -100, 1000], [3600, 100, 2100]));
+    expect(row).toMatchObject({ outcome: "redrawn", fit: "within", openingOffMm: 0, openingHeightMm: 0 });
+    expect(row?.bodyBeyondTrim).toBeUndefined();
+  });
+
+  it("a door drawn 300 mm beside its opening stays there, and the score says off", () => {
+    const text = file("door", { at: 2000, width: 900, bottom: 0, height: 2100 }, { at: 3200, width: 900, bottom: 0, height: 2100 }, { width: 900, height: 2100 });
+    const row = scored(text, "Door", box([2750, -25, 0], [3650, 25, 2100]), box([1550, -200, 0], [2450, 200, 2100]), box([2750, -100, 0], [3650, 100, 2100]));
+    expect(row).toMatchObject({ fit: "off", openingOffMm: 1200 });
   });
 });

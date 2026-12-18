@@ -91,6 +91,22 @@ describe("the hole a door or window cuts can reach past it", () => {
     expect(m.head).toBe(before);
   });
 
+  it("a reach on a round opening cuts nothing, so it doesn't keep a door clear of it", () => {
+    const m = wall();
+    m.ok({ type: "create_hosted", elementId: "o", kind: "opening", openingType: "opening", hostId: "w", s: 3000, side: 1, size: { widthMm: 400, heightMm: 400 }, values: { "opening.shape": "round", "opening.sill_mm": 1000, [CUT.start]: 300 } });
+    // The bore starts at 2800; the door ends at 2780, inside the reach the round opening ignores.
+    m.ok(door("d", 2315));
+    expect(hole(m.head, "d")).toEqual([1850, 2780, 0, 2100]);
+  });
+
+  it("dragging the wall's end refuses to leave a hole running past it, though the door alone would fit", () => {
+    const m = wall();
+    m.ok(door("d", 5000, { [CUT.end]: 200 }));
+    // The door ends at 5465 and its hole at 5665.
+    expect(m.refused({ type: "move_line_end", elementId: "w", end: "end", to: { x: 5600, y: 0 } })).toMatch(/hole around door d would run past the end/);
+    m.ok({ type: "move_line_end", elementId: "w", end: "end", to: { x: 5700, y: 0 } });
+  });
+
   it("set and clear with set_element_values: null takes the hole back to the door's own size", () => {
     const m = wall();
     m.ok(door("d", 2000));
