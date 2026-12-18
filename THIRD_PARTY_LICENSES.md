@@ -21,11 +21,6 @@ Everything the shipped code (the packages' `src/` and `bin/`, and the model serv
 | @floating-ui/react-dom | 2.1.9 | MIT | https://github.com/floating-ui/floating-ui |
 | @floating-ui/utils | 0.2.12 | MIT | https://github.com/floating-ui/floating-ui |
 | @hono/node-server | 2.1.11 | MIT | https://github.com/honojs/node-server |
-| @jitl/quickjs-ffi-types | 0.32.0 | MIT | https://github.com/justjake/quickjs-emscripten |
-| @jitl/quickjs-wasmfile-debug-asyncify | 0.32.0 | MIT | https://github.com/justjake/quickjs-emscripten |
-| @jitl/quickjs-wasmfile-debug-sync | 0.32.0 | MIT | https://github.com/justjake/quickjs-emscripten |
-| @jitl/quickjs-wasmfile-release-asyncify | 0.32.0 | MIT | https://github.com/justjake/quickjs-emscripten |
-| @jitl/quickjs-wasmfile-release-sync | 0.32.0 | MIT | https://github.com/justjake/quickjs-emscripten |
 | @jridgewell/gen-mapping | 0.3.13 | MIT | https://github.com/jridgewell/sourcemaps |
 | @jridgewell/remapping | 2.3.5 | MIT | https://github.com/jridgewell/sourcemaps |
 | @jridgewell/resolve-uri | 3.1.3 | MIT | https://github.com/jridgewell/resolve-uri |
@@ -304,8 +299,6 @@ Everything the shipped code (the packages' `src/` and `bin/`, and the model serv
 | prosemirror-view | 1.44.0 | MIT | https://code.haverbeke.berlin/prosemirror/prosemirror-view |
 | proxy-addr | 2.0.8 | MIT | https://github.com/jshttp/proxy-addr |
 | qs | 6.17.1 | BSD-3-Clause | https://github.com/ljharb/qs |
-| quickjs-emscripten | 0.32.0 | MIT | https://github.com/justjake/quickjs-emscripten |
-| quickjs-emscripten-core | 0.32.0 | MIT | https://github.com/justjake/quickjs-emscripten |
 | radix-ui | 1.8.1 | MIT | https://github.com/radix-ui/primitives |
 | range-parser | 1.3.0 | MIT | https://github.com/jshttp/range-parser |
 | raw-body | 3.0.2 | MIT | https://github.com/stream-utils/raw-body |

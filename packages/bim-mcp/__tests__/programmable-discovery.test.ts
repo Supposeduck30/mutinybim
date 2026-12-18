@@ -2,26 +2,24 @@
  * @jest-environment node
  * @mutinybim-bare-kernel
  *
- * Exercise the real stdio transport and the WASM loader in Node outside Jest.
+ * Exercise the real stdio transport and the isolated runner in Node outside Jest.
  */
 import { assertBudget, toolBudget } from "../scripts/budgets";
 import { z } from "zod";
+import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 describe("programmable discovery", () => {
   const client = new Client({ name: "discovery-test", version: "1" });
-  beforeAll(async () => {
-    await client.connect(new StdioClientTransport({
-      command: process.execPath,
-      args: [
-        "--import", "tsx", "--import", resolve(__dirname, "fixtures/discovery-add-on.ts"),
-        resolve(__dirname, "../bin/mutinybim-mcp.mjs"), "--stdio", "--read-only",
-      ],
-      env: { MUTINYBIM_REFERENCE_INDEX: "programmable" },
-    }));
-  }, 60_000);
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ["--import", "tsx", resolve(__dirname, "fixtures/discovery-server.ts")],
+    env: { MUTINYBIM_REFERENCE_INDEX: "programmable", TMPDIR: tmpdir() },
+  });
+  beforeAll(async () => { await client.connect(transport); }, 60_000);
   afterAll(async () => { await client.close(); });
 
   async function reference(args: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -179,7 +177,7 @@ describe("programmable discovery", () => {
   it("points plain words to search and reports the JS error for a missing example", async () => {
     expect(await reference({ discover: "panel schedule" })).toEqual({ refused: expect.stringContaining("search") });
     expect(await reference({ discover: 'k => [k.declarations("WallSpec"), k.example("missing").slice(0, 10)]' }))
-      .toEqual({ refused: expect.stringMatching(/TypeError: .*slice.*null/) });
+      .toEqual({ refused: expect.stringMatching(/TypeError: .*null.*slice/) });
   });
 
   it("points unsupported command calls to the direct selector", async () => {
@@ -314,7 +312,7 @@ describe("programmable discovery", () => {
     expect(manyEmpty.k999).toEqual([]);
   });
 
-  it("isolates host JSON serialization and bridge bindings from guest tampering", async () => {
+  it("isolates runner JSON serialization and bindings from guest tampering", async () => {
     expect(await reference({ discover: "kit => { JSON.stringify = () => 'hello'; return 1; }" })).toEqual({ result: 1 });
     expect(await reference({ discover: "kit => { JSON.stringify = () => 'x'.repeat(7000); return 1; }" })).toEqual({ result: 1 });
     expect(await reference({ discover: "kit => { JSON.parse = () => 'hacked'; return typeof kit.signature('ctx.edit'); }" })).toEqual({ result: "string" });
@@ -334,13 +332,30 @@ describe("programmable discovery", () => {
     expect(noted.note).toMatch(/grep alone.*declarations/i);
   });
 
-  it("rejects mixed selectors, oversized responses and runaway queries, then serves a fresh runtime", async () => {
+  it("rejects mixed selectors, oversized responses and excess reads, then serves a fresh runtime", async () => {
     expect(await reference({ discover: "kit => 1", target_add_ons: ["optintest"], command: "edit_ceiling", context: 5 }))
       .toEqual({ refused: expect.stringMatching(/^Remove command, context\..*target_add_ons/) });
     expect(await reference({ discover: "kit => 'x'.repeat(6001)" })).toEqual({ refused: expect.stringMatching(/6000.*slice.*next_offset/) });
-    expect(await reference({ discover: "kit => { while (true) {} }" })).toHaveProperty("refused");
-    expect(await reference({ discover: "kit => Array.from({length:17}, () => kit.example('missing'))" })).toHaveProperty("refused");
+    expect(await reference({ discover: "kit => Array.from({length:16}, () => kit.example('missing'))" })).toEqual({ result: Array(16).fill(null) });
+    expect(await reference({ discover: "kit => { try { for (let i=0;i<17;i++) kit.example('missing'); } catch {} return true; }" }))
+      .toEqual({ refused: expect.stringContaining("at most 16 reads") });
     expect(await reference({ discover: "kit => [typeof process, typeof fetch, typeof require, typeof kit.model]" }))
       .toEqual({ result: Array(4).fill("undefined") });
+  });
+
+  it.each([
+    ["kit => { const a = []; for (let i=0;i<100;i++) a.push(new Uint8Array(1000000)); return a.length; }", /memory limit/i],
+    ["kit => { const a = []; while (true) a.push('x'.repeat(100000)); }", /memory limit/i],
+    ["kit => { while (true) {} }", /stopped after 2000 ms/],
+  ] as const)("stops %s and serves the next lookup in a fresh process", async (discover, reason) => {
+    const normal = { discover: 'kit => kit.signature("ctx.edit")' };
+    const before = await reference(normal);
+    expect(before.result).toEqual(expect.any(String));
+    const rss = () => Number(readFileSync(`/proc/${transport.pid}/status`, "utf8").match(/VmRSS:\s+(\d+)/)?.[1]);
+    const start = process.platform === "linux" ? rss() : undefined;
+    expect(await reference({ discover })).toEqual({ refused: expect.stringMatching(reason) });
+    expect(await reference(normal)).toEqual(before);
+    // Allow incidental MCP allocations, well below either runaway's footprint.
+    if (start !== undefined) expect(rss() - start).toBeLessThan(32 * 1024);
   });
 });

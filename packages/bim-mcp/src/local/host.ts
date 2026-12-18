@@ -4,6 +4,7 @@ import { RUNNER_CONTRACT, type ScriptRunner } from "@permitzip/bim-script";
 import { autoApproval, elicitationApproval, type ApprovalGate } from "../approvals";
 import { createActiveBranchStore, sessionBranchActions, type BranchActions } from "../branches";
 import type { BimToolHost, ScriptAnalysisRunner, ScriptRunnerAvailability, ScriptRunnerHost } from "../host";
+import { programmableDiscovery } from "../scripts/discovery";
 import { MemoryScriptLibrary } from "./library";
 import { createDefaultThermalAnalysisRunner, resolveThermalWorkerEnv, type EnergyPlusAnalysisHandlerConfig } from "../scripts/analysis-runner";
 import { MemoryScriptPreviewStore } from "../scripts/previews";
@@ -81,7 +82,11 @@ export function createLocalHost(options: LocalHostOptions): LocalHost {
   const runner = options.runner ?? ownedRunner!;
   const scriptsOff = options.scripts === false;
   const allowPrivateNotes = options.includePrivateNotes === true;
+  if (!scriptsOff && programmableDiscovery()) {
+    void ownedRunner?.warmDiscovery().catch(err => console.error("[script-runner] discovery standby failed", err));
+  }
   const runnerHost: ScriptRunnerHost = {
+    ...(runner.discover && !scriptsOff ? { discover: runner.discover.bind(runner) } : {}),
     run: (request) => runner.run(request),
     async availability() {
       if (scriptsOff) return { ok: false, reason: "this tool server was started with scripts off (--no-scripts)" };

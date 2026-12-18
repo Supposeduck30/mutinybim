@@ -119,7 +119,9 @@ start the MCP server with `MUTINYBIM_REFERENCE_INDEX=programmable` and call
 `bim_script_reference({})`. For example, pass
 `{ discover: "kit => kit.list('routes.').names.slice(0, 5).map(n => [n, kit.signature(n)])" }`
 to read five signatures in one call. Discovery reads only the kit catalog.
-Each query gets 16 reads, 250 ms and 24 MB. Repeat the query with
+Each query gets 16 reads, 2 seconds after runner startup and 128 MB of V8
+old space. Use plain arrays. Binary buffers are unavailable because their
+storage falls outside that heap limit. Repeat the query with
 `offset` set to `next_offset` to fetch another 6,000-character page.
 
 Use `npm run --silent reference:budget -- --json` for machine-readable output.

@@ -88,7 +88,7 @@ Other dependencies
 
 MutinyBIM also depends on npm packages under permissive licenses (MIT, ISC,
 Apache-2.0), including three, @thatopen/fragments, camera-controls,
-manifold-3d, pdf-lib, radix-ui, lucide-react, zod, ws, jose, postgres, quickjs-emscripten and
+manifold-3d, pdf-lib, radix-ui, lucide-react, zod, ws, jose, postgres and
 esbuild. They are installed by npm and are not copied into this repository.
 Their licenses are in their packages. THIRD_PARTY_LICENSES.md lists every
 runtime and tooling dependency with its version, license and source, and
