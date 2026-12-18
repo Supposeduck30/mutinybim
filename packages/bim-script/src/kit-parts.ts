@@ -29,6 +29,7 @@ import {
   sizeNameCollision,
   localBounds,
   orientedExtrusionFrame,
+  simplePrismRing,
   type ImportedBodyRef,
   type LibraryEntry,
   type RefreshBuiltinPartTypesOptions,
@@ -198,15 +199,18 @@ function pieceAlong(from: PiecePoint, to: PiecePoint, section: readonly (readonl
   // A direction to nine places: what the importer keeps, so a piece drawn here and one brought in read alike.
   const axis: [number, number, number] = [d[0], d[1], d[2]].map((n) => Math.round((n / length) * 1e9) / 1e9 + 0) as [number, number, number];
   const frame = orientedExtrusionFrame(axis);
-  if (!frame) {
-    return { kind: "extrusion", profile: corners.map(([u, v]) => [round(a[0] + u), round(a[1] + v)]), z: round(a[2]), height: round(length), ...material };
-  }
   // Each corner from the part's point, read along the frame the stored direction gives.
   const along = (p: readonly [number, number, number], f: readonly [number, number, number]) => p[0] * f[0] + p[1] * f[1] + p[2] * f[2];
-  const profile = corners.map(([u, v]): [number, number] => {
+  const sectionPoints = corners.map(([u, v]) => {
+    if (!frame) return { x: round(a[0] + u), y: round(a[1] + v) };
     const p = [0, 1, 2].map((i) => a[i]! + frame.y[i]! * u + frame.z[i]! * v) as unknown as [number, number, number];
-    return [round(along(p, frame.y)), round(along(p, frame.z))];
+    return { x: round(along(p, frame.y)), y: round(along(p, frame.z)) };
   });
+  // Check the actual stored coordinates. A tiny edge can disappear when rounded to 0.001 mm.
+  const ring = simplePrismRing(sectionPoints);
+  if (!Array.isArray(ring)) throw new PartBuildError("pieceAlong: draw a section with positive area whose edges do not cross or touch.");
+  const profile = ring.map(({ x, y }): [number, number] => [x, y]);
+  if (!frame) return { kind: "extrusion", profile, z: round(a[2]), height: round(length), ...material };
   return { kind: "oriented_extrusion", profile, z: round(along(a, frame.x)), height: round(length), axis, ...material };
 }
 
