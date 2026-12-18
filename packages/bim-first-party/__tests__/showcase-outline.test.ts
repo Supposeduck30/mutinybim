@@ -9,7 +9,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { ModelState } from "@permitzip/bim-kernel";
 import { copyOfShowcase } from "../src/seed/showcase-copy";
-import { SHOWCASE_OUTLINE, showcaseOutlineSource, starterOutlineOf } from "../src/seed/starter-outline";
+import { SHOWCASE_OUTLINE } from "../src/seed/showcase-outline";
+import { showcaseOutlineSource, starterOutlineOf } from "../src/seed/starter-outline";
 
 const STALE = "The Showcase starter outline no longer matches createShowcaseDemoModel(). Run `npm run showcase:outline` and commit the result.";
 

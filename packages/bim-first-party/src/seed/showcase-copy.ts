@@ -16,11 +16,22 @@ let template: string | null | undefined;
  * wrong one: then every call builds afresh under the id asked for.
  */
 export function copyOfShowcase(modelId = "showcase-demo"): ModelState {
+  const text = showcaseTemplate();
+  if (text === null) return createShowcaseDemoModel(modelId);
+  return { ...(JSON.parse(text) as Omit<ModelState, "modelId">), modelId };
+}
+
+/** Build the Showcase that copies are made from, if this process hasn't yet, without making a copy. */
+export function prepareShowcaseCopies(): void {
+  showcaseTemplate();
+}
+
+/** The built Showcase as text without its id, or null when that text names the id (copies are then built afresh). */
+function showcaseTemplate(): string | null {
   if (template === undefined) {
     const { modelId: builtId, ...contents } = createShowcaseDemoModel(TEMPLATE_ID);
     const text = JSON.stringify(contents);
     template = text.includes(builtId) ? null : text;
   }
-  if (template === null) return createShowcaseDemoModel(modelId);
-  return { ...(JSON.parse(template) as Omit<ModelState, "modelId">), modelId };
+  return template;
 }

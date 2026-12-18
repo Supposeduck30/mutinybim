@@ -22,7 +22,7 @@ import { HostedMerges, type MergeRecords } from "./hosted-merges";
 import { canonicalJson, DEFAULT_SETTINGS, executeCommand, parseBranchModelId, type ModelState } from "@permitzip/bim-kernel";
 import { lineageChain, lineageRole } from "@permitzip/bim-kernel/lineages";
 import { FIRST_PARTY_ADDONS } from "@permitzip/bim-first-party";
-import { copyOfShowcase, SHOWCASE_OUTLINE, starterOutlineOf, type StarterOutline } from "@permitzip/bim-first-party/seed";
+import { copyOfShowcase, prepareShowcaseCopies, SHOWCASE_OUTLINE, starterOutlineOf, type StarterOutline } from "@permitzip/bim-first-party/seed";
 import { InMemoryBranchHost, type InMemoryHostSnapshot, type PrincipalLineage, type SyncHub } from "@permitzip/bim-sync";
 import { lineageRights, rightsOn, type LineageGrantRecord } from "@permitzip/bim-sync/lineages";
 
@@ -71,7 +71,7 @@ export function starterModel(modelId: string, kind: StarterKind): ModelState {
 export function prepareStarterTemplates(): number {
   const started = performance.now();
   try {
-    sampleModel("starter-template-warmup");
+    prepareShowcaseCopies();
   } catch (error) {
     console.error("[mutinybim-web] the sample starter could not be prepared; the first model made from it will try again", { error });
   }
