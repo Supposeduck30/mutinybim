@@ -61,6 +61,7 @@ import { activityMapShowcaseCommands } from "./activity-map-showcase";
 import { showcaseBudgetReview } from "./showcase-budget-review";
 import { sourceIntakeShowcaseCommands } from "./source-intake-showcase";
 import { showcaseDeliverableMatrix } from "./showcase-deliverable-matrix";
+import { showcaseSweptTerrain } from "./showcase-swept-terrain";
 import { showcaseCivilTypes } from "./showcase-civil-parts";
 import { DOOR_SCHEDULE, encodeGlazingDividers, GLAZING_DIVIDERS_KEY, WALL_TYPES_SCHEDULE, WINDOW_SCHEDULE } from "@permitzip/bim-pack-architecture";
 import {
@@ -189,6 +190,7 @@ import { showcaseProFormaMassing, showcaseProFormaSheet } from "./showcase-pro-f
 import { showcaseDisciplineLabelsRoom, showcaseDisciplineLabelsSheet } from "./showcase-discipline-plan-labels";
 import { showcaseSightlines } from "./showcase-sightlines";
 import { showcaseKeptIfcDataSheet, showcaseKeptIfcWall } from "./showcase-kept-ifc-data";
+import { showcaseEnvelopeCodeSheet } from "./showcase-envelope-code";
 import { showcaseSheetImagesSheet } from "./showcase-sheet-images";
 import { showcaseHeatingDutyNote } from "./showcase-heating-duty";
 import { NECK_SWAP_GROUP, NECK_SWAP_SYSTEM, showcaseTerminalNeckSwap, showcaseTerminalNeckSwapRuns, showcaseTerminalNeckSwapSheet } from "./showcase-terminal-neck-swap";
@@ -881,16 +883,16 @@ function buildShowcase(modelId: string): ModelState {
     },
 
     // Architectural Element Types (Multi-Face PBR Materials + ASHRAE 90.1-2019 Climate Zone 4A Envelope Thermal Props)
-    { type: "create_element_type", typeId: "type-wall-concrete", name: 'Exterior Wall — 10" Board-Formed Concrete', forKinds: ["wall"], values: { "material.layer_set": "architecture.ext_wall_precast_insulated", "material.id": "architecture.board_concrete", "material.exterior_id": "architecture.board_concrete", "material.interior_id": "architecture.plaster_warm", "architecture.wall_function": "EXTERIOR", "architecture.thermal_transmittance": 0.28, "architecture.r_value": 3.40 } },
-    { type: "create_element_type", typeId: "type-wall-stucco", name: 'Exterior Wall — 10" Smooth White Stucco (R-24)', forKinds: ["wall"], values: { "material.layer_set": "architecture.ext_wall_stucco_r20", "material.id": "architecture.stucco_white", "material.exterior_id": "architecture.stucco_white", "material.interior_id": "architecture.plaster_warm", "architecture.wall_function": "EXTERIOR", "architecture.thermal_transmittance": 0.22, "architecture.r_value": 4.38 } },
-    { type: "create_element_type", typeId: "type-wall-cedar", name: 'Exterior Wall — 10" Natural Cedar Slats (R-24)', forKinds: ["wall"], values: { "material.layer_set": "architecture.ext_wall_cedar_rainscreen", "material.id": "architecture.cedar_siding", "material.exterior_id": "architecture.cedar_siding", "material.interior_id": "architecture.plaster_warm", "architecture.wall_function": "EXTERIOR", "architecture.thermal_transmittance": 0.24, "architecture.r_value": 4.00 } },
-    { type: "create_element_type", typeId: "type-wall-charcoal", name: 'Exterior Wall — 10" Charcoal Matte Metal', forKinds: ["wall"], values: { "material.id": "architecture.charcoal_metal", "material.exterior_id": "architecture.charcoal_metal", "material.interior_id": "architecture.plaster_warm", "architecture.wall_function": "EXTERIOR", "architecture.thermal_transmittance": 0.23, "architecture.r_value": 4.18 } },
+    { type: "create_element_type", typeId: "type-wall-concrete", name: 'Exterior Wall — Board-Formed Concrete', forKinds: ["wall"], values: { "material.layer_set": "architecture.ext_wall_precast_insulated", "material.id": "architecture.board_concrete", "material.exterior_id": "architecture.board_concrete", "material.interior_id": "architecture.plaster_warm", "architecture.wall_function": "EXTERIOR", "architecture.thermal_transmittance": 0.28, "architecture.r_value": 3.40 } },
+    { type: "create_element_type", typeId: "type-wall-stucco", name: 'Exterior Wall — Smooth White Stucco (R-24)', forKinds: ["wall"], values: { "material.layer_set": "architecture.ext_wall_stucco_r20", "material.id": "architecture.stucco_white", "material.exterior_id": "architecture.stucco_white", "material.interior_id": "architecture.plaster_warm", "architecture.wall_function": "EXTERIOR", "architecture.thermal_transmittance": 0.22, "architecture.r_value": 4.38 } },
+    { type: "create_element_type", typeId: "type-wall-cedar", name: 'Exterior Wall — Natural Cedar Slats (R-24)', forKinds: ["wall"], values: { "material.layer_set": "architecture.ext_wall_cedar_rainscreen", "material.id": "architecture.cedar_siding", "material.exterior_id": "architecture.cedar_siding", "material.interior_id": "architecture.plaster_warm", "architecture.wall_function": "EXTERIOR", "architecture.thermal_transmittance": 0.24, "architecture.r_value": 4.00 } },
+    { type: "create_element_type", typeId: "type-wall-charcoal", name: 'Exterior Wall — Charcoal Matte Metal', forKinds: ["wall"], values: { "material.id": "architecture.charcoal_metal", "material.exterior_id": "architecture.charcoal_metal", "material.interior_id": "architecture.plaster_warm", "architecture.wall_function": "EXTERIOR", "architecture.thermal_transmittance": 0.23, "architecture.r_value": 4.18 } },
     { type: "create_element_type", typeId: "type-wall-curtain", name: "Storefront Curtain Wall — Dark Bronze + Low-E Glass", forKinds: ["wall"], values: { "material.id": "architecture.curtain_wall_glass", "architecture.wall_function": "CURTAIN", "architecture.mullion_material": "architecture.bronze_mullion", "architecture.thermal_transmittance": 1.6, "architecture.shgc": 0.34 } },
     { type: "create_element_type", typeId: "type-wall-cmu", name: 'Core Wall — 8" 2-Hr Reinforced CMU', forKinds: ["wall"], values: { "material.id": "architecture.cmu_concrete", "architecture.wall_function": "SHEAR", "arch.fire_resistance": 2 } },
     { type: "create_element_type", typeId: "type-wall-wet", name: 'Interior Wet Chase — 8" Double-Stud Plumbing Wall', forKinds: ["wall"], values: { "material.layer_set": "architecture.int_partition_gypsum", "material.id": "architecture.gypsum_partition", "architecture.wall_function": "INTERIOR" } },
     { type: "create_element_type", typeId: "type-wall-interior", name: 'Interior Partition — 5" Acoustic Gypsum', forKinds: ["wall"], values: { "material.layer_set": "architecture.int_partition_gypsum", "material.id": "architecture.gypsum_partition", "architecture.wall_function": "INTERIOR" } },
     { type: "create_element_type", typeId: "type-wall-stall", name: 'Commercial Restroom Stall Partition — 2" Powder-Coat', forKinds: ["wall"], values: { "material.id": "architecture.bronze_fixture", "architecture.wall_function": "INTERIOR" } },
-    { type: "create_element_type", typeId: "type-slab-terrazzo", name: 'Ground Floor Slab — 8" Honed Terrazzo (R-10 Perim.)', forKinds: ["slab"], values: { "material.layer_set": "architecture.floor_terrazzo_on_concrete", "material.id": "architecture.terrazzo", "material.top_id": "architecture.terrazzo", "material.bottom_id": "architecture.concrete_slab", "architecture.thermal_transmittance": 0.42, "architecture.r_value": 1.76 } },
+    { type: "create_element_type", typeId: "type-slab-terrazzo", name: 'Ground Floor Slab — Honed Terrazzo (R-10 Perim.)', forKinds: ["slab"], values: { "material.layer_set": "architecture.floor_terrazzo_on_concrete", "material.id": "architecture.terrazzo", "material.top_id": "architecture.terrazzo", "material.bottom_id": "architecture.concrete_slab", "architecture.thermal_transmittance": 0.42, "architecture.r_value": 1.76 } },
     { type: "create_element_type", typeId: "type-slab-concrete", name: 'Elevated Concrete Floor Slab — 8"', forKinds: ["slab"], values: { "material.id": "architecture.concrete_slab" } },
     { type: "create_element_type", typeId: "type-slab-oak", name: 'Elevated Floor — Wide-Plank White Oak', forKinds: ["slab"], values: { "material.id": "architecture.wood_oak", "material.top_id": "architecture.wood_oak", "material.bottom_id": "architecture.plaster_warm" } },
     { type: "create_element_type", typeId: "type-slab-limestone", name: 'Terrace & Entry Apron — Honed Limestone Pavers', forKinds: ["slab"], values: { "material.id": "architecture.limestone" } },
@@ -1226,7 +1228,7 @@ function buildShowcase(modelId: string): ModelState {
       levelId: "L2",
       placement: { kind: "area", outline: [pt(W_MAIN, 0), pt(W_ALL, 0), pt(W_ALL, D_ALL), pt(W_MAIN, D_ALL)] },
       size: { thicknessMm: Math.round(8 * IN) },
-      values: { "architecture.assembly_name": 'Flat Concrete Roof Deck — 8" Polyiso (R-31)', "architecture.roof_form": "flat", "material.id": "architecture.concrete_slab", "architecture.thermal_transmittance": 0.18, "architecture.r_value": 5.38 },
+      values: { "architecture.assembly_name": 'Flat Concrete Roof Deck — Polyiso (R-31)', "architecture.roof_form": "flat", "material.id": "architecture.concrete_slab", "architecture.thermal_transmittance": 0.18, "architecture.r_value": 5.38 },
     },
     {
       type: "create_element",
@@ -1235,7 +1237,7 @@ function buildShowcase(modelId: string): ModelState {
       levelId: "ROOF",
       placement: { kind: "area", outline: [pt(-2.5 * FT, -2.5 * FT), pt(W_MAIN + 2.5 * FT, -2.5 * FT), pt(W_MAIN + 2.5 * FT, D_ALL + 2.5 * FT), pt(-2.5 * FT, D_ALL + 2.5 * FT)] },
       size: { thicknessMm: Math.round(10 * IN) },
-      values: { "architecture.assembly_name": 'Standing-Seam Metal Shed Roof — 10" Polyiso (R-33)', "architecture.roof_form": "shed", "architecture.slope_rise": 2.0 / 12, "architecture.slope_direction_deg": 90, "material.layer_set": "architecture.roof_standing_seam_r30", "material.id": "architecture.standing_seam_metal", "architecture.thermal_transmittance": 0.17, "architecture.r_value": 5.71 },
+      values: { "architecture.assembly_name": 'Standing-Seam Metal Shed Roof — Polyiso (R-33)', "architecture.roof_form": "shed", "architecture.slope_rise": 2.0 / 12, "architecture.slope_direction_deg": 90, "material.layer_set": "architecture.roof_standing_seam_r30", "material.id": "architecture.standing_seam_metal", "architecture.thermal_transmittance": 0.17, "architecture.r_value": 5.71 },
     },
 
     // A-201 east-west section through one bay between the existing W12×26 roof beams.
@@ -3405,6 +3407,13 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-sched-walls", sheetId: "sheet-a103", viewId: "view-sched-walls", center: { x: 605, y: 420 } },
     { type: "place_viewport", viewportId: "vp-type-swap", sheetId: "sheet-a103", viewId: "view-type-swap", center: { x: 431, y: 205 } },
     {
+      type: "create_text_note", itemId: "note-a103-room-identity", ownerId: "sheet-a103", at: { x: 376, y: 340 }, width: 110, textSize: 2.5,
+      paragraphs: [
+        { runs: [{ text: "ROOM IDS AND REJOIN STUDY", bold: true }] },
+        { runs: [{ text: "Run room-rejoin-review with showcase=true to compare restrooms 102 and 202 and preview a rejoin without edits. Room 219 already includes 219A and 219B. Both would leave the lighting zone." }] },
+      ],
+    },
+    {
       type: "create_text_note", itemId: "note-a103-door-class", ownerId: "sheet-a103", at: { x: 376, y: 307 }, width: 110, textSize: 2.5,
       paragraphs: [
         { runs: [{ text: "SHOWCASE EXERCISE: DOOR SCHEDULE CLASS", bold: true }] },
@@ -4084,7 +4093,7 @@ function buildShowcase(modelId: string): ModelState {
       width: 720,
       paragraphs: [
         { runs: [{ text: "HVAC LOAD CALCULATION & VENTILATION DESIGN BASIS — ASHRAE FUNDAMENTALS & STANDARD 62.1-2019", bold: true }] },
-        { runs: [{ text: "1. SITE & DESIGN DAYS: RICHMOND, VA (ASHRAE CLIMATE ZONE 4A, STATION KRIC, ELEV 164 FT, ISA BAROMETRIC 100.73 kPa). SUMMER 0.4% RTU COOLING: 95°F DB / 76°F WB (20°F DR). SUMMER 0.4% DOAS PEAK ENTHALPY: 90°F DB / 92.0 kJ/kg. WINTER 99.6% HEATING: 14°F DB." }] },
+        { runs: [{ text: "1. SITE & DESIGN DAYS: RICHMOND, VA (ASHRAE CLIMATE ZONE 4A, STATION KRIC, ELEV 50 m, ISA BAROMETRIC 100.73 kPa). SUMMER 0.4% RTU COOLING: 95°F DB / 76°F WB (20°F DR). SUMMER 0.4% DOAS PEAK ENTHALPY: 90°F DB / 92.0 kJ/kg. WINTER 99.6% HEATING: 14°F DB." }] },
         { runs: [{ text: "2. EQUIPMENT VERIFICATION: CARRIER 48FCDA06 5.0-TON PACKAGED GAS/ELECTRIC RTU-1 (2,000 CFM SUPPLY, 400 CFM MIN OA) SERVES CONDITIONED L1 & L2 ZONES. CALCULATED BUILDING PEAK COOLING = 55,200 BTU/H (4.60 TONS, 92% RATED CAPACITY); HEATING = 46,400 BTU/H." }] },
         { runs: [{ text: "3. ENVELOPE & ENERGYPLUS BASIS: SPACE 104 (DESIGN STUDIO) IS NON-CONVEX (L-SHAPED, 270° REFLEX CORNER); ENERGYPLUS 26.1 SOLAR DISTRIBUTION AUTOMATICALLY USES FULLEXTERIOR. SEE SHEET M-303 FOR COMPLETE ASHRAE 90.1-2019 BUILDING ENVELOPE SCHEDULE & PER-SPACE LOAD ASSUMPTIONS." }] },
       ],
@@ -4977,7 +4986,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "SHOWCASE EXERCISE: AN AGENT UNDOES ITS OWN SAVED REVISION", bold: true }] },
         { runs: [{ text: "In a fresh demo copy an agent runs undo-own-revision (save), then undo: the preview lists the inset wall restored with its original id, and one undo step lands after approval. Another person's revision is refused." }] },
         { runs: [{ text: "SHOWCASE EXERCISE: DISCARD A BRANCH'S CHANGES", bold: true }] },
-        { runs: [{ text: "Run discard-branch-changes: branch, change (delete the inset wall, rename its view, add a level), then discard. All three go back to Main at the branch's start in one step; the wall keeps its id. Refused on Main." }] },
+        { runs: [{ text: "Run discard-branch-changes: branch, then change (delete the inset wall, rename its view, add a level) and discard with branch \"Discard exercise\"; starting a branch never moves another agent. All three go back to Main at the branch's start in one step; the wall keeps its id. Refused on Main." }] },
       ],
     },
     // Mark SD-1(E) as Existing (halftone solid) and SD-2(D) as Demolished (dashed halftone + TO BE DEMOLISHED) on the One-Line Diagram
@@ -6744,6 +6753,14 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-civil-esc", sheetId: "sheet-c103", viewId: "view-civil-esc", center: { x: 255, y: 245 } },
     { type: "place_viewport", viewportId: "vp-civil-esc-p2", sheetId: "sheet-c103", viewId: "view-civil-esc-p2", center: { x: 648, y: 155 } },
     { type: "place_viewport", viewportId: "vp-sched-civil-esc", sheetId: "sheet-c103", viewId: "view-sched-civil-esc", center: { x: 648, y: 385 } },
+    {
+      type: "create_text_note", itemId: "note-c103-playback", ownerId: "sheet-c103", at: { x: 45, y: 440 }, width: 350, textSize: 3,
+      paragraphs: [
+        { runs: [{ text: "4D PLAYBACK   |   Manage > Groups & phases > Play 4D schedule. Select Follow linked phases.", bold: true }] },
+        { runs: [{ text: "Compare clearing on 2026-04-01 with stabilization on 2026-06-20. Halftone shows planned work in progress." }] },
+        { runs: [{ text: "Run play-4d-schedule to inspect both stages. Playback leaves the drawing and site progress unchanged." }] },
+      ],
+    },
 
     // Sheet C-104: Dedicated Unified Campus Site Landscape Plan
     {
@@ -7677,6 +7694,7 @@ function buildShowcase(modelId: string): ModelState {
   // M-212: rooftop condensers against the modeled footprint; the coordination check reads the wing's roof, not only slabs.
   m = runCmds(m, showcaseRooftopFootprint());
   m = runCmds(m, showcaseRooftopFootprintSheet());
+  m = runCmds(m, showcaseSweptTerrain());
   // M-214: roof exhaust fans curb-mounted over shaft openings in their host cap slabs; a host with an opening is not a host that is gone.
   m = runCmds(m, showcaseFanOverShaft());
   m = runCmds(m, showcaseFanOverShaftSheet());
@@ -8267,6 +8285,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseKeptIfcDataSheet(m));
   // M-301: 201 Conference's winter heating duty and heat pump input, worked last from the finished model.
   m = runCmds(m, [showcaseHeatingDutyNote(m)]);
+  // M-304: the finished envelope checked against IECC 2021 C402 as a Group R building in climate zone 1A (an alternate).
+  m = runCmds(m, showcaseEnvelopeCodeSheet(m, ARCH_HIDE_MEP, { min: pt(-2 * FT, -2 * FT), max: pt(W_ALL + 2 * FT, D_ALL + 2 * FT) }));
 
   m = addPresentationFlythrough(m);
   return m;
