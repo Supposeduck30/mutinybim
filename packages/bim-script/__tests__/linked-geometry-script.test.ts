@@ -161,6 +161,33 @@ describe("bim-script linked architectural geometry & wall-face snapping", () => 
     expect(Math.cos(rad)).toBeCloseTo(-1, 5);
   });
 
+  it("uses a snapped wall's link id to query adjacent doors, spaces and coverings in just that instance", async () => {
+    const script = defineScript({
+      kind: "layout",
+      reads: { levels: true, linked: true },
+      parameters: {},
+      run(ctx) {
+        const wall = ctx.model.linkedWalls({ modelId: "architect", levelId: "L1" })[0];
+        if (!wall) throw new Error("No wall");
+        const filter = { modelId: wall.linkedModelId, levelId: "L1" };
+        ctx.report("same link", {
+          doors: ctx.model.linkedOpenings({ ...filter, kind: "door" }).map(o => o.globalId),
+          spaces: ctx.model.linkedSpaces(filter).map(s => s.globalId),
+          ceilings: ctx.model.linkedElements({ ...filter, ifcClass: "IfcCovering" }).map(e => e.globalId),
+          unrelated: ctx.model.linkedOpenings({ modelId: "missing" }).length,
+          original: ctx.model.linkedOpenings({ modelId: "arch-ifc-1", kind: "door" }).length,
+        });
+      },
+    });
+    const linkedSources = ["architect", "second"].map(linkId => ({ ...LINKED_SOURCES[0]!, linkId }));
+    const slice = sliceModel(baseModel(), script.manifest.reads, [], [], {}, { linkedSources });
+    const output = await runScript(script, { slice: modelSliceSchema.parse(slice), values: {}, scriptHash: "linked-instance-query" });
+    if (output.kind !== "edits") throw new Error("expected edits");
+    expect(output.report?.[0]?.value).toEqual({
+      doors: ["d-1"], spaces: ["sp-1"], ceilings: ["clg-1"], unrelated: 0, original: 2,
+    });
+  });
+
   it("commits the linked duplex example with a stable wall identity and exact cut placement", async () => {
     installFirstPartyAddOns();
     let model = baseModel();

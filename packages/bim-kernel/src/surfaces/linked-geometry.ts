@@ -364,7 +364,7 @@ export function extractLinkedOpenings(
 ): readonly LinkedOpening[] {
   const out: LinkedOpening[] = [];
   for (const source of sources) {
-    if (opts.modelId !== undefined && source.modelId !== opts.modelId) continue;
+    if (opts.modelId !== undefined && source.modelId !== opts.modelId && source.linkId !== opts.modelId) continue;
     for (const el of source.elements) {
       const openingKind = classifyLinkedOpening(el);
       if (!openingKind || !hasFiniteBox(el.box)) continue;
@@ -398,7 +398,7 @@ export function extractLinkedSpaces(
 ): readonly LinkedSpace[] {
   const out: LinkedSpace[] = [];
   for (const source of sources) {
-    if (opts.modelId !== undefined && source.modelId !== opts.modelId) continue;
+    if (opts.modelId !== undefined && source.modelId !== opts.modelId && source.linkId !== opts.modelId) continue;
     for (const el of source.elements) {
       if (!isLinkedSpace(el) || !hasFiniteBox(el.box)) continue;
       const [, , z0, , , z1] = el.box;
