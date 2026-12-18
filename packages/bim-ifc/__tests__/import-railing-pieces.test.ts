@@ -231,6 +231,22 @@ describe("importIfc: a railing of several solids comes in as one part of its exa
     expect([...new Set(corners)].sort()).toEqual([...new Set(worldCorners(part, type))].sort());
   });
 
+  it("keeps the 1950 mm gap between two upright script posts without a sloped piece", () => {
+    // The first two solids in straight() are the ordinary extrusions that pieceAlong gives upright posts.
+    const { part, out } = exportedAs((def) => ({
+      ...def, source: { kind: "script" }, geometry: def.geometry.slice(0, 2), symbol: def.symbol.slice(0, 2),
+    }));
+    const [product] = readIfcSource(out.text, opts).products;
+    expect(product?.entity).toBe("IfcBuildingElementProxy");
+    const a = part.rotationDeg * Math.PI / 180;
+    const spans = product!.geometry.extrusions.map(({ base }) => {
+      const xs = base.map((q) => (q.x - part.position.x) * Math.cos(a) + (q.y - part.position.y) * Math.sin(a));
+      return [Math.round(Math.min(...xs)), Math.round(Math.max(...xs))];
+    });
+    expect(spans).toHaveLength(2);
+    expect(spans).toEqual(expect.arrayContaining([[-1025, -975], [975, 1025]]));
+  });
+
   it("a type of one sloped piece is written as that piece on its slope, not as its box", () => {
     const { out } = exportedAs((def) => ({ ...def, source: { kind: "script" }, geometry: def.geometry.filter((g) => g.kind === "oriented_extrusion" && g.axis[2] !== 0) }));
     expect(out.text).not.toMatch(/IFCBOUNDINGBOX|IFCBLOCK/);
