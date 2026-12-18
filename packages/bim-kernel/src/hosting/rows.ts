@@ -2,7 +2,7 @@ import { roundBore } from "../placement/area-holes";
 import { DEFAULT_UNIT_SYSTEM, lengthText, type UnitSystem } from "../display-units";
 import { elementTypeValue } from "../elements/types";
 import { lineJoinRow } from "../joins/contract";
-import type { BimElement, Vec2 } from "../types";
+import type { BimElement, Opening, Vec2 } from "../types";
 import type { HostVoidRow } from "./contract";
 
 /**
@@ -70,6 +70,79 @@ export function openingWallFit(opening: OpeningSillSource, elements: Elements, o
   return { sillMm, problem };
 }
 
+/**
+ * How far the hole an opening cuts in its wall reaches past the opening itself, mm, on each side: toward the wall's
+ * start and its end, below its bottom and above its head. A door or window is its own size; the hole around it can be
+ * larger (a frame, a fitting gap, a lining the file draws). Each is 0 or more, so the hole always holds the opening;
+ * absent, the hole is the opening's own size, as before. Instance values only: a type doesn't give them.
+ */
+export const OPENING_CUT_KEYS = {
+  start: "opening.cut_start_mm",
+  end: "opening.cut_end_mm",
+  below: "opening.cut_below_mm",
+  above: "opening.cut_above_mm",
+} as const;
+
+export type OpeningCutSide = keyof typeof OPENING_CUT_KEYS;
+
+/** The hole's reach past the opening on each side, mm. */
+export interface OpeningCut {
+  readonly start: number;
+  readonly end: number;
+  readonly below: number;
+  readonly above: number;
+}
+
+const NO_CUT: OpeningCut = { start: 0, end: 0, below: 0, above: 0 };
+
+const CUT_SIDES = Object.keys(OPENING_CUT_KEYS) as OpeningCutSide[];
+
+function cutMm(v: unknown): number {
+  return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0;
+}
+
+/** The hole's reach past the opening on each side; 0 where none is stored (or the stored value isn't a length). */
+export function openingCutOf(el: { readonly values?: Readonly<Record<string, unknown>> }): OpeningCut {
+  const v = el.values;
+  if (!v || !CUT_SIDES.some((s) => v[OPENING_CUT_KEYS[s]] !== undefined)) return NO_CUT;
+  return { start: cutMm(v[OPENING_CUT_KEYS.start]), end: cutMm(v[OPENING_CUT_KEYS.end]), below: cutMm(v[OPENING_CUT_KEYS.below]), above: cutMm(v[OPENING_CUT_KEYS.above]) };
+}
+
+/** Why these values can't be a hole's reach, or null: each given one must be a length of 0 or more (null clears it). */
+export function openingCutValuesProblem(what: string, values: Readonly<Record<string, unknown>>): string | null {
+  for (const side of CUT_SIDES) {
+    const v = values[OPENING_CUT_KEYS[side]];
+    if (v === undefined || v === null) continue;
+    if (typeof v !== "number" || !Number.isFinite(v) || v < 0) {
+      return `${OPENING_CUT_KEYS[side]} is how far the hole around the ${what} reaches past it ${side === "start" ? "toward the wall's start" : side === "end" ? "toward the wall's end" : side === "below" ? "below its bottom" : "above its head"}: a length in mm, 0 or more`;
+    }
+  }
+  return null;
+}
+
+/**
+ * The hole an opening cuts, in its host's elevation: `a..b` along the wall from its start, `lo..hi` above the host's
+ * base. `width`, `height` and `sillMm` default to the opening's own (pass the new ones to check an edit).
+ */
+export function openingHoleSpan(el: Opening, elements: Elements, size: { readonly width?: number; readonly height?: number; readonly sillMm?: number; readonly offset?: number } = {}): { readonly a: number; readonly b: number; readonly lo: number; readonly hi: number } {
+  const cut = openingCutOf(el);
+  const w = size.width ?? el.width;
+  const at = size.offset ?? el.offset;
+  const lo = size.sillMm ?? effectiveSillMm(el, elements);
+  return { a: at - w / 2 - cut.start, b: at + w / 2 + cut.end, lo: lo - cut.below, hi: lo + (size.height ?? el.height) + cut.above };
+}
+
+/**
+ * Why the hole around an opening doesn't fit its wall, or null: it can't run past either end of the wall or below
+ * the wall's base. `len` is the wall's length.
+ */
+export function openingHoleProblem(what: string, hole: { readonly a: number; readonly b: number; readonly lo: number }, len: number, units: UnitSystem = DEFAULT_UNIT_SYSTEM): string | null {
+  // Within 0.5 mm: a hole the file lines up with the wall's end comes in to the nearest 0.1 mm.
+  if (hole.a < -0.5 || hole.b > len + 0.5) return `The hole around the ${what} would run past the end of its wall (${lengthText(len, units)} long); move it along the wall or make the hole smaller`;
+  if (hole.lo < -0.5) return `The hole around the ${what} would reach below the bottom of its wall; lower its reach below, or raise the sill`;
+  return null;
+}
+
 /** Walls, and any kind with a line join row (a curtain wall), host openings. */
 export const OPENING_VOID_ROW: HostVoidRow = {
   kind: "opening",
@@ -87,11 +160,13 @@ export const OPENING_VOID_ROW: HostVoidRow = {
       const profile = roundBore({ x: el.offset, y: sill + h / 2 }, Math.min(w, h));
       return { elementId: el.id, hostId: host.id, profile, role: "open" };
     }
+    // The hole can reach past the opening on each side (a frame or fitting gap the file draws).
+    const cut = openingCutOf(el);
     const profile = [
-      { x: a, y: sill },
-      { x: b, y: sill },
-      { x: b, y: sill + h },
-      { x: a, y: sill + h },
+      { x: a - cut.start, y: sill - cut.below },
+      { x: b + cut.end, y: sill - cut.below },
+      { x: b + cut.end, y: sill + h + cut.above },
+      { x: a - cut.start, y: sill + h + cut.above },
     ];
     const filled = el.openingType === "door" || el.openingType === "window";
     return { elementId: el.id, hostId: host.id, profile, role: filled ? "fill" : "open" };

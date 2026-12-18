@@ -9,6 +9,7 @@ import {
   landImport,
   listDisciplines,
   OPENING_VOID_ROW,
+  openingCutOf,
   planIfcImport,
   wallBaseAtMm,
   withUpgradePolicy,
@@ -381,6 +382,11 @@ interface DoorHole {
   /** Our hole along the wall, relative to its centre, and its bottom and top. */
   readonly along: readonly [number, number];
   readonly z: readonly [number, number];
+  /**
+   * The bottom of our door or window itself: the hole can reach below it (`OPENING_CUT_KEYS`, the floor's build-up
+   * running through a doorway), where our body leaves it open.
+   */
+  readonly bottom: number;
   readonly wallMm: number;
   /** Whether the file states an overall width and height. */
   readonly statesWidth: boolean;
@@ -437,6 +443,7 @@ function doorHoles(
       u,
       along: [a - mid, b - mid],
       z: [base + Math.min(...ys), base + Math.max(...ys)],
+      bottom: base + Math.min(...ys) + openingCutOf(el).below,
       wallMm: line.widthMm,
       statesWidth,
       statesHeight,
@@ -523,7 +530,7 @@ function judgeDoor(h: DoorHole, a: IfcShapeMeasure, n: IfcShapeMeasure): { reado
   const nc = rel(n);
   const own = Math.max(
     nAlong ? Math.max(Math.abs(nAlong[0] - h.along[0]), Math.abs(nAlong[1] - h.along[1])) : Math.abs(nc[0]),
-    Math.abs(n.minMm[2] - h.z[0]), Math.abs(n.maxMm[2] - h.z[1]), Math.abs(nc[1]),
+    Math.abs(n.minMm[2] - h.bottom), Math.abs(n.maxMm[2] - h.z[1]), Math.abs(nc[1]),
   );
   const fields: { -readonly [K in keyof DoorFields]: DoorFields[K] } = { judgedBy: "stated", statedWidthMm: h.statedWidthMm, statedHeightMm: h.statedHeightMm, ownBodyOffMm: round(own) };
   let off = Math.max(h.statedWidthMm ?? 0, h.statedHeightMm ?? 0, fields.ownBodyOffMm!) > limit;
@@ -568,7 +575,7 @@ function judgeDoor(h: DoorHole, a: IfcShapeMeasure, n: IfcShapeMeasure): { reado
     else unknown = true;
   }
   // No opening: the body's centre along the wall and its bottom give the place.
-  if (!h.opening) off ||= Math.max(Math.abs(ac[0]), ends[0]!) > limit;
+  if (!h.opening) off ||= Math.max(Math.abs(ac[0]), Math.abs(a.minMm[2] - h.bottom)) > limit;
   if (!off && unknown) fields.sizeNotCompared = true;
   return { fit: off ? "off" : unknown ? "not_checked" : "within", fields };
 }
