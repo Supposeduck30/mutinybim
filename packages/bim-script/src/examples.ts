@@ -663,6 +663,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["precast connection details", "structural details sheet", "structural detail", "double tee", "inverted tee", "ledge bearing", "bearing pad", "embed plate", "headed stud", "weld symbol", "fillet weld", "rebar hook", "standard hook", "strand pattern", "component options", "drafting", "parking garage"],
   },
   {
+    name: "civil-swept-terrain",
+    title: "Truck terrain on C-107 and C-108",
+    fixture: "showcase",
+    builds: "Reads six SU-30 paths and reports the first conflict and worst sampled margins for grade, cross slope, crest clearance and overhangs.",
+    topics: ["civil.sweptPath", "vehicle swept path", "ramp grade", "terrain", "C-107", "C-108"],
+  },
+  {
     name: "civil-site-constraints",
     title: "Civil site constraints",
     builds: "Creates a synthetic terrain, parcel, phase limits, access and drainage lines, and a utility run. Checks exact native evidence against supplied criteria and reports missing external evidence separately.",

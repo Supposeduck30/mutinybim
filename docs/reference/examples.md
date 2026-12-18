@@ -8571,6 +8571,54 @@ export default defineScript({
 });
 ```
 
+## Truck terrain on C-107 and C-108
+
+Reads six SU-30 paths and reports the first conflict and worst sampled margins for grade, cross slope, crest clearance and overhangs.
+
+Run it: `npm run example -- civil-swept-terrain --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/civil-swept-terrain.ts`](../../packages/bim-script/examples/civil-swept-terrain.ts).
+
+```ts
+// Run with npm run example -- civil-swept-terrain --showcase.
+// C-107 compares ramp grades. C-108 isolates cross slope, crest clearance
+// and both overhangs. Each route checks one synthetic limit at sampled points.
+import { civil, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    levels: true, kinds: ["civil.feature_line", "civil.grading_surface", "zone", "slab", "room", "space"],
+    calc: ["civil.swept_path"],
+  },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Check SU-30 terrain on C-107 and C-108");
+    const ramp = { surfaceId: "gs-c107-ramp", maxGradePct: 10 };
+    const routes = [
+      ["fl-c107-a", ramp],
+      ["fl-c107-b", ramp],
+      ["fl-c108-cross", { surfaceId: "gs-c108-cross", maxCrossSlopePct: 3 }],
+      ["fl-c108-crest", { surfaceId: "gs-c108-crest", groundClearanceMm: 250 }],
+      ["fl-c108-front", { surfaceId: "gs-c108-front", approachAngleDeg: 5 }],
+      ["fl-c108-rear", { surfaceId: "gs-c108-rear", departureAngleDeg: 5 }],
+    ] as const;
+    for (const [featureLineId, terrain] of routes) {
+      if (!ctx.model.find(featureLineId)) {
+        ctx.report(featureLineId, "Route missing. Open Showcase C-107 and C-108 to run this check.");
+        continue;
+      }
+      const result = civil.sweptPath(ctx, { vehicle: "su_30", featureLineId, terrain });
+      if (!result.ok) throw new Error(result.reason);
+      const value = (key: string) => result.run.values.find(row => row.key === key)?.value ?? null;
+      ctx.report(featureLineId, {
+        ...terrain, status: value("status"), peakGradePct: value("terrain_peak_grade_pct"),
+        firstConflictMm: value("terrain_first_conflict_mm"),
+        findings: result.run.issues.filter(issue => issue.severity === "error").map(issue => issue.message),
+      });
+    }
+  },
+});
+```
+
 ## Civil site constraints
 
 Creates a synthetic terrain, parcel, phase limits, access and drainage lines, and a utility run. Checks exact native evidence against supplied criteria and reports missing external evidence separately.

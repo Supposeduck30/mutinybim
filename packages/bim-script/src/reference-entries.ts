@@ -4137,7 +4137,7 @@ export default defineScript({
   },
   {
     name: "civil.featureLine",
-    summary: "Authors a 3D grading feature line (`civil.feature_line`) with absolute elevations, grade-from-previous vertices, or surface-relative offsets; returns its element id.",
+    summary: "Authors a 3D grading feature line (`civil.feature_line`) with absolute elevations, grade-from-previous vertices, or surface-relative offsets. Use sweptPathTerrain on a swept_path line to enable terrain lint. Returns its element id.",
     signature: "featureLine(ctx: ScriptContext, spec: CivilFeatureLineSpec): string",
     example: layout(`    const pad = civil.featureLine(ctx, { name: "Building Pad", role: "building_pad", closed: true, level: "L1", vertices: [{ x: units.ft(10), y: units.ft(10), elevation: units.ft(102), label: "FFE" }, { x: units.ft(50), y: units.ft(10), elevation: units.ft(102), label: "FFE" }, { x: units.ft(50), y: units.ft(40), elevation: units.ft(102), label: "FFE" }, { x: units.ft(10), y: units.ft(40), elevation: units.ft(102), label: "FFE" }] });\n    ctx.report("Pad", { pad });`),
     topics: ["civil", "grading", "feature line", "building pad", "curb", "swale", "ada", "daylight"],
@@ -4319,10 +4319,11 @@ export default defineScript({
   },
   {
     name: "civil.sweptPath",
-    summary: "Kinematic AASHTO/NFPA vehicle swept-path envelope (fire truck, SU-30, refuse, WB-50/67) (`civil.swept_path`).",
+    summary: "Check a vehicle swept path in plan or on terrain. Supply terrain.surfaceId and project limits for grade, cross-slope, break-over or overhang strikes. Missing ground cannot pass. See civil-swept-terrain on C-107 and C-108.",
     signature: "sweptPath(ctx: ScriptContext, spec?: CivilSweptPathSpec): RunResult",
-    example: layout(`    const sp = civil.sweptPath(ctx, { vehicle: "fire_apparatus", centerlineFt: [{ xFt: 0, yFt: 0 }, { xFt: 50, yFt: 0 }, { xFt: 75, yFt: 25 }, { xFt: 75, yFt: 70 }] });\n    ctx.report("Fire truck swept path", sp);`, '{ levels: true, kinds: ["zone", "slab", "civil.feature_line"], calc: ["civil.swept_path"] }'),
-    topics: ["civil", "swept path", "autoturn", "turning radius", "fire apparatus", "wb-67", "refuse truck", "su-30"],
+    example: KIT_EXAMPLE_SOURCES["civil-swept-terrain"]!,
+    topics: ["civil", "swept path", "autoturn", "turning radius", "fire apparatus", "wb-67", "refuse truck", "su-30", "truck ramp", "grade limit", "cross slope", "ground clearance", "break over", "high centre", "approach angle", "departure angle", "overhang strike"],
+    searchPhrases: ["swept path terrain", "truck ramp grade", "vehicle ground clearance", "fire truck access grade", "truck cross slope", "trailer break over", "front overhang strike", "vehicle swept path"],
   },
   {
     name: "civil.setZoningRequirements",
@@ -4347,7 +4348,7 @@ export default defineScript({
   },
   {
     name: "civil.setSitePlanGraphics",
-    summary: "Sets a floor plan's civil graphics (site_plan, grading, esc, landscaping, utilities, photometrics or off). Grading and site plans use project elevations by default. Choose `elevations: \"datum\"` for contours and spot grades when the site's vertical datum is tied to a nonzero project elevation with `building.setSiteCrs`. Supply `finishedFloorSlabId` only when that visible flat slab's top is the actual finished floor. Pass null to clear it. Merges current view settings and returns the view id.",
+    summary: "Sets a floor plan's civil graphics (site_plan, grading, esc, landscaping, utilities, photometrics or off). On grading plans, showSweptPath displays terrain results on configured routes. Grading and site plans use project elevations by default. Choose `elevations: \"datum\"` for contours and spot grades when the site's vertical datum is tied to a nonzero project elevation with `building.setSiteCrs`. Supply `finishedFloorSlabId` only when that visible flat slab's top is the actual finished floor. Pass null to clear it. Merges current view settings and returns the view id.",
     signature: "setSitePlanGraphics(ctx: ScriptContext, view: string, spec: CivilSitePlanGraphicsSpec): string",
     example: layout(`    const site = building.level(ctx, { name: "Site", elevation: units.ft(0) });\n    building.setSiteCrs(ctx, { verticalDatum: "NAVD88", linearUnit: "ftUS", projectBaseElevation: units.ft(15) });\n    const plan = documents.planView(ctx, { level: site, name: "Grading Plan", scale: 240, discipline: "civil" });\n    civil.setSitePlanGraphics(ctx, plan, { mode: "grading", maskBuildingInterior: true, elevations: "datum" });\n    const sheet = documents.sheet(ctx, { number: "C-101", name: "Grading Plan", discipline: "civil" });\n    documents.place(ctx, sheet, plan, { x: units.mm(260), y: units.mm(260) });`, '{ levels: true, kinds: ["site", "view"] }'),
     topics: ["civil", "site plan", "grading plan", "plan graphics", "view overlay", "civilSite", "esc plan", "landscape plan", "utility plan", "metes and bounds", "parking striping", "swept path", "contours", "ffe", "finished floor elevation", "vertical datum", "navd88", "datum elevations", "project elevations", "spot grades", "view settings"],
