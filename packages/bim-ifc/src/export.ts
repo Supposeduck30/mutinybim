@@ -1240,8 +1240,9 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
                 if (lying?.kind === "lying_extrusion") body = geo.lyingPrism(lying.section.map((q) => ({ x: q.y, y: q.z })), lying.x, lying.length);
               }
               else if (!type.definition.model && !el.mount && solids.length === 1 && only?.kind === "cylinder" && only.axis === "z") body = geo.cylinder({ x: only.center[0], y: only.center[1], z: only.center[2] - only.height / 2 }, only.radius, only.height);
-              // A part brought in from a file as its separate pieces is written back as them, each as itself.
-              else if (!type.definition.model && type.definition.source.kind === "ifc" && solids.length > 1) body = geo.solids(mountedGeometry(solids, el.mount));
+              // A part of separate pieces is written as them, each as itself: one brought in from a file that way, and
+              // any with a piece pushed along its own direction (`parts.pieceAlong`, a sloped rail), whoever made it.
+              else if (!type.definition.model && ((type.definition.source.kind === "ifc" && solids.length > 1) || type.definition.geometry.some((g) => g.kind === "oriented_extrusion"))) body = geo.solids(mountedGeometry(solids, el.mount));
               if (!body) {
                 // Its box as it stands: on its side or turned over, not as drawn.
                 const box = localBounds(mountedGeometry(solids, el.mount));

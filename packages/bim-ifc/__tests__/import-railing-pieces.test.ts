@@ -200,4 +200,46 @@ describe("importIfc: a railing of several solids comes in as one part of its exa
     expect(second.part.rotationDeg).toBeCloseTo(first.part.rotationDeg, 9);
     expect(worldCorners(second.part, second.type)).toEqual(worldCorners(first.part, first.type));
   });
+
+  /** The railing above, landed, with its type's source and solids swapped as `change` says, then exported. */
+  function exportedAs(change: (def: PartTypeElement["definition"]) => PartTypeElement["definition"]) {
+    const t = start();
+    const [rise, run] = [Math.sin(Math.PI / 6), Math.cos(Math.PI / 6)];
+    railing(t, [...straight(t), bar(t, [0, 0, 300], [run, 0, rise], 900, 30, 30)], [1000, 2000, 0], [Math.cos(0.4), Math.sin(0.4), 0], ".HANDRAIL.");
+    const plan = importIfc(t.text(), opts);
+    const { part, type } = onlyPart(plan);
+    const landed = withUpgradePolicy(() => true, () => landImport(opts.model, plan.records)).model;
+    const changed = { ...type, definition: change(type.definition) } as PartTypeElement;
+    const model = { ...landed, elements: { ...landed.elements, [type.id]: changed } } as typeof landed;
+    const out = exportIfc({ model, project, timeStamp });
+    expect(danglingReferences(readStep(out.text))).toEqual([]);
+    return { part, type: changed, out };
+  }
+
+  it("a railing type made by a script (parts.pieceAlong) is written piece for piece too, not as its box", () => {
+    const { part, type, out } = exportedAs((def) => ({ ...def, source: { kind: "script", key: "railing-pieces" } }));
+    expect(out.text).not.toMatch(/IFCBOUNDINGBOX|IFCBLOCK/);
+    // A script's type names no IFC class, so it is written as a proxy: its body still one extrusion per piece, each
+    // where the part draws it.
+    const [product, ...others] = readIfcSource(out.text, opts).products;
+    expect(others).toEqual([]);
+    expect(product?.entity).toBe("IfcBuildingElementProxy");
+    const written = product!.geometry.extrusions;
+    expect(written).toHaveLength(7);
+    const corners = written.flatMap((x) => [...x.base, ...x.base.map((b) => ({ x: b.x + x.along.x, y: b.y + x.along.y, z: b.z + x.along.z }))]).map((q) => [q.x, q.y, q.z].map((n) => (Math.round(n * 1000) / 1000 + 0).toFixed(3)).join(","));
+    // The written outline closes on its first corner; compare the corners themselves.
+    expect([...new Set(corners)].sort()).toEqual([...new Set(worldCorners(part, type))].sort());
+  });
+
+  it("a type of one sloped piece is written as that piece on its slope, not as its box", () => {
+    const { out } = exportedAs((def) => ({ ...def, source: { kind: "script" }, geometry: def.geometry.filter((g) => g.kind === "oriented_extrusion" && g.axis[2] !== 0) }));
+    expect(out.text).not.toMatch(/IFCBOUNDINGBOX|IFCBLOCK/);
+    const [product] = readIfcSource(out.text, opts).products;
+    const [only, ...more] = product?.geometry.extrusions ?? [];
+    expect(more).toEqual([]);
+    const a = only!.along;
+    // 900 long, rising at 30 degrees.
+    expect(Math.hypot(a.x, a.y, a.z)).toBeCloseTo(900, 3);
+    expect(a.z).toBeCloseTo(450, 3);
+  });
 });
