@@ -4,11 +4,13 @@ import { orientedExtrusionFrame, primitivePlanSymbol, type Command, type ModelSt
 /**
  * G-910: railings of many pieces keep each piece's shape.
  *
- * An IFC railing the file draws as separate solids (posts, rails, balusters,
- * glass) comes in as one part of all its exact pieces: each an upright prism
- * or an outline pushed along its own direction (`oriented_extrusion`), every
- * face checked. If one piece isn't exact the whole railing stays linked,
- * saying which. Here, on Level 1, two railings as the importer makes them:
+ * A railing is one part of separate pieces (posts, rails, balusters, glass):
+ * each an upright prism or an outline pushed along its own direction
+ * (`oriented_extrusion`), as a script makes them with `parts.pieceAlong`.
+ * An IFC railing the file draws as separate solids comes in the same way,
+ * every face checked; if one piece isn't exact the whole railing stays
+ * linked, saying which. Here, on Level 1, two script-made railings (their
+ * types say so: source `script`, key `railing-pieces`):
  *
  * - SR-1: a stair railing climbing 30 degrees over 3 m: two 50 mm posts, a
  *   50 mm rail on the slope and five balusters.
@@ -40,7 +42,7 @@ const round = (n: number) => Math.round(n * 1e6) / 1e6 + 0;
 const section = (w: number, h = w): [number, number][] => [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]];
 
 /**
- * A solid pushed from `a` to `b` with `outline` across it, as the importer stores one (and `parts.pieceAlong` makes
+ * A solid pushed from `a` to `b` with `outline` across it, as `parts.pieceAlong` makes one (and the importer stores
  * one): upright, its outline in plan; any other way, an `oriented_extrusion` in the frame its direction gives.
  */
 function piece(a: V3, b: V3, outline: [number, number][], material?: string): PartPrimitive {
@@ -82,20 +84,21 @@ const BALCONY: PartPrimitive[] = [
   piece([2400, 50, 100], [2400, 1550, 100], GLASS, "architecture.curtain_wall_glass"),
 ];
 
-function railingType(typeName: string, predefinedType: string, geometry: PartPrimitive[]): PartTypeDefinition {
+function railingType(typeName: string, geometry: PartPrimitive[]): PartTypeDefinition {
   return {
     familyName: "Steel railing", typeName, category: "generic",
     typeParams: [], typeValues: {}, instanceParams: [], connectors: [],
     geometry,
-    // Each piece's plan outline, as the importer draws one.
+    // Each piece's plan outline.
     symbol: geometry.map(primitivePlanSymbol),
     tagFields: ["mark"],
-    source: { kind: "ifc", entity: "IfcRailing", exportClass: { occurrence: predefinedType, type: predefinedType }, predefinedType, typeName, boundingBoxGeometry: true },
+    // Made the way the railing-pieces example script makes them, and saying so.
+    source: { kind: "script", key: "railing-pieces" },
   };
 }
 
-export const RAILING_PIECES_STAIR_TYPE = railingType("Stair railing, 30 degrees", "HANDRAIL", STAIR);
-export const RAILING_PIECES_BALCONY_TYPE = railingType("Balcony railing, glass", "BALUSTRADE", BALCONY);
+export const RAILING_PIECES_STAIR_TYPE = railingType("Stair railing, 30 degrees", STAIR);
+export const RAILING_PIECES_BALCONY_TYPE = railingType("Balcony railing, glass", BALCONY);
 
 /** SR-1 and BR-1. */
 export function showcaseRailingPieces(): readonly Command[] {
@@ -110,7 +113,7 @@ export function showcaseRailingPiecesSheet(model: ModelState): readonly Command[
   const ids = Object.keys(model.elements).filter((id) => id.startsWith("g910-") && model.elements[id]?.kind === "part");
   const show = { [RAILING_PIECES_GROUP]: "show" as const };
   return [
-    { type: "create_group", groupId: RAILING_PIECES_GROUP, name: "G-910 Railings of many pieces", description: "Railings brought in from IFC as their separate exact pieces; shown only on G-910.", defaultVisibility: "hide" },
+    { type: "create_group", groupId: RAILING_PIECES_GROUP, name: "G-910 Railings of many pieces", description: "Script-made railings of separate exact pieces, as an IFC railing of several solids also comes in; shown only on G-910.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId: RAILING_PIECES_GROUP },
     {
       type: "create_view",
@@ -162,7 +165,7 @@ export function showcaseRailingPiecesSheet(model: ModelState): readonly Command[
       textSize: 2.3,
       paragraphs: [
         { runs: [{ text: "RAILINGS OF MANY PIECES", bold: true }] },
-        { runs: [{ text: "1. AN IFC RAILING DRAWN AS SEPARATE SOLIDS COMES IN AS ONE PART OF ALL ITS EXACT PIECES: UPRIGHT PRISMS, AND OUTLINES PUSHED ALONG THEIR OWN DIRECTION (A LEVEL OR SLOPED RAIL), EVERY FACE CHECKED." }] },
+        { runs: [{ text: "1. EACH RAILING IS ONE PART OF ITS SEPARATE PIECES, MADE BY A SCRIPT (PARTS.PIECEALONG): UPRIGHT PRISMS, AND OUTLINES PUSHED ALONG THEIR OWN DIRECTION (A LEVEL OR SLOPED RAIL). AN IFC RAILING DRAWN AS SEPARATE SOLIDS COMES IN THE SAME WAY, EVERY FACE CHECKED, AND EVERY SUCH RAILING IS WRITTEN TO IFC PIECE BY PIECE." }] },
         { runs: [{ text: "2. SR-1: THE RAIL KEEPS ITS 30 DEGREE SLOPE. BR-1: BOTH RUNS OF A RAILING THAT TURNS A CORNER, PLACED AT 30 DEGREES." }] },
         { runs: [{ text: "3. IF ONE PIECE ISN'T EXACT (A BENT RAIL DRAWN AS ONE SOLID, A SWEPT TUBE), THE WHOLE RAILING STAYS LINKED AND SAYS WHICH. A GUARDRAIL STAYS LINKED AS BEFORE." }] },
         { runs: [{ text: "4. SYNTHETIC DEMONSTRATION RAILINGS, NOT FOR CONSTRUCTION." }] },
