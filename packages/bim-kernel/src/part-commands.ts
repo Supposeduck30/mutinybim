@@ -7,6 +7,7 @@ import { TrackedReader, requireKind } from "./model";
 import { networkOf } from "./network";
 import { TranslateWorkingCopy } from "./solver";
 import { carryJoinedEndsOfMove } from "./joins/carry";
+import { openingCutOf } from "./hosting/rows";
 import { translatedFlatLine, translatedPlacement } from "./placement/line-face";
 import { draftElements, elementValues, elementsOfKind } from "./store";
 import type { PlannedPlacement } from "./placement/types";
@@ -553,8 +554,11 @@ function moveElements(model: ModelState, command: Extract<PartCommand, { type: "
         const ny = ux;
         const along = d.x * ux + d.y * uy;
         const across = d.x * nx + d.y * ny;
-        const margin = Math.min(el.width / 2 + 50, len / 2);
-        const nextOffset = round(Math.max(margin, Math.min(len - margin, el.offset + along)));
+        // Its hole can reach past it (`OPENING_CUT_KEYS`): keep that inside the wall too.
+        const cut = openingCutOf(el);
+        const fromStart = Math.min(el.width / 2 + cut.start + 50, len / 2);
+        const fromEnd = Math.min(el.width / 2 + cut.end + 50, len / 2);
+        const nextOffset = round(Math.max(fromStart, Math.min(len - fromEnd, el.offset + along)));
         const nextPos = roundVec({ x: host.start.x + ux * nextOffset, y: host.start.y + uy * nextOffset });
         const flipSide = Math.abs(across) > host.thickness * 1.1 && Math.abs(across) > Math.abs(along) * 1.5;
         const currentSide = el.values?.["host.side"] === -1 ? -1 : 1;

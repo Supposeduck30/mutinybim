@@ -37,12 +37,12 @@ interface Box {
  * A wall along x from 0, 6000 long, 200 thick and 2800 tall, with a door or window filling an opening element: the
  * opening and the door's body are boxes through the wall; the door states `stated` as its OverallWidth and Height.
  */
-function file(kind: "door" | "window", opening: Box, body: Box, stated: { readonly width: number; readonly height: number }): string {
+function file(kind: "door" | "window", opening: Box, body: Box, stated: { readonly width: number; readonly height: number }, openingBody?: (f: IfcText) => number): string {
   const f = IfcText.start();
   f.storey("Level 1", 0);
   const wall = f.wall("Level 1", "Wall", [0, 0], 6000, 200, 2800);
   const rel = f.storeyPlacements.get("Level 1") ?? null;
-  const openingShape = f.body([f.extrude(f.rect(opening.width, 400), opening.height)]);
+  const openingShape = openingBody ? openingBody(f) : f.body([f.extrude(f.rect(opening.width, 400), opening.height)]);
   const hole = f.add("IFCOPENINGELEMENT", `${f.guid()},$,'Opening',$,$,#${f.place(rel, f.axis3([opening.at, 0, opening.bottom]))},#${openingShape},$,.OPENING.`);
   f.add("IFCRELVOIDSELEMENT", `${f.guid()},$,$,$,#${wall},#${hole}`);
   const shape = f.body([f.extrude(f.rect(body.width, 50), body.height)]);
@@ -137,6 +137,33 @@ describe("a door or window smaller than the opening it fills", () => {
     expect(cutValues(door)).toEqual({});
   });
 
+  // An opening drawn in elevation and pushed through the wall: `outline` is its face, along the wall (x) by height (y).
+  const elevation = (outline: readonly (readonly [number, number])[]) => (f: IfcText) =>
+    f.body([f.extrude(f.polygon(outline), 400, f.axis3([0, 200, 0], [0, -1, 0], [1, 0, 0]))]);
+
+  it("an opening that is a box drawn in elevation is read the same as one drawn in plan", () => {
+    const { door, model } = imported(file("door", { at: 2000, width: 1200, bottom: 0, height: 2100 }, { at: 2000, width: 900, bottom: 0, height: 2100 }, { width: 900, height: 2100 },
+      elevation([[-600, 0], [600, 0], [600, 2100], [-600, 2100]])));
+    expect(cutValues(door)).toEqual({ [CUT.start]: 150, [CUT.end]: 150 });
+    expect(hole(model, door!)).toEqual([1400, 2600, 0, 2100]);
+  });
+
+  it("an opening that isn't a box (a trapezoid 1200 at the bottom, 900 at the top): the door cuts its own size, as before", () => {
+    const { plan, door, model } = imported(file("door", { at: 2000, width: 1200, bottom: 0, height: 2100 }, { at: 2000, width: 900, bottom: 0, height: 2100 }, { width: 900, height: 2100 },
+      elevation([[-600, 0], [600, 0], [450, 2100], [-450, 2100]])));
+    expect(linkedReasons(plan)).toEqual([]);
+    expect(door).toMatchObject({ offset: 2000, width: 900, height: 2100 });
+    expect(cutValues(door)).toEqual({});
+    expect(hole(model, door!)).toEqual([1550, 2450, 0, 2100]);
+  });
+
+  it("an opening box turned in plan against its wall: the door cuts its own size, as before", () => {
+    const { door } = imported(file("door", { at: 2000, width: 1200, bottom: 0, height: 2100 }, { at: 2000, width: 900, bottom: 0, height: 2100 }, { width: 900, height: 2100 },
+      (f) => f.body([f.extrude(f.rect(1200, 400, [0, 0], [Math.cos(Math.PI / 12), Math.sin(Math.PI / 12)]), 2100)])));
+    expect(door).toMatchObject({ offset: 2000, width: 900 });
+    expect(cutValues(door)).toEqual({});
+  });
+
   it("an opening smaller than the door: comes in as before, at its own size and place, with no hole values", () => {
     const { plan, model } = imported(file("door", { at: 2000, width: 900, bottom: 0, height: 2000 }, { at: 2000, width: 900, bottom: 0, height: 2100 }, { width: 900, height: 2100 }));
     expect(linkedReasons(plan)).toEqual([]);
@@ -176,6 +203,31 @@ describe("a model door in a larger hole, through IFC and back", () => {
       original.map((o) => [o.openingType, o.width, o.height, o.offset, cutValues(o), openingSillMm(o, source.elements)]),
     );
     expect(openings.map((o) => hole(landed, o))).toEqual(original.map((o) => hole(source, o)));
+  });
+
+  it("exports, imports and exports again to the same doors, windows and holes", () => {
+    const levels = [{ id: "L1", name: "Level 1", elevationMm: 0 }, { id: "L2", name: "Level 2", elevationMm: 4000 }];
+    const source = model();
+    const first = exported(source);
+    const back = landImport(hostModel(levels), importIfc(first.text, { ...opts, model: hostModel(levels) }).records).model;
+    const second = exported(back);
+    // What each export says about the doors, windows and holes: stated sizes, and every rectangle and extrusion
+    // (the walls', the leaves' and the opening elements'), as sorted lists, so ids and GUIDs don't matter.
+    const said = (file: typeof first.file) => ({
+      doors: ofType(file, "IFCDOOR").map((e) => [e.args[8], e.args[9]]),
+      windows: ofType(file, "IFCWINDOW").map((e) => [e.args[8], e.args[9]]),
+      openings: ofType(file, "IFCOPENINGELEMENT").length,
+      rectangles: ofType(file, "IFCRECTANGLEPROFILEDEF").map((e) => JSON.stringify([e.args[3], e.args[4]])).sort(),
+      depths: ofType(file, "IFCEXTRUDEDAREASOLID").map((e) => JSON.stringify(e.args[3])).sort(),
+      points: ofType(file, "IFCCARTESIANPOINT").map((e) => JSON.stringify(e.args[0])).sort(),
+    });
+    expect(said(second.file)).toEqual(said(first.file));
+    // And the second export reads back to the source's openings, reach and holes.
+    const again = landImport(hostModel(levels), importIfc(second.text, { ...opts, model: hostModel(levels) }).records).model;
+    const openings = (m: ModelState) => Object.values(m.elements).filter((e): e is Opening => e.kind === "opening").sort((a, b) => a.offset - b.offset);
+    expect(openings(again).map((o) => [o.openingType, o.width, o.height, o.offset, cutValues(o), openingSillMm(o, again.elements), hole(again, o)])).toEqual(
+      openings(source).map((o) => [o.openingType, o.width, o.height, o.offset, cutValues(o), openingSillMm(o, source.elements), hole(source, o)]),
+    );
   });
 });
 

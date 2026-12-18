@@ -107,6 +107,47 @@ describe("the hole a door or window cuts can reach past it", () => {
     m.ok({ type: "move_line_end", elementId: "w", end: "end", to: { x: 5700, y: 0 } });
   });
 
+  it("a sill edit moves the hole too: one that puts the hole below the wall's base is refused, the lowest that fits works", () => {
+    const m = wall();
+    m.ok({ type: "create_hosted", elementId: "win", kind: "opening", openingType: "window", hostId: "w", s: 3000, side: 1, mark: "W1", size: { widthMm: 1200, heightMm: 1200 }, values: { "opening.sill_mm": 300, [CUT.below]: 100 } });
+    const before = m.head;
+    expect(m.refused({ type: "set_element_values", elementIds: ["win"], values: { "opening.sill_mm": 50 } })).toMatch(/hole around the window would reach below the bottom of its wall/);
+    expect(m.head).toBe(before);
+    m.ok({ type: "set_element_values", elementIds: ["win"], values: { "opening.sill_mm": 100 } });
+    expect(hole(m.head, "win")).toEqual([2400, 3600, 0, 1300]);
+  });
+
+  it("a sill the opening inherits from its type is checked the same way, on a type edit and on a retype", () => {
+    const m = wall();
+    m.ok({ type: "create_element_type", typeId: "t300", forKinds: ["opening"], name: "t300", values: { "opening.sill_mm": 300 } });
+    m.ok({ type: "create_element_type", typeId: "t50", forKinds: ["opening"], name: "t50", values: { "opening.sill_mm": 50 } });
+    m.ok({ type: "create_hosted", elementId: "win", kind: "opening", openingType: "window", hostId: "w", s: 3000, side: 1, mark: "W1", typeId: "t300", size: { widthMm: 1200, heightMm: 1200 }, values: { [CUT.below]: 100 } });
+    expect(hole(m.head, "win")).toEqual([2400, 3600, 200, 1500]);
+    expect(m.refused({ type: "set_element_values", elementIds: ["t300"], values: { "opening.sill_mm": 50 } })).toMatch(/would reach below the bottom of its wall/);
+    expect(m.refused({ type: "set_element_type", elementIds: ["win"], typeId: "t50" })).toMatch(/would reach below the bottom of its wall/);
+    m.ok({ type: "set_element_values", elementIds: ["t300"], values: { "opening.sill_mm": 100 } });
+    expect(hole(m.head, "win")).toEqual([2400, 3600, 0, 1300]);
+  });
+
+  it("a sill edit that brings a hole reaching past its window into another opening's is refused; without a reach, as before", () => {
+    const m = wall();
+    m.ok({ type: "create_hosted", elementId: "win", kind: "opening", openingType: "window", hostId: "w", s: 3000, side: 1, mark: "W1", size: { widthMm: 600, heightMm: 600 }, values: { "opening.sill_mm": 1800, [CUT.below]: 200 } });
+    m.ok({ type: "create_hosted", elementId: "low", kind: "opening", openingType: "window", hostId: "w", s: 3000, side: 1, mark: "W2", size: { widthMm: 600, heightMm: 600 }, values: { "opening.sill_mm": 300 } });
+    // W2's head at 900 + 700 = 1600 meets W1's hole, which starts at 1800 - 200 = 1600; 50 higher crosses it.
+    expect(m.refused({ type: "set_element_values", elementIds: ["low"], values: { "opening.sill_mm": 1050 } })).toMatch(/would overlap window W1/);
+    m.ok({ type: "set_element_values", elementIds: ["low"], values: { "opening.sill_mm": 1000 } });
+  });
+
+  it("moving a door along its wall keeps its hole inside the wall", () => {
+    const m = wall();
+    m.ok(door("d", 4000, { [CUT.end]: 300 }));
+    m.ok({ type: "move_elements", ids: ["d"], delta: { x: 3000, y: 0 } });
+    const d = element(m.head, "d");
+    // The hole ends 50 short of the wall's end, as a door without a reach stops 50 short.
+    expect(d.kind === "opening" && d.offset).toBe(6000 - 50 - 300 - 465);
+    expect(hole(m.head, "d")[1]).toBe(5950);
+  });
+
   it("set and clear with set_element_values: null takes the hole back to the door's own size", () => {
     const m = wall();
     m.ok(door("d", 2000));

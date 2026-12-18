@@ -520,9 +520,11 @@ function checkResizedOpening(opening: Opening, nextWidth: number, nextHeight: nu
 
 /**
  * Check the hole an opening cuts at this size: inside its wall, and clear of every other opening's hole in it. The
- * hole is the opening's own size unless its values give it a reach past the opening (`OPENING_CUT_KEYS`).
+ * hole is the opening's own size unless its values give it a reach past the opening (`OPENING_CUT_KEYS`). With
+ * `onlyReach`, for an edit that didn't check its neighbours before, a pair where neither hole reaches past its
+ * opening is left alone, so such edits are as before for every opening without a reach.
  */
-function checkOpeningHole(opening: Opening, working: Readonly<Record<string, BimElement>>, model: ModelState, size: { readonly width?: number; readonly height?: number; readonly sillMm?: number } = {}): void {
+function checkOpeningHole(opening: Opening, working: Readonly<Record<string, BimElement>>, model: ModelState, size: { readonly width?: number; readonly height?: number; readonly sillMm?: number } = {}, onlyReach = false): void {
   const host = working[opening.hostId];
   const line = host ? hostLineOf(host, working) : null;
   if (!host || !line) return;
@@ -530,8 +532,9 @@ function checkOpeningHole(opening: Opening, working: Readonly<Record<string, Bim
   const what = opening.openingType.replace(/_/g, " ");
   const len = Math.hypot(line.end.x - line.start.x, line.end.y - line.start.y);
   const hole = openingHoleSpan(opening, working, size);
-  const cut = openingCutOf(opening);
-  if (cut.start + cut.end + cut.below + cut.above > 0) {
+  const reaches = (o: Opening) => { const c = openingCutOf(o); return c.start + c.end + c.below + c.above > 0; };
+  const own = reaches(opening);
+  if (own) {
     const why = openingHoleProblem(what, hole, len, units);
     if (why) refuse("invalid_value", why, [opening.id, host.id]);
   }
@@ -539,6 +542,8 @@ function checkOpeningHole(opening: Opening, working: Readonly<Record<string, Bim
     if (siblingId === opening.id) continue;
     const other = working[siblingId];
     if (other?.kind !== "opening") continue;
+    // `onlyReach`: an edit that never checked neighbours before checks them only where a hole reaches past its opening.
+    if (onlyReach && !own && !reaches(other)) continue;
     const o = openingHoleSpan(other, working);
     const horizOverlap = hole.a < o.b && o.a < hole.b;
     const vertOverlap = hole.lo < o.hi && o.lo < hole.hi;
@@ -1027,6 +1032,9 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
             rejectNonLengthSill: true,
           });
           if (problem) refuse("invalid_value", problem, [opening.id]);
+          // Its hole moves with it: still inside its wall (not below its base), and clear of any hole reaching past its opening.
+          const now = working[opening.id];
+          if (now?.kind === "opening") checkOpeningHole(now, working, model, {}, true);
         }
         // A hole that now reaches further must still fit its wall and stay clear of the other openings in it.
         for (const opening of openingCutEdits.values()) {

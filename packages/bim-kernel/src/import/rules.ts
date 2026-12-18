@@ -885,7 +885,7 @@ function intoHole(hole: FileHole, offset: number, width: number, bottom: number,
 
 /**
  * The hole the file cuts in the wall for a door or window, along the host wall from its start and in world heights:
- * the opening element it fills; else, in a wall the file draws as pieces with a gap for each door, the gap it is in
+ * the opening element it fills, when that is a box square to the wall; else, in a wall the file draws as pieces with a gap for each door, the gap it is in
  * (full height, as the pieces stand). Null: the file draws neither.
  */
 function holeInFile(p: ImportProduct, ctx: ImportRuleContext, host: Wall, offset: number): FileHole | null {
@@ -897,15 +897,21 @@ function holeInFile(p: ImportProduct, ctx: ImportRuleContext, host: Wall, offset
   const uy = dy / length;
   const along = (x: number, y: number) => (x - host.start.x) * ux + (y - host.start.y) * uy;
   if (p.filledOpening) {
-    let from = Infinity, to = -Infinity, lo = Infinity, hi = -Infinity;
-    for (const q of p.filledOpening.points) {
-      const at = along(q.x, q.y);
-      from = Math.min(from, at);
-      to = Math.max(to, at);
-      lo = Math.min(lo, q.z);
-      hi = Math.max(hi, q.z);
+    const across = (x: number, y: number) => -(x - host.start.x) * uy + (y - host.start.y) * ux;
+    const qs = p.filledOpening.points.map((q) => [along(q.x, q.y), across(q.x, q.y), q.z] as const);
+    const min = [0, 1, 2].map((i) => Math.min(...qs.map((q) => q[i]!)));
+    const max = [0, 1, 2].map((i) => Math.max(...qs.map((q) => q[i]!)));
+    // Only a box square to the wall: every corner on its bounding box's, all eight there. A hole of another shape (a
+    // trapezoid, one turned in plan, a sloped extrusion) isn't one the model can cut: the door cuts its own size.
+    const corners = new Set<string>();
+    for (const q of qs) {
+      const code = [0, 1, 2].map((i) => (Math.abs(q[i]! - min[i]!) <= CUT_MATCH_MM ? "0" : Math.abs(q[i]! - max[i]!) <= CUT_MATCH_MM ? "1" : "x")).join("");
+      if (code.includes("x")) return null;
+      corners.add(code);
     }
-    return to > from && hi > lo ? { from, to, lo, hi } : null;
+    const [from, , lo] = min as [number, number, number];
+    const [to, , hi] = max as [number, number, number];
+    return corners.size === 8 && to > from && hi > lo ? { from, to, lo, hi } : null;
   }
   const wall = p.hostId ? ctx.product?.(p.hostId) : null;
   const run = wall ? pieceRun(wall.geometry) : null;
