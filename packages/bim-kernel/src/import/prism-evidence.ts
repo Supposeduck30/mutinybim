@@ -161,7 +161,7 @@ function lyingSeated(ring: readonly Vec2[], o: ImportPoint, d: ImportPoint, leng
 }
 
 /** A prism from faces: its outline is the bottom's edge, and then every face must lie on that prism, facing out. */
-function prismFromFaces(faces: readonly (readonly ImportPoint[])[], hintDeg: number, precisionMm: number | undefined): EvidencePrism | string | null {
+export function prismFromFaces(faces: readonly (readonly ImportPoint[])[], hintDeg: number, precisionMm: number | undefined): EvidencePrism | string | null {
   if (faces.length < 5) return null;
   // A mesh can have more corners than a function call accepts as arguments.
   let z0 = Infinity, z1 = -Infinity;
@@ -309,7 +309,7 @@ export function matchesPrismFaces(faces: readonly (readonly ImportPoint[])[], pr
  * out. Null when it doubles back on itself, crosses or touches itself, or has no area. A text when it has more corners
  * than a part keeps.
  */
-function simpleRing(points: readonly Vec2[]): Vec2[] | string | null {
+export function simpleRing(points: readonly Vec2[]): Vec2[] | string | null {
   let ring = points.filter((p, i) => i === 0 || dist(p, points[i - 1]!) > EPS_MM);
   while (ring.length > 1 && dist(ring[0]!, ring[ring.length - 1]!) <= EPS_MM) ring = ring.slice(0, -1);
   // A corner on the straight line between its neighbours, and between them, isn't one. Going back along the line is a spike.
