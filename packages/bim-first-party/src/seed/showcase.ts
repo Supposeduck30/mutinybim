@@ -177,6 +177,7 @@ import { showcaseAcoustics } from "./showcase-acoustics";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseSheetScripting } from "./showcase-sheet-scripting";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
+import { showcaseDoorHoles } from "./showcase-door-holes";
 import { showcaseWallTops } from "./showcase-wall-tops";
 import { showcasePrecastBearing } from "./showcase-precast-bearing";
 import { showcaseDoubleTeeTroughs } from "./showcase-double-tee-trough";
@@ -7560,6 +7561,8 @@ function buildShowcase(modelId: string): ModelState {
   // G-061: sheet edits a script makes with the kit: a viewport moved down the sheet, a static table's rows edited, a sheet note on the frame, a custom title block.
   m = runCmds(m, showcaseSheetScripting());
   m = runCmds(m, showcaseOpeningSills());
+  // A-1098: one door size in three holes: its own, a frame opening past it, and one off to a side.
+  m = runCmds(m, showcaseDoorHoles());
   // A-1077: partitions drawn short of the slab above, two raised to it (building.setWallTop).
   m = runCmds(m, showcaseWallTops());
   m = runCmds(m, showcasePrecastBearing());

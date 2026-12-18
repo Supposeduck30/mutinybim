@@ -783,6 +783,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["window", "hosted opening", "sill height", "type inheritance", "wall fit"],
   },
   {
+    name: "door-hole-larger-than-door",
+    title: "Doors in holes larger than themselves",
+    builds: "Draws three 930 x 2100 doors in one wall: one cutting its own size, one in a 1045 x 2190 frame opening (as an imported leaf can be), one with its hole off to a side set by building.setOpeningHole, and reports each hole with building.openingHole.",
+    topics: ["door", "window", "rough opening", "hole", "frame opening", "leaf smaller than opening", "imported door", "wall cut", "building.setOpeningHole", "building.openingHole"],
+  },
+  {
     name: "sleeve-openings",
     title: "Wall sleeve and floor openings",
     builds: "Route a cold water pipe through a hollow sleeve in a round wall bore and cut round and rectangular floor penetrations.",
