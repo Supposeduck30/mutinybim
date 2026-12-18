@@ -1190,7 +1190,7 @@ export default defineScript({
   {
     name: "parts.pieceAlong",
     summary: "One solid of a simple part type pushed from one point to another in the part's own frame, with its section across the push (centred on the line): a level or sloped rail, a raked baluster, a post. Pushed straight up it is an upright extrusion; any other way an oriented_extrusion (section x level and square across the push, y the rest of the frame). Put several in one part type's geometry (up to 64): 3D, sections, clash, mesh and IFC export read each where it is. An IFC railing drawn as separate solids comes in as these.",
-    signature: "pieceAlong(from: { x: Length; y: Length; z: Length }, to: { x: Length; y: Length; z: Length }, section: [Length, Length][], opts?: { material?: string }): PartPrimitive",
+    signature: "pieceAlong(from: { x: Length; y: Length; z: Length }, to: { x: Length; y: Length; z: Length }, section: [Length, Length][], opts?: { material?: string }): PiecePrimitive",
     example: layout(`    const sq: [number, number][] = [[-25, -25], [25, -25], [25, 25], [-25, 25]];\n    const rail = parts.pieceAlong({ x: units.mm(0), y: units.mm(0), z: units.mm(1000) }, { x: units.mm(3000), y: units.mm(0), z: units.mm(2732) }, sq);\n    const post = parts.pieceAlong({ x: units.mm(0), y: units.mm(0), z: units.mm(0) }, { x: units.mm(0), y: units.mm(0), z: units.mm(1000) }, sq);\n    ctx.report("pieces", [post.kind, rail.kind]);`),
     topics: ["railing", "rail", "sloped rail", "baluster", "post", "pieces", "several solids", "oriented_extrusion", "pushed along", "direction", "part geometry"],
   },
