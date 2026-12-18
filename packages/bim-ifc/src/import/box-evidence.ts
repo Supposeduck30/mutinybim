@@ -157,7 +157,7 @@ export function pieceEvidence(geo: GeometryReader, frame: Frame, scale: number, 
     }
     if (FACED.has(item.type)) {
       const faces = facedEvidence(geo, at, scale, item, context);
-      if (!faces) return void unread(manyCorners(geo, item) ? `a face of more than ${MAX_FACE_CORNERS} corners, more than a part's outline keeps` : "a mesh with faces that couldn't be read one by one");
+      if (!faces) return void unread(manyCorners(geo, item) ? `a solid with a face of more than ${MAX_FACE_CORNERS} corners, more than a part's outline keeps` : "a mesh with faces that couldn't be read one by one");
       pieces.push({ extrusions: [], boxEvidence: faces, unread: null });
       return;
     }

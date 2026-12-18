@@ -16,7 +16,7 @@ import { orientedExtrusionFrame, primitivePlanSymbol, type Command, type ModelSt
  *   posts, a level top rail on each run and a glass panel on each run.
  *
  * Sheet G-910 holds a plan, a section along SR-1 (its rail on the slope)
- * and a section across BR-1. Synthetic, in its own group, shown only on G-910.
+ * and a section along BR-1's first run (its posts, rail and glass). Synthetic, in its own group, shown only on G-910.
  */
 
 const FT = 304.8;
@@ -137,21 +137,22 @@ export function showcaseRailingPiecesSheet(model: ModelState): readonly Command[
     {
       type: "create_view",
       viewId: RAILING_PIECES_BALCONY_SECTION_VIEW,
-      name: "Section across the balcony railing",
+      name: "Section along the balcony railing",
       viewType: "section",
-      crop: { min: { x: 0, y: -0.5 * FT }, max: { x: 4500, y: 5 * FT } },
+      crop: { min: { x: 0, y: -0.5 * FT }, max: { x: 3500, y: 5 * FT } },
       props: {
         scale: 24,
         discipline: "architecture",
         groupDisplay: show,
-        // South to north through BR-1's first run, looking west: its turned pieces cut where they are.
-        section: { start: at(1200, 800), end: at(1200, 4000), depthMm: 3000, direction: 1, referencingViewId: RAILING_PIECES_PLAN_VIEW },
+        // Along BR-1's first run (30 degrees round from east), 400 mm out from it, looking back at it: its posts, its
+        // rail and its glass panel, the turned pieces drawn where they are, and the second run going away.
+        section: { start: at(267, 904), end: at(3298, 2654), depthMm: 800, direction: 1, referencingViewId: RAILING_PIECES_PLAN_VIEW },
       },
     },
     { type: "create_sheet", sheetId: RAILING_PIECES_SHEET, number: "G-910", name: "RAILINGS OF MANY PIECES", discipline: "general", group: "Coordination", sortOrder: 910 },
-    { type: "place_viewport", viewportId: "vp-g910-plan", sheetId: RAILING_PIECES_SHEET, viewId: RAILING_PIECES_PLAN_VIEW, center: { x: 220, y: 290 } },
+    { type: "place_viewport", viewportId: "vp-g910-plan", sheetId: RAILING_PIECES_SHEET, viewId: RAILING_PIECES_PLAN_VIEW, center: { x: 220, y: 330 } },
     { type: "place_viewport", viewportId: "vp-g910-stair-section", sheetId: RAILING_PIECES_SHEET, viewId: RAILING_PIECES_STAIR_SECTION_VIEW, center: { x: 220, y: 110 } },
-    { type: "place_viewport", viewportId: "vp-g910-balcony-section", sheetId: RAILING_PIECES_SHEET, viewId: RAILING_PIECES_BALCONY_SECTION_VIEW, center: { x: 580, y: 290 } },
+    { type: "place_viewport", viewportId: "vp-g910-balcony-section", sheetId: RAILING_PIECES_SHEET, viewId: RAILING_PIECES_BALCONY_SECTION_VIEW, center: { x: 580, y: 330 } },
     {
       type: "create_text_note",
       itemId: "note-g910-basis",
