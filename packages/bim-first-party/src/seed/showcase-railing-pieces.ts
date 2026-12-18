@@ -22,8 +22,9 @@ import { orientedExtrusionFrame, primitivePlanSymbol, type Command, type ModelSt
  */
 
 const FT = 304.8;
-// East of G-909's parts on their side, clear of them.
-export const RAILING_PIECES_X0 = 366_000;
+// 20 m east of G-909's parts on their side: outside G-909's clear zone (to x 367,000) and the rooftop units'
+// (from x 430,000), with no other sheet's elements within 12 m.
+export const RAILING_PIECES_X0 = 380_000;
 export const RAILING_PIECES_Y0 = 330_000;
 const X0 = RAILING_PIECES_X0;
 const Y0 = RAILING_PIECES_Y0;
