@@ -85,3 +85,17 @@ it("refuses a full response, an unsupported layout, a changed object and a missi
   header[0] = 0;
   expect((await fetchSiteDem(fetchImpl, origin, 120, copernicusGlo30())).demGrid).toBeUndefined();
 });
+
+it("withholds the grid when GDAL marks an in-range height as missing", async () => {
+  const { fetchImpl, header, calls } = fixture();
+  const count = header.readUInt16LE(8), at = 10 + count * 12;
+  header.writeUInt16LE(count + 1, 8);
+  header.writeUInt16LE(42113, at);
+  header.writeUInt16LE(2, at + 2); // ASCII
+  header.writeUInt32LE(6, at + 4);
+  header.writeUInt32LE(16000, at + 8);
+  header.write("35.75\0", 16000, "ascii"); // the center post of the otherwise complete grid
+  const reply = await fetchSiteDem(fetchImpl, origin, 120, copernicusGlo30());
+  expect(reply.demGrid).toBeUndefined();
+  expect(calls).toHaveLength(1);
+});

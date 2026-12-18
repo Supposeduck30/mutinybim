@@ -41,6 +41,8 @@ function directory(header: Buffer, west: number, south: number) {
   for (let i = 0; i < count; i++) {
     const at = first + 2 + i * 12;
     const tag = header.readUInt16LE(at), type = header.readUInt16LE(at + 2), n = header.readUInt32LE(at + 4);
+    // GDAL_NODATA is an ASCII tag. Reject it before skipping nonnumeric fields.
+    requireLayout(tag !== 42113);
     if (type !== 3 && type !== 4 && type !== 12) continue;
     requireLayout(n <= 128);
     const step = type === 3 ? 2 : type === 4 ? 4 : 8;
@@ -54,7 +56,7 @@ function directory(header: Buffer, west: number, south: number) {
   const width = field(256), height = field(257);
   requireLayout(width > 0 && width <= 3600 && height === 3600 && field(258) === 32 &&
     field(259) === 8 && field(277) === 1 && field(317) === 3 && field(339) === 3 &&
-    field(322) === SIDE && field(323) === SIDE && !tags.has(42113) && !tags.has(34264));
+    field(322) === SIDE && field(323) === SIDE && !tags.has(34264));
   requireLayout(field(33922, 0) === 0 && field(33922, 1) === 0 && field(33922, 3) === west &&
     field(33922, 4) === south + 1 && Math.abs(field(33550) * width - 1) < 1e-8 &&
     Math.abs(field(33550, 1) * height - 1) < 1e-8);
