@@ -282,9 +282,9 @@ export interface ImportProduct {
   /** Property and quantity sets, by set name then property name. */
   readonly properties: Readonly<Record<string, Readonly<Record<string, ParamValue>>>>;
   /**
-   * Every property set and quantity set the file gives it, its type's merged under its own, with lists, ranges,
-   * choices, tables and quantities as the file writes them. A converted element keeps them (`provenance.ifcSets`).
-   * Absent: the file gives none.
+   * Every property set and quantity set the file gives it, its type's first, with lists, ranges, choices, tables
+   * and quantities as the file writes them. A converted element keeps them (`provenance.ifcSets`); a set several
+   * converted elements carry alike is stored once. Absent: the file gives none.
    */
   readonly keptSets?: readonly IfcKeptSet[];
   /** Effective IFC enum attributes, separate from property sets. The reader resolves precedence between an occurrence and its type. */

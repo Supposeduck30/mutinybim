@@ -1110,34 +1110,16 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const properties = items.flatMap((p) => keptProperty(p, 0) ?? []);
     return { name, kind, ...(description ? { description } : {}), properties };
   };
-  // A type's sets are read once, however many products have the type.
-  const keptTypeSets = new Map<number, IfcKeptSet[]>();
-  /**
-   * Every property and quantity set of an object, its type's first: a set of the same name and kind on the object
-   * itself takes the type's, property by property, as IFC reads an occurrence over its type.
-   */
-  const keptSetsOf = (type: ReadEntity | undefined, own: readonly number[]): IfcKeptSet[] => {
-    let fromType: IfcKeptSet[] = [];
-    if (type) {
-      const had = keptTypeSets.get(type.id);
-      fromType = had ?? refs(type.args[5]).flatMap((id) => keptSet(id) ?? []);
-      if (!had) keptTypeSets.set(type.id, fromType);
-    }
-    const out = [...fromType];
-    for (const id of own) {
-      const set = keptSet(id);
-      if (!set) continue;
-      const at = out.findIndex((s) => s.name === set.name && s.kind === set.kind);
-      const base = at >= 0 ? out[at] : undefined;
-      if (!base) {
-        out.push(set);
-        continue;
-      }
-      const names = new Set(set.properties.map((p) => p.name));
-      out[at] = { ...base, ...set, properties: [...base.properties.filter((p) => !names.has(p.name)), ...set.properties] };
-    }
-    return out;
+  // Each set is read once, however many products it is related to or have the type it is on: the same object then
+  // stands for it in each product's list, and the import stores it once.
+  const keptSetRead = new Map<number, IfcKeptSet | null>();
+  const keptSetOnce = (id: number): IfcKeptSet | null => {
+    if (!keptSetRead.has(id)) keptSetRead.set(id, keptSet(id));
+    return keptSetRead.get(id) ?? null;
   };
+  /** Every property and quantity set of an object, its type's first, as the file writes them (`mergeKeptSets` reads them). */
+  const keptSetsOf = (type: ReadEntity | undefined, own: readonly number[]): IfcKeptSet[] =>
+    [...(type ? refs(type.args[5]) : []), ...own].flatMap((id) => keptSetOnce(id) ?? []);
   /** Every length property in some sets whose unit the file settles, in SI metres. Later sets override earlier ones. */
   const readLengths = (setIds: readonly number[]): Record<string, Record<string, Quantity<"length">>> | undefined => {
     if (setIds.length === 0) return undefined;

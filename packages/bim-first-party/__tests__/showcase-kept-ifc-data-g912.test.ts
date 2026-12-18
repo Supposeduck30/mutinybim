@@ -15,7 +15,7 @@ it("lands the imported partition as a native wall that keeps its file's sets, it
   expect(wall?.kind).toBe("wall");
   if (!wall) throw new Error("no wall");
   expect(Reflect.get(wall, "provenance")).toMatchObject({ ifcGlobalId: "2kEpT0dQX3x8vUa1Lr5wQe", source: "showcase-ifc-partition" });
-  expect(keptSetsOf(wall).map((s) => [s.name, s.kind, s.properties.length])).toEqual([
+  expect(keptSetsOf(wall, model.elements).map((s) => [s.name, s.kind, s.properties.length])).toEqual([
     ["Pset_ManufacturerTypeInformation", "properties", 2],
     ["Pset_WallCommon", "properties", 3],
     ["Pset_FieldData", "properties", 5],

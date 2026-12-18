@@ -921,7 +921,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     // quantity sets, and the sizes in its property sets, only while it is as it landed with the same openings in it:
     // after an edit they describe a shape it no longer has. The IFC4 architecture profile writes the model's own
     // fields only, so it leaves them all out.
-    const kept = element ? keptSetsOf(element) : [];
+    const kept = element ? keptSetsOf(element, els) : [];
     if (element && kept.length > 0 && schema === IFC4_ARCHITECTURE_SCHEMA) keptSetsOutOfProfile += kept.length;
     else if (element && kept.length > 0) {
       const current = keptSetsCurrent(element, els);

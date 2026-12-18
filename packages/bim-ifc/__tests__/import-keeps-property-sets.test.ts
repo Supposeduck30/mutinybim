@@ -10,7 +10,7 @@
  * Synthetic STEP only.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { executeCommand, keptSetsCurrent, keptSetsOf, landImport, withUpgradePolicy, type BimElement, type IfcKeptSet, type ModelState } from "@permitzip/bim-kernel";
+import { IFC_SET_KIND, executeCommand, keptSetsCurrent, keptSetsOf, landImport, validateModel, withUpgradePolicy, type BimElement, type IfcKeptSet, type ModelState } from "@permitzip/bim-kernel";
 import { exportIfc, exportIfc4Architecture, importIfc } from "../src";
 import { hostModel, IfcText } from "./i9-fixtures";
 
@@ -64,16 +64,17 @@ function wallWithEverything(): string {
 const setNamed = (sets: readonly IfcKeptSet[], name: string): IfcKeptSet | undefined => sets.find((s) => s.name === name);
 const prop = (sets: readonly IfcKeptSet[], set: string, name: string) => setNamed(sets, set)?.properties.find((p) => p.name === name)?.value;
 
-function convertedWall(text: string, model: ModelState = hostModel()): BimElement {
+/** The one converted wall's kept sets, its type's merged under its own, as the plan's records hold them. */
+function keptOfWall(text: string, model: ModelState = hostModel()): readonly IfcKeptSet[] {
   const plan = importIfc(text, { ...opts, model });
   const walls = plan.records.filter((r) => r.kind === "wall");
   expect(walls).toHaveLength(1);
-  return walls[0] as BimElement;
+  return keptSetsOf(walls[0], Object.fromEntries(plan.records.map((r) => [r.id, r])));
 }
 
 describe("a converted element keeps the file's property and quantity sets", () => {
   it("keeps every kind of property as the file writes it", () => {
-    const sets = keptSetsOf(convertedWall(wallWithEverything()));
+    const sets = keptOfWall(wallWithEverything());
     expect(prop(sets, "Pset_Survey", "FireRating")).toEqual({ kind: "single", value: "2 HR", measure: "IFCLABEL" });
     expect(prop(sets, "Pset_Survey", "IsExternal")).toEqual({ kind: "single", value: true, measure: "IFCBOOLEAN" });
     expect(prop(sets, "Pset_Survey", "Finishes")).toEqual({ kind: "list", values: ["Paint", "Sealer"], measure: "IFCLABEL" });
@@ -95,7 +96,7 @@ describe("a converted element keeps the file's property and quantity sets", () =
   });
 
   it("keeps the quantity set, each quantity in the unit the file settles", () => {
-    const qto = setNamed(keptSetsOf(convertedWall(wallWithEverything())), "Qto_WallBaseQuantities");
+    const qto = setNamed(keptOfWall(wallWithEverything()), "Qto_WallBaseQuantities");
     expect(qto?.kind).toBe("quantities");
     expect(qto?.properties.map((p) => [p.name, p.value])).toEqual([
       ["Length", { kind: "quantity", quantity: "length", value: 4000, unit: "mm" }],
@@ -107,7 +108,7 @@ describe("a converted element keeps the file's property and quantity sets", () =
   });
 
   it("keeps the type's sets, the wall's own values over the type's", () => {
-    const sets = keptSetsOf(convertedWall(wallWithEverything()));
+    const sets = keptOfWall(wallWithEverything());
     expect(prop(sets, "Pset_TypeData", "Supplier")).toEqual({ kind: "single", value: "Block Co", measure: "IFCLABEL" });
     expect(setNamed(sets, "Pset_Shared")?.properties).toEqual([
       { name: "Grade", value: { kind: "single", value: "A", measure: "IFCLABEL" } },
@@ -115,13 +116,46 @@ describe("a converted element keeps the file's property and quantity sets", () =
     ]);
   });
 
+  it("stores a set several elements carry once, on one record each of them names", () => {
+    const f = IfcText.start();
+    f.storey("Level 1", 0);
+    const walls = [f.wall("Level 1", "A", [0, 0], 4000, 200, 3000), f.wall("Level 1", "B", [0, 2000], 4000, 200, 3000)];
+    const type = f.type("IFCWALLTYPE", "Block 200", walls, "STANDARD");
+    const typeSet = f.add("IFCPROPERTYSET", `${f.guid()},$,'Pset_TypeData',$,(#${f.add("IFCPROPERTYSINGLEVALUE", "'Supplier',$,IFCLABEL('Block Co'),$")})`);
+    const text = f.text().replace(new RegExp(`#${type}=IFCWALLTYPE\\(('[^']*'),\\$,'Block 200',\\$,\\$,\\$,`), `#${type}=IFCWALLTYPE($1,$,'Block 200',$,$,(#${typeSet}),`);
+    const plan = importIfc(text, opts);
+    const shared = plan.records.filter((r) => String(r.kind) === IFC_SET_KIND);
+    expect(shared).toHaveLength(1);
+    const typeId = shared[0]?.id;
+    const planned = plan.records.filter((r) => r.kind === "wall");
+    expect(planned).toHaveLength(2);
+    // Each wall names the record; neither holds a copy of the type's set.
+    for (const w of planned) expect((Reflect.get(w, "provenance") as { ifcSets?: unknown }).ifcSets).toEqual([{ shared: typeId }]);
+    const landed = landImport(opts.model, plan.records);
+    expect(landed.dropped).toEqual([]);
+    const wallIds = planned.map((w) => w.id);
+    for (const id of wallIds) expect(prop(keptSetsOf(landed.model.elements[id], landed.model.elements), "Pset_TypeData", "Supplier")).toEqual({ kind: "single", value: "Block Co", measure: "IFCLABEL" });
+    // Planned again into the model that has it (a later chunk, or the same version once more), it isn't made twice.
+    const again = importIfc(text, { ...opts, model: landed.model });
+    expect(again.records.filter((r) => String(r.kind) === IFC_SET_KIND)).toEqual([]);
+    // Deleting every wall that names it leaves the record: never drawn, never written to IFC, nothing to fix.
+    const deleted = executeCommand(landed.model, { type: "delete_elements", ids: wallIds, policy: "refuse" } as Parameters<typeof executeCommand>[1]);
+    if (!deleted.ok) throw new Error(JSON.stringify(deleted.error));
+    if (!typeId) throw new Error("no shared set");
+    expect(deleted.model.elements[typeId]).toBeTruthy();
+    expect(validateModel(deleted.model).filter((i) => i.elementIds.includes(typeId))).toEqual([]);
+    const exported = exportIfc({ model: deleted.model, project: PROJECT, timeStamp: STAMP });
+    expect(exported.text).not.toContain("'Pset_TypeData'");
+    expect(exported.report.warnings.join("\n")).not.toMatch(/ifc_set|shared/i);
+  });
+
   it("comes back through a native IFC export and re-import", () => {
     const plan = importIfc(wallWithEverything(), opts);
     const landed = landImport(opts.model, plan.records);
     expect(landed.dropped).toEqual([]);
-    const before = keptSetsOf(Object.values(landed.model.elements).find((e) => e.kind === "wall"));
+    const before = keptSetsOf(Object.values(landed.model.elements).find((e) => e.kind === "wall"), landed.model.elements);
     const exported = exportIfc({ model: landed.model, project: PROJECT, timeStamp: STAMP });
-    const again = keptSetsOf(convertedWall(exported.text, hostModel()));
+    const again = keptOfWall(exported.text, hostModel());
     for (const set of before) {
       const back = again.find((s) => s.name === set.name && s.kind === set.kind);
       expect(back).toBeDefined();
@@ -146,14 +180,14 @@ describe("a converted element keeps the file's property and quantity sets", () =
     const set = f.add("IFCPROPERTYSET", `${f.guid()},$,'Pset_Units',$,(${props.map((p) => `#${p}`).join(",")})`);
     f.add("IFCRELDEFINESBYPROPERTIES", `${f.guid()},$,$,$,(#${wall}),#${set}`);
     const plan = importIfc(f.text(), opts);
-    const sets = keptSetsOf(plan.records.find((r) => r.kind === "wall"));
+    const sets = keptSetsOf(plan.records.find((r) => r.kind === "wall"), Object.fromEntries(plan.records.map((r) => [r.id, r])));
     expect(prop(sets, "Pset_Units", "DesignTemperature")).toEqual({ kind: "single", value: 21, measure: "IFCTHERMODYNAMICTEMPERATUREMEASURE", unit: "degC" });
     expect(prop(sets, "Pset_Units", "Transmittance")).toEqual({ kind: "single", value: 1.47, measure: "IFCTHERMALTRANSMITTANCEMEASURE" });
     const landed = landImport(opts.model, plan.records);
     const exported = exportIfc({ model: landed.model, project: PROJECT, timeStamp: STAMP });
     expect(exported.text).not.toContain("'Transmittance'");
     expect(exported.report.warnings.join("\n")).toMatch(/1 value kept from imported files left out: the file didn't say what unit/);
-    const again = keptSetsOf(convertedWall(exported.text));
+    const again = keptOfWall(exported.text);
     // Written in the project's kelvin; the same temperature.
     expect(prop(again, "Pset_Units", "DesignTemperature")).toEqual({ kind: "single", value: 294.15, measure: "IFCTHERMODYNAMICTEMPERATUREMEASURE", unit: "K" });
   });
@@ -168,7 +202,7 @@ describe("a converted element keeps the file's property and quantity sets", () =
     if (!edited.ok) throw new Error(JSON.stringify(edited.error));
     const now = edited.model.elements[wall.id] as BimElement;
     expect(keptSetsCurrent(now, edited.model.elements)).toBe(false);
-    expect(keptSetsOf(now).map((s) => s.name)).toContain("Qto_WallBaseQuantities");
+    expect(keptSetsOf(now, edited.model.elements).map((s) => s.name)).toContain("Qto_WallBaseQuantities");
     const exported = exportIfc({ model: edited.model, project: PROJECT, timeStamp: STAMP });
     expect(exported.text).not.toContain("'Qto_WallBaseQuantities'");
     expect(exported.text).toContain("'Pset_Survey'");
@@ -223,7 +257,7 @@ describe("kept sets an export can trust", () => {
   it("a door in a wall is as it landed right after a plain import, and both keep their quantity sets in an export", () => {
     const model = landedFrom(wallWithDoor());
     const door = only(model, "opening");
-    expect(keptSetsOf(door).map((s) => s.name)).toEqual(["Qto_DoorBaseQuantities"]);
+    expect(keptSetsOf(door, model.elements).map((s) => s.name)).toEqual(["Qto_DoorBaseQuantities"]);
     expect(keptSetsCurrent(door, model.elements)).toBe(true);
     expect(keptSetsCurrent(only(model, "wall"), model.elements)).toBe(true);
     const exported = exportIfc({ model, project: PROJECT, timeStamp: STAMP });
@@ -275,7 +309,7 @@ describe("kept sets an export can trust", () => {
     const exported = exportIfc({ model: landedFrom(f.text()), project: PROJECT, timeStamp: STAMP });
     expect(exported.report.warnings.join("\n")).not.toMatch(/twice/);
     expect(exported.report.byEntity.IFCWALL ?? exported.report.byEntity.IfcWall).toBe(1);
-    const again = keptSetsOf(convertedWall(exported.text));
+    const again = keptOfWall(exported.text);
     expect(again.filter((s) => s.name === "Pset_Dup").map((s) => s.kind).sort()).toEqual(["properties", "quantities"]);
   });
 

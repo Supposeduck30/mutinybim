@@ -186,11 +186,12 @@ export interface ImportProvenance {
   readonly ifcPartGlobalIds?: readonly string[];
   readonly source?: string;
   /**
-   * Every property set and quantity set the file gave the object (its type's sets merged under its own, as IFC
-   * reads them), kept as the file has them when it converted to a native element (`import/kept-sets.ts`). Fields the
-   * model maps are read from these too, but an edit changes the field, not this copy.
+   * Every property set and quantity set the file gave the object, its type's first, kept as the file has them when
+   * it converted to a native element (`import/kept-sets.ts`). A set several elements of the import carry alike is
+   * stored once, on an `ifc_set` record, and stands here as `{ shared: <its id> }`. Read through `keptSetsOf`. Fields
+   * the model maps are read from these too, but an edit changes the field, not this copy.
    */
-  readonly ifcSets?: readonly IfcKeptSet[];
+  readonly ifcSets?: readonly IfcKeptSetEntry[];
   /**
    * A fingerprint of the element as it landed, taken without its provenance. The kept quantity sets describe that
    * shape: once the element no longer matches it, they are no longer written to IFC (`keptSetsCurrent`).
@@ -252,6 +253,14 @@ export interface IfcKeptProperty {
 }
 
 /** A property set (`properties`) or quantity set (`quantities`) as the file gives it. */
+/** What a kept-set list holds where a set shared by several imported elements stands: its `ifc_set` record's id. */
+export interface IfcKeptSetRef {
+  readonly shared: string;
+}
+
+/** A kept set, or a reference to a shared one, as an element's `provenance.ifcSets` stores it. */
+export type IfcKeptSetEntry = IfcKeptSet | IfcKeptSetRef;
+
 export interface IfcKeptSet {
   readonly name: string;
   readonly kind: "properties" | "quantities";

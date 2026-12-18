@@ -1,16 +1,69 @@
 import { canonicalJson } from "../canonical";
 import { elementsOfKind } from "../store";
-import type { BimElement, ElementId, IfcKeptProperty, IfcKeptScalar, IfcKeptSet, IfcKeptValue } from "../types";
+import type { BimElement, ElementId, IfcKeptProperty, IfcKeptScalar, IfcKeptSet, IfcKeptSetEntry, IfcKeptSetRef, IfcKeptValue, ImportProvenance, ModelElementBase } from "../types";
 
 /**
- * The property and quantity sets an imported object keeps when it converts to a native element
- * (`ImportProvenance.ifcSets`): every set the file gave it, as the file wrote it. The model's own fields are read from
- * some of them on import, and the exporter writes the model's own values over a kept one of the same set and name.
+ * The property and quantity sets an imported object keeps when it converts to a native element: every set the file
+ * gave it, its type's first, as the file wrote them (`ImportProvenance.ifcSets`). A set two or more elements of one
+ * import carry alike (a type's set, or one set the file relates to many objects) is stored once, on an `ifc_set`
+ * record, and each element names it in its list (`{ shared: <record id> }`). Read through `keptSetsOf`, which puts
+ * the shared ones back and merges sets of the same name and kind property by property, later over earlier, as IFC
+ * reads an occurrence over its type. The model's own fields are read from some of them on import, and the exporter
+ * writes the model's own values over a kept one of the same set and name.
  *
  * A quantity set describes the shape the object had in the file. The element carries a fingerprint of itself as it
  * landed (`ifcSetsOf`); once an edit changes it, its kept quantities no longer describe it, so they are not written
- * to IFC again. Its kept property sets are: they describe what it is, not its size.
+ * to IFC again. Its kept property sets are, without the sizes in them.
  */
+
+/** The record kind that holds one kept set shared by several imported elements. */
+export const IFC_SET_KIND = "ifc_set";
+
+/**
+ * One property set or quantity set, as the file gave it, that several elements of one import carry alike: stored
+ * once and named from each element's `provenance.ifcSets`. Never drawn and never written to IFC on its own: the
+ * exporter writes it on each element that names it, as `ifc.keptSets` reads it. Its id follows its content, so
+ * the same set in one import is one record.
+ */
+export interface IfcSetRecord extends ModelElementBase {
+  readonly kind: typeof IFC_SET_KIND;
+  readonly set: IfcKeptSet;
+  readonly provenance: ImportProvenance;
+}
+
+const isRef = (e: IfcKeptSetEntry): e is IfcKeptSetRef => typeof Reflect.get(e, "shared") === "string";
+
+/** The set an `ifc_set` record holds, when `el` is one. */
+function sharedSetOf(el: BimElement | undefined): IfcKeptSet | null {
+  if (!el || String(el.kind) !== IFC_SET_KIND) return null;
+  const set: unknown = Reflect.get(el, "set");
+  return typeof set === "object" && set !== null && Array.isArray(Reflect.get(set, "properties")) ? (set as IfcKeptSet) : null;
+}
+
+/** A key for a set's content: two sets with the same key are the same set. */
+export function keptSetKey(set: IfcKeptSet): string {
+  return hash64(canonicalJson(set));
+}
+
+/**
+ * Sets merged as IFC reads an occurrence over its type: in order, a set of the same name and kind as an earlier one
+ * takes it over property by property (the later value of a property wins), so a type's set comes first and the
+ * element's own set of that name over it.
+ */
+export function mergeKeptSets(sets: readonly IfcKeptSet[]): readonly IfcKeptSet[] {
+  const out: IfcKeptSet[] = [];
+  for (const set of sets) {
+    const at = out.findIndex((s) => s.name === set.name && s.kind === set.kind);
+    const base = at >= 0 ? out[at] : undefined;
+    if (!base) {
+      out.push(set);
+      continue;
+    }
+    const names = new Set(set.properties.map((p) => p.name));
+    out[at] = { ...base, ...set, properties: [...base.properties.filter((p) => !names.has(p.name)), ...set.properties] };
+  }
+  return out.length === sets.length ? sets : out;
+}
 
 /**
  * Fields an edit, a landing or a record upgrade changes without changing what the element is: its edit bookkeeping,
@@ -83,11 +136,39 @@ export function keptSetsFingerprint(el: BimElement, hosted: readonly BimElement[
   return hash64(canonicalJson(fields));
 }
 
-/** The sets an element kept from the file it was imported from, or none. */
-export function keptSetsOf(el: BimElement | undefined): readonly IfcKeptSet[] {
-  if (!el || !("provenance" in el)) return [];
-  const sets: unknown = el.provenance?.ifcSets;
-  return Array.isArray(sets) ? (sets as readonly IfcKeptSet[]) : [];
+/** The kept-set list an element stores, shared sets by reference. */
+function storedEntries(el: BimElement | undefined): readonly IfcKeptSetEntry[] {
+  if (!el || !("provenance" in el) || !el.provenance) return [];
+  const sets: unknown = el.provenance.ifcSets;
+  return Array.isArray(sets) ? (sets as readonly IfcKeptSetEntry[]) : [];
+}
+
+/** Whether the element kept any sets from the file it was imported from. */
+export function hasKeptSets(el: BimElement | undefined): boolean {
+  return !!el && String(el.kind) !== IFC_SET_KIND && storedEntries(el).length > 0;
+}
+
+/** The `ifc_set` records an element names. */
+export function sharedKeptSetIds(el: BimElement | undefined): readonly ElementId[] {
+  return storedEntries(el).flatMap((e) => (isRef(e) ? [e.shared as ElementId] : []));
+}
+
+/**
+ * The sets an element kept from the file it was imported from, as IFC reads them: shared ones put back from the
+ * model (`elements`), sets of one name and kind merged, its type's under its own. Without `elements`, or where a
+ * shared set's record isn't there, only the sets stored on the element.
+ */
+export function keptSetsOf(el: BimElement | undefined, elements?: Readonly<Record<string, BimElement>>): readonly IfcKeptSet[] {
+  if (!hasKeptSets(el)) return [];
+  const sets: IfcKeptSet[] = [];
+  for (const e of storedEntries(el)) {
+    if (!isRef(e)) sets.push(e);
+    else {
+      const shared = elements ? sharedSetOf(elements[e.shared]) : null;
+      if (shared) sets.push(shared);
+    }
+  }
+  return mergeKeptSets(sets);
 }
 
 /**
@@ -101,12 +182,20 @@ export function keptSetsCurrent(el: BimElement, elements: Readonly<Record<string
 }
 
 /**
- * The record with the file's sets kept on it, stamped with its fingerprint and that of the openings it hosts among
- * `records` (the import's own records). Unchanged when there are none or it has no provenance.
+ * The record with the file's sets kept on it (shared ones by reference), stamped with its fingerprint and that of
+ * the openings it hosts among `records` (the import's own records). Unchanged when it keeps none or has no
+ * provenance.
  */
-export function withKeptSets<T extends BimElement>(el: T, sets: readonly IfcKeptSet[] | undefined, records: readonly BimElement[] = []): T {
+export function withKeptSets<T extends BimElement>(el: T, sets: readonly IfcKeptSetEntry[] | undefined, records: readonly BimElement[] = []): T {
   if (!sets || sets.length === 0 || !("provenance" in el) || !el.provenance) return el;
   return { ...el, provenance: { ...el.provenance, ifcSets: sets, ifcSetsOf: keptSetsFingerprint(el, hostedOpenings(records, el.id)) } };
+}
+
+/** The `ifc_set` record holding one shared set of an import. */
+export function ifcSetRecord(id: ElementId, set: IfcKeptSet, provenance: ImportProvenance, partition: ModelElementBase["partition"]): BimElement {
+  const record: IfcSetRecord = { id, kind: IFC_SET_KIND, version: 0, authoredRev: {}, ...(partition ? { partition } : {}), set, provenance };
+  // A record kind outside the element union (`kinds/records/rows.ts`), stored like the others there.
+  return record as unknown as BimElement;
 }
 
 /** The kept property (or quantity) of a set by name, or null. */

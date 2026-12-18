@@ -35,7 +35,7 @@ export const ifc = {
   /** Every property and quantity set the element kept from its IFC file; none for an element drawn here. Reads the model only. */
   keptSets(ctx: ScriptContext, elementId: string): IfcKeptSetsRead {
     const el = elementOf(ctx, "ifc.keptSets", elementId);
-    const sets = keptSetsOf(el);
+    const sets = onWorking(ctx, "ifc.keptSets", (model) => keptSetsOf(el, model.elements));
     const globalId = "provenance" in el ? el.provenance?.ifcGlobalId : undefined;
     const current = sets.length > 0 && onWorking(ctx, "ifc.keptSets", (model) => keptSetsCurrent(el, model.elements));
     return { elementId, ifcGlobalId: typeof globalId === "string" ? globalId : null, quantitiesCurrent: current, sets };
@@ -44,6 +44,7 @@ export const ifc = {
   /** One kept property or quantity by set and name, as the file wrote it, or null when the element kept none of that name. Reads the model only. */
   keptValue(ctx: ScriptContext, elementId: string, set: string, name: string): IfcKeptValue | null {
     if (typeof set !== "string" || typeof name !== "string") throw new ScriptRunError("ifc.keptValue needs a set name and a property name: ifc.keptValue(ctx, id, \"Pset_WallCommon\", \"FireRating\").");
-    return keptProperty(keptSetsOf(elementOf(ctx, "ifc.keptValue", elementId)), set, name)?.value ?? null;
+    const el = elementOf(ctx, "ifc.keptValue", elementId);
+    return keptProperty(onWorking(ctx, "ifc.keptValue", (model) => keptSetsOf(el, model.elements)), set, name)?.value ?? null;
   },
 };

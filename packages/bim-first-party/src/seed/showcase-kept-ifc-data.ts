@@ -29,14 +29,20 @@ export const KEPT_IFC_DATA_WALL_ID = `imp.${SOURCE_KEY}.${WALL_GLOBAL_ID}`;
 
 const label = (value: string) => ({ kind: "single" as const, value, measure: "IFCLABEL" });
 
-/** The sets as the importer reads them from the file: the type's first, then the wall's own. */
-const SETS: readonly IfcKeptSet[] = [
+const TYPE_GLOBAL_ID = "1tYpE0dQX3x8vUa1Lr5wQe";
+
+/** The type's sets, as the importer reads them from the file. */
+const TYPE_SETS: readonly IfcKeptSet[] = [
   {
     name: "Pset_ManufacturerTypeInformation", kind: "properties", properties: [
       { name: "Manufacturer", value: label("Example Block Co") },
       { name: "ModelLabel", value: label("CMU 200 lightweight") },
     ],
   },
+];
+
+/** The wall's own sets, as the importer reads them from the file. */
+const OWN_SETS: readonly IfcKeptSet[] = [
   {
     name: "Pset_WallCommon", kind: "properties", properties: [
       { name: "FireRating", value: label("2 HR") },
@@ -98,14 +104,14 @@ function importedWall(): ImportProduct {
     longName: null,
     tag: "W-IFC-1",
     storeyId: "showcase-ifc-level-1",
-    typeId: "1tYpE0dQX3x8vUa1Lr5wQe",
+    typeId: TYPE_GLOBAL_ID,
     typeName: "CMU 200",
     hostId: null,
     groupIds: [],
     geometry: { extrusions: [{ base, along: pt(0, 0, height), rectangle: { x: length, y: 2 * half } }], bounds, unread: null },
     placement: { origin: pt(x0, y0, 0), xAxis: pt(1, 0, 0), zAxis: pt(0, 0, 1), bounds },
     properties: {},
-    keptSets: SETS,
+    keptSets: [...TYPE_SETS, ...OWN_SETS],
     overall: { width: null, height: null },
     material: null,
     ports: [],
@@ -128,7 +134,7 @@ export function showcaseKeptIfcWall(model: ModelState): ModelState {
 /** Sheet G-912: the wall's kept sets as a table, read from the wall. */
 export function showcaseKeptIfcDataSheet(model: ModelState): Command[] {
   const wall = model.elements[KEPT_IFC_DATA_WALL_ID];
-  const sets = keptSetsOf(wall);
+  const sets = keptSetsOf(wall, model.elements);
   if (sets.length === 0) return [];
   const rows = sets.flatMap((set) => set.properties.map((p) => ({
     set: set.name,
