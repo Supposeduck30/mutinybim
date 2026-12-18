@@ -1,3 +1,4 @@
+import { REGISTER_DETAIL_GROUP, REGISTER_DETAIL_IDS, showcaseRegisterRuns, showcaseRegisterSheet } from "./showcase-duct-registers";
 import { DRACO_COFFEE_TABLE_URI } from "./showcase-draco-table";
 import { SHOWCASE_SITE_AERIAL_BOUNDS, SHOWCASE_SITE_AERIAL_CREDIT, SHOWCASE_SITE_AERIAL_URI } from "./showcase-site-aerial";
 import { roundBore } from "@permitzip/bim-kernel";
@@ -284,6 +285,7 @@ const STANDALONE_AIR_SYSTEMS = [
   SHORT_LEG_OA_SYSTEM,
   SHORT_LEG_SA_SYSTEM,
   ...PART_LEVEL_SCHEMATIC_HIDDEN,
+  ...REGISTER_DETAIL_IDS,
   ...Object.values(SMALL_AIR_TERMINALS_SYSTEMS),
   // M-403's ERV and terminals, most of them unrouted: hidden by id, as the schematics would otherwise draw them.
   ...SMALL_AIR_TERMINALS_PART_IDS,
@@ -2801,7 +2803,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_part", partId: "wp-3", typeId: SHOWCASE_EXTERIOR_SCONCE.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-e-solid", stationMm: Math.round(9.5 * FT), side: -1 }, offsetMm: Math.round(8.0 * FT), mark: "WP-3", values: { switch_leg: "d", control_type: "low_voltage", emergency: false, emergency_mode: "none", type_mark: "WP" } },
     { type: "place_part", partId: "wp-4", typeId: SHOWCASE_BALCONY_SCONCE.id, levelId: "L2", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l2-s-cedar", stationMm: Math.round(3.0 * FT), side: -1 }, offsetMm: Math.round(7.5 * FT), mark: "WP-4", values: { switch_leg: "d", control_type: "low_voltage", emergency: false, emergency_mode: "none", type_mark: "WP1" } },
 
-    // Attach explicit IES LM-63 photometric profiles, LLF (0.90 × 0.92 = 0.828), and NFPA 101 emergency battery pack ratings
+    // Attach explicit IES LM-63 photometric profiles, LLF (0.90 × 0.92 = 0.828), and fictional 90-minute battery ratings for this demonstration only
     {
       type: "set_element_values",
       elementIds: ["lt-1", "lt-2", "lt-13", "lt-15", "lt-17", "lt-11", "lt-11b", "lt-12b", "lt-12", "lt-205", "lt-206", "lt-207", "lt-208", "lt-r1", "lt-r2"],
@@ -2810,7 +2812,7 @@ function buildShowcase(modelId: string): ModelState {
     {
       type: "set_element_values",
       elementIds: ["lt-3", "lt-14", "lt-16", "lt-18", "lt-19", "lt-20", "lt-215"],
-      values: { "electrical.photometric_profile": "downlight_6_led", "electrical.emergency_mode": "battery_pack", "electrical.emergency_lumens": 1400, "electrical.egress_fixture": true, "electrical.lld": 0.9, "electrical.ldd": 0.92 },
+      values: { "electrical.photometric_profile": "downlight_6_led", "electrical.emergency_mode": "battery_pack", "electrical.emergency_runtime_min": 90, "electrical.emergency_end_factor": 0.6, "electrical.emergency_lumens": 1400, "electrical.egress_fixture": true, "electrical.lld": 0.9, "electrical.ldd": 0.92 },
     },
     {
       type: "set_element_values",
@@ -2820,7 +2822,7 @@ function buildShowcase(modelId: string): ModelState {
     {
       type: "set_element_values",
       elementIds: ["lt-4", "lt-7", "lt-10", "lt-209", "lt-212", "lt-213"],
-      values: { "electrical.photometric_profile": "troffer_2x4_led", "electrical.emergency_mode": "battery_pack", "electrical.emergency_lumens": 1400, "electrical.egress_fixture": true, "electrical.lld": 0.9, "electrical.ldd": 0.92 },
+      values: { "electrical.photometric_profile": "troffer_2x4_led", "electrical.emergency_mode": "battery_pack", "electrical.emergency_runtime_min": 90, "electrical.emergency_end_factor": 0.6, "electrical.emergency_lumens": 1400, "electrical.egress_fixture": true, "electrical.lld": 0.9, "electrical.ldd": 0.92 },
     },
     {
       type: "set_element_values",
@@ -2830,17 +2832,17 @@ function buildShowcase(modelId: string): ModelState {
     {
       type: "set_element_values",
       elementIds: ["exit-1"],
-      values: { "electrical.emergency_mode": "battery_pack", "electrical.egress_fixture": true },
+      values: { "electrical.emergency_role": "exit_sign", "electrical.emergency_mode": "battery_pack", "electrical.egress_fixture": true },
     },
     {
       type: "set_element_values",
       elementIds: ["exit-2"],
-      values: { "electrical.photometric_profile": "exit_combo_wall_pack", "electrical.emergency_mode": "battery_pack", "electrical.emergency_lumens": 450, "electrical.egress_fixture": true, "electrical.lld": 0.95, "electrical.ldd": 0.95 },
+      values: { "electrical.emergency_role": "emergency_heads", "electrical.photometric_profile": "exit_combo_wall_pack", "electrical.emergency_mode": "battery_pack", "electrical.emergency_runtime_min": 90, "electrical.emergency_end_factor": 0.6, "electrical.emergency_lumens": 450, "electrical.egress_fixture": true, "electrical.lld": 0.95, "electrical.ldd": 0.95 },
     },
     {
       type: "set_element_values",
       elementIds: ["wp-1", "wp-2"],
-      values: { "electrical.photometric_profile": "exterior_wall_pack_led", "electrical.emergency_mode": "battery_pack", "electrical.emergency_lumens": 1800, "electrical.egress_fixture": true, "electrical.lld": 0.9, "electrical.ldd": 0.9 },
+      values: { "electrical.photometric_profile": "exterior_wall_pack_led", "electrical.emergency_mode": "battery_pack", "electrical.emergency_runtime_min": 90, "electrical.emergency_end_factor": 0.6, "electrical.emergency_lumens": 1800, "electrical.egress_fixture": true, "electrical.lld": 0.9, "electrical.ldd": 0.9 },
     },
     // ASHRAE 90.1 / IECC controlled studio workstation receptacles bound to Zone B (OS-1) via pack electrical control parameters
     {
@@ -3745,6 +3747,7 @@ function buildShowcase(modelId: string): ModelState {
             { path: "group_id", op: "not_equals", value: CHANGE_HEIGHT_GROUP },
             { path: "group_id", op: "not_equals", value: AIRFLOW_GROUP },
             { path: "group_id", op: "not_equals", value: NECK_SWAP_GROUP },
+            { path: "group_id", op: "not_equals", value: REGISTER_DETAIL_GROUP },
             { path: "group_id", op: "not_equals", value: SMALL_AIR_TERMINALS_GROUP },
             EXCLUDE_PART_LEVEL_STUDY,
           ],
@@ -7703,6 +7706,8 @@ function buildShowcase(modelId: string): ModelState {
   // M-209: short duct legs on the gentlest elbow that fits; an unvaned mitred elbow only as a last resort.
   m = runCmds(m, showcaseShortLegRuns());
   m = runCmds(m, showcaseShortLegSheet(m));
+  m = runCmds(m, showcaseRegisterRuns());
+  m = runCmds(m, showcaseRegisterSheet(m));
   // M-206 (#1345): open duct riser feet capped in place, at the tap's end clearance and at a chosen height.
   m = runCmds(m, showcaseDuctRiserCapRuns());
   m = runCmds(m, showcaseDuctRiserCap(m));

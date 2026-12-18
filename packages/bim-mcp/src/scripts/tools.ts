@@ -1066,7 +1066,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
         if (usesLinked) linkedNote = NO_LINKED_GEOMETRY;
       } else {
         try {
-          const fetched = await helpers.linkedSurfaces(extra, args.project_id);
+          const fetched = await helpers.linkedSurfaces(extra, args.project_id, head.modelId);
           hostLinkedSources = fetched.sources;
           if (fetched.sources.length > 0) {
             linkedSources = boundLinkedSources(fetched.sources);
@@ -1296,7 +1296,7 @@ async function checked(
       return clashLinkedSources;
     }
     try {
-      const fetched = await helpers.linkedSurfaces(clashContext.extra, clashContext.projectId);
+      const fetched = await helpers.linkedSurfaces(clashContext.extra, clashContext.projectId, run.head.modelId);
       clashLinkedSources = fetched.sources;
       if (fetched.note) {
         clashLinkedNote = fetched.note;
@@ -2483,7 +2483,7 @@ function verificationAfterSave(
       let linkedNote: string | undefined;
       if (helpers.linkedSurfaces) {
         try {
-          const fetched = await helpers.linkedSurfaces(extra, args.project_id);
+          const fetched = await helpers.linkedSurfaces(extra, args.project_id, after.modelId);
           linked = fetched.sources;
           linkedNote = fetched.note ?? undefined;
         } catch {
@@ -3171,7 +3171,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                   renderNote = "This host provides no linked geometry. The 3D render shows the model only.";
                 } else {
                   try {
-                    const fetched = await helpers.linkedSurfaces(extra, args.project_id);
+                    const fetched = await helpers.linkedSurfaces(extra, args.project_id, run.head.modelId);
                     linkedSources = fetched.sources;
                     renderNote = fetched.note ?? undefined;
                   } catch (err) {
