@@ -515,7 +515,12 @@ export function sliceModel(
         const shared = model.elements[id];
         if (shared) elements[id] ??= shared;
       }
-      for (const o of hostedOpenings(model.elements, el.id)) elements[o.id] ??= o;
+      for (const o of hostedOpenings(model.elements, el.id)) {
+        elements[o.id] ??= o;
+        // Its type can give its sill or shape.
+        const type = "typeId" in o && typeof o.typeId === "string" ? model.elements[o.typeId] : undefined;
+        if (type) elements[type.id] ??= type;
+      }
     }
     // A window can take its sill from its type. Bring only the types used by the wall openings in this slice.
     if ("hostId" in el && "typeId" in el && typeof el.typeId === "string" && !elements[el.typeId]) {

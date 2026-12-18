@@ -294,8 +294,8 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
-  it("imported-ifc-data reads what the imported partition on Showcase G-912 kept from its IFC file, without edits", async () => {
-    const result = await runExample(KIT_EXAMPLE_SOURCES["imported-ifc-data"] ?? "", {
+  it("ifc-kept reads what the imported partition on Showcase G-912 kept from its IFC file, without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-kept"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
     });
     expect(result.steps).toBe(0);

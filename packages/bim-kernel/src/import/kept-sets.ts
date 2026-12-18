@@ -1,4 +1,6 @@
 import { canonicalJson } from "../canonical";
+import { elementTypeValue } from "../elements/types";
+import { OPENING_SHAPE_KEY, openingSillMm } from "../hosting/rows";
 import { elementsOfKind } from "../store";
 import type { BimElement, ElementId, IfcKeptProperty, IfcKeptScalar, IfcKeptSet, IfcKeptSetEntry, IfcKeptSetRef, IfcKeptValue, ImportProvenance, ModelElementBase } from "../types";
 
@@ -126,13 +128,44 @@ export function hostedOpenings(elements: Readonly<Record<string, BimElement>> | 
   return index.get(hostId) ?? [];
 }
 
+/** The model as a record by id, for a plan's list of records: built once per list. */
+const byIdIndex = new WeakMap<object, Readonly<Record<string, BimElement>>>();
+function recordOf(elements: Readonly<Record<string, BimElement>> | readonly BimElement[]): Readonly<Record<string, BimElement>> {
+  if (!Array.isArray(elements)) return elements as Readonly<Record<string, BimElement>>;
+  const known = byIdIndex.get(elements);
+  if (known) return known;
+  const byId: Readonly<Record<string, BimElement>> = Object.fromEntries(elements.map((el) => [el.id, el]));
+  byIdIndex.set(elements, byId);
+  return byId;
+}
+
 /**
- * A fingerprint of the element without its provenance, edit bookkeeping and derived fields, with the openings it
- * hosts (a door cut into a wall changes the wall's net area and volume): the same element gives the same text.
+ * What of an opening shapes the hole it cuts in its host: its kind of opening, its place along the host, its size,
+ * its sill (its own, else its type's, else the default) and its shape. Not its mark, fire rating or other values:
+ * those don't change the host's net area or volume. Its place in plan (`position`) follows the offset.
  */
-export function keptSetsFingerprint(el: BimElement, hosted: readonly BimElement[] = []): string {
+function openingCut(o: BimElement, elements: Readonly<Record<string, BimElement>>): unknown {
+  if (o.kind !== "opening") return ownFields(o);
+  const shape: unknown = elementTypeValue(elements, o, OPENING_SHAPE_KEY);
+  return { id: o.id, openingType: o.openingType, offset: o.offset, width: o.width, height: o.height, sill: openingSillMm(o, elements), shape: shape ?? null };
+}
+
+/** What shapes the holes `elements` holds in `hostId`, in id order (`openingCut`). */
+export function hostedCuts(elements: Readonly<Record<string, BimElement>> | readonly BimElement[], hostId: ElementId): readonly unknown[] {
+  const openings = hostedOpenings(elements, hostId);
+  if (openings.length === 0) return [];
+  const byId = recordOf(elements);
+  return openings.map((o) => openingCut(o, byId));
+}
+
+/**
+ * A fingerprint of the element without its provenance, edit bookkeeping and derived fields, with what shapes the
+ * holes it hosts (a door cut into a wall changes the wall's net area and volume; its fire rating does not): the
+ * same element gives the same text.
+ */
+export function keptSetsFingerprint(el: BimElement, cuts: readonly unknown[] = []): string {
   const fields = ownFields(el);
-  if (hosted.length > 0) fields["(hosts)"] = hosted.map(ownFields);
+  if (cuts.length > 0) fields["(hosts)"] = cuts;
   return hash64(canonicalJson(fields));
 }
 
@@ -178,7 +211,7 @@ export function keptSetsOf(el: BimElement | undefined, elements?: Readonly<Recor
 export function keptSetsCurrent(el: BimElement, elements: Readonly<Record<string, BimElement>>): boolean {
   if (!("provenance" in el)) return false;
   const stamp = el.provenance?.ifcSetsOf;
-  return typeof stamp === "string" && stamp === keptSetsFingerprint(el, hostedOpenings(elements, el.id));
+  return typeof stamp === "string" && stamp === keptSetsFingerprint(el, hostedCuts(elements, el.id));
 }
 
 /**
@@ -188,7 +221,7 @@ export function keptSetsCurrent(el: BimElement, elements: Readonly<Record<string
  */
 export function withKeptSets<T extends BimElement>(el: T, sets: readonly IfcKeptSetEntry[] | undefined, records: readonly BimElement[] = []): T {
   if (!sets || sets.length === 0 || !("provenance" in el) || !el.provenance) return el;
-  return { ...el, provenance: { ...el.provenance, ifcSets: sets, ifcSetsOf: keptSetsFingerprint(el, hostedOpenings(records, el.id)) } };
+  return { ...el, provenance: { ...el.provenance, ifcSets: sets, ifcSetsOf: keptSetsFingerprint(el, hostedCuts(records, el.id)) } };
 }
 
 /** The `ifc_set` record holding one shared set of an import. */

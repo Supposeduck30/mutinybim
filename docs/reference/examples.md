@@ -12131,12 +12131,12 @@ export default defineScript({
 
 Reads the imported partition on Showcase G-912: every property and quantity set its IFC file gave it (a list, a range, a choice, a table, a group and its base quantities, its type's sets merged under its own), one value by set and name, and whether its kept quantities still describe it. Makes no edits.
 
-Run it: `npm run example -- imported-ifc-data --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/imported-ifc-data.ts`](../../packages/bim-script/examples/imported-ifc-data.ts).
+Run it: `npm run example -- ifc-kept --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/ifc-kept.ts`](../../packages/bim-script/examples/ifc-kept.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Run with npm run example -- imported-ifc-data --showcase
+ * Run with npm run example -- ifc-kept --showcase
  *
  * Reads what an imported wall kept from its IFC file. Showcase sheet G-912 has
  * a partition that came in from another tool's file and converted to a native

@@ -279,6 +279,54 @@ describe("kept sets an export can trust", () => {
     expect(exported.report.warnings.join("\n")).toMatch(/1 quantity set kept from imported files left out/);
   });
 
+  it("only what shapes a door's hole makes its wall's kept quantities out of date: a fire rating doesn't, a sill, a move or a width does", () => {
+    const model = landedFrom(wallWithDoor());
+    const wall = only(model, "wall");
+    const door = only(model, "opening");
+    const wallCurrent = (m: ModelState) => keptSetsCurrent(m.elements[wall.id] as BimElement, m.elements);
+    const edit = (command: Parameters<typeof executeCommand>[1]): ModelState => {
+      const done = withUpgradePolicy(() => true, () => executeCommand(model, command));
+      if (!done.ok) throw new Error(JSON.stringify(done.error));
+      return done.model;
+    };
+    const rated = edit({ type: "set_element_values", elementIds: [door.id], values: { "opening.fire_rating": "20 min", "ifc.review_note": "checked" } });
+    expect(wallCurrent(rated)).toBe(true);
+    expect(exportIfc({ model: rated, project: PROJECT, timeStamp: STAMP }).text).toContain("'Qto_WallBaseQuantities'");
+    expect(wallCurrent(edit({ type: "set_element_values", elementIds: [door.id], values: { "opening.sill_mm": 150 } }))).toBe(false);
+    expect(wallCurrent(edit({ type: "move_elements", ids: [door.id], delta: { x: 300 * Math.cos((33 * Math.PI) / 180), y: 300 * Math.sin((33 * Math.PI) / 180) } }))).toBe(false);
+    // No command resizes an opening in place (it is drawn again); a record with another width is another hole.
+    const wider = { ...model, elements: { ...model.elements, [door.id]: { ...door, width: 1000 } as BimElement } };
+    expect(wallCurrent(wider)).toBe(false);
+  });
+
+  it("refuses to delete a shared set an element still keeps; once none does, it may go", () => {
+    const f = IfcText.start();
+    f.storey("Level 1", 0);
+    const walls = [f.wall("Level 1", "A", [0, 0], 4000, 200, 3000), f.wall("Level 1", "B", [0, 2000], 4000, 200, 3000)];
+    const set = f.add("IFCPROPERTYSET", `${f.guid()},$,'Pset_Shared',$,(#${f.add("IFCPROPERTYSINGLEVALUE", "'Supplier',$,IFCLABEL('Block Co'),$")})`);
+    f.add("IFCRELDEFINESBYPROPERTIES", `${f.guid()},$,$,$,(${walls.map((w) => `#${w}`).join(",")}),#${set}`);
+    const model = landedFrom(f.text());
+    const shared = Object.values(model.elements).filter((e) => String(e.kind) === IFC_SET_KIND);
+    expect(shared).toHaveLength(1);
+    const setId = shared[0]?.id ?? "";
+    const wallIds = Object.values(model.elements).filter((e) => e.kind === "wall").map((e) => e.id);
+    for (const policy of ["refuse", "cascade"] as const) {
+      const refused = executeCommand(model, { type: "delete_elements", ids: [setId], policy } as Parameters<typeof executeCommand>[1]);
+      expect(refused.ok).toBe(false);
+      if (refused.ok) continue;
+      expect(refused.error.code).toBe("has_dependents");
+      expect(refused.error.message).toMatch(/2 imported elements .* still keep this set from their IFC file/);
+      expect(refused.error.elementIds).toEqual(expect.arrayContaining([...wallIds, setId]));
+    }
+    // With one of the two walls it still refuses; with both, or once both are gone, it goes.
+    expect(executeCommand(model, { type: "delete_elements", ids: [setId, wallIds[0] ?? ""], policy: "refuse" } as Parameters<typeof executeCommand>[1]).ok).toBe(false);
+    expect(executeCommand(model, { type: "delete_elements", ids: [setId, ...wallIds], policy: "refuse" } as Parameters<typeof executeCommand>[1]).ok).toBe(true);
+    const bare = executeCommand(model, { type: "delete_elements", ids: wallIds, policy: "refuse" } as Parameters<typeof executeCommand>[1]);
+    if (!bare.ok) throw new Error(JSON.stringify(bare.error));
+    const orphan = executeCommand(bare.model, { type: "delete_elements", ids: [setId], policy: "refuse" } as Parameters<typeof executeCommand>[1]);
+    expect(orphan.ok).toBe(true);
+  });
+
   it("an edited element leaves out the lengths, areas and volumes in its kept property sets, with a warning naming it", () => {
     const text = wallWithSet("PSet_Revit_Dimensions", (f) => [
       f.add("IFCPROPERTYSINGLEVALUE", "'Unconnected Height',$,IFCLENGTHMEASURE(3000.),$"),

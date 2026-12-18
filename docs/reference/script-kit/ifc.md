@@ -26,7 +26,7 @@ Search phrases: what did the IFC file say about this wall, read the imported pro
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Run with npm run example -- imported-ifc-data --showcase
+ * Run with npm run example -- ifc-kept --showcase
  *
  * Reads what an imported wall kept from its IFC file. Showcase sheet G-912 has
  * a partition that came in from another tool's file and converted to a native
@@ -85,7 +85,7 @@ Search phrases: fire rating from the IFC file, one imported IFC property, import
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Run with npm run example -- imported-ifc-data --showcase
+ * Run with npm run example -- ifc-kept --showcase
  *
  * Reads what an imported wall kept from its IFC file. Showcase sheet G-912 has
  * a partition that came in from another tool's file and converted to a native

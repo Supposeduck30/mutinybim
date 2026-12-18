@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Run with npm run example -- imported-ifc-data --showcase
+ * Run with npm run example -- ifc-kept --showcase
  *
  * Reads what an imported wall kept from its IFC file. Showcase sheet G-912 has
  * a partition that came in from another tool's file and converted to a native
