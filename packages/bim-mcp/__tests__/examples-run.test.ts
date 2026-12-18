@@ -305,6 +305,11 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(result.model, "part").map((p) => field<string>(p, "mount"))).toEqual(["on_side"]);
   }, 120_000);
 
+  it("railing-pieces: a pipe under a sloped stair rail is clear, one through the rail clashes", async () => {
+    const result = await run("railing-pieces");
+    expect(result.report).toEqual([{ label: "Stair railing of pieces", value: { pieces: 6, "sloped pieces": 1, "SR-1 under the rail": 0, "SR-2 through the rail": 1 } }]);
+  }, 120_000);
+
   it("part-on-its-side runs on the Showcase, beside its own parts on their side", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["part-on-its-side"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(result.report?.find((r) => r.label === "L unit on its side")?.value).toEqual({ "OS-1 in the open corner": 0, "OS-2 through the foot": 1 });
