@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Showcase M-209: rooftop condensers against the modeled footprint. The
+ * Showcase M-212: rooftop condensers against the modeled footprint. The
  * coordination check's `outside-building` rule measured the footprint from
  * slabs only, so a condenser standing on the wing's Architecture roof was
  * "outside the modeled footprint, … past the edge of slab" (the level's only
@@ -13,11 +13,11 @@ import { asElementId, buildViewScene, surfacesAt, validateModel, type ModelState
 import { DEFAULT_LINT_CONFIG, LintEngine, type Finding } from "@permitzip/bim-lint";
 import { installFirstPartyAddOns } from "../src";
 import { createShowcaseDemoModel } from "../src/seed";
-import { ROOFTOP_FOOTPRINT_IDS, ROOFTOP_FOOTPRINT_SHEET, ROOFTOP_FOOTPRINT_VIEW } from "../src/seed/showcase-rooftop-footprint";
+import { ROOFTOP_FOOTPRINT_GROUP, ROOFTOP_FOOTPRINT_IDS, ROOFTOP_FOOTPRINT_SHEET, ROOFTOP_FOOTPRINT_VIEW } from "../src/seed/showcase-rooftop-footprint";
 
 const PLACEMENT = ["outside-building", "floating-equipment", "buried-equipment"];
 
-describe("Showcase M-209: rooftop equipment and the modeled footprint", () => {
+describe("Showcase M-212: rooftop equipment and the modeled footprint", () => {
   let m: ModelState;
   let found: Finding[];
   beforeAll(() => {
@@ -38,8 +38,8 @@ describe("Showcase M-209: rooftop equipment and the modeled footprint", () => {
 
   it("the condenser past the roof's edge is an error, measured from the roof's edge, with nothing under it", () => {
     expect(on(ROOFTOP_FOOTPRINT_IDS.pastEdge).map((f) => [f.rule, f.severity, f.message])).toEqual([
-      ["outside-building", "error", `M209-2 is outside the modeled footprint, 20'-0" past the edge of roof ${ROOFTOP_FOOTPRINT_IDS.roof}`],
-      ["floating-equipment", "warning", "M209-2 has no floor, roof or curb under it"],
+      ["outside-building", "error", `M212-2 is outside the modeled footprint, 20'-0" past the edge of roof ${ROOFTOP_FOOTPRINT_IDS.roof}`],
+      ["floating-equipment", "warning", "M212-2 has no floor, roof or curb under it"],
     ]);
   });
 
@@ -50,26 +50,31 @@ describe("Showcase M-209: rooftop equipment and the modeled footprint", () => {
   it("the sheet's note says what the check reports", () => {
     const all = JSON.stringify(m.elements);
     const said = (text: string) => all.includes(JSON.stringify(text).slice(1, -1));
-    expect(said("M209-1 stands on the wing roof")).toBe(true);
+    expect(said("M212-1 stands on the wing roof")).toBe(true);
     const finding = on(ROOFTOP_FOOTPRINT_IDS.pastEdge).find((f) => f.rule === "outside-building");
-    expect(said(`"${finding?.message.replace(/^M209-2 is /, "")}"`)).toBe(true);
+    expect(said(`"${finding?.message.replace(/^M212-2 is /, "")}"`)).toBe(true);
     expect(said("a WARNING that it has no floor, roof or curb under it")).toBe(true);
   });
 
-  it("puts the Roof plan with both units tagged on sheet M-209, and the demo adds no model problems", () => {
-    expect(m.elements[ROOFTOP_FOOTPRINT_SHEET]).toMatchObject({ kind: "sheet", number: "M-209" });
+  it("puts the Roof plan with both units tagged on sheet M-212, and the demo adds no model problems", () => {
+    expect(m.elements[ROOFTOP_FOOTPRINT_SHEET]).toMatchObject({ kind: "sheet", number: "M-212" });
     const viewports = Object.values(m.elements).filter((e) => e.kind === "viewport" && (e as { sheetId?: string }).sheetId === ROOFTOP_FOOTPRINT_SHEET);
     expect(viewports.map((v) => (v as { viewId?: string }).viewId)).toEqual([ROOFTOP_FOOTPRINT_VIEW]);
     const { scene } = buildViewScene(m, ROOFTOP_FOOTPRINT_VIEW);
     const texts = scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
-    for (const mark of ["M209-1", "M209-2"]) expect(texts.some((t) => t.includes(mark))).toBe(true);
-    expect(validateModel(m).filter((i) => i.elementIds?.some((id) => String(id).startsWith("m209-")))).toEqual([]);
+    for (const mark of ["M212-1", "M212-2"]) expect(texts.some((t) => t.includes(mark))).toBe(true);
+    expect(validateModel(m).filter((i) => i.elementIds?.some((id) => String(id).startsWith("m212-")))).toEqual([]);
+  });
+
+  it("its group holds its own four elements and nothing of another demo", () => {
+    const members = Object.values(m.elements).filter((el) => "groupId" in el && el.groupId === ROOFTOP_FOOTPRINT_GROUP).map((el) => el.id as string);
+    expect(members.sort()).toEqual(Object.values(ROOFTOP_FOOTPRINT_IDS).sort());
   });
 
   it("keeps clear of the rest of the Showcase", () => {
     const near = (p: { x: number; y: number }) => p.x > 430_000 && p.x < 480_000 && p.y > 320_000 && p.y < 345_000;
     const others = Object.values(m.elements).filter((el) => {
-      if (el.id.startsWith("m209-") || /m209/.test(el.id)) return false;
+      if (el.id.startsWith("m212-") || /m212/.test(el.id)) return false;
       const r = el as { position?: { x: number; y: number }; outline?: readonly { x: number; y: number }[]; start?: { x: number; y: number } };
       return [r.position, r.start, ...(r.outline ?? [])].some((p) => p && typeof p.x === "number" && near(p));
     });
