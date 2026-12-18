@@ -1,3 +1,4 @@
+import { REGISTER_DETAIL_GROUP, REGISTER_DETAIL_IDS, showcaseRegisterRuns, showcaseRegisterSheet } from "./showcase-duct-registers";
 import { DRACO_COFFEE_TABLE_URI } from "./showcase-draco-table";
 import { SHOWCASE_SITE_AERIAL_BOUNDS, SHOWCASE_SITE_AERIAL_CREDIT, SHOWCASE_SITE_AERIAL_URI } from "./showcase-site-aerial";
 import { roundBore } from "@permitzip/bim-kernel";
@@ -284,6 +285,7 @@ const STANDALONE_AIR_SYSTEMS = [
   SHORT_LEG_OA_SYSTEM,
   SHORT_LEG_SA_SYSTEM,
   ...PART_LEVEL_SCHEMATIC_HIDDEN,
+  ...REGISTER_DETAIL_IDS,
   ...Object.values(SMALL_AIR_TERMINALS_SYSTEMS),
   // M-403's ERV and terminals, most of them unrouted: hidden by id, as the schematics would otherwise draw them.
   ...SMALL_AIR_TERMINALS_PART_IDS,
@@ -3745,6 +3747,7 @@ function buildShowcase(modelId: string): ModelState {
             { path: "group_id", op: "not_equals", value: CHANGE_HEIGHT_GROUP },
             { path: "group_id", op: "not_equals", value: AIRFLOW_GROUP },
             { path: "group_id", op: "not_equals", value: NECK_SWAP_GROUP },
+            { path: "group_id", op: "not_equals", value: REGISTER_DETAIL_GROUP },
             { path: "group_id", op: "not_equals", value: SMALL_AIR_TERMINALS_GROUP },
             EXCLUDE_PART_LEVEL_STUDY,
           ],
@@ -7703,6 +7706,8 @@ function buildShowcase(modelId: string): ModelState {
   // M-209: short duct legs on the gentlest elbow that fits; an unvaned mitred elbow only as a last resort.
   m = runCmds(m, showcaseShortLegRuns());
   m = runCmds(m, showcaseShortLegSheet(m));
+  m = runCmds(m, showcaseRegisterRuns());
+  m = runCmds(m, showcaseRegisterSheet(m));
   // M-206 (#1345): open duct riser feet capped in place, at the tap's end clearance and at a chosen height.
   m = runCmds(m, showcaseDuctRiserCapRuns());
   m = runCmds(m, showcaseDuctRiserCap(m));

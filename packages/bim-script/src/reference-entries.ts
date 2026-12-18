@@ -4086,6 +4086,13 @@ export default defineScript({
     topics: ["mechanical", "hvac", "air balance", "pressurization", "zone air balance", "makeup air", "makeup air load", "kitchen exhaust", "outdoor air", "exhaust", "fan esp", "static pressure"],
   },
   {
+    name: "mechanical.mountRegister",
+    summary: "Mount a duct-mounted register, grille or diffuser directly on exposed round, rectangular or flat oval duct without a branch segment. Use a level rigid segment. Left and right look from start toward end. Supply an air terminal type with one connector at the actual skin joint and values such as airflow in CFM. Use one of at, fromEnd or fraction (default midpoint). The terminal provides its own boot or saddle geometry. Verify curvature, opening, insulation and trim clearances against the selection.",
+    signature: "mountRegister(ctx: ScriptContext, spec: MountRegisterSpec): MountedRegister",
+    example: KIT_EXAMPLE_SOURCES["duct-registers"] ?? "",
+    topics: ["mechanical", "hvac", "exposed ductwork", "direct duct attached register", "duct mounted diffuser", "sidewall register", "saddle", "no branch", "round duct", "rectangular duct", "flat oval duct", "grille", "air terminal"],
+  },
+  {
     name: "mechanical.placeDamper",
     summary: "Inserts an inline volume, fire, smoke, combination fire/smoke, or backdraft damper on a straight duct segment (`at`, `fromEnd`, or `fraction`), auto-sized to the duct and tagged with `damper_kind` for rated-wall checks. Inline accessories (`duct_accessory`, `pipe_accessory`, or explicit `role: \"passthrough\"`) pass downstream airflow/flow upstream automatically, and saving a `part_type` refreshes serving run flows in the same commit.",
     signature: "placeDamper(ctx: ScriptContext, spec: PlaceDamperSpec): PlaceMechanicalAccessoryResult",
