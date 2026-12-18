@@ -1,6 +1,6 @@
 import { signedPolygonArea } from "../placement/area-pieces";
 import type { Vec2 } from "../types";
-import { levelTolerance, prismFromFaces, simpleRing } from "./prism-evidence";
+import { cornersAtTwoEnds, prismFromFaces, simpleRing } from "./prism-evidence";
 import type { ImportPiece, ImportPoint } from "./types";
 
 // As in prism-evidence: only the noise of transforming between frames (mm).
@@ -85,18 +85,7 @@ function prismFromPieceFaces(faces: readonly (readonly ImportPoint[])[], precisi
       const key = `${Math.round(axis.x * 1e6)},${Math.round(axis.y * 1e6)},${Math.round(axis.z * 1e6)}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      let t0 = Infinity, t1 = -Infinity;
-      for (const f of faces) for (const v of f) {
-        const t = dot(sub(v, o), axis);
-        t0 = Math.min(t0, t);
-        t1 = Math.max(t1, t);
-      }
-      // Its two ends play the part an upright prism's bottom and top do, so they are read to the file's precision too.
-      const tol = levelTolerance(precisionMm, t1 - t0);
-      if (!(t1 - t0 > EPS_MM) || faces.some((f) => f.some((v) => {
-        const t = dot(sub(v, o), axis);
-        return Math.abs(t - t0) > tol && Math.abs(t - t1) > tol;
-      }))) continue;
+      if (!cornersAtTwoEnds(faces, (v) => dot(sub(v, o), axis), precisionMm)) continue;
       const across = acrossOf(axis), up = cross(axis, across);
       const upright = prismFromFaces(faces.map((f) => f.map((v): ImportPoint => {
         const q = sub(v, o);
