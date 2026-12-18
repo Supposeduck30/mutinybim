@@ -54,7 +54,7 @@ export interface LinkedSurfaceSource {
   /**
    * What identifies this content of the linked model (the file's content id
    * or the reference's revision). Given, the surface grid is kept per
-   * (model, revision), so a source re-read for every ask (a fresh object with
+   * (model, placement, revision), so a source re-read for every ask (a fresh object with
    * the same content) is gridded once; absent, per source object.
    */
   readonly revision?: string;
@@ -181,8 +181,9 @@ const MAX_REVISIONS = 16;
 function linkedFaceGrid(source: LinkedSurfaceSource): PlanGrid<LinkedFace> {
   const hit = facesBySource.get(source);
   if (hit) return hit;
-  // The label is in every answer's source, so a renamed reference is a different grid.
-  const revisionKey = source.revision === undefined ? null : `${source.modelId}\u0000${source.revision}\u0000${source.label}`;
+  // A single revision can be placed more than once at different host coordinates.
+  // The label is part of each cached answer too.
+  const revisionKey = source.revision === undefined ? null : JSON.stringify([source.modelId, source.linkId, source.revision, source.label]);
   if (revisionKey !== null) {
     const known = facesByRevision.get(revisionKey);
     if (known) {

@@ -15,6 +15,7 @@ import {
   isLiveElement,
   LINT_SETTINGS_FIRM_ID,
   LINT_SETTINGS_PROJECT_ID,
+  matchesLinkedSource,
   ORGANIZATION_ROUTING_ZONES_ID,
   relianceOfRecord,
   serviceLinksByRun,
@@ -1077,7 +1078,7 @@ export function sliceReader(slice: ModelSlice, current: () => ModelState): Slice
       const kindFilter = filter.kind?.trim().toLowerCase();
       const out: LinkedModelElement[] = [];
       for (const source of sources()) {
-        if (filter.modelId !== undefined && source.modelId !== filter.modelId && source.linkId !== filter.modelId) continue;
+        if (!matchesLinkedSource(source, filter.modelId)) continue;
         for (const el of source.elements) {
           if (clsFilter && el.ifcClass.toUpperCase() !== clsFilter) continue;
           if (kindFilter && el.kind.toLowerCase() !== kindFilter) continue;

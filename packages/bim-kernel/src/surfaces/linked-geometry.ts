@@ -88,6 +88,11 @@ const DEFAULT_LEVEL_TOLERANCE_MM = 150;
 const DEFAULT_OPENING_SILL_MAX_MM = 2100;
 const DEFAULT_SNAP_MAX_DISTANCE_MM = 600;
 
+/** A file ID selects every placement. A wall's link ID selects its placement. */
+export function matchesLinkedSource(source: LinkedSurfaceSource, modelId?: string): boolean {
+  return modelId === undefined || source.modelId === modelId || source.linkId === modelId;
+}
+
 function hasFiniteBox(box: LinkedSurfaceElement["box"]): boolean {
   return box.length === 6 && box.every((n) => Number.isFinite(n));
 }
@@ -246,7 +251,7 @@ export function extractLinkedWalls(
 ): readonly LinkedWallSegment[] {
   const out: LinkedWallSegment[] = [];
   for (const source of sources) {
-    if (opts.modelId !== undefined && source.modelId !== opts.modelId && source.linkId !== opts.modelId) continue;
+    if (!matchesLinkedSource(source, opts.modelId)) continue;
     for (const el of source.elements) {
       if (!isLinkedWall(el) || !hasFiniteBox(el.box)) continue;
       const [x0, y0, z0, x1, y1, z1] = el.box;
@@ -364,7 +369,7 @@ export function extractLinkedOpenings(
 ): readonly LinkedOpening[] {
   const out: LinkedOpening[] = [];
   for (const source of sources) {
-    if (opts.modelId !== undefined && source.modelId !== opts.modelId && source.linkId !== opts.modelId) continue;
+    if (!matchesLinkedSource(source, opts.modelId)) continue;
     for (const el of source.elements) {
       const openingKind = classifyLinkedOpening(el);
       if (!openingKind || !hasFiniteBox(el.box)) continue;
@@ -398,7 +403,7 @@ export function extractLinkedSpaces(
 ): readonly LinkedSpace[] {
   const out: LinkedSpace[] = [];
   for (const source of sources) {
-    if (opts.modelId !== undefined && source.modelId !== opts.modelId && source.linkId !== opts.modelId) continue;
+    if (!matchesLinkedSource(source, opts.modelId)) continue;
     for (const el of source.elements) {
       if (!isLinkedSpace(el) || !hasFiniteBox(el.box)) continue;
       const [, , z0, , , z1] = el.box;
