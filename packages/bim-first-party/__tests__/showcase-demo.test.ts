@@ -451,6 +451,17 @@ describe("createShowcaseDemoModel", () => {
     expect(svg).toContain("TYPE SWAP: PARTITION TO 8&quot; CMU");
   });
 
+  it("shows the saved sub-rooms and read-only example on A-103", () => {
+    for (const id of ["sp-219", "sp-219a", "sp-219b", "sp-219-line", "dc-zone-219-lights"]) {
+      expect(model.elements[id]).toMatchObject({ groupId: "grp-demolition", phaseCreated: "phase-2-data-center" });
+    }
+    const svg = sceneToSvg(buildSheetSceneFor(model, "sheet-a103", { projectName: "Showcase" })).replace(/\u00a0/g, " ");
+    expect(svg).toContain(">219A</text>");
+    expect(svg).toContain(">219B</text>");
+    expect(svg).toContain("room-rejoin-review");
+    expect(svg).toContain("showcase=true");
+  });
+
   it("preserves the specified southwest corner of Print / Plotter 105 on sheet A-101", () => {
     const sheet = buildSheetSceneFor(model, "sheet-a101", { projectName: "Showcase" });
     expect(sceneToSvg(sheet).replace(/\u00a0/g, " ")).toContain("at the southwest corner");
@@ -565,11 +576,11 @@ describe("createShowcaseDemoModel", () => {
     expect(count("level")).toBe(4);
     expect(count("wall")).toBeGreaterThanOrEqual(25);
     expect(count("opening")).toBeGreaterThanOrEqual(17);
-    expect(count("space")).toBe(19);
+    expect(count("space")).toBe(21); // 19 parent spaces, plus the two sub-rooms in 219.
     expect(count("grid")).toBe(17);
-    // Three building roofs, the small roof the P-001 air admittance valve detail's stack vent goes through, the wing roof on M-212
-    // and the two pavilions (A-501 cool roof and A-1097 gable roof).
-    expect(count("architecture.roof")).toBe(7);
+    // Three building roofs plus the P-001 vent detail, M-212 wing, A-202 partition,
+    // A-501 cool roof and A-1097 gable roof.
+    expect(count("architecture.roof")).toBe(8);
     expect(count("architecture.stair")).toBe(1);
     expect(count("part")).toBeGreaterThanOrEqual(70);
     expect(count("run_segment")).toBeGreaterThanOrEqual(45);
@@ -856,6 +867,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1097",
       "A-151",
       "A-201",
+      "A-202",
       "A-301",
       "A-302",
       "A-501",
@@ -966,7 +978,7 @@ describe("createShowcaseDemoModel", () => {
     ].sort());
 
     const normal = evaluateNormalPhotometrics(model, { gridSpacingFt: 2, interReflectance: true });
-    expect(normal.spaces.length).toBe(21); // 19 spaces + architect rooms Stair 1 and Roof Mechanical
+    expect(normal.spaces.length).toBe(23); // 21 spaces + architect rooms Stair 1 and Roof Mechanical
     expect(normal.failingSpaces).toBe(0);
     expect(normal.pass).toBe(true);
 
@@ -1439,9 +1451,9 @@ describe("createShowcaseDemoModel", () => {
     // and its concrete members have no catalogue section to weigh. Its seats are checked by struct.bearing_length.
     // S-505's footings (footings of every kind drawn at their thickness) stand under no column, so they carry no load.
     const bay = new Set<string>([...Object.values(SHOWCASE_PRECAST_BAY_IDS).flat(), ...FOOTING_BODY_IDS]);
-    // S-603's tees bear on two walls, which the load path doesn't follow yet (#1214).
+    // S-603's tees and A-202's tee bear on two walls each, which the load path doesn't follow yet (#1214).
     const unsupported = ["s501-dt1", "s501-dt2", "s501-dt3", "s501-sp1", "s501-sp2",
-      "ramp-dt-1", "ramp-dt-2", "ramp-sp-s", "ramp-sp-n", "s603-dt-a", "s603-dt-b"];
+      "ramp-dt-1", "ramp-dt-2", "ramp-sp-s", "ramp-sp-n", "s603-dt-a", "s603-dt-b", "a202-dt"];
     expect(lp.unsupportedBeamEnds.filter((u) => !bay.has(u.beamId)).map((u) => u.beamId).sort()).toEqual(unsupported.flatMap((id) => [id, id]).sort());
     expect([...lp.problems].sort()).toEqual(S601_WEIGHT_WARNINGS);
     expect(lp.beams.length).toBeGreaterThanOrEqual(68);

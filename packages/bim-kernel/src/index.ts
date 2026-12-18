@@ -2,6 +2,7 @@ export * from "./types";
 export * from "./store";
 export * from "./geometry";
 export * from "./display-units";
+export { lengthLabelText, type LengthLabel } from "./length-label";
 export * from "./model";
 export type { StoryRead } from "./story-reads";
 export * from "./topology";

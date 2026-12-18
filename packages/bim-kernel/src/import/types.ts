@@ -254,6 +254,8 @@ export interface ImportProduct {
    * smaller than the hole it sits in (a frame, a fitting gap): the hole is this. Absent: the file draws no such hole.
    */
   readonly filledOpening?: { readonly points: readonly ImportPoint[] };
+  /** The curtain wall the file makes it part of (`IfcRelAggregates`), by `sourceId`: a door or window in it. Absent: none. */
+  readonly curtainWallId?: string;
   /** Object evidence only. A single explicit IFC fill-to-void-to-host chain, independently of the importer's host choice. */
   readonly verifiedOpeningHostId?: string;
   /** Object evidence only. The reader resolved the opening's local placement chain without substituting a frame. */
