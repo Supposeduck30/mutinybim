@@ -805,6 +805,14 @@ once: 8 GB for the default two.
 The image starts as root only to give the mounted `/data` to its own user
 (`docker-entrypoint.sh`), then runs the app as that user.
 
+Before it listens, the server builds the sample starter (the Showcase) once
+and keeps a copy, so the first model made from it does not hold up other
+requests; the start-up log gives the time as `starterTemplatesMs` (several
+seconds; Fly's health check allows 30). The **Start from** cards on My models
+never build it: they show the levels and sheets the Showcase seed declares
+(`SHOWCASE_OUTLINE` in `@permitzip/bim-first-party/seed`, checked against the
+real build by `packages/bim-first-party/__tests__/showcase-outline.test.ts`).
+
 ### Fly.io
 
 `fly.toml` is the deployment at `https://app.mutinybim.com`: one machine, one
