@@ -38,7 +38,7 @@ export function blankModel(modelId: string): ModelState {
 // copy of the built-in seed, so a customer's live model can neither mutate the
 // template nor share nested records with a subsequent creation.
 let sampleContents: string | undefined;
-function sampleModel(modelId: string): ModelState {
+function sampleTemplate(): string {
   if (sampleContents === undefined) {
     const seed = createShowcaseDemoModel("starter-template-showcase");
     const { modelId: templateId, ...contents } = seed;
@@ -46,8 +46,13 @@ function sampleModel(modelId: string): ModelState {
     // Rebuild with the actual id if a future seed embeds self-references.
     sampleContents = encoded.includes(templateId) ? "" : encoded;
   }
-  if (!sampleContents) return createShowcaseDemoModel(modelId);
-  return { ...JSON.parse(sampleContents) as Omit<ModelState, "modelId">, modelId };
+  return sampleContents;
+}
+
+function sampleModel(modelId: string): ModelState {
+  const template = sampleTemplate();
+  if (!template) return createShowcaseDemoModel(modelId);
+  return { ...JSON.parse(template) as Omit<ModelState, "modelId">, modelId };
 }
 
 /**
@@ -82,7 +87,7 @@ export function starterModel(modelId: string, kind: StarterKind): ModelState {
 export function prepareStarterTemplates(): number {
   const started = performance.now();
   try {
-    sampleModel("starter-template-warmup");
+    sampleTemplate();
   } catch (error) {
     console.error("[mutinybim-web] the sample starter could not be prepared; the first model made from it will try again", { error });
   }

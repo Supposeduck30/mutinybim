@@ -1,5 +1,4 @@
 import { isBuildingStoryLevel, modelSetupOf, type ModelState, type Sheet } from "@permitzip/bim-kernel";
-import { SHOWCASE_OUTLINE_ROWS } from "./showcase-outline.generated";
 
 /**
  * What a person sees of a starter model before they make one: its levels,
@@ -23,19 +22,7 @@ export function starterOutlineOf(model: ModelState): StarterOutline {
   };
 }
 
-/**
- * The outline of `createShowcaseDemoModel()`, read without building it.
- * The full build takes several seconds and grows with every Showcase sheet,
- * so a host never pays it to draw a starter card. The rows are generated
- * from the real build (`npm run showcase:outline`), and
- * `__tests__/showcase-outline.test.ts` fails when they no longer match it.
- */
-export const SHOWCASE_OUTLINE: StarterOutline = {
-  levels: SHOWCASE_OUTLINE_ROWS.levels.map(([name, datum]) => ({ name, datum })),
-  sheets: SHOWCASE_OUTLINE_ROWS.sheets.map(([number, title]) => ({ number, title })),
-  pins: SHOWCASE_OUTLINE_ROWS.pins.map(([id, version]) => ({ id, version })),
-};
-
+// The writer imports this module even when its generated output is missing.
 /** The generated file's text for an outline: one row per line, so a new Showcase sheet is a one-line diff. */
 export function showcaseOutlineSource(outline: StarterOutline): string {
   const rows = (items: readonly (readonly (string | boolean)[])[]): string =>
