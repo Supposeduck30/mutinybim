@@ -14,8 +14,9 @@ export interface IfcKeptSetsRead {
   /** The GlobalId it had in the file; null for an element that didn't come from one. */
   readonly ifcGlobalId: string | null;
   /**
-   * True while the element is as it landed, so its kept quantity sets still describe it; false once it was edited
-   * (an IFC export then leaves its quantity sets out). Its property sets are kept and exported either way.
+   * True while the element is as it landed with the same openings in it, so its kept quantity sets still describe
+   * it; false once it was edited or had a door or window added or taken out (an IFC export then leaves out its
+   * quantity sets and the lengths, areas and volumes in its property sets). Its sets stay on it either way.
    */
   readonly quantitiesCurrent: boolean;
   readonly sets: readonly IfcKeptSet[];
@@ -36,7 +37,8 @@ export const ifc = {
     const el = elementOf(ctx, "ifc.keptSets", elementId);
     const sets = keptSetsOf(el);
     const globalId = "provenance" in el ? el.provenance?.ifcGlobalId : undefined;
-    return { elementId, ifcGlobalId: typeof globalId === "string" ? globalId : null, quantitiesCurrent: sets.length > 0 && keptSetsCurrent(el), sets };
+    const current = sets.length > 0 && onWorking(ctx, "ifc.keptSets", (model) => keptSetsCurrent(el, model.elements));
+    return { elementId, ifcGlobalId: typeof globalId === "string" ? globalId : null, quantitiesCurrent: current, sets };
   },
 
   /** One kept property or quantity by set and name, as the file wrote it, or null when the element kept none of that name. Reads the model only. */

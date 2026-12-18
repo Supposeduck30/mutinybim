@@ -11920,7 +11920,8 @@ Run it: `npm run example -- imported-ifc-data --showcase`, or paste it to an ass
  *
  * `ifc.keptSets` lists them; `ifc.keptValue` reads one by set and name.
  * `quantitiesCurrent` says whether the kept quantities still describe the
- * wall: once it is edited, an IFC export leaves them out. On an empty model
+ * wall: once it is edited or gets a new door, an IFC export leaves them out,
+ * and the sizes in its property sets too. On an empty model
  * the wall isn't there, so the script reports that and stops. Makes no edits.
  */
 import { defineScript, ifc } from "@permitzip/bim-script";

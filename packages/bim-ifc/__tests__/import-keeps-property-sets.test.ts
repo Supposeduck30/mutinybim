@@ -10,8 +10,8 @@
  * Synthetic STEP only.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { executeCommand, keptSetsCurrent, keptSetsOf, landImport, type BimElement, type IfcKeptSet, type ModelState } from "@permitzip/bim-kernel";
-import { exportIfc, importIfc } from "../src";
+import { executeCommand, keptSetsCurrent, keptSetsOf, landImport, withUpgradePolicy, type BimElement, type IfcKeptSet, type ModelState } from "@permitzip/bim-kernel";
+import { exportIfc, exportIfc4Architecture, importIfc } from "../src";
 import { hostModel, IfcText } from "./i9-fixtures";
 
 beforeAll(() => installFirstPartyAddOns());
@@ -163,15 +163,132 @@ describe("a converted element keeps the file's property and quantity sets", () =
     const landed = landImport(opts.model, plan.records);
     const wall = Object.values(landed.model.elements).find((e) => e.kind === "wall");
     if (wall?.kind !== "wall") throw new Error("no wall");
-    expect(keptSetsCurrent(wall)).toBe(true);
+    expect(keptSetsCurrent(wall, landed.model.elements)).toBe(true);
     const edited = executeCommand(landed.model, { type: "move_wall", wallId: wall.id, delta: { x: 500, y: 0 } });
     if (!edited.ok) throw new Error(JSON.stringify(edited.error));
     const now = edited.model.elements[wall.id] as BimElement;
-    expect(keptSetsCurrent(now)).toBe(false);
+    expect(keptSetsCurrent(now, edited.model.elements)).toBe(false);
     expect(keptSetsOf(now).map((s) => s.name)).toContain("Qto_WallBaseQuantities");
     const exported = exportIfc({ model: edited.model, project: PROJECT, timeStamp: STAMP });
     expect(exported.text).not.toContain("'Qto_WallBaseQuantities'");
     expect(exported.text).toContain("'Pset_Survey'");
     expect(exported.report.warnings.join("\n")).toMatch(/quantity set/);
+  });
+});
+
+describe("kept sets an export can trust", () => {
+  /**
+   * One wall at an angle with a quantity set, and a door in it with its own quantity set. Landing works the door's
+   * place out again from the wall and the door's offset, to its own rounding.
+   */
+  function wallWithDoor(): string {
+    const f = IfcText.start();
+    f.storey("Level 1", 0);
+    const start = [100.3, 50.7] as const;
+    const angle = (33 * Math.PI) / 180;
+    const along = 1234.567;
+    const wall = f.wall("Level 1", "Hosting wall", start, 5000, 200, 3000, 33);
+    const at = [start[0] + along * Math.cos(angle), start[1] + along * Math.sin(angle)] as const;
+    // The fixture's door sits `along` east of the start it is given: hand it a start that puts it on the wall.
+    const door = f.door("Level 1", wall, [at[0] - along, at[1]], along, 900, 2100, "D-1");
+    const qto = (name: string, quantities: readonly number[]) => f.add("IFCELEMENTQUANTITY", `${f.guid()},$,'${name}',$,$,(${quantities.map((q) => `#${q}`).join(",")})`);
+    const wallQto = qto("Qto_WallBaseQuantities", [f.add("IFCQUANTITYAREA", "'NetSideArea',$,$,13.11,$")]);
+    const doorQto = qto("Qto_DoorBaseQuantities", [f.add("IFCQUANTITYAREA", "'Area',$,$,1.89,$"), f.add("IFCQUANTITYLENGTH", "'Width',$,$,900.,$")]);
+    f.add("IFCRELDEFINESBYPROPERTIES", `${f.guid()},$,$,$,(#${wall}),#${wallQto}`);
+    f.add("IFCRELDEFINESBYPROPERTIES", `${f.guid()},$,$,$,(#${door}),#${doorQto}`);
+    return f.text();
+  }
+
+  /** A wall with one set of the given properties (STEP property entities, written by `props`). */
+  function wallWithSet(setName: string, props: (f: IfcText) => readonly number[]): string {
+    const f = IfcText.start();
+    f.storey("Level 1", 0);
+    const wall = f.wall("Level 1", "Set wall", [0, 0], 4000, 200, 3000);
+    const set = f.add("IFCPROPERTYSET", `${f.guid()},$,'${setName}',$,(${props(f).map((p) => `#${p}`).join(",")})`);
+    f.add("IFCRELDEFINESBYPROPERTIES", `${f.guid()},$,$,$,(#${wall}),#${set}`);
+    return f.text();
+  }
+
+  const landedFrom = (text: string): ModelState => {
+    const landed = landImport(opts.model, importIfc(text, opts).records);
+    expect(landed.dropped).toEqual([]);
+    return landed.model;
+  };
+  const only = (model: ModelState, kind: string): BimElement => {
+    const found = Object.values(model.elements).filter((e) => e.kind === kind);
+    expect(found).toHaveLength(1);
+    return found[0] as BimElement;
+  };
+
+  it("a door in a wall is as it landed right after a plain import, and both keep their quantity sets in an export", () => {
+    const model = landedFrom(wallWithDoor());
+    const door = only(model, "opening");
+    expect(keptSetsOf(door).map((s) => s.name)).toEqual(["Qto_DoorBaseQuantities"]);
+    expect(keptSetsCurrent(door, model.elements)).toBe(true);
+    expect(keptSetsCurrent(only(model, "wall"), model.elements)).toBe(true);
+    const exported = exportIfc({ model, project: PROJECT, timeStamp: STAMP });
+    expect(exported.text).toContain("'Qto_DoorBaseQuantities'");
+    expect(exported.text).toContain("'Qto_WallBaseQuantities'");
+    expect(exported.report.warnings.join("\n")).not.toMatch(/imported/);
+  });
+
+  it("a door added to an imported wall makes its kept quantities out of date: they are left out of an export", () => {
+    const model = landedFrom(wallWithDoor());
+    const wall = only(model, "wall");
+    // A peer that takes drawn elements, as the editor is.
+    const added = withUpgradePolicy(() => true, () => executeCommand(model, { type: "create_hosted", elementId: "new-door", kind: "opening", hostId: wall.id, s: 3800, side: 1, openingType: "door", size: { widthMm: 900, heightMm: 2100 } }));
+    if (!added.ok) throw new Error(JSON.stringify(added.error));
+    expect(keptSetsCurrent(added.model.elements[wall.id] as BimElement, added.model.elements)).toBe(false);
+    const exported = exportIfc({ model: added.model, project: PROJECT, timeStamp: STAMP });
+    expect(exported.text).not.toContain("'Qto_WallBaseQuantities'");
+    expect(exported.text).toContain("'Qto_DoorBaseQuantities'");
+    expect(exported.report.warnings.join("\n")).toMatch(/1 quantity set kept from imported files left out/);
+  });
+
+  it("an edited element leaves out the lengths, areas and volumes in its kept property sets, with a warning naming it", () => {
+    const text = wallWithSet("PSet_Revit_Dimensions", (f) => [
+      f.add("IFCPROPERTYSINGLEVALUE", "'Unconnected Height',$,IFCLENGTHMEASURE(3000.),$"),
+      f.add("IFCPROPERTYSINGLEVALUE", "'Area',$,IFCAREAMEASURE(12.),$"),
+      f.add("IFCPROPERTYSINGLEVALUE", "'Comments',$,IFCTEXT('Block wall'),$"),
+    ]);
+    const model = landedFrom(text);
+    const wall = only(model, "wall");
+    const before = exportIfc({ model, project: PROJECT, timeStamp: STAMP });
+    expect(before.text).toContain("'Unconnected Height'");
+    const edited = executeCommand(model, { type: "move_wall", wallId: wall.id, delta: { x: 0, y: 500 } });
+    if (!edited.ok) throw new Error(JSON.stringify(edited.error));
+    const after = exportIfc({ model: edited.model, project: PROJECT, timeStamp: STAMP });
+    expect(after.text).not.toContain("'Unconnected Height'");
+    expect(after.text).not.toMatch(/'Area',\$,IFCAREAMEASURE/);
+    expect(after.text).toContain("'Comments'");
+    expect(after.report.warnings.filter((w) => w.startsWith(`${wall.id}: 2 sizes kept from its imported file left out (Unconnected Height, Area)`))).toHaveLength(1);
+  });
+
+  it("a property set and a quantity set of the same name each get their own GlobalId, and the element stays in the file", () => {
+    const f = IfcText.start();
+    f.storey("Level 1", 0);
+    const wall = f.wall("Level 1", "Same names", [0, 0], 4000, 200, 3000);
+    const pset = f.add("IFCPROPERTYSET", `${f.guid()},$,'Pset_Dup',$,(#${f.add("IFCPROPERTYSINGLEVALUE", "'A',$,IFCLABEL('a'),$")})`);
+    const qto = f.add("IFCELEMENTQUANTITY", `${f.guid()},$,'Pset_Dup',$,$,(#${f.add("IFCQUANTITYLENGTH", "'Q',$,$,5.,$")})`);
+    f.add("IFCRELDEFINESBYPROPERTIES", `${f.guid()},$,$,$,(#${wall}),#${pset}`);
+    f.add("IFCRELDEFINESBYPROPERTIES", `${f.guid()},$,$,$,(#${wall}),#${qto}`);
+    const exported = exportIfc({ model: landedFrom(f.text()), project: PROJECT, timeStamp: STAMP });
+    expect(exported.report.warnings.join("\n")).not.toMatch(/twice/);
+    expect(exported.report.byEntity.IFCWALL ?? exported.report.byEntity.IfcWall).toBe(1);
+    const again = keptSetsOf(convertedWall(exported.text));
+    expect(again.filter((s) => s.name === "Pset_Dup").map((s) => s.kind).sort()).toEqual(["properties", "quantities"]);
+  });
+
+  it("the IFC4 architecture profile leaves kept sets out with a note, and still writes the wall", () => {
+    const text = wallWithSet("Pset_Note", (f) => [
+      f.add("IFCPROPERTYSINGLEVALUE", "'Note',$,IFCTEXT('a note'),$"),
+      f.add("IFCPROPERTYSINGLEVALUE", "'Depth',$,IFCLENGTHMEASURE(5.),$"),
+      f.add("IFCPROPERTYSINGLEVALUE", "'Fill',$,IFCVOLUMEMEASURE(5.),$"),
+    ]);
+    const exported = exportIfc4Architecture({ model: landedFrom(text), project: { ...PROJECT, number: "1" }, timeStamp: STAMP });
+    expect(exported.text).toContain("IFCWALL(");
+    expect(exported.text).not.toContain("'Pset_Note'");
+    expect(exported.report.warnings).toEqual([]);
+    expect(exported.report.notes).toEqual([expect.stringMatching(/^1 set kept from imported IFC files left out: the IFC4 architecture profile writes the model's own fields only/)]);
   });
 });

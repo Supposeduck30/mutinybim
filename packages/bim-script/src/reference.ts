@@ -5647,7 +5647,7 @@ export interface IfcKeptProperty { readonly name: string; readonly description?:
 export interface IfcKeptSet { readonly name: string; readonly kind: "properties" | "quantities"; readonly description?: string; readonly properties: readonly IfcKeptProperty[] }
 export interface IfcKeptSetsRead {
   readonly elementId: string; readonly ifcGlobalId: string | null;
-  /** False once the element was edited after import: an IFC export then leaves its kept quantity sets out. */
+  /** False once the element was edited after import or had a door or window added or taken out: an IFC export then leaves out its kept quantity sets and the sizes in its property sets. */
   readonly quantitiesCurrent: boolean; readonly sets: readonly IfcKeptSet[];
 }
 export interface SightlineTableSpec { readonly study: SightlineStudyResult; readonly name?: string; readonly discipline?: string; readonly id?: string }

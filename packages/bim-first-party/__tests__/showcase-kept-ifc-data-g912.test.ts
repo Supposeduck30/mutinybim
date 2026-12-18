@@ -21,7 +21,7 @@ it("lands the imported partition as a native wall that keeps its file's sets, it
     ["Pset_FieldData", "properties", 5],
     ["Qto_WallBaseQuantities", "quantities", 5],
   ]);
-  expect(keptSetsCurrent(wall)).toBe(true);
+  expect(keptSetsCurrent(wall, model.elements)).toBe(true);
 });
 
 it("puts G-912 in the sheet list with the table of the wall's kept data on it", () => {

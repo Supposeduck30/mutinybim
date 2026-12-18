@@ -12,6 +12,8 @@ import {
   extractLinkedWalls,
   HOST_VOID_POINT,
   hostedIds,
+  hostedOpenings,
+  keptSetsOf,
   isLiveElement,
   LINT_SETTINGS_FIRM_ID,
   LINT_SETTINGS_PROJECT_ID,
@@ -505,6 +507,9 @@ export function sliceModel(
   const subjects = Object.values(elements);
   let wallVoidKinds: ReadonlySet<string> | undefined;
   for (const el of subjects) {
+    // An element that kept its IFC file's sets brings the openings in it: whether its kept quantities still describe
+    // it counts them (`ifc.keptSets`).
+    if (keptSetsOf(el).length > 0) for (const o of hostedOpenings(model.elements, el.id)) elements[o.id] ??= o;
     // A window can take its sill from its type. Bring only the types used by the wall openings in this slice.
     if ("hostId" in el && "typeId" in el && typeof el.typeId === "string" && !elements[el.typeId]) {
       wallVoidKinds ??= withModelStatePacks(model, () => new Set(

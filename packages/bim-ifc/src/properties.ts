@@ -250,6 +250,11 @@ function quantityEntity(g: StepGraph, units: UnitSet, q: PropertyInput & { reado
 export interface WrittenSet {
   readonly name: string;
   readonly ref: StepRef;
+  /**
+   * What names the set's GlobalId: its name, or for a quantity set written beside a property set of the same name
+   * (legal IFC, rare) its name and `(quantities)`, so the two never share one.
+   */
+  readonly key: string;
 }
 
 const byName = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -257,11 +262,12 @@ const byName = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 /**
  * Write a bag's property and quantity sets, sorted by name, each property sorted by name; then, in each set, the
  * kept properties of that set the model wrote no value of the same name for, in the file's order. `guidOf` names
- * each set's GlobalId.
+ * each set's GlobalId from its `key`.
  */
 export function writeSets(g: StepGraph, units: UnitSet, bag: PropertyBag, guidOf: (setName: string) => string): WrittenSet[] {
   const out: WrittenSet[] = [];
   const kept = new KeptWriter(g, units);
+  const propertySets = new Set<string>();
   for (const name of [...new Set([...bag.psets.keys(), ...bag.keptPsets.keys()])].sort(byName)) {
     const props = bag.psets.get(name) ?? new Map<string, PropertyInput>();
     const items = [...props.values()]
@@ -277,7 +283,9 @@ export function writeSets(g: StepGraph, units: UnitSet, bag: PropertyBag, guidOf
       const ref = props.has(propName) ? null : kept.property(p);
       if (ref) items.push(ref);
     }
-    if (items.length > 0) out.push({ name, ref: g.add("IFCPROPERTYSET", [str(guidOf(name)), $, str(name), $, list(items)]) });
+    if (items.length === 0) continue;
+    propertySets.add(name);
+    out.push({ name, key: name, ref: g.add("IFCPROPERTYSET", [str(guidOf(name)), $, str(name), $, list(items)]) });
   }
   for (const name of [...new Set([...bag.qtos.keys(), ...bag.keptQtos.keys()])].sort(byName)) {
     const qs = bag.qtos.get(name) ?? new Map<string, PropertyInput & { readonly kind: "number" }>();
@@ -286,7 +294,9 @@ export function writeSets(g: StepGraph, units: UnitSet, bag: PropertyBag, guidOf
       const ref = qs.has(qName) ? null : kept.property(q);
       if (ref) items.push(ref);
     }
-    if (items.length > 0) out.push({ name, ref: g.add("IFCELEMENTQUANTITY", [str(guidOf(name)), $, str(name), $, $, list(items)]) });
+    if (items.length === 0) continue;
+    const key = propertySets.has(name) ? `${name} (quantities)` : name;
+    out.push({ name, key, ref: g.add("IFCELEMENTQUANTITY", [str(guidOf(key)), $, str(name), $, $, list(items)]) });
   }
   return out;
 }
@@ -324,6 +334,47 @@ function unsettled(v: IfcKeptValue): boolean {
     case "complex": return false;
     case "quantity": return !v.unit && v.quantity !== "count" && v.quantity !== "number";
   }
+}
+
+const SIZE_UNIT_TYPES: ReadonlySet<string> = new Set(["LENGTHUNIT", "AREAUNIT", "VOLUMEUNIT"]);
+const sizeMeasure = (measure: string | undefined): boolean => !!measure && SIZE_UNIT_TYPES.has(unitTypeOfMeasure(measure) ?? "");
+
+/** Whether a kept value is a length, an area or a volume: a size, which an edit to the element can make wrong. */
+function isSize(v: IfcKeptValue): boolean {
+  switch (v.kind) {
+    case "single":
+    case "list":
+    case "bounded":
+    case "enumerated":
+      return sizeMeasure(v.measure);
+    case "table": return sizeMeasure(v.definingMeasure?.measure) || sizeMeasure(v.definedMeasure?.measure);
+    case "complex": return false;
+    case "quantity": return true;
+  }
+}
+
+function withoutSizeProperties(props: readonly IfcKeptProperty[], left: string[]): IfcKeptProperty[] {
+  const out: IfcKeptProperty[] = [];
+  for (const p of props) {
+    if (p.value.kind === "complex") {
+      const inner = withoutSizeProperties(p.value.properties, left);
+      if (inner.length > 0) out.push(inner.length === p.value.properties.length ? p : { ...p, value: { ...p.value, properties: inner } });
+    } else if (isSize(p.value)) left.push(p.name);
+    else out.push(p);
+  }
+  return out;
+}
+
+/**
+ * A kept property set without its lengths, areas and volumes (in a group too), for an element edited since it was
+ * imported: a size the file wrote in a property set (a width, an area, a height) no longer describes it. Null when
+ * nothing is left. `left` gets the names left out.
+ */
+export function keptSetWithoutSizes(set: IfcKeptSet, left: string[]): IfcKeptSet | null {
+  const before = left.length;
+  const properties = withoutSizeProperties(set.properties, left);
+  if (left.length === before) return set;
+  return properties.length > 0 ? { ...set, properties } : null;
 }
 
 /** How many kept properties an export of this graph left out because a number in them has no unit the file settled. */

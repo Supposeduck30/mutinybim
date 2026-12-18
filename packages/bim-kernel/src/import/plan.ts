@@ -757,7 +757,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
       const r = records[i] as BimElement;
       const from = "provenance" in r ? r.provenance?.ifcGlobalId : undefined;
       const sets = from ? keptBy.get(from) : undefined;
-      if (from && sets && converted.get(from) === r.id) records[i] = withKeptSets(r, sets);
+      if (from && sets && converted.get(from) === r.id) records[i] = withKeptSets(r, sets, records);
     }
   }
   const objectEvidence = source.unreadableObjects && convertedRows && linkedRows

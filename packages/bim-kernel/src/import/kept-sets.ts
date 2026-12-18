@@ -1,5 +1,6 @@
 import { canonicalJson } from "../canonical";
-import type { BimElement, IfcKeptProperty, IfcKeptScalar, IfcKeptSet, IfcKeptValue } from "../types";
+import { elementsOfKind } from "../store";
+import type { BimElement, ElementId, IfcKeptProperty, IfcKeptScalar, IfcKeptSet, IfcKeptValue } from "../types";
 
 /**
  * The property and quantity sets an imported object keeps when it converts to a native element
@@ -18,6 +19,14 @@ import type { BimElement, IfcKeptProperty, IfcKeptScalar, IfcKeptSet, IfcKeptVal
  */
 const NOT_FINGERPRINTED: ReadonlySet<string> = new Set(["provenance", "version", "authoredRev", "valueBasis", "locked", "schemaVersion", "classSource"]);
 
+/**
+ * Fields the model works out from others whenever it lands or edits a record, by kind: a door's or window's place
+ * on its wall follows its host and its offset, a tag's follows its target, a dimension measures what it points at.
+ * Landing an import works them out again (a hosted opening's place to the wall's own rounding), so they are not part
+ * of what the element is; the fields they follow are.
+ */
+const DERIVED: Readonly<Record<string, readonly string[]>> = { opening: ["position"], tag: ["position"], dimension: ["valueMm"] };
+
 /** FNV-1a over the text, twice with different seeds: 64 bits, base 36. */
 function hash64(text: string): string {
   let a = 0x811c9dc5;
@@ -30,12 +39,48 @@ function hash64(text: string): string {
   return `${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
 }
 
-/** A fingerprint of the element without its provenance and edit bookkeeping: the same element gives the same text. */
-export function keptSetsFingerprint(el: BimElement): string {
+/** The element's own fields, without provenance, edit bookkeeping and what the model works out from the rest. */
+function ownFields(el: BimElement): Record<string, unknown> {
   const rest: Record<string, unknown> = {};
   const recognised = Reflect.get(el, "classSource") === "recognised";
-  for (const [key, v] of Object.entries(el)) if (!NOT_FINGERPRINTED.has(key) && !(recognised && key === "classId")) rest[key] = v;
-  return hash64(canonicalJson(rest));
+  const derived = DERIVED[el.kind];
+  for (const [key, v] of Object.entries(el)) {
+    if (NOT_FINGERPRINTED.has(key) || (recognised && key === "classId") || derived?.includes(key)) continue;
+    rest[key] = v;
+  }
+  return rest;
+}
+
+/** The openings (doors, windows, holes) each host holds, by host id: built once per element record. */
+const hostedIndex = new WeakMap<object, ReadonlyMap<ElementId, readonly BimElement[]>>();
+
+/** The openings `elements` holds in `hostId`, in id order. */
+export function hostedOpenings(elements: Readonly<Record<string, BimElement>> | readonly BimElement[], hostId: ElementId): readonly BimElement[] {
+  let index = hostedIndex.get(elements);
+  if (!index) {
+    const byHost = new Map<ElementId, BimElement[]>();
+    const openings = Array.isArray(elements) ? elements.filter((el) => el.kind === "opening") : elementsOfKind(elements as Readonly<Record<string, BimElement>>, "opening");
+    for (const o of openings) {
+      if (o.kind !== "opening" || ("deleted" in o && o.deleted)) continue;
+      const list = byHost.get(o.hostId);
+      if (list) list.push(o);
+      else byHost.set(o.hostId, [o]);
+    }
+    for (const list of byHost.values()) list.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    index = byHost;
+    hostedIndex.set(elements, index);
+  }
+  return index.get(hostId) ?? [];
+}
+
+/**
+ * A fingerprint of the element without its provenance, edit bookkeeping and derived fields, with the openings it
+ * hosts (a door cut into a wall changes the wall's net area and volume): the same element gives the same text.
+ */
+export function keptSetsFingerprint(el: BimElement, hosted: readonly BimElement[] = []): string {
+  const fields = ownFields(el);
+  if (hosted.length > 0) fields["(hosts)"] = hosted.map(ownFields);
+  return hash64(canonicalJson(fields));
 }
 
 /** The sets an element kept from the file it was imported from, or none. */
@@ -45,17 +90,23 @@ export function keptSetsOf(el: BimElement | undefined): readonly IfcKeptSet[] {
   return Array.isArray(sets) ? (sets as readonly IfcKeptSet[]) : [];
 }
 
-/** Whether the element still is what it was when it landed, so its kept quantity sets still describe it. */
-export function keptSetsCurrent(el: BimElement): boolean {
+/**
+ * Whether the element still is what it was when it landed, with the same openings in it, so its kept quantity sets
+ * (and the sizes among its kept properties) still describe it. `elements` is the model the element is in.
+ */
+export function keptSetsCurrent(el: BimElement, elements: Readonly<Record<string, BimElement>>): boolean {
   if (!("provenance" in el)) return false;
   const stamp = el.provenance?.ifcSetsOf;
-  return typeof stamp === "string" && stamp === keptSetsFingerprint(el);
+  return typeof stamp === "string" && stamp === keptSetsFingerprint(el, hostedOpenings(elements, el.id));
 }
 
-/** The record with the file's sets kept on it, stamped with its fingerprint. Unchanged when there are none or it has no provenance. */
-export function withKeptSets<T extends BimElement>(el: T, sets: readonly IfcKeptSet[] | undefined): T {
+/**
+ * The record with the file's sets kept on it, stamped with its fingerprint and that of the openings it hosts among
+ * `records` (the import's own records). Unchanged when there are none or it has no provenance.
+ */
+export function withKeptSets<T extends BimElement>(el: T, sets: readonly IfcKeptSet[] | undefined, records: readonly BimElement[] = []): T {
   if (!sets || sets.length === 0 || !("provenance" in el) || !el.provenance) return el;
-  return { ...el, provenance: { ...el.provenance, ifcSets: sets, ifcSetsOf: keptSetsFingerprint(el) } };
+  return { ...el, provenance: { ...el.provenance, ifcSets: sets, ifcSetsOf: keptSetsFingerprint(el, hostedOpenings(records, el.id)) } };
 }
 
 /** The kept property (or quantity) of a set by name, or null. */
