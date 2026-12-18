@@ -23,8 +23,8 @@ const answerSchema = z.looseObject({
 async function measure() {
   const models = startInMemoryModelServer();
   const client = new Client({ name: "reference-budget", version: "1" });
+  const host = createLocalHost({ server: models, repoRoot: process.cwd(), readOnly: true });
   try {
-    const host = createLocalHost({ server: models, repoRoot: process.cwd(), readOnly: true });
     const server = createBimToolServer({
       host, schemas: LOCAL_SCHEMAS, runsWhere: LOCAL_RUNS_WHERE, packs: [localToolPacks(host, process.cwd())],
     });
@@ -44,6 +44,7 @@ async function measure() {
     return { format, reference: indexBudget(answer, text.length), tools: toolBudget(tools) };
   } finally {
     await client.close();
+    host.dispose();
     await models.close();
   }
 }

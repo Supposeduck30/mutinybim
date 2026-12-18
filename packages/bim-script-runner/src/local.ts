@@ -121,12 +121,6 @@ export class LocalScriptRunner implements ScriptRunner {
     return prepareRun({ nodePath: this.options.nodePath ?? process.execPath, childFile, limits: discoveryLimits(this.limits) }, true);
   }
 
-  async warmDiscovery(): Promise<void> {
-    const files = this.files();
-    const { child } = await files;
-    if (files === this.built) this.standby ??= this.prepareDiscovery(child);
-  }
-
   async discover(request: DiscoveryRequest): Promise<ScriptRunResult> {
     const files = this.files();
     const { child } = await files;

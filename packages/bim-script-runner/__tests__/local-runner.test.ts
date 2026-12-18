@@ -26,12 +26,11 @@ describe("local-runner", () => {
     expect(await runner.availability()).toEqual({ ok: true });
   }, 120_000);
 
-  it("claims the standby once and replaces it on each discovery", async () => {
+  it("starts no standby until the first discovery, then claims and replaces it", async () => {
+    await runner.availability();
     const spawn = jest.spyOn(childProcess, "spawn");
     try {
-      await runner.warmDiscovery();
-      await runner.warmDiscovery();
-      expect(spawn).toHaveBeenCalledTimes(1);
+      expect(spawn).not.toHaveBeenCalled();
       const request = { discover: 'k => k.signature("ctx.edit")', offset: 0, addOns: [] };
       for (let i = 1; i <= 2; i++) {
         expect(await runner.discover(request)).toMatchObject({ ok: true, output: expect.stringContaining("result") });
