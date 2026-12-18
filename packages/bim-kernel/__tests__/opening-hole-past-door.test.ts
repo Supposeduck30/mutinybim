@@ -51,7 +51,7 @@ describe("the hole a door or window cuts can reach past it", () => {
     expect(hostVoidsOf(m.head.elements, "w").find((v) => v.elementId === "d")?.profile).toEqual([
       { x: 1535, y: 0 }, { x: 2465, y: 0 }, { x: 2465, y: 2100 }, { x: 1535, y: 2100 },
     ]);
-    expect(openingCutOf(d)).toEqual({ start: 0, end: 0, below: 0, above: 0 });
+    expect(d.kind === "opening" && openingCutOf(d)).toEqual({ start: 0, end: 0, below: 0, above: 0 });
   });
 
   it("a leaf smaller than its hole: the hole reaches past it on each side, off-centre when the reaches differ", () => {
