@@ -1899,34 +1899,47 @@ function optInHint(): { readonly opt_in_add_ons?: string; readonly carried_add_o
   };
 }
 
-/** Measure the actual wire text after shortening hints. Large pack labels can
- * exhaust either index. Every read stays available by its registry name. */
-function indexAnswer(index: { script_machine: { ready: boolean }; addon_reads?: ReturnType<typeof scriptAddOnReads> }, offset?: number): ToolResult {
+/** Page the host inventory separately from reads exposed by a selected pack.
+ * Keep the compact kit guide on the first inventory page. */
+function indexAnswer(index: ReturnType<typeof optInHint> & {
+  script_machine: { ready: boolean };
+  addon_reads?: ReturnType<typeof scriptAddOnReads>;
+}, offset?: number): ToolResult {
   const text = stringifyToolJson(index);
-  const reads = index.addon_reads;
   const over_by = text.length - (REFERENCE_INDEX_LIMIT - 1);
-  if (!reads || over_by <= 0) {
+  if (over_by <= 0) {
     if (offset !== undefined) return failure("Use offset only when the add-on index returns next_offset.");
     return { content: [{ type: "text", text }] };
   }
+  const rows = index.addon_reads ?? index.carried_add_ons;
+  const excess = `The full index exceeds the budget by ${over_by} character${over_by === 1 ? "" : "s"}.`;
+  if (!rows?.length) return failure(`${excess} Check the script runner status.`);
   const start = offset ?? 0;
-  if (start >= reads.length) return failure("Use the next_offset from the previous page of add-on reads.");
+  if (start >= rows.length) return failure("Use the next_offset from the previous add-on page.");
+  const entries: (string | { id: string; version: string })[] = [];
   const page = {
-    script_machine: index.script_machine, over_by, addon_read_names: [] as string[],
-    next_offset: null as number | null,
-    message: `The full index exceeds the budget by ${over_by} character${over_by === 1 ? "" : "s"}. Keep target_add_ons and pass topic with a name for details, or offset with next_offset for more names. Omit all arguments for the kit guide.`,
+    ...(index.addon_reads ? {
+      script_machine: index.script_machine, addon_read_names: entries,
+      message: `${excess} Keep target_add_ons and pass topic with a name for details, or offset with next_offset for more names. Omit all arguments for the kit guide.`,
+    } : {
+      ...(start === 0 ? index : { script_machine: index.script_machine }),
+      carried_add_ons: entries,
+      opt_in_add_ons: `${excess} Pass target_add_ons:[] and offset set to next_offset for more add-ons. Pass target_add_ons:[id] for reads. A model must pin the add-on to run them.`,
+    }),
+    over_by, next_offset: null as number | null,
   };
   // Reserve space for either null or the widest possible offset.
-  let space = REFERENCE_INDEX_LIMIT - 1 - JSON.stringify(page).length - Math.max(0, String(reads.length).length - 4);
-  for (let i = start; i < reads.length; i++) {
-    const name = reads[i]!.name;
-    space -= JSON.stringify(name).length + (i > start ? 1 : 0);
+  let space = REFERENCE_INDEX_LIMIT - 1 - JSON.stringify(page).length - Math.max(0, String(rows.length).length - 4);
+  for (let i = start; i < rows.length; i++) {
+    const row = rows[i]!;
+    const entry = "name" in row ? row.name : row;
+    space -= JSON.stringify(entry).length + (i > start ? 1 : 0);
     if (space < 0) {
-      if (i === start) return failure(`The reference exceeds the character budget by ${over_by}. Check the script runner status.`);
+      if (i === start) return failure(`${excess} Check the script runner status and add-on metadata.`);
       page.next_offset = i;
       break;
     }
-    page.addon_read_names.push(name);
+    entries.push(entry);
   }
   return { content: [{ type: "text", text: JSON.stringify(page) }] };
 }
@@ -2596,8 +2609,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           if (typeof result.output !== "string" || result.output.length > DISCOVERY_LIMIT) return failure("Invalid discovery response.");
           return { content: [{ type: "text" as const, text: result.output }] };
         }
-        const readPage = args.target_add_ons?.length && Object.keys(args).every(key => key === "target_add_ons" || key === "offset");
-        if (args.offset !== undefined && !readPage && (!args.namespace || args.stage || args.example || args.command || args.topic || args.script_id || args.library)) {
+        const addOnPage = args.target_add_ons !== undefined && Object.keys(args).every(key => key === "target_add_ons" || key === "offset");
+        if (args.offset !== undefined && !addOnPage && (!args.namespace || args.stage || args.example || args.command || args.topic || args.script_id || args.library)) {
           return failure(programmable ? "Repeat the discover, namespace or add-on query with next_offset." : "Use offset only with a namespace or an add-on page. Repeat the same search and target_add_ons.");
         }
           if (args.stage) {

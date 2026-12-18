@@ -217,6 +217,45 @@ describe("reference-did-you-mean", () => {
     });
   });
 
+  it.each(["default", "programmable"])("pages the %s host inventory without exposing its reads", async mode => {
+    // The compact inventory alone takes 7,001 characters before the guide and hints.
+    const inventory = Array.from({ length: 200 }, (_, i) => ({ id: "pack" + String(i).padStart(3, "0"), version: "0.1.0" }));
+    const packs = inventory.map(({ id, version }) => definePack({ id, name: id, version, kernel: "^1.14.0" }, [
+      contribute(PACK_READ_POINT, [{ id: id + ".answer", label: "Answer", run: () => null }]),
+    ]));
+    const env = jest.replaceProperty(process, "env", { ...process.env, MUTINYBIM_REFERENCE_INDEX: mode });
+    try {
+      await withHostList(packs, async () => {
+        const seen: typeof inventory = [];
+        for (;;) {
+          const text = await referenceText(seen.length ? { target_add_ons: [], offset: seen.length } : {});
+          expect(text.length).toBeLessThan(7000);
+          const page = JSON.parse(text);
+          if (!seen.length) {
+            expect(page.module).toContain("@permitzip/bim-script");
+            expect(page.next_offset).toBeGreaterThan(0);
+          }
+          expect(page.over_by).toBeGreaterThan(0);
+          expect(page.opt_in_add_ons).toContain("next_offset");
+          expect(page.addon_reads).toBeUndefined();
+          expect(page.addon_read_names).toBeUndefined();
+          expect(page.carried_add_ons.length).toBeGreaterThan(0);
+          seen.push(...page.carried_add_ons);
+          if (page.next_offset === null) break;
+          expect(page.next_offset).toBe(seen.length);
+          expect(page.next_offset).toBeLessThan(inventory.length);
+        }
+        expect(seen).toEqual(inventory);
+        expect(await reference({ target_add_ons: [], offset: inventory.length })).toHaveProperty("refused");
+        const topic = "pack199.answer";
+        expect(await reference({ topic })).toMatchObject({ found: false });
+        expect(await reference({ target_add_ons: ["pack199"], topic })).toMatchObject({ kind: "read", name: topic });
+      });
+    } finally {
+      env.restore();
+    }
+  });
+
   it.each(["default", "programmable"])("bounds the %s index at 6,999 characters and keeps every opt-in read reachable", async mode => {
     const env = jest.replaceProperty(process, "env", { ...process.env, MUTINYBIM_REFERENCE_INDEX: mode });
     const scoped = { target_add_ons: ["crowd"] };
