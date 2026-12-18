@@ -159,8 +159,8 @@ boundary with clearly fabricated, non-design data.
 The shared ScriptContext does not currently expose the firm/project library to
 every `ctx.calc` call, and model-driven Inspector/field-provider reads do not
 carry a library policy context. Automatic library resolution in those shared
-paths remains the architecture question tracked by upstream #1009 and Kenny's
-PR #171 comment. This change leaves those shared contracts unchanged.
+paths remains an open architecture question tracked by #1009. This change
+leaves those shared contracts unchanged.
 
 **Using it.**
 
