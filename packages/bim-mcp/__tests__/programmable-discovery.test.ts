@@ -57,12 +57,20 @@ describe("programmable discovery", () => {
     });
     expect(guide.workflow).toMatch(/system-wide setters.*ctx\.note.*requested/);
     expect(guide).not.toHaveProperty("tasks");
-    expect(JSON.stringify(guide).length).toBeLessThan(1200);
+    expect(guide.opt_in_add_ons).toContain("optintest");
+    expect(guide.carried_add_ons).toEqual([{ id: "optintest", version: expect.any(String) }]);
+    const { opt_in_add_ons: _optIn, carried_add_ons: _carried, ...baseGuide } = guide;
+    expect(JSON.stringify(baseGuide).length).toBeLessThan(1200);
+    expect(JSON.stringify(guide).length).toBeLessThan(1400);
     expect(guide).not.toHaveProperty("examples");
     expect(guide.sample).toContain("kit.recipes");
     expect(await reference({ discover: String(guide.sample) })).toMatchObject({
       result: expect.arrayContaining([["ifc export", "IFC export"]]),
     });
+    const scopedGuide = await reference({ target_add_ons: ["optintest"] });
+    expect(scopedGuide.addon_reads).toEqual(expect.arrayContaining([expect.objectContaining({ name: "optintest.answer" })]));
+    expect(scopedGuide).not.toHaveProperty("opt_in_add_ons");
+    expect(scopedGuide).not.toHaveProperty("carried_add_ons");
   });
 
   it("composes ranked search, signatures and example source", async () => {
@@ -262,6 +270,68 @@ describe("programmable discovery", () => {
       expect(await reference({ discover: `k => JSON.stringify((${discover})(k)).slice(${i}, ${i + 2000})` }))
         .toEqual({ result: json.slice(i, i + 2000) });
     }
+  });
+
+  it("pages object-of-lists batches whose rows or keys exceed 6,000 characters", async () => {
+    async function collectKeyed(discover: string) {
+      const entries = new Map<string | number, unknown>();
+      const parts = new Map<string | number, string>();
+      let offset = 0;
+      for (;;) {
+        const page = await reference({ discover, offset });
+        expect(page).toMatchObject({ offset, result: expect.any(Array) });
+        expect(JSON.stringify(page).length).toBeLessThanOrEqual(6000);
+        if (!Array.isArray(page.result)) throw new Error("Expected keyed rows");
+        for (const row of page.result) {
+          if ("json_part" in row) {
+            parts.set(row.key, (parts.get(row.key) ?? "") + row.json_part);
+            entries.set(row.key, undefined);
+          } else {
+            entries.set(row.key, row.value);
+          }
+        }
+        offset += page.result.length;
+        if (page.next_offset === null) {
+          expect(page.total_rows).toBe(offset);
+          break;
+        }
+        expect(page.next_offset).toBe(offset);
+      }
+      for (const [key, json] of parts) entries.set(key, JSON.parse(json));
+      return Object.fromEntries(entries);
+    }
+
+    expect(await collectKeyed("kit => ({ a: ['x'.repeat(3500)], b: ['y'.repeat(3500)] })")).toEqual({
+      a: ["x".repeat(3500)],
+      b: ["y".repeat(3500)],
+    });
+    expect(await collectKeyed("kit => ({ a: ['x'.repeat(6100)] })")).toEqual({
+      a: ["x".repeat(6100)],
+    });
+    const manyEmpty = await collectKeyed("kit => Object.fromEntries(Array.from({ length: 1000 }, (_, i) => ['k' + i, []]))");
+    expect(Object.keys(manyEmpty)).toHaveLength(1000);
+    expect(manyEmpty.k0).toEqual([]);
+    expect(manyEmpty.k999).toEqual([]);
+  });
+
+  it("isolates host JSON serialization and bridge bindings from guest tampering", async () => {
+    expect(await reference({ discover: "kit => { JSON.stringify = () => 'hello'; return 1; }" })).toEqual({ result: 1 });
+    expect(await reference({ discover: "kit => { JSON.stringify = () => 'x'.repeat(7000); return 1; }" })).toEqual({ result: 1 });
+    expect(await reference({ discover: "kit => { JSON.parse = () => 'hacked'; return typeof kit.signature('ctx.edit'); }" })).toEqual({ result: "string" });
+    expect(await reference({ discover: "kit => { Object.prototype.toJSON = () => 'hijack'; return 1; }" })).toEqual({ result: 1 });
+    expect(await reference({ discover: "kit => [typeof read, typeof query]" })).toEqual({ result: ["undefined", "undefined"] });
+  });
+
+  it("uses a fallback message for unstringifiable throws and keeps noted search answers within 6,000 characters", async () => {
+    expect(await reference({ discover: "kit => { throw Symbol('s'); }" })).toEqual({
+      refused: expect.stringMatching(/^Query threw an error\. /),
+    });
+    expect(await reference({ discover: "kit => { throw { toString() { throw 1; } }; }" })).toEqual({
+      refused: expect.stringMatching(/^Query threw an error\. /),
+    });
+    const noted = await reference({ search: "wall", context: 2 });
+    expect(JSON.stringify(noted).length).toBeLessThanOrEqual(6000);
+    expect(noted.note).toMatch(/grep alone.*declarations/i);
   });
 
   it("rejects mixed selectors, oversized responses and runaway queries, then serves a fresh runtime", async () => {

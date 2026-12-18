@@ -161,10 +161,11 @@ function compactToolList(server: McpServer): McpServer {
   // SAFETY: The SDK has no public handler getter. After registration its tools/list handler
   // returns a tool list. Forward the request and extra unchanged and preserve all other fields.
   type Listed = { readonly tools: readonly { readonly inputSchema?: unknown }[] };
-  const handlers = (server.server as unknown as { _requestHandlers: Map<string, (request: unknown, extra: unknown) => Promise<Listed>> })._requestHandlers;
-  const original = handlers.get("tools/list");
-  if (!original) return server;
-  handlers.set("tools/list", async (request, extra) => {
+  const handlers = (server.server as unknown as { _requestHandlers?: unknown })._requestHandlers;
+  if (!(handlers instanceof Map)) return server;
+  const original = handlers.get("tools/list") as ((request: unknown, extra: unknown) => Promise<Listed>) | undefined;
+  if (typeof original !== "function") return server;
+  handlers.set("tools/list", async (request: unknown, extra: unknown) => {
     const answer = await original(request, extra);
     return { ...answer, tools: answer.tools.map((tool) => ({ ...tool, inputSchema: listedSchema(tool.inputSchema) })) };
   });

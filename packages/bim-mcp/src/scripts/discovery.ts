@@ -53,16 +53,30 @@ function isList(value: unknown): value is unknown[] {
 }
 
 // Pick one format for the entire batch, even if a large item comes late.
-// For an ordinary list, reserve the same continuation width as page().
+// Reserve the same continuation width as page() for both lists and named lists.
 function needsKeyedRows(batch: object): boolean {
-  if (!isList(batch)) return !Object.values(batch).every(isList);
-  const total = batch.length;
-  const header = JSON.stringify({ result: [], offset: 0, total_rows: total, next_offset: total > 9999 ? total : null });
-  const available = DISCOVERY_LIMIT - header.length + 1; // count the offset digits below
-  return batch.some((item, i) => {
-    if (typeof item !== "string" && (!item || typeof item !== "object")) return false;
-    return JSON.stringify(item).length + String(i).length > available;
-  });
+  if (isList(batch)) {
+    const total = batch.length;
+    const header = JSON.stringify({ result: [], offset: 0, total_rows: total, next_offset: total > 9999 ? total : null });
+    const available = DISCOVERY_LIMIT - header.length + 1; // count the offset digits below
+    return batch.some((item, i) => {
+      if (typeof item !== "string" && (!item || typeof item !== "object")) return false;
+      return JSON.stringify(item).length + String(i).length > available;
+    });
+  }
+  const entries = Object.entries(batch);
+  if (!entries.every(([, rows]) => isList(rows))) return true;
+  const lists = entries as [string, unknown[]][];
+  const total = lists.reduce((max, [, rows]) => Math.max(max, rows.length), 0);
+  const empty = Object.fromEntries(lists.map(([key]) => [key, []]));
+  const header = JSON.stringify({ result: empty, offset: 0, total_rows: total, next_offset: total > 9999 ? total : null });
+  const available = DISCOVERY_LIMIT - header.length + 1;
+  if (available <= 0) return true;
+  const rowSizes = new Array<number>(total).fill(0);
+  for (const [, rows] of lists) {
+    for (let i = 0; i < rows.length; i++) rowSizes[i] = (rowSizes[i] ?? 0) + JSON.stringify(rows[i]).length;
+  }
+  return rowSizes.some((size, i) => size + String(i).length > available);
 }
 
 type BatchRow = { key: string | number; value: unknown } | { key: string | number; json_part: string };
@@ -200,32 +214,52 @@ export async function discover(source: string, searchHits: (query: string) => re
         default: return refuse("Unknown lookup");
       }
     };
-    read.consume(handle => vm.setProp(vm.global, "read", handle));
-    vm.newString(source).consume(handle => vm.setProp(vm.global, "query", handle));
     // Pack scopes are synchronous. All guest reads run during evaluation, after WASM startup.
-    const result = withPackSet(packs, () => vm.evalCode(`
-      (() => {
-        const get = (op, arg = "", start = 0) => JSON.parse(read(op, arg, start));
-        const kit = {
-          list: (prefix, start = 0) => get("list", prefix, start), signature: n => get("signature", n),
-          search: q => get("search", q), topic: n => get("topic", n),
-          example: n => get("example", n), lines: term => get("lines", term),
-          declarations: term => get("text", term).join("\\n")
-        };
-        for (const key of ["functions", "recipes", "examples"]) {
-          let rows;
-          Object.defineProperty(kit, key, {get() { return rows ??= get(key); }});
-        }
-        const fn = Function('"use strict"; return (' + query + '\\n)');
-        const value = fn()(kit);
-        if (value === undefined || typeof value?.then === "function") return "";
-        return JSON.stringify({result: value});
-      })()
-    `, "discover.js", { type: "global" }));
+    // Capture JSON helpers and pass hostRead/hostQuery as arguments so globals stay clean.
+    const result = withPackSet(packs, () => {
+      const runner = vm.evalCode(`
+        ((hostRead, hostQuery) => {
+          const parse = JSON.parse;
+          const stringify = JSON.stringify;
+          const create = Object.create;
+          const join = Array.prototype.join;
+          const get = (op, arg = "", start = 0) => parse(hostRead(op, arg, start));
+          const kit = {
+            list: (prefix, start = 0) => get("list", prefix, start), signature: n => get("signature", n),
+            search: q => get("search", q), topic: n => get("topic", n),
+            example: n => get("example", n), lines: term => get("lines", term),
+            declarations: term => join.call(get("text", term), "\\n")
+          };
+          for (const key of ["functions", "recipes", "examples"]) {
+            let rows;
+            Object.defineProperty(kit, key, {get() { return rows ??= get(key); }});
+          }
+          const fn = Function('"use strict"; return (' + hostQuery + '\\n)');
+          const value = fn()(kit);
+          if (value === undefined || typeof value?.then === "function") return "";
+          const envelope = create(null);
+          envelope.result = value;
+          return stringify(envelope);
+        })
+      `, "discover.js", { type: "global" });
+      if (runner.error) {
+        read.dispose();
+        return runner;
+      }
+      const query = vm.newString(source);
+      try {
+        return vm.callFunction(runner.value, vm.undefined, read, query);
+      } finally {
+        query.dispose();
+        runner.value.dispose();
+        read.dispose();
+      }
+    });
     if (result.error) {
-      const detail = result.error.consume(handle => vm.getString(handle).slice(0, 300));
+      const raw = result.error.consume(handle => vm.getString(handle).trim().slice(0, 300));
       if (refusal) throw new Error(refusal);
       if (expired()) throw new Error(timeout);
+      const detail = raw || "Query threw an error.";
       let hint = 'Pass a synchronous JS arrow, e.g. kit => kit.search("wall").';
       if (!source.includes("=>")) hint = 'For keywords use { search: "wall" }. ' + hint;
       else if (detail.includes("null")) hint = "kit.topic and kit.example can return null. Check the name or use optional chaining.";

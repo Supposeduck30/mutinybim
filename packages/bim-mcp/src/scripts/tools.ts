@@ -1831,13 +1831,13 @@ function searchCard(hit: ReferenceHit) {
  * read whole one at a time with `topic`. Commands and example scripts are
  * already one line each.
  */
-function searchHits(query: string, cards: boolean) {
+function searchHits(query: string, cards: boolean, reservedChars = 0) {
   const ranked = searchReference(query);
   const q = query.toLowerCase();
   const sending = SENDING_WORDS.some((w) => q.includes(w)) ? [{ kind: "topic", name: SENDING_SCRIPTS.name, summary: SENDING_SCRIPTS.summary, read: `bim_script_reference({ topic: "${SENDING_SCRIPTS.name}" })` }] : [];
   if (cards) {
     const hits: (ReturnType<typeof searchCard> | typeof sending[number])[] = [...sending];
-    let remaining = DISCOVERY_LIMIT - JSON.stringify({ search: query, hits }).length;
+    let remaining = DISCOVERY_LIMIT - reservedChars - JSON.stringify({ search: query, hits }).length;
     for (const hit of ranked) {
       const card = searchCard(hit);
       remaining -= JSON.stringify(card).length + (hits.length ? 1 : 0);
@@ -1877,10 +1877,13 @@ function inspectNeedsScript(grep: string | undefined): string {
 }
 
 /** `lines`, `grep` or `context` sent with a reference lookup: the lookup answers, and the note says they were not used. */
-function inspectIgnoredNote(args: { grep?: string | undefined; namespace?: string | undefined; search?: string | undefined }): string {
+function inspectIgnoredNote(args: { grep?: string | undefined; namespace?: string | undefined; search?: string | undefined }, programmable: boolean): string {
   const scope = args.namespace ? `namespace: ${JSON.stringify(args.namespace)}, ` : "";
   const narrow = args.grep !== undefined && !args.search ? ` To narrow this answer pass { ${scope}search: ${JSON.stringify(args.grep)} }.` : "";
-  return `${INSPECT_READS} (script_id, or library: "read" with key); they were not used for this lookup.${narrow}`;
+  const target = programmable
+    ? 'lines, grep and context read one script\'s text (script_id, or library: "read" with key), or pass grep alone (with optional context) for kit declarations'
+    : `${INSPECT_READS} (script_id, or library: "read" with key)`;
+  return `${target}; they were not used for this lookup.${narrow}`;
 }
 
 function referenceDetailBody(args: ReferenceLookup, programmable: boolean, reservedBytes: number): object | null {
@@ -1965,7 +1968,7 @@ function referenceDetailBody(args: ReferenceLookup, programmable: boolean, reser
     return { ...result, ...nothing };
   }
   if (args.search) {
-    const hits = searchHits(args.search, programmable);
+    const hits = searchHits(args.search, programmable, reservedBytes);
     return { search: args.search, hits, ...(hits.length === 0 ? { message: "Nothing on that topic. Try a shorter word (wall, run, part, sheet) or ask for the index (no arguments)." } : {}) };
   }
   return null;
@@ -2720,13 +2723,16 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           return failure(inspectNeedsScript(args.grep));
         }
         const blocked = detail || grep ? null : await machineWords(helpers, extra);
-        const ignored = detail && (args.lines !== undefined || args.grep !== undefined || args.context !== undefined) ? inspectIgnoredNote(args) : undefined;
+        const ignored = detail && (args.lines !== undefined || args.grep !== undefined || args.context !== undefined) ? inspectIgnoredNote(args, programmable) : undefined;
         const answer = () => {
           if (grep) return { content: [{ type: "text" as const, text: grepDeclarations(grep, args.context) }] };
           const lookup = referenceDetail(args, programmable, ignored);
           if (lookup) return lookup;
           const script_machine = blocked ? { ready: false, message: blocked } : { ready: true };
-          if (programmable) return json({ script_machine, ...discoveryGuide });
+          if (programmable) {
+            const reads = scriptAddOnReads();
+            return json({ script_machine, ...discoveryGuide, ...(reads.length ? { addon_reads: reads } : optInHint()) });
+          }
           const catalog = kitNamespaceCatalog(1);
           const recipes = allKitRecipes();
           return json(withExampleTitles({
