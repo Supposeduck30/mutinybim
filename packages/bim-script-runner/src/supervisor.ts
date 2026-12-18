@@ -30,15 +30,16 @@ const HEAP_LIMIT = /Reached heap limit|JavaScript heap out of memory/;
 const STDERR_KEEP = 8 * 1024;
 
 export function superviseRun(run: ScriptRunnerRequestFile["run"], options: SuperviseOptions): Promise<SupervisedResult> {
-  return prepareRun(options).run(run);
+  return prepareRun(options, "discover" in run).run(run);
 }
 
 /** Start loading the kit now. No deadline or input until a caller claims this child. */
-export function prepareRun(options: SuperviseOptions) {
+export function prepareRun(options: SuperviseOptions, discovery = false) {
   const { limits } = options;
   let started = performance.now();
   const ms = () => Math.round(performance.now() - started);
   const args = childNodeArgs(limits, options.childFile);
+  if (discovery) args.push("--discovery");
   const env = childEnv();
   options.onSpawn?.(args, env);
   const child = spawn(options.nodePath, args, { env: env as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "pipe"] });

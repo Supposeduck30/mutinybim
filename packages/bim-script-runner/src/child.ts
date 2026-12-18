@@ -119,7 +119,13 @@ export function stoppedLine(err: unknown, words = scriptErrorWords(err)): Extrac
   return { ok: false, message: words, ...kit.scriptRefusalOf(err) };
 }
 
-function main(): void {
+async function main(): Promise<void> {
+  if (process.argv[2] === "--discovery") {
+    // Load the bundled catalog and index common option names before the
+    // ready signal. Only the request can select and install opt-in packs.
+    await import("./addons");
+    for (const entry of kit.KIT_ENTRIES) kit.kitOptions(entry);
+  }
   say({ ready: true, heapLimitMb: getHeapStatistics().heap_size_limit / 1048576 });
   let raw = "";
   let answered = false;
@@ -151,4 +157,4 @@ function main(): void {
 }
 
 // Run as the bundled CommonJS entry only; an ES module import has no `require`.
-if (typeof require !== "undefined" && typeof module !== "undefined" && require.main === module) main();
+if (typeof require !== "undefined" && typeof module !== "undefined" && require.main === module) void main();
