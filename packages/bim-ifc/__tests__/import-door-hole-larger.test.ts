@@ -4,12 +4,12 @@
  * A door or window whose stated size (OverallWidth, OverallHeight: its leaf or frame) is smaller than the opening
  * element it fills comes in at its own size, cutting the file's hole: its values say how far the hole reaches past it
  * on each side (`OPENING_CUT_KEYS`). One the file draws a little off its hole, with a size that fits it, goes in the
- * hole. A hole smaller than the door or window stays linked, with the reason. One whose hole matches it comes in as
- * before, with no such values. A model door with a larger hole goes out as an opening element of the hole's size and
+ * hole. One in a hole smaller than itself, or matching it, comes in as before: its own size and place, with no such
+ * values. A model door with a larger hole goes out as an opening element of the hole's size and
  * comes back the same. Synthetic STEP only.
  *
  * Fails before this change: the hole was always the door's own size, so a leaf in a larger opening cut too small a
- * hole, a window drawn 10 mm off its opening came in 10 mm off, a door larger than its hole came in anyway, and the
+ * hole, a window drawn 10 mm off its opening came in 10 mm off, and the
  * export wrote the door's own size as its opening.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
@@ -123,10 +123,13 @@ describe("a door or window smaller than the opening it fills", () => {
     expect(hole(model, door!)).toEqual([2400, 3600, 890, 2090]);
   });
 
-  it("an opening smaller than the door: stays linked, with the reason, and its wall with the opening it can't fill", () => {
-    const { plan } = imported(file("door", { at: 2000, width: 900, bottom: 0, height: 2000 }, { at: 2000, width: 900, bottom: 0, height: 2100 }, { width: 900, height: 2100 }));
-    expect(plan.records.filter((r) => r.kind === "opening")).toEqual([]);
-    expect(linkedReasons(plan)).toContain("the hole the file cuts for it is 0'-3 15/16\" shorter than it is, and a door or window here always sits wholly inside the hole it cuts");
+  it("an opening smaller than the door: comes in as before, at its own size and place, with no hole values", () => {
+    const { plan, model } = imported(file("door", { at: 2000, width: 900, bottom: 0, height: 2000 }, { at: 2000, width: 900, bottom: 0, height: 2100 }, { width: 900, height: 2100 }));
+    expect(linkedReasons(plan)).toEqual([]);
+    const door = plan.records.find((r) => r.kind === "opening");
+    expect(door).toMatchObject({ offset: 2000, width: 900, height: 2100 });
+    expect(cutValues(door)).toEqual({});
+    expect(hole(model, door!)).toEqual([1550, 2450, 0, 2100]);
   });
 });
 

@@ -814,11 +814,12 @@ const opening: ImportRuleDef = {
     const width = extent.width;
     const height = p.overall.height ?? b.max.z - b.min.z;
     if (!(width > 0) || !(height > 0)) return fail("its size couldn't be read");
-    // The hole the file cuts for it, when it draws one. It must hold the door or window; one whose body the file
-    // draws a little outside it goes in the hole (the hole is what the file cuts, and its stated size fits it).
-    const hole = holeInFile(p, ctx, host, extent.offset);
-    const into = hole ? intoHole(hole, extent.offset, width, b.min.z, height) : null;
-    if (into && "reason" in into) return fail(into.reason);
+    // The hole the file cuts for it, when it draws one that can hold it; one whose body the file draws a little
+    // outside it goes in the hole (the hole is what the file cuts, and its stated size fits it). A hole smaller than
+    // the door or window is not one the model can cut: it comes in at its own size and place, as before.
+    const fileHole = holeInFile(p, ctx, host, extent.offset);
+    const into = fileHole ? intoHole(fileHole, extent.offset, width, b.min.z, height) : null;
+    const hole = into ? fileHole : null;
     const offset = extent.offset + (into?.along ?? 0);
     const bottom = b.min.z + (into?.up ?? 0);
     if (offset - width / 2 < -1 || offset + width / 2 > length + 1) return fail("it doesn't fit on the wall it is in");
@@ -838,7 +839,6 @@ const opening: ImportRuleDef = {
     const placed = sill === null ? plain : { ...plain, values: { ...plain.values, [OPENING_SILL_KEY]: sill } };
     // The hole the file cuts for it can be larger than it is (a frame, a fitting gap): cut that hole, not its own size.
     const cut = hole ? cutFromFile(hole, p, ctx, host, level, placed) : null;
-    if (cut && "reason" in cut) return fail(cut.reason);
     return { ok: true, records: [cut ? { ...placed, values: { ...placed.values, ...cut.values } } : placed] };
   },
 };
@@ -858,20 +858,18 @@ interface FileHole {
  * How far to move a door or window, along its wall and up, to put it in the hole the file cuts for it: 0 when it is
  * already inside, within `CUT_MATCH_MM`. Its body places it, and a file can draw the body a little off the hole (a
  * window frame centred in a fitting gap, with the stated size the hole's); the hole is what the file cuts, so the
- * door or window goes in it. One larger than the hole is refused: no move puts it inside.
+ * door or window goes in it. Null for one larger than the hole: no move puts it inside.
  */
-function intoHole(hole: FileHole, offset: number, width: number, bottom: number, height: number): { along: number; up: number } | { reason: string } {
-  const axis = (from: number, to: number, a: number, b: number, smaller: string): number | string => {
-    if (to - from < b - a - CUT_MATCH_MM) return `${lengthText(round(b - a - (to - from)))} ${smaller}`;
+function intoHole(hole: FileHole, offset: number, width: number, bottom: number, height: number): { along: number; up: number } | null {
+  const axis = (from: number, to: number, a: number, b: number): number | null => {
+    if (to - from < b - a - CUT_MATCH_MM) return null;
     if (a < from - CUT_MATCH_MM) return Math.min(from - a, to - b);
     if (b > to + CUT_MATCH_MM) return Math.max(to - b, from - a);
     return 0;
   };
-  const along = axis(hole.from, hole.to, offset - width / 2, offset + width / 2, "narrower");
-  const up = axis(hole.lo, hole.hi, bottom, bottom + height, "shorter");
-  const short = [along, up].filter((v): v is string => typeof v === "string");
-  if (short.length > 0) return { reason: `the hole the file cuts for it is ${short.join(" and ")} than it is, and a door or window here always sits wholly inside the hole it cuts` };
-  return { along: along as number, up: up as number };
+  const along = axis(hole.from, hole.to, offset - width / 2, offset + width / 2);
+  const up = axis(hole.lo, hole.hi, bottom, bottom + height);
+  return along === null || up === null ? null : { along, up };
 }
 
 /**
@@ -915,10 +913,10 @@ function holeInFile(p: ImportProduct, ctx: ImportRuleContext, host: Wall, offset
 /**
  * How far the hole the file cuts for a door or window reaches past it on each side, as the values that make the
  * model cut that hole (`OPENING_CUT_KEYS`). Null when the file draws no hole of its own, or one the opening's own size
- * already matches within `CUT_MATCH_MM` on every side: the record is then as before. A hole that doesn't hold the
- * whole door or window is refused: the model's hole always does, so cutting one would draw either wrong.
+ * already matches within `CUT_MATCH_MM` on every side, or one that doesn't hold the whole door or window (the model's
+ * hole always does): the record is then as before.
  */
-function cutFromFile(hole: FileHole, p: ImportProduct, ctx: ImportRuleContext, host: Wall, own: Level, opening: Opening): { values: Record<string, number> } | { reason: string } | null {
+function cutFromFile(hole: FileHole, p: ImportProduct, ctx: ImportRuleContext, host: Wall, own: Level, opening: Opening): { values: Record<string, number> } | null {
   const floor = p.hostId ? hostLevel(ctx, p.hostId, host, own) : null;
   const profile = floor ? OPENING_VOID_ROW.voidOf(opening, host, { [host.id]: host })?.profile : null;
   if (!floor || !profile) return null;
@@ -934,11 +932,7 @@ function cutFromFile(hole: FileHole, p: ImportProduct, ctx: ImportRuleContext, h
     below: lo - Math.max(hole.lo - base, Math.min(0, lo)),
     above: hole.hi - base - hi,
   };
-  const short = (Object.keys(margins) as OpeningCutSide[]).filter((side) => margins[side] < -CUT_MATCH_MM);
-  if (short.length > 0) {
-    const where = { start: "toward the wall's start", end: "toward the wall's end", below: "at its bottom", above: "at its head" };
-    return { reason: `the hole the file cuts for it is smaller than it is (${short.map((side) => `${lengthText(round(-margins[side]))} short ${where[side]}`).join(", ")}), and a door or window here always sits wholly inside the hole it cuts` };
-  }
+  if ((Object.keys(margins) as OpeningCutSide[]).some((side) => margins[side] < -CUT_MATCH_MM)) return null;
   const values: Record<string, number> = {};
   for (const side of Object.keys(margins) as OpeningCutSide[]) if (margins[side] > CUT_MATCH_MM) values[OPENING_CUT_KEYS[side]] = round(margins[side]);
   return Object.keys(values).length > 0 ? { values } : null;
