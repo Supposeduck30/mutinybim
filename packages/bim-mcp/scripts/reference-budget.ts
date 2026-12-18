@@ -4,6 +4,7 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createBimToolServer, LOCAL_SCHEMAS } from "@permitzip/bim-mcp";
 import { createLocalHost, LOCAL_RUNS_WHERE, startInMemoryModelServer } from "@permitzip/bim-mcp/local";
 import { localToolPacks } from "@permitzip/bim-mcp-packs";
+import { KIT_EXAMPLES } from "@permitzip/bim-script";
 import { z } from "zod";
 import { indexBudget, largest, toolBudget } from "./budgets";
 
@@ -15,7 +16,10 @@ If the merge is still in progress, run git merge --abort to restore your branch.
 The report prints sizes to stdout. The cap tests enforce the limits.`;
 
 const answerSchema = z.looseObject({
-  examples: z.array(z.string()).optional(),
+  examples: z.union([
+    z.array(z.string()),
+    z.object({ count: z.number(), featured: z.array(z.string()) }),
+  ]).optional(),
   module: z.string(),
   tasks: z.record(z.string(), z.string()).optional(),
 });
@@ -36,10 +40,13 @@ async function measure() {
     const [{ text }] = z.tuple([z.object({ text: z.string() })]).parse(reply.content);
     if (reply.isError) throw new Error(text);
     const answer = answerSchema.parse(JSON.parse(text));
-    const titles = answer.examples?.filter(row => row.includes(": ")).length;
+    // The index may list a prefix with examples_more, or a featured selection.
+    const listed = Array.isArray(answer.examples) ? answer.examples : answer.examples?.featured;
+    const total = Array.isArray(answer.examples) ? KIT_EXAMPLES.length : answer.examples?.count;
+    const titles = listed?.filter(row => row.includes(": ")).length;
     const aliases = Object.entries(answer.tasks ?? {}).filter(([task, name]) => task === name).length;
-    const format = answer.examples
-      ? `${answer.module.includes("export default") ? "full" : "short"} hints, ${aliases} task aliases, ${titles} titles for ${answer.examples.length} examples`
+    const format = listed
+      ? `${answer.module.includes("export default") ? "full" : "short"} hints, ${aliases} task aliases, ${listed.length} of ${total} examples listed, ${titles} titles`
       : "programmable guide";
     return { format, reference: indexBudget(answer, text.length), tools: toolBudget(tools) };
   } finally {

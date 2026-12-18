@@ -39,7 +39,7 @@ describe("reference-did-you-mean", () => {
   });
   afterEach(() => models.close());
 
-  async function reference(args: Body, ready: boolean | "off" = true): Promise<Body> {
+  async function referenceText(args: Body, ready: boolean | "off" = true): Promise<string> {
     const runner = ready ? idleRunner : { ...idleRunner, availability: async () => ({ ok: false as const, reason: "Synthetic runner not installed" }) };
     const server = createBimToolServer({ host: createLocalHost({ server: models, repoRoot: REPO_ROOT, runner, scripts: ready !== "off", approve: "auto" }), schemas: LOCAL_SCHEMAS });
     const c = new Client({ name: "did-you-mean", version: "1.0.0" });
@@ -47,7 +47,11 @@ describe("reference-did-you-mean", () => {
     await Promise.all([server.connect(b), c.connect(a)]);
     const res = (await c.callTool({ name: "bim_script_reference", arguments: args })) as { content?: { text?: string }[] };
     await c.close();
-    const text = res.content?.[0]?.text ?? "{}";
+    return res.content?.[0]?.text ?? "{}";
+  }
+
+  async function reference(args: Body, ready: boolean | "off" = true): Promise<Body> {
+    const text = await referenceText(args, ready);
     return text.trimStart().startsWith("{") ? (JSON.parse(text) as Body) : { refused: text };
   }
 
@@ -211,6 +215,48 @@ describe("reference-did-you-mean", () => {
       const searched = ((await reference({ target_add_ons: ["mixed"], search: "mixed.*" })).hits as { kind: string; name: string }[]).filter((h) => h.kind === "read").map((h) => h.name);
       expect(searched).toEqual(order);
     });
+  });
+
+  it.each(["default", "programmable"])("bounds the %s index at 6,999 characters and keeps every opt-in read reachable", async mode => {
+    const env = jest.replaceProperty(process, "env", { ...process.env, MUTINYBIM_REFERENCE_INDEX: mode });
+    const scoped = { target_add_ons: ["crowd"] };
+    const pack = (ids: string[], label: string) => definePack({ id: "crowd", name: "Crowd", version: "0.1.0", kernel: "^1.14.0" }, [
+      contribute(PACK_READ_POINT, ids.map(id => ({ id, label, run: () => null }))),
+    ]);
+    try {
+      // Calibrate against the live catalog after all optional hints have been shortened.
+      const id = "crowd.first";
+      let padding = 7000;
+      await withHostList([pack([id], "x".repeat(padding))], async () => {
+        const text = await referenceText(scoped);
+        expect(text.length).toBeLessThan(7000);
+        padding -= JSON.parse(text).over_by;
+      });
+      await withHostList([pack([id], "x".repeat(padding))], async () => {
+        const text = await referenceText(scoped);
+        expect(text.length).toBe(6999);
+        expect(JSON.parse(text).addon_reads).toMatchObject([{ name: id }]);
+      });
+      await withHostList([pack([id], "x".repeat(padding + 1))], async () => {
+        const text = await referenceText(scoped);
+        expect(text.length).toBeLessThan(7000);
+        expect(JSON.parse(text)).toMatchObject({ over_by: 1, addon_read_names: [id], next_offset: null });
+        expect(await reference({ ...scoped, topic: id })).toMatchObject({ name: id, label: "x".repeat(padding + 1) });
+      });
+
+      const ids = Array.from({ length: 80 }, (_, i) => "crowd." + String(i).padStart(2, "0") + "a".repeat(80));
+      await withHostList([pack(ids, "y".repeat(100))], async () => {
+        const first = await reference(scoped);
+        expect(first.next_offset).toBeGreaterThan(0);
+        const second = await reference({ ...scoped, offset: first.next_offset });
+        for (const page of [first, second]) assertBudget("Read names", indexBudget(page));
+        expect(second.next_offset).toBeNull();
+        expect([first.addon_read_names, second.addon_read_names].flat()).toEqual(ids);
+        expect(await reference({ ...scoped, topic: ids.at(-1) })).toMatchObject({ name: ids.at(-1) });
+      });
+    } finally {
+      env.restore();
+    }
   });
 
   // An add-on with many reads stands in for a catalog whose example names have outgrown the index.
