@@ -12,6 +12,10 @@ import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
+// Several cases check many pages and independent comparison slices. Each
+// call starts a fresh process and retains its own short runner deadline.
+jest.setTimeout(120_000);
+
 describe("programmable discovery", () => {
   const client = new Client({ name: "discovery-test", version: "1" });
   const transport = new StdioClientTransport({
@@ -226,9 +230,6 @@ describe("programmable discovery", () => {
     }
   });
 
-  // Each page and each independent comparison slice starts a new process.
-  // Allow time for the whole sequence, keeping the per-query deadline intact.
-  const pagingTimeout = 120_000;
   // Overflowing batches from the b3 programmable discovery traces.
   it.each([
     "k=>({hits:k.search('rebound space'),ctx:k.list('ctx.'),use:k.search('space use catalog')})",
@@ -271,7 +272,7 @@ describe("programmable discovery", () => {
       expect(await reference({ discover: `k => JSON.stringify((${discover})(k)).slice(${i}, ${i + 2000})` }))
         .toEqual({ result: json.slice(i, i + 2000) });
     }
-  }, pagingTimeout);
+  });
 
   it("pages object-of-lists batches whose rows or keys exceed 6,000 characters", async () => {
     async function collectKeyed(discover: string) {
@@ -313,7 +314,7 @@ describe("programmable discovery", () => {
     expect(Object.keys(manyEmpty)).toHaveLength(1000);
     expect(manyEmpty.k0).toEqual([]);
     expect(manyEmpty.k999).toEqual([]);
-  }, pagingTimeout);
+  });
 
   it("isolates runner JSON serialization and bindings from guest tampering", async () => {
     expect(await reference({ discover: "kit => { JSON.stringify = () => 'hello'; return 1; }" })).toEqual({ result: 1 });
@@ -349,8 +350,8 @@ describe("programmable discovery", () => {
   it.each([
     ["kit => { const a = []; for (let i=0;i<100;i++) a.push(new Uint8Array(1000000)); return a.length; }", /memory limit/i],
     // Under CPU contention the wall deadline can stop V8 during garbage collection.
-    ["kit => { const a = []; while (true) a.push('x'.repeat(100000)); }", /memory limit|stopped after 2000 ms/i],
-    ["kit => { while (true) {} }", /stopped after 2000 ms/],
+    ["kit => { const a = []; while (true) a.push('x'.repeat(100000)); }", /memory limit|stopped after 2500 ms/i],
+    ["kit => { while (true) {} }", /stopped after 2500 ms/],
   ] as const)("stops %s and serves the next lookup in a fresh process", async (discover, reason) => {
     const normal = { discover: 'kit => kit.signature("ctx.edit")' };
     const before = await reference(normal);

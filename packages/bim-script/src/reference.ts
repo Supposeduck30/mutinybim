@@ -6018,6 +6018,16 @@ function commandDeclaration({ schema }: CommandEntry): string {
   return declaration;
 }
 
+/** Populate immutable schema caches while a fresh discovery process is
+ * starting. Lookups still enumerate the active commands for each pack set. */
+export function prepareDiscoveryCatalog(): void {
+  for (const entry of KIT_ENTRIES) kitOptions(entry);
+  for (const command of scriptCommands()) {
+    commandOptions(command);
+    commandDeclaration(command);
+  }
+}
+
 /** The kit as TypeScript declarations (`declare module "@permitzip/bim-script"`), the commands generated from the kernel's schemas. */
 export function kitDeclarations(): string {
   const commands = scriptCommands().map(commandDeclaration);
