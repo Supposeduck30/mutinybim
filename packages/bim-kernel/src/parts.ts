@@ -1532,9 +1532,30 @@ export function primitivePlanSymbol(solid: PartPrimitive): SymbolPrimitive {
       const [u, v] = [n(a), n(b)];
       return f ? { x: t * f.x[0] + u * f.y[0] + v * f.z[0], y: t * f.x[1] + u * f.y[1] + v * f.z[1] } : { x: u, y: v };
     }));
-    return { kind: "polyline", points: planHull(plan), closed: true };
+    return { kind: "polyline", points: atMost(planHull(plan), SYMBOL_POLYLINE_MAX), closed: true };
   }
   return { kind: "rect", center: [solid.center[0], solid.center[1]], size: [solid.size[0], solid.size[1]] };
+}
+
+/** The most points a symbol polyline holds (`symbolSchema`). */
+const SYMBOL_POLYLINE_MAX = 64;
+
+/**
+ * A closed outline cut down to `max` corners: the corner that adds the least area goes first, again and again (a sloped
+ * 64-sided bar's plan hull has 66; the two that go are its flattest bends). Its far ends and full width stay.
+ */
+function atMost(ring: readonly [number, number][], max: number): [number, number][] {
+  const out = [...ring];
+  const area = (i: number) => {
+    const [a, b, c] = [out[(i + out.length - 1) % out.length]!, out[i]!, out[(i + 1) % out.length]!];
+    return Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+  };
+  while (out.length > max) {
+    let least = 0;
+    for (let i = 1; i < out.length; i++) if (area(i) < area(least)) least = i;
+    out.splice(least, 1);
+  }
+  return out;
 }
 
 /** The convex hull of plan points, counter-clockwise, to a millionth of a millimetre. */

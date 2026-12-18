@@ -21,6 +21,7 @@ import {
   mountedGeometry,
   orientedExtrusionFrame,
   partTypeDefinitionSchema,
+  primitivePlanSymbol,
   resolveGeometry,
   type ModelState,
   type PartInstance,
@@ -143,5 +144,26 @@ describe("an outline pushed along its own direction", () => {
     const { volume, closed } = closedVolume(node.positions, node.indices);
     expect(closed).toBe(true);
     expect(volume).toBeCloseTo(50 * 40 * 2000, -2);
+  });
+
+  it("a sloped 64-sided bar keeps a plan symbol a part type can hold: at most 64 points, within a hair of its outline", () => {
+    // A 40 mm round handrail of 64 sides, 900 long, rising at 30 degrees: the hull of its two ends has 66 corners.
+    const profile = Array.from({ length: 64 }, (_, k) => [20 * Math.cos((k * Math.PI) / 32), 20 * Math.sin((k * Math.PI) / 32)] as [number, number]);
+    const bar: PartPrimitive = { kind: "oriented_extrusion", profile, z: 0, height: 900, axis: [Math.cos(Math.PI / 6), 0, 0.5] };
+    const symbol = primitivePlanSymbol(bar);
+    if (symbol.kind !== "polyline") throw new Error(`expected a polyline, got ${symbol.kind}`);
+    expect(symbol.points.length).toBeLessThanOrEqual(64);
+    const def: PartTypeDefinition = { ...definition([bar]), symbol: [symbol] };
+    expect(partTypeDefinitionSchema.safeParse(def).success).toBe(true);
+    // Every point on the bar's plan outline: across it no wider than the bar, along it from one end to the other.
+    for (const [x, y] of symbol.points as [number, number][]) {
+      expect(Math.abs(y)).toBeLessThanOrEqual(20 + 1e-6);
+      expect(x).toBeGreaterThanOrEqual(-20 * 0.5 - 1e-6);
+      expect(x).toBeLessThanOrEqual(900 * Math.cos(Math.PI / 6) + 20 * 0.5 + 1e-6);
+    }
+    // And the outline still spans the whole bar: its far ends and its full width are kept.
+    const xs = symbol.points.map((q) => Number(q[0])), ys = symbol.points.map((q) => Number(q[1]));
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(40, 1);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(900 * Math.cos(Math.PI / 6) + 20, 1);
   });
 });

@@ -1690,8 +1690,10 @@ function piecesSeat(p: ImportProduct): { readonly seat: PartSeat; readonly size:
       continue;
     }
     if (ax.z >= PIECE_AXIS_COS) {
-      // Upright: its outline in plan from the part's point (across is +x, up is +y for a plumb push).
-      out.push({ kind: "extrusion", profile: found.profile.map((q) => [unitPart(o.x + q.x), unitPart(o.y + q.y)]), z: unitPart(o.z), height: found.length });
+      // Upright: its outline in plan from the part's point, placed through the frame it was read in. For a plumb push
+      // that is across +x, up +y; a push a hair off plumb can be read with across +y, and is still stored upright.
+      const { across, up } = pieceFrame(ax);
+      out.push({ kind: "extrusion", profile: found.profile.map((q) => [unitPart(o.x + across.x * q.x + up.x * q.y), unitPart(o.y + across.y * q.x + up.y * q.y)]), z: unitPart(o.z), height: found.length });
       continue;
     }
     const axis: [number, number, number] = [Math.round(ax.x * PIECE_AXIS_PLACES) / PIECE_AXIS_PLACES + 0, Math.round(ax.y * PIECE_AXIS_PLACES) / PIECE_AXIS_PLACES + 0, Math.round(ax.z * PIECE_AXIS_PLACES) / PIECE_AXIS_PLACES + 0];

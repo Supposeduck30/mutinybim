@@ -118,6 +118,39 @@ describe("importIfc: a railing of several solids comes in as one part of its exa
     expect(plan.report.stayLinked).toBe(0);
   });
 
+  it("a post pushed a hair off plumb keeps its outline's way round: read and stored in the same frame", () => {
+    // Off plumb by 1.2 millionths: past the reader's plumb test (its plan length over 1e-6), inside the rule's (its
+    // cosine over 1 - 1e-12), so it is stored upright. Its 50 x 20 outline runs 50 along x and 20 along y.
+    const t = start();
+    const leaning = t.extrude(t.rect(50, 20), 1000, t.axis3([1000, 0, 0], [0.0000012, 0, 1], [1, 0, 0]));
+    railing(t, [post(t, [0, 0, 0], 50, 1000), leaning]);
+    const { part, type } = onlyPart(importIfc(t.text(), opts));
+    expect(part.rotationDeg).toBe(0);
+    const spans = type.definition.geometry.map((g) => {
+      if (g.kind !== "extrusion") throw new Error(`expected upright pieces, got ${g.kind}`);
+      const xs = g.profile.map((q) => Number(q[0])), ys = g.profile.map((q) => Number(q[1]));
+      return [Math.round(Math.max(...xs) - Math.min(...xs)), Math.round(Math.max(...ys) - Math.min(...ys))];
+    });
+    expect(spans).toEqual([[50, 50], [50, 20]]);
+  });
+
+  it("a sloped handrail of 64 sides comes in, its plan symbol within the 64 points a part keeps", () => {
+    const t = start();
+    const ring = Array.from({ length: 64 }, (_, k) => [20 * Math.cos((k * Math.PI) / 32), 20 * Math.sin((k * Math.PI) / 32)] as const);
+    const [rise, run] = [Math.sin(Math.PI / 6), Math.cos(Math.PI / 6)];
+    const handrail = t.extrude(t.polygon(ring), 900, t.axis3([0, 0, 900], [run, 0, rise], [0, 1, 0]));
+    railing(t, [post(t, [0, 0, 0], 50, 900), handrail]);
+    const plan = importIfc(t.text(), opts);
+    const { part, type } = onlyPart(plan);
+    expect(kinds(type)).toEqual(["extrusion", "oriented_extrusion"]);
+    for (const s of type.definition.symbol) if (s.kind === "polyline") expect(s.points.length).toBeLessThanOrEqual(64);
+    // It lands: the part type is one a model holds.
+    const landed = withUpgradePolicy(() => true, () => landImport(opts.model, plan.records)).model;
+    expect(landed.elements[part.id]).toBeDefined();
+    // Every corner where the file puts it.
+    expect([...new Set(worldCorners(part, type))].sort()).toEqual([...new Set(fileCorners(t.text()))].sort());
+  });
+
   it("a stair railing whose rail slopes keeps the rail on its slope", () => {
     const t = start();
     const [rise, run] = [Math.sin(Math.PI / 6), Math.cos(Math.PI / 6)];
