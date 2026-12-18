@@ -283,6 +283,16 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(result.model, "architecture.railing")).toHaveLength(2);
   }, 120_000);
 
+  it("indirect-waste-review measures waste and reports only a vertical gap for unlisted condensate", async () => {
+    const result = await run("indirect-waste-review");
+    expect(result.report).toMatchObject([
+      { label: "Centred", value: { status: "measured" } },
+      { label: "Misses FS-2", value: { status: "review", reasons: ["outside_opening"] } },
+      { label: "No receptor", value: { status: "unverified" } },
+      { label: "Condensate", value: { status: "unverified", gap: { kind: "length", value: expect.closeTo(0.1524, 8) } } },
+    ]);
+  }, 120_000);
+
   it("zone-air-balance reads the RTU-1 Level 1 zone on M-301 without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["zone-air-balance"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),

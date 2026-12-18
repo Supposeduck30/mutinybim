@@ -764,9 +764,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "indirect-waste-review",
-    title: "Indirect waste outlet over a floor sink",
+    title: "Indirect waste and condensate above floor sinks",
     builds: "Measure the air gap and edge margin at an open pipe, compare an offset receptor and flag a missing selection.",
-    topics: ["plumbing", "indirect waste", "air gap", "receptor", "floor sink", "discharge"],
+    topics: ["plumbing", "indirect waste", "condensate", "air gap", "receptor", "floor sink", "discharge"],
   },
   {
     name: "commercial-kitchen-dwv-grease",
