@@ -22,7 +22,7 @@ import { HostedMerges, type MergeRecords } from "./hosted-merges";
 import { canonicalJson, DEFAULT_SETTINGS, executeCommand, parseBranchModelId, type ModelState } from "@permitzip/bim-kernel";
 import { lineageChain, lineageRole } from "@permitzip/bim-kernel/lineages";
 import { FIRST_PARTY_ADDONS } from "@permitzip/bim-first-party";
-import { createShowcaseDemoModel, SHOWCASE_OUTLINE, starterOutlineOf, type StarterOutline } from "@permitzip/bim-first-party/seed";
+import { copyOfShowcase, SHOWCASE_OUTLINE, starterOutlineOf, type StarterOutline } from "@permitzip/bim-first-party/seed";
 import { InMemoryBranchHost, type InMemoryHostSnapshot, type PrincipalLineage, type SyncHub } from "@permitzip/bim-sync";
 import { lineageRights, rightsOn, type LineageGrantRecord } from "@permitzip/bim-sync/lineages";
 
@@ -34,21 +34,10 @@ export function blankModel(modelId: string): ModelState {
   return { ...made.model, revision: 0 as ModelState["revision"] };
 }
 
-// The installed sample is the same for every new model. Cache only a serialized
-// copy of the built-in seed, so a customer's live model can neither mutate the
-// template nor share nested records with a subsequent creation.
-let sampleContents: string | undefined;
-function sampleModel(modelId: string): ModelState {
-  if (sampleContents === undefined) {
-    const seed = createShowcaseDemoModel("starter-template-showcase");
-    const { modelId: templateId, ...contents } = seed;
-    const encoded = canonicalJson(contents);
-    // Rebuild with the actual id if a future seed embeds self-references.
-    sampleContents = encoded.includes(templateId) ? "" : encoded;
-  }
-  if (!sampleContents) return createShowcaseDemoModel(modelId);
-  return { ...JSON.parse(sampleContents) as Omit<ModelState, "modelId">, modelId };
-}
+// The installed sample is the same for every new model: a detached copy of
+// the Showcase, built once per process (copyOfShowcase), so a customer's live
+// model can neither change the template nor share records with the next one.
+const sampleModel = (modelId: string): ModelState => copyOfShowcase(modelId);
 
 /**
  * The hosted app's two registered starters, used for both creation and discovery.

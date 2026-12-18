@@ -8,7 +8,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { ModelState } from "@permitzip/bim-kernel";
-import { createShowcaseDemoModel } from "../src/seed/showcase";
+import { copyOfShowcase } from "../src/seed/showcase-copy";
 import { SHOWCASE_OUTLINE, showcaseOutlineSource, starterOutlineOf } from "../src/seed/starter-outline";
 
 const STALE = "The Showcase starter outline no longer matches createShowcaseDemoModel(). Run `npm run showcase:outline` and commit the result.";
@@ -16,7 +16,7 @@ const STALE = "The Showcase starter outline no longer matches createShowcaseDemo
 describe("the declared Showcase starter outline", () => {
   let built: ModelState;
   // The one full build in this suite: the thing the declared rows stand in for.
-  beforeAll(() => { built = createShowcaseDemoModel("showcase-outline-check"); });
+  beforeAll(() => { built = copyOfShowcase("showcase-outline-check"); });
 
   it("equals the levels, sheets and pins of the real build", () => {
     const actual = starterOutlineOf(built);
@@ -24,6 +24,17 @@ describe("the declared Showcase starter outline", () => {
     expect(SHOWCASE_OUTLINE).toEqual(actual);
     expect(SHOWCASE_OUTLINE.levels).toContainEqual({ name: "L1 Ceiling", datum: true });
     expect(SHOWCASE_OUTLINE.sheets.length).toBeGreaterThan(100);
+  });
+
+  it("is read from a copy that is detached from every other copy", () => {
+    const next = copyOfShowcase("showcase-outline-next");
+    expect(built.modelId).toBe("showcase-outline-check");
+    expect(next.modelId).toBe("showcase-outline-next");
+    expect(next.elements).not.toBe(built.elements);
+    expect(next.settings).not.toBe(built.settings);
+    const [id, element] = Object.entries(next.elements)[0]!;
+    expect(element).toEqual(built.elements[id]);
+    expect(element).not.toBe(built.elements[id]);
   });
 
   it("is the committed generated file, byte for byte", () => {
