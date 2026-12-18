@@ -2978,6 +2978,7 @@ export interface View3dSpec extends Camera3dSpec {
   cropView?: boolean; showCropBox?: boolean; id?: string;
 }
 export type LuminaireEmergencyMode = "none" | "battery_pack" | "generator_circuit" | "inverter";
+export type LuminaireEmergencyRole = "luminaire" | "emergency_heads" | "exit_sign";
 export type PhotometricOverlayMode = "off" | "normal" | "egress" | "site";
 export interface ExteriorPhotometricsSpec {
   readonly gridSpacing?: Measure | number; readonly propertyLineSpacing?: Measure | number;
@@ -3016,7 +3017,8 @@ export interface LuminaireSourceEvidenceSpec {
 export interface LuminaireIesSpec {
   profile?: string; iesText?: string; saveAsProfile?: string;
   emergencyMode?: LuminaireEmergencyMode; emergencyLumens?: number; emergencyBallastFactor?: number;
-  egressFixture?: boolean; lld?: number; ldd?: number; llf?: number; tiltDeg?: number;
+  emergencyRuntimeMin?: number; emergencyEndFactor?: number;
+  egressFixture?: boolean; emergencyRole?: LuminaireEmergencyRole; lld?: number; ldd?: number; llf?: number; tiltDeg?: number;
 }
 export interface PhotometricsRunSpec {
   level?: string; spaceIds?: readonly string[]; gridSpacing?: Measure | number; workplaneHeight?: Measure | number;

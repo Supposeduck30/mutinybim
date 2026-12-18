@@ -96,7 +96,8 @@ describe("MCP script-first linked-IFC clash detection", () => {
       server: models,
       repoRoot: REPO_ROOT,
       approve: "auto",
-      linkedSurfaces: async () => {
+      linkedSurfaces: async (_extra, _project, modelId) => {
+        expect(modelId).toBe("linked-clash-demo");
         linkedFetchCount += 1;
         return { sources: hostSources, note: null };
       },
