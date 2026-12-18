@@ -72,9 +72,14 @@ export function sheetValueWarnings(source: string): SheetValueWarning[] {
     // The first argument to ctx.read is the add-on read id, not a sheet id.
     // Only measurement labels may include a description after the sheet number.
     if (value !== undefined) {
+      // The source mask preserves the opening quote and blanks the remaining
+      // literal and comments. A prefix of a computed ID is not a direct read.
+      let next = start + 1;
+      while (next < code.length && /\s/.test(code[next]!)) next++;
+      const following = code[next];
       if (back(6) === "ctx" && back(5) === "." && back(4) === "model" && back(3) === "." && (back(2) === "get" || back(2) === "find") && back(1) === "(" && back(7) !== ".") {
-        sheets.delete(value);
-      } else if (back(3) === "." && (back(1) === "===" || back(1) === "==")) {
+        if (following === ")" || following === ",") sheets.delete(value);
+      } else if (following !== "+" && following !== "." && following !== "[" && back(3) === "." && (back(1) === "===" || back(1) === "==")) {
         if (back(2) === "label") sheets.delete(value.split(/\s/, 1)[0]!);
         if (back(2) === "number" || back(2) === "sheetNumber") sheets.delete(value);
       }

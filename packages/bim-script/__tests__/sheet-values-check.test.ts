@@ -123,6 +123,18 @@ describe("sheet-values-check", () => {
     expect(sheetValueWarnings(source + '\nctx.model.get("A-101"); ctx.model.find("M-101"); m.label === "P-101 pipe";')).toEqual([]);
   });
 
+  it("does not credit a literal prefix when a sheet id is computed", () => {
+    const source = [
+      "// @sheet-values A-101 M-101 P-101",
+      'ctx.model.get("A-101" /* different id */ + "-copy");',
+      'ctx.model.find("M-101".toLowerCase());',
+      'row.sheetNumber === "P-101" + "-alt";',
+    ].join("\n");
+    expect(sheetValueWarnings(source).map(w => w.code)).toEqual(["unread_sheet", "unread_sheet", "unread_sheet"]);
+    const direct = 'ctx.model.get("A-101" /* exact */); ctx.model.find("M-101",); row.sheetNumber === "P-101";';
+    expect(sheetValueWarnings(source + "\n" + direct)).toEqual([]);
+  });
+
   it("bounds a dense line and counts the unlisted literal values", () => {
     const [warning] = sheetValueWarnings("// @sheet-values\nconst points = [" + "42,".repeat(10000) + "];");
     expect(warning?.message).toContain("9994 more values");
