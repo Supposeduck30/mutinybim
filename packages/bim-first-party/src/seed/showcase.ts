@@ -4962,10 +4962,10 @@ function buildShowcase(modelId: string): ModelState {
     })),
     {
       type: "create_text_note", itemId: "studio-ifc-label", ownerId: "view-elec-power",
-      at: pt(-13 * FT, 26 * FT), width: 32, textSize: 1.8,
+      at: pt(-11 * FT, 26.5 * FT), width: 30, textSize: 1.8,
       paragraphs: [
         { runs: [{ text: "IFC WALL MOUNT", bold: true }] },
-        { runs: [{ text: "Pin IFC revision for branch checks." }] },
+        { runs: [{ text: "Pin all IFC revisions." }] },
       ],
     },
     // ---- New-feature annotations & locks showcase ----
