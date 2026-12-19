@@ -389,6 +389,11 @@ describe("#1062 SMACNA duct tee, vaned tee, bullhead tee, and pants wye families
     drawRunSegment(m, m.elements["trunk-s1"] as RunSegment, () => {}, (at) => positions.push(at.y), 24, { detail: "fine" });
     expect(positions).toHaveLength(1);
     expect(positions[0]! * side).toBeLessThan(-12 * IN);
+    // Same trade, same takeoff, but a single-line override hides the body.
+    // Retain the schematic label preference whichever side the branch takes.
+    const schematic: number[] = [];
+    drawRunSegment(m, m.elements["trunk-s1"] as RunSegment, () => {}, (at) => schematic.push(at.y), 24, { detail: "fine", singleLineBelowMm: 25 * IN });
+    expect(schematic).toEqual([6 * 24]);
   });
 
   it.each(["side", "top"] as const)("centres two separate banks of vanes on the %s-face bullhead", (face) => {

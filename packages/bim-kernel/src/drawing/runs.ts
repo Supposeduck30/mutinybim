@@ -990,11 +990,19 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
     const txt = opts?.labelText ?? sizeLabel(seg.size, model.settings.unitSystem);
     const tagSz = resolveTextStyle(model, "tag")?.textSizeMm ?? 2.4;
     const mid = scale(add(a, b), 0.5);
+    // A schematic line has no drawn throat or vanes to protect. Let the
+    // existing label solver keep its preferred side and avoid fixture symbols
+    // and inline system codes, even when a branch crosses the midpoint.
+    if (singleLine) {
+      const offset = scale(n, 6 * scaleMmPerPaperMm);
+      drawRunLabel(label, add(mid, offset), txt, tagSz, scaleMmPerPaperMm, opts, sub(mid, offset));
+      return;
+    }
     // Text stays horizontal. Clear the drawn edges even on a north-south run.
     const half = runLabelHalfExtents(txt, tagSz, scaleMmPerPaperMm);
     const extent = (axis: Vec2) => Math.abs(axis.x) * half.x + Math.abs(axis.y) * half.y;
-    const clearance = singleLine ? 6 * scaleMmPerPaperMm : Math.max(6 * scaleMmPerPaperMm, extent(n) + 1.5 * scaleMmPerPaperMm);
-    const offset = scale(n, (!singleLine ? w / 2 : 0) + clearance);
+    const clearance = Math.max(6 * scaleMmPerPaperMm, extent(n) + 1.5 * scaleMmPerPaperMm);
+    const offset = scale(n, w / 2 + clearance);
     const primary = add(mid, offset);
     const opposite = sub(mid, offset);
     // A main's size printed on a takeoff can read as the branch size and
