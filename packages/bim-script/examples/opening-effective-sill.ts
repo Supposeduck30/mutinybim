@@ -27,9 +27,9 @@ export default defineScript({
     const inherited = building.window(ctx, { ...spec, id: "demo-sill-inherited", typeId, along: units.mm(3000), height: units.mm(1500) });
     // Its own sill over the type's: stored as opening.sill_mm, the one sill the hole, 3D, energy and daylight read.
     // A sill under any other key (values: { "architecture.sill_height": ... }) is refused.
-    const own = building.window(ctx, { ...spec, id: "demo-sill-own", typeId, along: units.mm(4500), height: units.mm(1000) });
-    building.setOpeningSill(ctx, own, units.mm(1500));
-    for (const id of [fallback, inherited, own]) ctx.report(`Sill of ${id} (mm)`, building.openingSill(ctx, id));
+    const ownSill = building.window(ctx, { ...spec, id: "demo-sill-own", typeId, along: units.mm(4500), height: units.mm(1000) });
+    building.setOpeningSill(ctx, ownSill, units.mm(1500));
+    for (const id of [fallback, inherited, ownSill]) ctx.report(`Sill of ${id} (mm)`, building.openingSill(ctx, id));
     // To see the refusal, change the inherited window height from 1500 to 1650 mm.
     // The script stops without offering any edits: 1100 + 1650 > 2700 mm.
 
