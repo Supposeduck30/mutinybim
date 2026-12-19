@@ -922,6 +922,8 @@ export interface ProfileViewInputSpec {
 
 /** A saved 3D view with optional camera (`fovDeg`, `lookFrom`, `eye`/`target`), projection, and 3D crop box. */
 export interface View3dSpec extends Camera3dSpec {
+  /** Per-link display keyed by link or model ID. Explicit category visibility includes that category overhead in printed 3D views. */
+  readonly references?: Extract<Command, { type: "create_3d_view" }>["references"];
   readonly name: string;
   /** Fit the 3D crop box to these element ids (a slab counts down its thickness), grown out to nearby levels and grid lines. The camera (`lookFrom`, default south-west) aims at the fitted box. With no `fitElements`, `fitRegion` or `cropBox`, the box is the whole model, from a foot under its deepest body (or under its lowest level) to a storey above its top level. */
   readonly fitElements?: readonly string[];
@@ -3027,6 +3029,7 @@ export const documents = {
       ...(spec.projection ? { projection: spec.projection } : {}),
       ...(resolved.cropBox ? { cropBox: resolved.cropBox } : {}),
       ...(resolved.fit ? { fit: resolved.fit } : {}),
+      ...(spec.references !== undefined ? { references: spec.references } : {}),
       ...(spec.cropView !== undefined ? { cropView: spec.cropView } : {}),
       ...(spec.showCropBox !== undefined ? { showCropBox: spec.showCropBox } : {}),
     });

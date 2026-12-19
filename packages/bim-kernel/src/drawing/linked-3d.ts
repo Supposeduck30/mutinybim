@@ -17,14 +17,15 @@ import { BUILDING_ROLE, hull2, type ElementSolid, type Piece } from "./solids";
  * model's own work is never hidden by it). Volumes that would only cover the
  * work are left out: spaces and zones, opening voids, annotations, and
  * overhead slabs, roofs and ceilings (anything of those whose bottom is above
- * the middle of the view's box). Each linked model follows the view's
+ * the middle of the view's box), unless explicitly requested by category.
+ * Each linked model follows the view's
  * linked-model display (`view.props.references`): hidden models and hidden
  * IFC categories are skipped.
  */
 
 /** IFC classes that are never context: volumes, voids and drafting. */
 const NEVER = new Set(["IFCSPACE", "IFCZONE", "IFCOPENINGELEMENT", "IFCANNOTATION", "IFCGRID", "IFCSITE", "IFCBUILDING", "IFCBUILDINGSTOREY", "IFCVIRTUALELEMENT", "IFCSPATIALZONE"]);
-/** Horizontal elements: kept only when they are underfoot. */
+/** Horizontal elements are omitted overhead unless expressly shown. */
 const OVERHEAD_ONLY = new Set(["IFCSLAB", "IFCROOF", "IFCCOVERING", "IFCPLATE"]);
 /** Linked elements one view can draw, so a whole building can't stall a print. */
 export const MAX_LINKED_CONTEXT_ELEMENTS = 6000;
@@ -72,7 +73,8 @@ export function linkedContextSolids(sources: readonly LinkedSurfaceSource[], vie
   const midZ = (bounds.min.z + bounds.max.z) / 2;
   for (const source of sources) {
     const key = source.linkId ?? source.modelId;
-    const shown = resolveReferenceDisplay(view.props?.references?.[key] ?? view.props?.references?.[source.modelId], "drawing", source.discipline ?? "other");
+    const stored = view.props?.references?.[key] ?? view.props?.references?.[source.modelId];
+    const shown = resolveReferenceDisplay(stored, "drawing", source.discipline ?? "other");
     if (!shown.visible) continue;
     for (const el of source.elements) {
       if (out.length >= MAX_LINKED_CONTEXT_ELEMENTS) return out;
@@ -83,7 +85,12 @@ export function linkedContextSolids(sources: readonly LinkedSurfaceSource[], vie
       if (![x0, y0, z0, x1, y1, z1].every(Number.isFinite)) continue;
       // Cheap reject: nothing of it reaches the box.
       if (x1 < bounds.min.x || x0 > bounds.max.x || y1 < bounds.min.y || y0 > bounds.max.y || z1 < bounds.min.z || z0 > bounds.max.z) continue;
-      if (OVERHEAD_ONLY.has(ifcClass) && z0 > midZ) continue;
+      if (OVERHEAD_ONLY.has(ifcClass) && z0 > midZ) {
+        // Resolved visibility also defaults to true for a colour-only override.
+        // Only a stored request to show this category lifts the overhead filter.
+        const categories = stored?.categories;
+        if (categories?.[ifcClass]?.visible !== true && categories?.[el.ifcClass.toUpperCase()]?.visible !== true) continue;
+      }
       if (z1 - z0 < 1) continue;
       out.push({ owner: linkedContextOwner(source, el), category: categoryOf(ifcClass), role: BUILDING_ROLE, pieces: [prismPiece(outlineOf(el), z0, z1)] });
     }

@@ -60,7 +60,7 @@ describe("fitted 3D views print what they were fitted to", () => {
       parameters: {},
       notes: { publicNote: "Fitted pipe iso." },
       run(ctx) {
-        const v = documents.view3d(ctx, { name: "Pipe iso", fitElements: ids, lookFrom: "south_east", fovDeg: 30, projection: "orthographic", id: "v-pipes" });
+        const v = documents.view3d(ctx, { name: "Pipe iso", fitElements: ids, references: { arch: { visible: true, halftone: true, categories: { IFCCOVERING: { visible: true } } } }, lookFrom: "south_east", fovDeg: 30, projection: "orthographic", id: "v-pipes" });
         documents.renderView(ctx, v, { maxPx: 600 });
       },
     });
@@ -69,6 +69,7 @@ describe("fitted 3D views print what they were fitted to", () => {
     const create = out.batches.flatMap((b) => b.commands).find((c) => c.type === "create_3d_view") as Record<string, unknown>;
     expect(create).toMatchObject({ fit: { elementIds: ids }, lookFrom: "south_east", fovDeg: 30 });
     expect(create.camera).toBeUndefined();
+    expect(create.references).toMatchObject({ arch: { categories: { IFCCOVERING: { visible: true } } } });
     const m = apply(SHOWCASE, out.batches.flatMap((b) => b.commands) as Command[]);
     const view = m.elements["v-pipes"] as ViewElement;
     const box = view.props!.cropBox3d!;
@@ -113,6 +114,23 @@ describe("linked models in a printed 3D view", () => {
     // The view's own work is never hidden by the context.
     expect(lines(withWall).filter((p) => p.tone !== "halftone")).toEqual(lines(bare).filter((p) => p.tone !== "halftone"));
     expect(prims(model, [only(wallFar)])).toEqual(bare);
+  });
+
+  it("prints an explicitly visible overhead category only on its selected link and inside the crop", () => {
+    const ceiling = { ...overhead, name: "Ceiling", kind: "covering", ifcClass: "IfcCovering" };
+    const fixture = only(ceiling);
+    const display = (category: { visible?: boolean; halftone?: boolean }, visible = true) =>
+      apply(model, [{ type: "set_view_properties", viewId: "v-fit", props: { references: {
+        "link-arch": { visible, halftone: true, categories: { IFCCOVERING: category } },
+      } } } as Command]);
+    for (const m of [model, display({ visible: false }), display({ halftone: false }), display({ visible: true }, false)]) {
+      expect(prims(m, [fixture])).toEqual(prims(m));
+    }
+    const shown = display({ visible: true });
+    const bare = prims(shown);
+    expect(halftone(prims(shown, [fixture]))).toBeGreaterThan(halftone(bare));
+    expect(prims(shown, [{ ...fixture, linkId: "other" }])).toEqual(bare);
+    expect(prims(shown, [only(overhead, space, { ...ceiling, box: wallFar.box })])).toEqual(bare);
   });
 
   it("keeps sheet renders isolated across opt-out and refreshed geometry under the same link ID", async () => {
