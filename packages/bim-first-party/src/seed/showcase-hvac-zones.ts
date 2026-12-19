@@ -21,6 +21,7 @@ const BY_WORDS: Record<NonNullable<HvacTopologyEquipmentSummary["mappedBy"]>, st
 };
 
 export interface ShowcaseHvacZones {
+  readonly infiltrationCount: number;
   readonly mapped: readonly HvacTopologyEquipmentSummary[];
   readonly unmapped: readonly HvacTopologyEquipmentSummary[];
   readonly roomOfZone: ReadonlyMap<string, string>;
@@ -35,12 +36,13 @@ export function showcaseHvacZones(model: ModelState): ShowcaseHvacZones {
     const sp = spaces.get(spaceId as ElementId);
     roomOfZone.set(zoneName, sp ? `${sp.number} ${sp.name}`.trim() || spaceId : spaceId);
   }
-  return { mapped: equipment.filter((e) => e.zoneNames.length > 0), unmapped: equipment.filter((e) => e.zoneNames.length === 0), roomOfZone };
+  const infiltrationCount = Object.keys(compiled.epJson["ZoneInfiltration:DesignFlowRate"] ?? {}).length;
+  return { infiltrationCount, mapped: equipment.filter((e) => e.zoneNames.length > 0), unmapped: equipment.filter((e) => e.zoneNames.length === 0), roomOfZone };
 }
 
 /** The M-305 sheet and its note. Run on the finished model. */
 export function showcaseHvacZonesSheet(model: ModelState): readonly Command[] {
-  const { mapped, unmapped, roomOfZone } = showcaseHvacZones(model);
+  const { mapped, unmapped, roomOfZone, infiltrationCount } = showcaseHvacZones(model);
   const rooms = (zones: readonly string[]): string => {
     const named = zones.map((z) => roomOfZone.get(z) ?? z);
     return named.length <= 4 ? named.join(", ") : `${named.slice(0, 4).join(", ")} and ${named.length - 4} more`;
@@ -64,6 +66,7 @@ export function showcaseHvacZonesSheet(model: ModelState): readonly Command[] {
         { runs: [{ bold: true, text: `NOT IN THE SIMULATION (${unmapped.length})` }] },
         { runs: [{ text: unmapped.length === 0 ? "None." : `${listed}. Review each unit's reason in the export. Check service connections, assigned zones and the selected level before relying on the model.` }] },
         { runs: [{ text: "The roof assemblies are roof types (architecture.roof), like the wall and slab types. Run the hvac-zone-map example for a ducted split air handler and a VPAK in adjacent rooms of one apartment." }] },
+        { runs: [{ text: `Envelope infiltration applies in ${infiltrationCount} zones. Compare a 0 ACH run with the thermal-design-day-receipt example. Outdoor ventilation remains in both cases.` }] },
         { runs: [{ text: "Verify zone assignments with a licensed professional. PTHP is a heat-pump proxy for packaged terminals. A single zone unit serving several rooms can produce independently sized objects, one per thermal zone. Verify shared capacity and controls." }] },
       ],
     },

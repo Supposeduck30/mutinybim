@@ -11176,7 +11176,7 @@ Run it: `npm run example -- thermal-design-day-receipt`, or paste it to an assis
  *
  * Run: npm run example -- thermal-design-day-receipt
  */
-import { building, defineScript, mechanical, units } from "@permitzip/bim-script";
+import { building, defineScript, mechanical, thermal, units } from "@permitzip/bim-script";
 
 const ft = units.ft;
 const xy = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
@@ -11209,6 +11209,12 @@ export default defineScript({
       throw new Error("Synthetic solver basis did not retain the authored zone, source or unit.");
     }
     ctx.report("EnergyPlus design-day basis (no dispatch)", review);
+    // Preview a zero-infiltration sensitivity before passing the same option to thermal.runEnergyPlus.
+    const sealed = thermal.compileEpJson(ctx, { infiltrationAch: 0 });
+    if (!sealed.summary.valid || sealed.epJson?.["ZoneInfiltration:DesignFlowRate"]) {
+      throw new Error("The zero ACH trial did not compile as a sealed envelope.");
+    }
+    ctx.report("Zero ACH trial", { digest: sealed.summary.digest, zones: sealed.summary.counts.zones });
   },
 });
 ```
