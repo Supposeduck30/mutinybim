@@ -4594,6 +4594,7 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
           ...(endOffs?.end ? { endDisplayOffset: endOffs.end } : {}),
           ...(runLabelText ? { labelText: runLabelText } : {}),
           takenBoxes: taken,
+          clipBounds: { min: p.min, max: p.max },
           symbolScale: symScale,
         },
       );

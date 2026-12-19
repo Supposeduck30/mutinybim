@@ -27,7 +27,7 @@ import {
   type RunSegment,
   type RunSize,
 } from "../src";
-import { drawRunFitting } from "../src/drawing/runs";
+import { drawRunFitting, drawRunSegment } from "../src/drawing/runs";
 
 const FT = 304.8;
 const IN = 25.4;
@@ -377,6 +377,20 @@ describe("#1062 rectangular vertical riser branching and RouteJoin face", () => 
 });
 
 describe("#1062 SMACNA duct tee, vaned tee, bullhead tee, and pants wye families", () => {
+  it.each([1, -1])("keeps the main size clear of the centre takeoff and its vanes (side %i)", (side) => {
+    const m = commit(baseModel(), {
+      type: "route_run", idPrefix: "paired", domain: "duct", levelId: "L1",
+      size: BRANCH_12x8, elevationMm: 12 * FT, system: SA,
+      fittings: { branch_rect: { family: "duct.tee.bullhead", params: { vanes: "double" } } },
+      from: { kind: "run_branch", segmentId: "trunk-s1" },
+      points: [{ x: 20 * FT, y: 0 }, { x: 20 * FT, y: side * 6 * FT }],
+    });
+    const positions: number[] = [];
+    drawRunSegment(m, m.elements["trunk-s1"] as RunSegment, () => {}, (at) => positions.push(at.y), 24, { detail: "fine" });
+    expect(positions).toHaveLength(1);
+    expect(positions[0]! * side).toBeLessThan(-12 * IN);
+  });
+
   it.each(["side", "top"] as const)("centres two separate banks of vanes on the %s-face bullhead", (face) => {
     const m = commit(baseModel(), {
       type: "route_run", idPrefix: "paired", domain: "duct", levelId: "L1",
