@@ -695,10 +695,10 @@ export default defineScript({
   },
   {
     name: "ctx.model.linkedModels",
-    summary: "Compact summaries of every linked IFC/architectural reference model attached by the host or referenced by the model's levels/views (`id`, `name`, `format`, `source`, `revision?`, `elementCount`, `wallCount`, `openingCount`, `spaceCount`, `levelCount`). Calling `ctx.model.linkedModels()` automatically hydrates linked sources.",
+    summary: "Compact summaries of every linked IFC/architectural reference model attached by the host or referenced by the model's levels/views (`id`, `name`, `format`, `source`, `revision?`, `elementCount`, `wallCount`, `openingCount`, `spaceCount`, `levelCount`). Calling `ctx.model.linkedModels()` automatically hydrates linked sources. For read-only reports on a direct open proposal in MutinyBIM Web, first collect every host revision on Main, then supply that complete array in reads.linkedRevisions on the copy. Requires edit access to the copy and current Main access. A changed link, version or placement requires new revisions. Use reads.all and checks.clashes(ctx, { scope: 'all', includeLinked: true }) to check saved copy geometry against those bounds.",
     signature: "model.linkedModels(): readonly LinkedModelSummary[]",
     example: layout(`    const linked = ctx.model.linkedModels();\n    ctx.report("Linked models", linked);`, '{ levels: true, linked: true }'),
-    topics: ["linked", "linked models", "ifc", "architecture", "reference model", "background", "linkedModels"],
+    topics: ["linked", "linked models", "ifc", "architecture", "reference model", "background", "linkedModels", "linkedRevisions", "branch IFC"],
   },
   {
     name: "ctx.model.linkedPointSamples",

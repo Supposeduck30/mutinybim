@@ -87,6 +87,8 @@ export const scriptReadsSchema = z
     footprint: z.boolean().optional(),
     /** Linked IFC/architectural reference geometry (`ctx.model.linkedWalls`, `linkedOpenings`, `linkedSpaces`, `linkedElements`, `snapToLinkedWall`). */
     linked: z.boolean().optional(),
+    /** Complete revision set from Main for a read-only branch report. */
+    linkedRevisions: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1).max(8).optional(),
     /** Vertical mesh samples at explicit world XY points in mm. The host samples before the script runs. */
     linkedPoints: z.array(z.object({ xMm: z.number().finite(), yMm: z.number().finite() }).strict()).min(1).max(32).optional(),
     /**

@@ -291,7 +291,9 @@ export interface ScriptToolHost {
    * `ctx.model.linkedWalls`, `linkedOpenings`, `linkedSpaces`, `linkedElements`,
    * `snapToLinkedWall`, and `building.surfacesAt`.
    */
-  linkedSurfaces?(extra: unknown, projectId: string, modelId?: string, points?: readonly { xMm: number; yMm: number }[]): Promise<{
+  linkedSurfaces?(extra: unknown, projectId: string, modelId?: string, points?: readonly { xMm: number; yMm: number }[], linkedRevisions?: readonly string[]): Promise<{
+    /** Revalidate both access and pinned registration after the untrusted runner exits. Never enters the slice. */
+    readonly verify?: () => Promise<boolean>;
     readonly sources: readonly LinkedSurfaceSource[]; readonly note: string | null; readonly samples?: readonly LinkedPointSample[];
   }>;
   now?(): Date;

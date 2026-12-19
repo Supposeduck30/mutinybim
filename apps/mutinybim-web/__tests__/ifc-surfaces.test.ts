@@ -155,3 +155,36 @@ test("multiple references stay distinct, incomplete reads stay partial and revok
   expect(await load("m-1~copy", allow, points)).not.toHaveProperty("samples");
   expect(await load("m-1", allow, Array(33).fill(points[0]))).not.toHaveProperty("samples");
 });
+
+test("branch pins bind the full active set, Main identity, file revision and transform before reading", async () => {
+  const first = fixture("a"), second = fixture("b");
+  let refs = [first, second];
+  const read = jest.fn(async () => ({ elements: [], skipped: 0 }));
+  const load = hostedSurfaces(async () => refs, read);
+  const pins = (await load("m-1", allow)).sources.map(s => String(s.revision));
+  expect(pins).toHaveLength(2);
+  read.mockClear();
+  const rejected = async (expected: string[], id = "m-1") => {
+    expect((await load(id, allow, undefined, expected)).sources).toEqual([]);
+    expect(read).not.toHaveBeenCalled();
+  };
+  await rejected(pins, "m-2");
+  await rejected([]);
+  await rejected(pins.slice(1));
+  await rejected([...pins, ...pins]);
+  await rejected([pins[0]!, pins[0]!]);
+  refs = [first, { ...second, currentVersionId: "b-old" }];
+  await rejected(pins);
+  refs = [first, { ...second, adjustment: { ...second.adjustment, rotationDeg: 17 } }];
+  await rejected(pins);
+  refs = [second, first];
+  let allowed = true;
+  const result = await load("m-1", async () => allowed, undefined, pins);
+  expect(result.sources).toHaveLength(2);
+  expect(await result.verify?.()).toBe(true);
+  allowed = false;
+  expect(await result.verify?.()).toBe(false);
+  allowed = true;
+  refs = [second];
+  expect(await result.verify?.()).toBe(false);
+});

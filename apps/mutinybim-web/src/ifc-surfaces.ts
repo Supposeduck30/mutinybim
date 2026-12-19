@@ -51,10 +51,14 @@ export function fragmentReader(files: Pick<ManagedFiles, "open">): Read {
   };
 }
 
+function sourceRevision(model: string, ref: IfcReference): string {
+  return createHash("sha256").update(JSON.stringify([model, ref.id, ref.currentVersionId, ref.adjustment])).digest("hex");
+}
+
 /** No ambient project key, shared selection or persistent geometry cache. */
 export function hostedSurfaces(list: (model: string) => Promise<readonly IfcReference[]>, read: Read) {
-  return async (model: string, allowed: () => Promise<boolean>, points?: readonly Probe[]): Promise<{
-    sources: readonly LinkedSurfaceSource[]; note: string | null; samples?: readonly LinkedPointSample[];
+  return async (model: string, allowed: () => Promise<boolean>, points?: readonly Probe[], expected?: readonly string[]): Promise<{
+    sources: readonly LinkedSurfaceSource[]; note: string | null; samples?: readonly LinkedPointSample[]; verify?: () => Promise<boolean>;
   }> => {
     try {
       if (!/^[a-z0-9-]{1,100}$/.test(model) || !await allowed()) return unavailable;
@@ -62,6 +66,15 @@ export function hostedSurfaces(list: (model: string) => Promise<readonly IfcRefe
       const samples = points?.map<LinkedPointSample>(({ xMm, yMm }) => ({ xMm, yMm, status: "no_hit", hits: [] }));
       const refs = await list(model);
       if (refs.length > 8) return unavailable;
+      const snapshot = JSON.stringify(refs);
+      // The caller can pin an entire current registration. Never use a pin as
+      // an object key or let it select a subset of the obstacles.
+      if (expected && (!expected.length || expected.length !== refs.length || new Set(expected).size !== expected.length ||
+          refs.some(ref => !expected.includes(sourceRevision(model, ref))))) return unavailable;
+      const verify = async () => {
+        try { return await allowed() && snapshot === JSON.stringify(await list(model)) && await allowed(); }
+        catch { return false; }
+      };
       const sources: LinkedSurfaceSource[] = [];
       let bytes = 0, count = 0, skipped = 0;
       for (const ref of refs) {
@@ -71,7 +84,7 @@ export function hostedSurfaces(list: (model: string) => Promise<readonly IfcRefe
         if ((count += index.elements.length) > 50000) return unavailable;
         skipped += index.skipped;
         const discipline = ref.disciplines[0];
-        const revision = createHash("sha256").update(JSON.stringify([model, ref.id, version.id, ref.adjustment])).digest("hex");
+        const revision = sourceRevision(model, ref);
         samples?.forEach((sample, i) => {
           const column = index.columns?.[i];
           if (!column || column.partial || index.skipped) sample.status = "partial";
@@ -88,9 +101,10 @@ export function hostedSurfaces(list: (model: string) => Promise<readonly IfcRefe
         });
       }
       if (!sources.length) return { sources, note: null };
-      if (JSON.stringify(await list(model)) !== JSON.stringify(refs) || !await allowed()) return unavailable;
-      if (samples) return { sources, samples, note: "Only linkedPointSamples reads mesh elevations. Linked clash checks and surfacesAt use bounds. Verify partial or ambiguous samples." };
-      return { sources, note: `Hosted IFC review uses viewer geometry bounds only. ${count} indexed, ${skipped} skipped. Check precise clearances separately.` };
+      if (!await verify()) return unavailable;
+      const guard = expected ? { verify } : {};
+      if (samples) return { sources, ...guard, samples, note: "Only linkedPointSamples reads mesh elevations. Linked clash checks and surfacesAt use bounds. Verify partial or ambiguous samples." };
+      return { sources, ...guard, note: `Hosted IFC review uses viewer geometry bounds only. ${count} indexed, ${skipped} skipped. Check precise clearances separately.` };
     } catch { return unavailable; }
   };
 }

@@ -4962,7 +4962,10 @@ function buildShowcase(modelId: string): ModelState {
     {
       type: "create_text_note", itemId: "studio-ifc-label", ownerId: "view-elec-power",
       at: pt(-13 * FT, 26 * FT), width: 32, textSize: 1.8,
-      paragraphs: [{ runs: [{ text: "IFC WALL MOUNT", bold: true }] }],
+      paragraphs: [
+        { runs: [{ text: "IFC WALL MOUNT", bold: true }] },
+        { runs: [{ text: "Pin IFC revision for branch checks." }] },
+      ],
     },
     // ---- New-feature annotations & locks showcase ----
     // Multi-line leader callouts (auto-snapped leader landing + always-draggable elbow grip)

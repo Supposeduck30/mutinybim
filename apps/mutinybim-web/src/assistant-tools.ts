@@ -87,7 +87,7 @@ export interface AssistantToolsOptions {
   /** Retain work that may outlive the HTTP response until app shutdown drains it. */
   readonly track?: (work: Promise<unknown>) => void;
   /** Does the verified person hold edit rights on this exact copy? Null when they cannot read it. */
-  readonly canEditCopy?: (personId: string, modelId: string, base: ModelAccess) => Promise<{ readonly canWrite: boolean; readonly role: string; readonly name: string } | null>;
+  readonly canEditCopy?: (personId: string, modelId: string, base: ModelAccess) => Promise<{ readonly canWrite: boolean; readonly role: string; readonly name: string; readonly directOpenProposal?: boolean } | null>;
   readonly keepCopyExportBasis?: (modelId: string, revision: number) => Promise<boolean>;
   readonly modelHead?: (modelId: string) => Promise<import("@permitzip/bim-kernel").ModelState | null>;
   /** Can this copy use the shared file destination? */
@@ -720,9 +720,17 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       includePrivateNotes,
       reads: { includePrivateNotes },
       ...(options.ifcSurfaces && !cli ? {
-        linkedSurfaces: async (_extra: unknown, _project: string, modelId?: string, points?: readonly { xMm: number; yMm: number }[]) => {
-          if (!modelId || parseBranchModelId(modelId)) {
-            return { sources: [], note: "Hosted IFC checks require Main. Linked clashes on this copy are unverified." };
+        linkedSurfaces: async (_extra: unknown, _project: string, modelId?: string, points?: readonly { xMm: number; yMm: number }[], pins?: readonly string[]) => {
+          const branch = modelId && parseBranchModelId(modelId);
+          if (modelId && branch && pins && options.canEditCopy) {
+            return options.ifcSurfaces!(branch.baseModelId, async () => {
+              const main = await db.accessTo(person.id, branch.baseModelId);
+              const copy = main && await options.canEditCopy?.(person.id, modelId, main.access);
+              return copy?.directOpenProposal === true && copy.canWrite && await db.assistantGrantExists(grant.grantId);
+            }, points, pins);
+          }
+          if (!modelId || branch || pins) {
+            return { sources: [], note: "Branch reports require reads.linkedRevisions from Main. Linked clashes on this copy are unverified." };
           }
           return options.ifcSurfaces!(modelId, async () =>
             !!await accessTo(modelId) && await db.assistantGrantExists(grant.grantId), points);
