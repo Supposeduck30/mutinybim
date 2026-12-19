@@ -40,6 +40,8 @@ interface PairResult {
   readonly measure: PairMeasure;
   readonly clearanceMm: number;
   readonly isStructure: boolean;
+  /** Point on a measured linked face, null for a miss, absent when only bounds can be used. */
+  readonly linkedFace?: P3 | null;
   readonly clipsHole?: boolean;
   readonly missed?: MissedOpening;
   readonly crossing?: NonNullable<ReturnType<typeof openVoidCrossing>>;
@@ -74,6 +76,10 @@ function isSurfaceKind(b: BodyRecord, ctx: RuleContext): boolean {
  * tolerance without inventing a separation at a bearing or mounting face. */
 function linkedContact(el: BimElement, other: BodyRecord): boolean {
   return other.linkedKind === "covering" || (el.kind === "part" && (other.linkedKind === "roof" || other.linkedKind === "slab"));
+}
+
+function linkedDeckRun(el: BimElement, other: BodyRecord): boolean {
+  return el.kind === "run_segment" && !el.flex && (other.linkedKind === "roof" || other.linkedKind === "slab");
 }
 
 function systemOf(el: BimElement | undefined): string | null {
@@ -288,7 +294,12 @@ export function pairsOf(ctx: RuleContext, el: BimElement): PairResult[] {
     const known = ctx.measured(body.key, other.key, far);
     const measure = known ?? measureNeighbor(ctx, body, other, far);
     if (!known) ctx.remember(body.key, other.key, far, measure);
-    if (measure.kind === "gap" && measure.gapMm >= clearanceMm) continue;
+    // A surface can have zero thickness. Clip it against the inset run before
+    // the solids-only depth and clearance tests discard a flat or thin deck.
+    const linkedFace = gap === 0 && other.trianglesMm && linkedDeckRun(el, other)
+      ? linkedFaceCrossing(body.pieces(), other.box, other.trianglesMm, ctx.config.tolerance_in * MM_PER_IN)
+      : undefined;
+    if (!linkedFace && measure.kind === "gap" && measure.gapMm >= clearanceMm) continue;
     const shell = isPart && isHollowBody(body.pieces());
     // A part in a wall opening (a unit's wall plenum in its louver opening, a sleeve in its bore) never meets the wall.
     // Cache the opening result with the measured pair so hard, soft and
@@ -307,6 +318,7 @@ export function pairsOf(ctx: RuleContext, el: BimElement): PairResult[] {
     if (floor?.kind === "slab" && (measure.kind !== "overlap" || !intersectsSlabVoid(body.pieces(), other.pieces(), floor, other.box))) continue;
     out.push({
       other, measure, clearanceMm, isStructure,
+      ...(linkedFace !== undefined ? { linkedFace } : {}),
       ...(inOpening ? ("missed" in inOpening ? inOpening : { crossing: inOpening }) : {}),
       clipsHole: floor?.kind === "slab" || (shell && (obstacle?.kind === "wall" || obstacle?.kind === "slab")),
     });
@@ -371,6 +383,13 @@ function hardOrSelf(ctx: RuleContext, el: BimElement, wantSelf: boolean): void {
   const mySystem = systemOf(el);
   const units = unitSystemOf(ctx.model);
   for (const p of pairsOf(ctx, el)) {
+    if (p.linkedFace !== undefined) {
+      if (p.linkedFace && !wantSelf) {
+        emitPair(ctx, "clash-hard", "error", el, p, `${ctx.name(el.id)} crosses a mesh face of ${otherName(ctx, p.other)}`,
+          "Check the opening and sleeve in section before cutting or moving the run", "bim_run_script", p.linkedFace);
+      }
+      continue;
+    }
     if (p.measure.kind !== "overlap" || !isHardOverlap(p, tol) || otherSideSpeaks(ctx, el, p)) continue;
     const same = mySystem !== null && p.other.elementId !== null && systemOf(ctx.model.elements[p.other.elementId]) === mySystem;
     if (same !== wantSelf) continue;
@@ -379,15 +398,9 @@ function hardOrSelf(ctx: RuleContext, el: BimElement, wantSelf: boolean): void {
     const a = ctx.name(el.id);
     const b = otherName(ctx, p.other);
     const rule = wantSelf ? "clash-self" : "clash-hard";
-    if (el.kind === "run_segment" && !el.flex && (p.other.linkedKind === "roof" || p.other.linkedKind === "slab")) {
-      const triangles = p.other.trianglesMm;
-      const body = ctx.body(el.id);
-      const contact = triangles && body ? linkedFaceCrossing(body.pieces(), p.other.box, triangles, tol) : undefined;
-      if (contact === null) continue;
-      emitPair(ctx, rule, "error", el, p, contact
-        ? `${a} crosses a mesh face of ${b}`
-        : `Check linked bounds where ${a} overlaps ${b} by ${depth}`,
-        "Check the opening and sleeve in section before cutting or moving the run", "bim_run_script", contact);
+    if (linkedDeckRun(el, p.other)) {
+      emitPair(ctx, rule, "error", el, p, `Check linked bounds where ${a} overlaps ${b} by ${depth}`,
+        "Check the opening and sleeve in section before cutting or moving the run", "bim_run_script");
       continue;
     }
     if (linkedContact(el, p.other)) {
@@ -633,7 +646,7 @@ export const coordinationRules: readonly RuleDef[] = [
       const tol = ctx.config.tolerance_in * MM_PER_IN;
       const units = unitSystemOf(ctx.model);
       for (const p of pairsOf(ctx, el)) {
-        if (linkedContact(el, p.other) || isHardOverlap(p, tol) || otherSideSpeaks(ctx, el, p) || p.crossing) continue;
+        if (p.linkedFace || linkedContact(el, p.other) || isHardOverlap(p, tol) || otherSideSpeaks(ctx, el, p) || p.crossing) continue;
         const a = ctx.name(el.id);
         const b = otherName(ctx, p.other);
         const clearance = lengthText(p.clearanceMm, units);
