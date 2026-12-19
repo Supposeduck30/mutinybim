@@ -106,6 +106,10 @@ AI model. A pull request that touches the kernel, sync, viewers, editor or
 model server also runs the **Perf gate** (`npm run perf:bim:ci` and
 `npm run perf:suites`; see [docs/PERFORMANCE.md](docs/PERFORMANCE.md)), and
 every pull request runs the **proof-pack** check on its commits.
+The merge queue runs the same required checks again on the squashed commit
+it would land. Because the squash folds a pull request into one commit, a
+change that touches both the kernel and a proof pack's code lands the kernel
+change in its own pull request first.
 
 Model server tests that need Postgres run against a throwaway local database.
 See `services/bim-authority/README.md`.
