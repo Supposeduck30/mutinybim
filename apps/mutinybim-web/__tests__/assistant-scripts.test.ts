@@ -1937,10 +1937,10 @@ test("a pinned branch IFC report checks saved geometry and revalidates before pu
   const revision = "a".repeat(64);
   let stable = true;
   const verify = jest.fn(async () => stable);
-  const surfaces = jest.fn(async (model: string, allowed: () => Promise<boolean>, _points?: unknown, pins?: readonly string[]) => {
+  const surfaces = jest.fn(async (_model: string, allowed: () => Promise<boolean>, _points?: unknown, pins?: readonly string[]) => {
     if (!await allowed()) throw new Error("Access denied.");
     return { sources: [{ modelId: "link", label: "Synthetic", revision, elements: [
-      { kind: "beam" as const, ifcClass: "IfcBeam", globalId: "crossing", name: "Beam", box: [0, -100, 50, 400, 100, 500] as const },
+      { kind: "beam" as const, ifcClass: "IfcBeam", globalId: "crossing", name: "Beam", box: [1300, -100, 50, 1700, 100, 500] as const },
     ] }], note: null, ...(pins ? { verify } : {}) };
   });
   app = createApp(config(port), {
@@ -1957,7 +1957,7 @@ test("a pinned branch IFC report checks saved geometry and revalidates before pu
   const client = await connect(await signInAssistant(owner), () => "accept");
   const run = (action: string, branch?: string, pins?: string[]) => {
     const reads = branch ? { all: true, linked: true, ...(pins ? { linkedRevisions: pins } : {}) } : {};
-    const source = `import { defineScript, branches, checks } from "@permitzip/bim-script";
+    const source = `import { defineScript, branches, checks, routes, units } from "@permitzip/bim-script";
       export default defineScript({ kind: "layout", reads: ${JSON.stringify(reads)}, parameters: {}, run(ctx) { ${action} } });`;
     return call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id, ...(branch ? { branch } : {}), script: { source, reads } });
   };
@@ -1970,8 +1970,12 @@ test("a pinned branch IFC report checks saved geometry and revalidates before pu
   try {
     const made = await save(await run('branches.create(ctx, { name: "Coordination", from: "main" });'));
     const branch = (made.branch as { id: string }).id;
-    const wall = 'ctx.edit({ type: "create_element", kind: "wall", elementId: "sample-wall", levelId: ctx.model.levels()[0].id, placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 3000, y: 0 } }, size: { thicknessMm: 150 } });';
-    await save(await run(wall, branch));
+    const duct = `routes.along(ctx, {
+      id: "sample-duct", level: ctx.model.levels()[0].id, domain: "duct", size: routes.round(units.mm(150)),
+      system: { id: "supply", kind: "supply_air", name: "Supply" }, height: units.mm(250),
+      points: [{ x: units.mm(0), y: units.mm(0) }, { x: units.mm(3000), y: units.mm(0) }],
+    });`;
+    await save(await run(duct, branch));
     const report = 'ctx.report("hits", checks.clashes(ctx, { scope: "all", includeLinked: true }).flatMap(f => (f.linked ?? []).map(l => l.globalId)));';
     expect((await run(report, branch)).linked_note).toMatch(/unverified/);
     expect(surfaces).not.toHaveBeenCalled();
@@ -1980,7 +1984,7 @@ test("a pinned branch IFC report checks saved geometry and revalidates before pu
     expect(surfaces).toHaveBeenCalledWith(model_id, expect.any(Function), undefined, [revision]);
     expect(verify).toHaveBeenCalledTimes(1);
     expect((await run(report, branch, ["e".repeat(64)])).message).toMatch(/Unable to verify/);
-    expect((await run(wall.replace("sample-wall", "second"), branch, [revision])).message).toMatch(/reports only/);
+    expect((await run(duct.replace("sample-duct", "second"), branch, [revision])).message).toMatch(/reports only/);
     stable = false;
     const stale = await run(report, branch, [revision]);
     expect(stale.message).toMatch(/registration changed/);
