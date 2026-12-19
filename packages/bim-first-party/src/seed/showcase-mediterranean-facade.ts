@@ -10,6 +10,8 @@ import { SWEEP_KIND, encodeSweepPoints, trimProfileSection } from "@permitzip/bi
  * - A sloped sill course runs along the south wall under the windows.
  * - The gable roof is clay barrel tile (`architecture.clay_barrel_tile`, drawn in 3D as half-round courses), with a
  *   half-round ridge cap swept along its ridge.
+ * - A round fountain basin in front of the south facade is one curb swept round a ring of 40 corners: a path that
+ *   long travels as plan geometry (a `polyline` placement), never split into pieces.
  *
  * The same pavilion is the `mediterranean-facade` script example. Synthetic, far from the campus, in its own group
  * shown only on A-1110.
@@ -39,6 +41,7 @@ export const MEDITERRANEAN_IDS = {
   windowWest: "a1110-window-w",
   windowEast: "a1110-window-e",
   door: "a1110-door",
+  basin: "a1110-basin-curb",
 } as const;
 const WALL_PREFIX = "a1110-wall";
 
@@ -53,17 +56,27 @@ const CORNICE_IN = 10; // cornice projection
 // The roof's soffit meets the cornice's outer top edge at 10 ft and clears it inward.
 const ROOF_BASE_IN = 120 - (EAVE - FACE - CORNICE_IN / 12) * 12 * RISE;
 const RIDGE_TOP_IN = ROOF_BASE_IN + ((D + 2 * EAVE) / 2) * 12 * RISE + ROOF_IN;
+/** The fountain basin: its curb's inside face, a ring of 40 corners round a 1.5 ft radius in front of the south wall. */
+const BASIN_CORNERS = 40;
+const BASIN_RADIUS = 1.5;
+const BASIN_CENTRE = { x: W / 2, y: -2.75 };
+const basinRing = (): Vec2[] => Array.from({ length: BASIN_CORNERS }, (_, i) => {
+  const t = (2 * Math.PI * i) / BASIN_CORNERS;
+  return at(BASIN_CENTRE.x + BASIN_RADIUS * Math.cos(t), BASIN_CENTRE.y + BASIN_RADIUS * Math.sin(t));
+});
 
 /** A section with x mirrored: the stored section's x is to the left of travel, so one facing right of it flips. */
 const toRight = (section: readonly Vec2[]): Vec2[] => section.map((p) => ({ x: -p.x, y: p.y }));
 
+/** A sweep along `path` (a loop repeats its first point last): a path through corners as plan geometry, a straight one as a line. */
 function sweep(elementId: string, path: readonly Vec2[], section: readonly Vec2[], baseMm: number, material: string, mark: string): Command {
   const closed = path.length > 2 && path[0]!.x === path[path.length - 1]!.x && path[0]!.y === path[path.length - 1]!.y;
   return {
     type: "create_element", elementId, kind: SWEEP_KIND, levelId: "L1",
-    placement: { kind: "line", start: path[0]!, end: path[closed ? path.length - 2 : path.length - 1]! },
+    placement: path.length > 2
+      ? { kind: "polyline", points: closed ? path.slice(0, -1) : [...path], ...(closed ? { closed: true } : {}) }
+      : { kind: "line", start: path[0]!, end: path[1]! },
     values: {
-      "architecture.sweep_path": encodeSweepPoints(path),
       "architecture.sweep_section": encodeSweepPoints(section),
       "architecture.base_offset_mm": Math.round(baseMm * 10) / 10,
       "material.id": material,
@@ -90,7 +103,7 @@ export const MEDITERRANEAN_TRIM_SCHEDULE: ScheduleDefinitionV2 = {
   display: { textSizeMm: 2.3, emptyText: "NONE" },
 };
 
-/** The pavilion: roof, walls, openings and the three sweeps. */
+/** The pavilion: roof, walls, openings, its three sweeps and the fountain basin's curb. */
 export function showcaseMediterraneanFacade(): readonly Command[] {
   const loop = rect(-FACE, -FACE, W + FACE, D + FACE);
   const ids = [...Object.values(MEDITERRANEAN_IDS), ...[1, 2, 3, 4].map((n) => `${WALL_PREFIX}-${n}`)];
@@ -123,6 +136,8 @@ export function showcaseMediterraneanFacade(): readonly Command[] {
     sweep(MEDITERRANEAN_IDS.sillCourse, [at(-FACE, -FACE), at(W + FACE, -FACE)], toRight(trimProfileSection("sill")), 33 * IN, "architecture.plaster_warm", "SC-1"),
     // The half-round ridge cap sitting on the ridge.
     sweep(MEDITERRANEAN_IDS.ridgeCap, [at(-EAVE, D / 2), at(W + EAVE, D / 2)], trimProfileSection("half_round", 5 * IN), RIDGE_TOP_IN * IN, "architecture.clay_barrel_tile", "RC-1"),
+    // The fountain basin's curb, 6 in. thick and 18 in. tall with a weathered top, out of its counter-clockwise ring.
+    sweep(MEDITERRANEAN_IDS.basin, [...basinRing(), basinRing()[0]!], toRight(trimProfileSection("band", 6 * IN, 18 * IN)), 0, "architecture.plaster_warm", "BF-1"),
     { type: "assign_elements_to_group", groupId: MEDITERRANEAN_GROUP, ids },
   ];
 }
@@ -135,11 +150,11 @@ export function showcaseMediterraneanFacadeSheet(): readonly Command[] {
     halfSize: { x: mm((x1 - x0) / 2), y: mm((y1 - y0) / 2), z: mm((z1 - z0) / 2) },
     rotationDeg: 0,
   });
-  const crop = box(-3, -3, -1, W + 3, D + 3, 16);
+  const crop = box(-3, -6, -1, W + 3, D + 3, 16);
   return [
     {
       type: "create_view", viewId: MEDITERRANEAN_VIEWS.plan, name: "Mediterranean pavilion plan", viewType: "floor_plan",
-      crop: { min: at(-4, -4), max: at(W + 4, D + 4) },
+      crop: { min: at(-4, -5), max: at(W + 4, D + 4) },
       props: { level: "Level 1", discipline: "architecture", scale: 96, groupDisplay: show },
     },
     {
@@ -181,9 +196,9 @@ export function showcaseMediterraneanFacadeSheet(): readonly Command[] {
       width: 150, textSize: 2.5,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: FACADE TRIM AND A BARREL TILE ROOF", bold: true }] },
-        { runs: [{ text: "CR-1 is one cornice swept all the way round the outside faces, mitred at each corner. SC-1 is a sloped sill course under the south windows. RC-1 is a half-round ridge cap." }] },
+        { runs: [{ text: "CR-1 is one cornice swept all the way round the outside faces, mitred at each corner. SC-1 is a sloped sill course under the south windows. RC-1 is a half-round ridge cap. BF-1 is a fountain basin's curb, one sweep round all 40 corners of its ring." }] },
         { runs: [{ text: "The roof is clay barrel tile, drawn in 3D as half-round courses. The trim schedule reads each sweep's length and section." }] },
-        { runs: [{ text: "In BIMScript, use building.sweep, building.sweepAlongWall and building.trimProfile (example mediterranean-facade). Demonstration only. Do not use for construction." }] },
+        { runs: [{ text: "In BIMScript, use building.sweep, building.sweepAlongWall and building.trimProfile (examples mediterranean-facade and rotunda-cornice). Demonstration only. Do not use for construction." }] },
       ],
     },
   ];

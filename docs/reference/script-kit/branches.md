@@ -169,7 +169,7 @@ export default defineScript({
 
 ## branches.rebaseFromMain
 
-Requests pulling/rebasing Main's latest changes into the current open hosted branch using field-level three-way merge. Pass optional `resolutions` (`{ elementId, field?, choose: 'ours' | 'theirs' | 'custom', value? }`, where `ours` = Main and `theirs` = branch) to resolve real conflicts deterministically. Run in its own script without model edits.
+Requests pulling/rebasing Main's latest changes into the current open hosted branch using field-level three-way merge. Pass optional `resolutions` (`{ elementId, field?, choose: 'ours' | 'theirs' | 'custom', value? }`, where `ours` = Main and `theirs` = branch) to resolve real conflicts deterministically. A stored record it carries unchanged is kept with a `warnings` entry, as `branches.rebase`. Run in its own script without model edits.
 
 ```ts
 rebaseFromMain(ctx: ScriptContext, spec?: BranchRebaseFromMainSpec): void
@@ -295,7 +295,7 @@ export default defineScript({
 
 ## branches.rebase
 
-Requests pulling the parent's latest changes into the current open branch with a field-level three-way merge: its parent branch, or Main for a branch started from Main (`onto` defaults to `"parent"`; `"main"` is only for a branch started from Main). Optional `resolutions` (`ours` = the line rebased onto, `theirs` = this branch). `branches.rebaseFromMain` is the older name. Run in its own script without model edits.
+Requests pulling the parent's latest changes into the current open branch with a field-level three-way merge: its parent branch, or Main for a branch started from Main (`onto` defaults to `"parent"`; `"main"` is only for a branch started from Main). Optional `resolutions` (`ours` = the line rebased onto, `theirs` = this branch). `branches.rebaseFromMain` is the older name. A record this branch already stores that the rebase carries unchanged (the parent never touched it) is kept as stored even when it breaks a rule it was saved before (a part type body naming a material by display name): the saved result's `warnings` (`element_ids`, `words`) name each, so fix it on the branch. A record the rebase changes, a resolved conflict, or one the parent's change breaks is still checked and refused. Run in its own script without model edits.
 
 ```ts
 rebase(ctx: ScriptContext, spec?: BranchRebaseSpec): void
@@ -303,7 +303,7 @@ rebase(ctx: ScriptContext, spec?: BranchRebaseSpec): void
 
 Topics: branch, branches, rebase, parent branch, pull, update, hosted branch, resolutions, conflicts
 
-Search phrases: rebase onto parent, pull parent changes, update from parent branch, rebase branch
+Search phrases: rebase onto parent, pull parent changes, update from parent branch, rebase branch, rebase refused old record, rebase warnings
 
 <details><summary>Example script</summary>
 

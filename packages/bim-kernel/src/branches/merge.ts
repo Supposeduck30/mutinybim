@@ -1123,6 +1123,13 @@ export function threeWayMergeSettings(
   };
 }
 
+/** `model` with the stored records already in place: the landing's starting point (they stay touched, so they are written and derived). */
+function withStoredRecords(model: ModelState, writes: readonly MergeWrite[], stored: ReadonlySet<ElementId>): ModelState {
+  const elements = draftElements(model.elements);
+  for (const w of writes) if (w.record !== null && stored.has(w.elementId)) elements[w.elementId] = w.record;
+  return { ...model, elements };
+}
+
 /** Deterministic approval digest for a branch's `ModelSettings` change. */
 export function settingsDeltaDigest(baseRevision: number, settings: ModelSettings): string {
   return sha256HexOf(canonicalize({ baseRevision, settings: readModelSettings(settings), v: 1 }));
@@ -1133,12 +1140,20 @@ export function settingsDeltaDigest(baseRevision: number, settings: ModelSetting
  * replace Main's (or remove them), and the branch's connections are made and
  * cut. Every element written is read from Main first, so the commit's read
  * set refuses it when Main moved on underneath.
+ *
+ * `asStored` names writes the receiving line already stores exactly as written
+ * (a rebase carrying a branch's own record that Main never changed; never a
+ * removal). The landing starts from Main with those records in place, so the
+ * edit gates read them as stored records: a value they already carried
+ * round-trips, they are derived like any write, and an issue they already
+ * have stays open instead of refusing. They are not read from Main.
  */
 export function landMergePart(
   main: ModelState,
   writes: readonly MergeWrite[],
   connections: { readonly add: readonly Connection[]; readonly remove: readonly Connection[] } = { add: [], remove: [] },
   settings?: ModelSettings,
+  asStored: readonly ElementId[] = [],
 ): ExecuteResult {
   const nextSettings = settings !== undefined ? readModelSettings(settings) : undefined;
   const settingsChanged = nextSettings !== undefined && changedSettingsKeys(main.settings, nextSettings).length > 0;
@@ -1169,12 +1184,19 @@ export function landMergePart(
     return finish(reader, working, [], [], () => [], {});
   }
 
-  const workingBase: ModelState = settingsChanged && nextSettings !== undefined ? { ...main, settings: nextSettings } : main;
+  const settled: ModelState = settingsChanged && nextSettings !== undefined ? { ...main, settings: nextSettings } : main;
+  const recorded = asStored.length > 0 ? new Set(writes.filter((w) => w.record !== null).map((w) => w.elementId)) : null;
+  const stored = new Set(recorded ? asStored.filter((id) => recorded.has(id)) : []);
+  const workingBase = stored.size > 0 ? withStoredRecords(settled, writes, stored) : settled;
   const reader = new TrackedReader(workingBase);
   const working = draftElements(workingBase.elements);
   const touched: ElementId[] = [];
   const removed: ElementId[] = [];
   for (const w of writes) {
+    if (stored.has(w.elementId)) {
+      touched.push(w.elementId);
+      continue;
+    }
     const current = reader.find(w.elementId);
     if (w.record === null) {
       if (current) {
@@ -1191,9 +1213,10 @@ export function landMergePart(
     removedIds: removed,
     removedConnections: connections.remove.filter((c) => live.has(c.id)),
     addedConnections: connections.add.filter((c) => !live.has(c.id)),
+    ...(stored.size > 0 ? { storedIds: [...stored] } : {}),
   });
   if (!landed.ok) return landed;
-  const phase = mergedPhaseOrderProblem(main, landed.model, [...touched, ...removed]);
+  const phase = mergedPhaseOrderProblem(stored.size > 0 ? workingBase : main, landed.model, [...touched, ...removed]);
   if (phase) return { ok: false, error: { code: "invalid_value", message: `This merge would leave an invalid phase order. ${phase.message} Change the element's phases or their order, then merge again.`, elementIds: [phase.id] } };
   return landed;
 }

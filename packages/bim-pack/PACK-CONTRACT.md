@@ -1036,6 +1036,15 @@ own words. Every name is trade-neutral.
   members; `withoutDropped` takes a dropped member off a link and a dropped link's name off the
   parts, and drops a link whose source is dropped (`linksLostWith` gives the reason for the report).
 
+- 1.14.0 (Dec 19 2026), additive. An element kind's `create` face may list a `polyline` placement
+  (`KIND_CREATE_PLACEMENTS`): `create_element` then hands `make` the plan path as geometry,
+  `{ kind: "polyline", points, closed }`, up to 2000 points rounded to 0.1 mm, no two neighbours the
+  same, a loop's first point not repeated. A path through many points (a swept cornice round a ring of
+  40 corners) no longer travels as text in a value, which holds at most 400 characters. Sent only to a
+  peer advertising `elements:create_polyline`; an older peer is refused in words. `architecture.sweep`
+  takes it (up to `SWEEP_PATH_MAX_POINTS`, 512) beside its `line` placement and
+  `architecture.sweep_path` value, which still work. Clash checks now test an add-on kind's `mesh` body
+  by its `convex` pieces (see the next entry). No stored record changes.
 - 1.14.0 (Dec 18 2026), additive. A line-only kind can supply
   `shape.polyline3d(el, elements)` in project millimetres. Repeat the first point
   to close a path. Return null when unresolved. IFC writes the path as a 3D

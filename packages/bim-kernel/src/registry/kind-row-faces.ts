@@ -241,6 +241,13 @@ export interface KindCreateInput {
   readonly placement:
     | { readonly kind: "point"; readonly position: Vec2; readonly rotationDeg: number }
     | { readonly kind: "line"; readonly start: Vec2; readonly end: Vec2 }
+    /**
+     * Contract 1.14.0: a plan path through every point, in order (a cornice round a facade, a run with many corners),
+     * for a kind that lists `"polyline"`. `closed`: the path runs from its last point back to its first, which is not
+     * repeated. Each point is rounded to 0.1 mm and no two neighbours are the same point. Peers advertising
+     * `elements:create_polyline` only.
+     */
+    | { readonly kind: "polyline"; readonly points: readonly Vec2[]; readonly closed: boolean }
     | { readonly kind: "area"; readonly outline: readonly Vec2[]; readonly holes: readonly (readonly Vec2[])[] };
   readonly typeId?: string;
   readonly values?: Readonly<Record<string, number | string | boolean>>;
@@ -253,7 +260,7 @@ export interface KindCreateInput {
 export type TrackKindRead = (id: string, span?: Omit<StoryRead, "topId">) => void;
 
 /** Placements a kind can be drawn with. */
-export const KIND_CREATE_PLACEMENTS = ["point", "line", "area"] as const;
+export const KIND_CREATE_PLACEMENTS = ["point", "line", "polyline", "area"] as const;
 
 /**
  * Contract 1.11.0: how `create_element` / `create_elements` make one record
@@ -288,8 +295,8 @@ function createFaceProblems(kind: string, face: unknown): string[] {
   if (typeof face !== "object" || face === null) return [`element kind ${kind}: create must say how to draw one (placements and make)`];
   const out: string[] = [];
   const placements: unknown = (face as { placements?: unknown }).placements;
-  if (!Array.isArray(placements) || placements.length === 0) out.push(`element kind ${kind}: create names no placement (point, line or area)`);
-  else for (const p of placements) if (!(KIND_CREATE_PLACEMENTS as readonly unknown[]).includes(p)) out.push(`element kind ${kind}: create placement "${String(p)}" must be point, line or area`);
+  if (!Array.isArray(placements) || placements.length === 0) out.push(`element kind ${kind}: create names no placement (point, line, polyline or area)`);
+  else for (const p of placements) if (!(KIND_CREATE_PLACEMENTS as readonly unknown[]).includes(p)) out.push(`element kind ${kind}: create placement "${String(p)}" must be point, line, polyline or area`);
   if (typeof (face as { make?: unknown }).make !== "function") out.push(`element kind ${kind}: create.make must be a function`);
   const relocate: unknown = (face as { relocate?: unknown }).relocate;
   if (relocate !== undefined && typeof relocate !== "function") out.push(`element kind ${kind}: create.relocate must be a function`);

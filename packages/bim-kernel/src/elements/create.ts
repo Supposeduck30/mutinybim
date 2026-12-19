@@ -21,7 +21,7 @@ import type { KindCreateInput } from "../registry/kind-row-faces";
 import { currentSchemaVersion } from "../schema-version/registry";
 import { elementsOfKind } from "../store";
 import { MARK_MAX_LENGTH, asElementId, type BimElement, type Beam, type Column, type Component, type ElementId, type ElementTypeElement, type GridLine, type Level, type Opening, type ParamValue, type Partition, type Slab, type Vec2, type Wall } from "../types";
-import { ELEMENTS_CREATE_FEATURE } from "./create-feature";
+import { ELEMENTS_CREATE_FEATURE, ELEMENTS_CREATE_POLYLINE_FEATURE } from "./create-feature";
 import { ELEMENT_TYPES_FEATURE, isCoreElement, peerReads, type CoreElement } from "./feature";
 import { elementTypeSize, starterElementType, starterTypeRecord } from "./starter-types";
 import { componentHeightRefusal, keepsOwnHeight, roundedComponentHeightMm } from "./component-box";
@@ -44,6 +44,8 @@ const valuesSchema = z
   .record(paramKey, z.union([z.number().finite(), z.string().max(400), z.boolean()]))
   .refine((v) => Object.keys(v).length <= 80, { message: "at most 80 values" });
 const MAX_POINTS = 500;
+/** Most points a `polyline` placement carries. The kind may take fewer (a sweep: `SWEEP_PATH_MAX_POINTS`). */
+export const POLYLINE_MAX_POINTS = 2000;
 
 /** Sizes a drawn element takes, in mm. Which apply depends on the kind (a wall's thickness and height, a column's width and depth). */
 const sizeSchema = z
@@ -92,6 +94,8 @@ export function checkSurfaceBindings(reader: TrackedReader, kind: string, name: 
 const drawPlacementSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("point"), position: vec2Schema, rotationDeg: z.number().finite().min(-3600).max(3600).optional() }).strict(),
   z.object({ kind: z.literal("line"), start: vec2Schema, end: vec2Schema }).strict(),
+  /** An add-on kind drawn along a path through every point (`elements:create_polyline`); `closed` runs back from the last to the first, which is not repeated. */
+  z.object({ kind: z.literal("polyline"), points: z.array(vec2Schema).min(2).max(POLYLINE_MAX_POINTS), closed: z.boolean().optional() }).strict(),
   z
     .object({
       kind: z.literal("area"),
@@ -220,8 +224,8 @@ function plural(n: number, word: string): string {
 }
 
 /** The kernel kind as drawn here, or a refusal that says how it is made instead. */
-function drawnAs(kind: string, as: "line" | "area" | "point" | "chain"): "line" | "area" | "point" {
-  let drawn: "line" | "area" | "point" | undefined = DRAWN[kind];
+function drawnAs(kind: string, as: "line" | "polyline" | "area" | "point" | "chain"): "line" | "polyline" | "area" | "point" {
+  let drawn: "line" | "polyline" | "area" | "point" | undefined = DRAWN[kind];
   if (drawn === undefined) {
     const row = kindRowOf(kind);
     if (!row) refuse("invalid_value", `There is no "${kind}" kind in this model; draw a wall, grid, reference plane, beam, slab or column, or add the add-on that defines ${kind}`);
@@ -237,6 +241,7 @@ function drawnAs(kind: string, as: "line" | "area" | "point" | "chain"): "line" 
     drawn = wanted;
     return drawn;
   }
+  if (as === "polyline") refuse("unsupported_geometry", `${article(words(kind))} is drawn ${drawn === "area" ? "as an area" : `on a ${drawn}`}, not along a polyline${drawn === "line" ? "; draw a chain (create_elements) for one per leg" : ""}`);
   if (as === "chain" && drawn !== "line") refuse("unsupported_geometry", `${words(kind)}s aren't drawn as a chain; a chain is for elements drawn on a line (walls, beams, grid lines, reference planes)`);
   if (as !== "chain" && as !== drawn) refuse("unsupported_geometry", `${article(words(kind))} is drawn ${drawn === "area" ? "as an area" : `on a ${drawn}`}, not ${as === "area" ? "as an area" : `on a ${as}`}`);
   return drawn;
@@ -387,6 +392,15 @@ export function checkedKindPlacement(p: DrawPlacement, id: ElementId): KindCreat
     if (sameVec(start, end)) refuse("invalid_value", "The run would start and end at the same point. Give two different points", [id]);
     return { kind: "line", start, end };
   }
+  if (p.kind === "polyline") {
+    const points = p.points.map(roundVec);
+    const closed = p.closed === true;
+    if (closed && points.length > 1 && sameVec(points[0]!, points[points.length - 1]!)) refuse("invalid_value", "The last point is the first one again; leave it out and pass closed: true", [id]);
+    const repeat = points.findIndex((q, i) => i > 0 && sameVec(q, points[i - 1]!));
+    if (repeat > 0) refuse("invalid_value", `Points ${repeat} and ${repeat + 1} are the same point; remove the repeated one`, [id]);
+    if (closed && points.length < 3) refuse("invalid_value", "A closed path needs at least three corners", [id]);
+    return { kind: "polyline", points, closed };
+  }
   const outline = p.outline.map(roundVec);
   const holes = (p.holes ?? []).map((h) => h.map(roundVec));
   if (areaOf({ outline, holes }).planAreaMm2 <= 0) refuse("invalid_value", "The outline has no area. Give corners that enclose an area", [id]);
@@ -432,6 +446,7 @@ function draw(d: Draft, id: string, level: Level, input: Common, placement: Draw
   if (input.baseOffsetMm !== undefined && (face || !OFFSET_KINDS.has(input.kind))) refuse("invalid_value", `${article(words(input.kind))} keeps no height, so its base can't be raised off its level; leave the base offset out`);
   if (input.endOffsetMm !== undefined && (face || input.kind !== "beam")) refuse("invalid_value", `Only a beam slopes from one end to the other; ${article(words(input.kind)).toLowerCase()} takes no end offset, so leave it out`);
   if (placement.kind === "area" && placement.slope && (face || input.kind !== "slab")) refuse("invalid_value", `Only a floor takes a slope here; ${article(words(input.kind)).toLowerCase()} is drawn level, so leave the slope out`);
+  if (placement.kind === "polyline" && !peerReads(ELEMENTS_CREATE_POLYLINE_FEATURE)) refuse("invalid_value", `${article(words(input.kind))} can't be drawn along a path of points yet: the model server this model is open on is an older version. Try again once the server is updated`);
   if (face) {
     if (input.topLevelId !== undefined) refuse("invalid_value", `${article(words(input.kind))}'s top is set by the add-on that defines it, not a top level here; leave the top level out`);
     if (placement.kind === "area" && placement.spanDirectionDeg !== undefined) refuse("invalid_value", "This add-on accepts only plan geometry here. Draw its outline and omit the span direction", [eid]);
@@ -499,6 +514,8 @@ function draw(d: Draft, id: string, level: Level, input: Common, placement: Draw
         el = plane;
       }
     }
+  } else if (placement.kind === "polyline") {
+    refuse("unsupported_geometry", `${article(words(input.kind))} isn't drawn along a polyline`);
   } else if (placement.kind === "area") {
     topLevelFor(d, level, input);
     const outline = placement.outline.map(roundVec);

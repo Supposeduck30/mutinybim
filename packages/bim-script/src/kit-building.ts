@@ -1,10 +1,11 @@
 import { asRoof, encodeRailingPath, INSULATION_THICKNESS, TRIM_PROFILE_SHAPES, trimProfileSection, type TrimProfileShape, RAFTER_INSULATION_KIND, railingPathForDrawing, railingPlacementEnd } from "@permitzip/bim-pack-architecture";
-import { componentBaseMm, signedPolygonArea, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop } from "@permitzip/bim-kernel";
+import { componentBaseMm, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, signedPolygonArea, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop } from "@permitzip/bim-kernel";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
   BOUNDING_ELEMENT_POINT,
   ELEMENT_BOUNDARY_CONDITION_KEY,
   ELEMENT_TYPES_FEATURE,
+  ELEMENTS_CREATE_POLYLINE_FEATURE,
   HOST_VOID_POINT,
   LOCKABLE_CATEGORIES,
   MATERIAL_ID_KEY,
@@ -1919,7 +1920,9 @@ export const building = {
    * building, a sill, a ridge cap; returns its id. `section` is one closed outline (`x` out from the path, `y` up from
    * it; `building.trimProfile` makes the usual ones). `side` is where `x` points: `"left"` of travel (default) or
    * `"right"`, or for a closed loop `"outside"` / `"inside"`. `base` is the path's height above the level. Corners are
-   * mitred; `closed: true` (or the first point repeated last) runs round with no ends.
+   * mitred; `closed: true` (or the first point repeated last) runs round with no ends. The path takes up to 512 points
+   * (`SWEEP_PATH_MAX_POINTS`), sent as plan geometry (a `polyline` placement), so a cornice round a ring of many corners
+   * is one sweep with no joints.
    */
   sweep(
     ctx: ScriptContext,
@@ -1953,14 +1956,25 @@ export const building = {
     const mirror = side === "right" || (side === "outside" && ccw) || (side === "inside" && closed && !ccw);
     const section = spec.section.map((p, i) => planMm(p, `Section corner ${i + 1}`)).map((p) => (mirror ? { x: -p.x, y: p.y } : p));
     const baseMm = spec.base !== undefined ? mm(spec.base, "Sweep base") : 0;
+    const corners = closed ? path.slice(0, -1) : path;
+    if (corners.length > SWEEP_PATH_MAX_POINTS) throw new ScriptRunError(`building.sweep: the path has ${corners.length} points; give at most ${SWEEP_PATH_MAX_POINTS}.`);
+    // A path through more than two points goes as plan geometry (a polyline placement) wherever the model server takes
+    // it; an older one takes it as text in a value, which holds at most 400 characters.
+    const asPolyline = path.length > 2 && hasSliceFeature(ctx, ELEMENTS_CREATE_POLYLINE_FEATURE);
+    const pathText = asPolyline ? null : encodeRailingPath(path);
+    if (pathText !== null && pathText.length > PARAM_TEXT_DEFAULT_MAX) {
+      throw new ScriptRunError(`building.sweep: the model server this model is open on is an older version that takes a sweep's path as text of at most ${PARAM_TEXT_DEFAULT_MAX} characters, and this path of ${corners.length} points needs ${pathText.length}. Try again once the server is updated.`);
+    }
     const command: CreateElement = {
       type: "create_element",
       elementId: spec.id ?? ctx.id("sweep"),
       levelId: levelOf(ctx, spec.level),
       kind: "architecture.sweep",
-      placement: { kind: "line", start: path[0]!, end: closed ? path[path.length - 2]! : path[path.length - 1]! },
+      placement: asPolyline
+        ? { kind: "polyline", points: corners, ...(closed ? { closed: true } : {}) }
+        : { kind: "line", start: path[0]!, end: closed ? path[path.length - 2]! : path[path.length - 1]! },
       values: {
-        "architecture.sweep_path": encodeRailingPath(path),
+        ...(pathText !== null ? { "architecture.sweep_path": pathText } : {}),
         "architecture.sweep_section": encodeRailingPath(section),
         ...(baseMm !== 0 ? { "architecture.base_offset_mm": baseMm } : {}),
         ...(spec.material ? { [MATERIAL_ID_KEY]: spec.material } : {}),

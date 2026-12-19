@@ -1485,10 +1485,10 @@ export default defineScript({
   },
   {
     name: "building.sweep",
-    summary: "A profile swept along a plan path (`architecture.sweep` → `IfcCovering` MOLDING): a cornice or band course round a building, a sill, a drip, a ridge cap; returns its id. `section` is one closed outline, `x` out from the path and `y` up from it (`building.trimProfile` makes the usual ones). `side` says where `x` points: `\"left\"` of travel (default) or `\"right\"`, or for a closed loop `\"outside\"` / `\"inside\"` of it. `base` is the path's height above the level. Every corner is mitred plumb; `closed: true` (or the first point repeated last) runs round with no ends, so a cornice round a building is one sweep. 3D, sections, clash checks (each convex part of the section, leg by leg) and IFC export read the same body; `material` (a registered id) is what it is made of. Schedules read `length`, `section_width` and `section_height`. The path, section and base are read when it is made: draw it again to change them. Refused in words: a section that crosses itself, a turn sharper than 150°, a leg too short for the section to turn its corners.",
+    summary: "A profile swept along a plan path (`architecture.sweep` → `IfcCovering` MOLDING): a cornice or band course round a building, a sill, a drip, a ridge cap; returns its id. `section` is one closed outline, `x` out from the path and `y` up from it (`building.trimProfile` makes the usual ones). `side` says where `x` points: `\"left\"` of travel (default) or `\"right\"`, or for a closed loop `\"outside\"` / `\"inside\"` of it. `base` is the path's height above the level. Every corner is mitred plumb; `closed: true` (or the first point repeated last) runs round with no ends, so a cornice round a building is one sweep. A path takes up to 512 points: a cornice round a ring of 20 to 60 corners, or a band course along a curved facade, stays one sweep with no joints, so never split it. 3D, sections, clash checks (each convex part of the section, leg by leg) and IFC export read the same body; `material` (a registered id) is what it is made of. Schedules read `length`, `section_width` and `section_height`. The path, section and base are read when it is made: draw it again to change them. Refused in words: a section that crosses itself, a turn sharper than 150°, a leg too short for the section to turn its corners.",
     signature: "sweep(ctx: ScriptContext, spec: { readonly level: string; readonly points: readonly PlanPoint[]; readonly closed?: boolean; readonly section: readonly PlanPoint[]; readonly side?: 'left' | 'right' | 'outside' | 'inside'; readonly base?: Measure; readonly material?: string; readonly mark?: string; readonly id?: string }): string",
     example: KIT_EXAMPLE_SOURCES["mediterranean-facade"]!,
-    topics: ["sweep", "profile sweep", "wall sweep", "extrude along path", "cornice", "band course", "string course", "belt course", "sill", "drip", "moulding", "molding", "trim", "facade trim", "ridge cap", "parapet coping", "mediterranean", "IfcCovering"],
+    topics: ["sweep", "profile sweep", "wall sweep", "extrude along path", "cornice", "band course", "string course", "belt course", "sill", "drip", "moulding", "molding", "trim", "facade trim", "ridge cap", "parapet coping", "mediterranean", "IfcCovering", "curved facade", "long path", "polygon ring"],
   },
   {
     name: "building.sweepAlongWall",
@@ -4605,7 +4605,7 @@ export default defineScript({
   },
   {
     name: "branches.rebaseFromMain",
-    summary: "Requests pulling/rebasing Main's latest changes into the current open hosted branch using field-level three-way merge. Pass optional `resolutions` (`{ elementId, field?, choose: 'ours' | 'theirs' | 'custom', value? }`, where `ours` = Main and `theirs` = branch) to resolve real conflicts deterministically. Run in its own script without model edits.",
+    summary: "Requests pulling/rebasing Main's latest changes into the current open hosted branch using field-level three-way merge. Pass optional `resolutions` (`{ elementId, field?, choose: 'ours' | 'theirs' | 'custom', value? }`, where `ours` = Main and `theirs` = branch) to resolve real conflicts deterministically. A stored record it carries unchanged is kept with a `warnings` entry, as `branches.rebase`. Run in its own script without model edits.",
     signature: "rebaseFromMain(ctx: ScriptContext, spec?: BranchRebaseFromMainSpec): void",
     example: layout(`    branches.rebaseFromMain(ctx, {\n      summary: "Pull latest Main updates into this branch",\n      // Optional explicit conflict resolutions (ours = Main, theirs = branch):\n      // resolutions: [{ elementId: "part-1", choose: "ours" }],\n    });\n    ctx.label("Rebase current branch from Main");`, "{}"),
     topics: ["branch", "branches", "rebase", "pull from main", "update from main", "sync main", "hosted branch", "resolutions", "conflicts"],
@@ -4636,10 +4636,10 @@ export default defineScript({
   },
   {
     name: "branches.rebase",
-    summary: "Requests pulling the parent's latest changes into the current open branch with a field-level three-way merge: its parent branch, or Main for a branch started from Main (`onto` defaults to `\"parent\"`; `\"main\"` is only for a branch started from Main). Optional `resolutions` (`ours` = the line rebased onto, `theirs` = this branch). `branches.rebaseFromMain` is the older name. Run in its own script without model edits.",
+    summary: "Requests pulling the parent's latest changes into the current open branch with a field-level three-way merge: its parent branch, or Main for a branch started from Main (`onto` defaults to `\"parent\"`; `\"main\"` is only for a branch started from Main). Optional `resolutions` (`ours` = the line rebased onto, `theirs` = this branch). `branches.rebaseFromMain` is the older name. A record this branch already stores that the rebase carries unchanged (the parent never touched it) is kept as stored even when it breaks a rule it was saved before (a part type body naming a material by display name): the saved result's `warnings` (`element_ids`, `words`) name each, so fix it on the branch. A record the rebase changes, a resolved conflict, or one the parent's change breaks is still checked and refused. Run in its own script without model edits.",
     signature: "rebase(ctx: ScriptContext, spec?: BranchRebaseSpec): void",
     example: layout(`    branches.rebase(ctx, { summary: "Pick up the unified set's latest changes" });\n    ctx.label("Rebase this branch onto its parent");`, "{}"),
-    searchPhrases: ["rebase onto parent", "pull parent changes", "update from parent branch", "rebase branch"],
+    searchPhrases: ["rebase onto parent", "pull parent changes", "update from parent branch", "rebase branch", "rebase refused old record", "rebase warnings"],
     topics: ["branch", "branches", "rebase", "parent branch", "pull", "update", "hosted branch", "resolutions", "conflicts"],
   },
   {

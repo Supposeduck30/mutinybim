@@ -674,7 +674,7 @@ function executeCommandInScope(model: ModelState, command: KernelCommand, contex
   if (command.type === "merge_branch_part") {
     const landing = context.mergeLanding;
     if (!landing) return { ok: false, error: { code: "forbidden", message: SERVER_ONLY_COMMAND_REFUSAL, elementIds: [] } };
-    return guard(() => landMergePart(model, landing.writes, { add: landing.add, remove: landing.remove }, landing.settings));
+    return guard(() => landMergePart(model, landing.writes, { add: landing.add, remove: landing.remove }, landing.settings, landing.asStored));
   }
   if (command.type === "publish_private_note") {
     const approved = context.privateNotePublication;

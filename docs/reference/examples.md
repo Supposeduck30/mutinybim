@@ -2318,6 +2318,82 @@ export default defineScript({
 });
 ```
 
+## Rotunda cornice: one sweep round 48 corners
+
+Draws a 48-sided rotunda of 8 in. stucco walls, 20 ft to their centreline, with a moulded cornice under the eaves and a band course at the sill line, each one closed sweep through all 48 corners (building.sweep, closed: true, side: "outside"), mitred at every corner with no joints. A sweep's path takes up to 512 points, so a ring is never split. Reports 127.67 ft of cornice and 127.67 ft of band course.
+
+Run it: `npm run example -- rotunda-cornice`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/rotunda-cornice.ts`](../../packages/bim-script/examples/rotunda-cornice.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A rotunda's cornice: one profile swept round a ring of many corners.
+ *
+ * A round building drawn as a 48-sided ring of 8 in. walls, 20 ft to their
+ * centreline. Its trim is `building.sweep` with `closed: true` and
+ * `side: "outside"`: a moulded cornice round the outside faces under the
+ * eaves, and a band course at the sill line. Each is one sweep through all
+ * 48 corners, mitred at every one, with no joints and no ends. A path takes
+ * up to 512 points, so never split a ring into pieces.
+ *
+ * This script reports the length of each sweep: 127.67 ft of cornice and
+ * 127.67 ft of band course, round the 48 outside faces.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- rotunda-cornice`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+// Far outside the Showcase campus and the other examples.
+const X0 = 1500;
+const Y0 = 1500;
+const SIDES = 48;
+const RADIUS = 20; // wall centreline, ft
+const WALL_IN = 8;
+const FACE = WALL_IN / 2 / 12; // centreline to the outside face, ft
+
+/** The ring's corners, counter-clockwise, `out` ft outside the wall centreline (measured square to each face). */
+const ring = (out: number) => {
+  const r = RADIUS + out / Math.cos(Math.PI / SIDES);
+  return Array.from({ length: SIDES }, (_, i) => {
+    const t = (2 * Math.PI * i) / SIDES;
+    return { x: ft(X0 + r * Math.cos(t)), y: ft(Y0 + r * Math.sin(t)) };
+  });
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "architecture.sweep"] },
+  run(ctx) {
+    const named = (name: string) => ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id;
+    const level = named("Level 1") ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    building.walls(ctx, { level, points: ring(0), closed: true, thickness: inch(WALL_IN), height: ft(12), material: "architecture.stucco_white" });
+    // A cornice all the way round the outside faces, its top at 12 ft: one sweep through all 48 corners.
+    const cornice = building.sweep(ctx, {
+      level, points: ring(FACE), closed: true, side: "outside", base: ft(12),
+      section: building.trimProfile("cornice", { projection: inch(10), height: inch(12) }), material: "architecture.plaster_warm", mark: "CR-1",
+    });
+    // A band course at the 3 ft sill line, the same way.
+    const band = building.sweep(ctx, {
+      level, points: ring(FACE), closed: true, side: "outside", base: ft(3),
+      section: building.trimProfile("band", { projection: inch(3), height: inch(8) }), material: "architecture.plaster_warm", mark: "BC-1",
+    });
+
+    const lengthFt = (id: string) => {
+      const s = ctx.model.get(id) as unknown as { points: { x: number; y: number }[] };
+      const mm = s.points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - s.points[i]!.x, p.y - s.points[i]!.y), 0);
+      return Math.round((mm / 304.8) * 100) / 100;
+    };
+    ctx.report("Rotunda cornice", { corners: SIDES, corniceFt: lengthFt(cornice), bandCourseFt: lengthFt(band) });
+    ctx.note({ publicNote: "A 48-sided rotunda with a cornice and a band course, each one sweep round all its corners." });
+    ctx.label("Rotunda: cornice and band course round 48 corners");
+  },
+});
+```
+
 ## A railing of many pieces keeps each piece's shape
 
 Saves a stair railing that climbs 30 degrees over 3 m as one part type of six solids built with parts.pieceAlong (two posts, a 50 mm rail on the slope, three balusters), places it, and runs two 2 in. pipes across it: one under the rail between a post and a baluster (inside the railing's box, clear of every piece: no clash) and one through the rail (a hard clash). A solid pushed along its own direction is an oriented_extrusion; 3D, sections, clash, mesh and IFC export read each piece where it is. An IFC railing drawn as separate solids comes in the same way, or stays linked saying which piece isn't exact.
@@ -6537,6 +6613,68 @@ export default defineScript({
       closable: all.filter((b) => b.state === "open" || b.state === "merge_proposed").map((b) => ({ id: b.id, name: b.name, state: b.state })),
       notClosable: all.filter((b) => b.state !== "open" && b.state !== "merge_proposed").map((b) => ({ id: b.id, name: b.name, state: b.state })),
       note: all.length === 0 ? "No hosted branches on this model (or this server edits Main only)." : "Run again with step \"close\" and a target to close one.",
+    });
+  },
+});
+```
+
+## Rebase a branch that stores an old record
+
+Reports the current branch (step "inspect"), then (step "rebase") pulls its parent's latest changes with branches.rebase. A record the branch already stores that the rebase carries unchanged, such as a part type whose body names a material by display name, is kept as stored: the saved result's warnings name it instead of refusing the rebase.
+
+Run it: `npm run example -- branch-rebase-warnings`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-rebase-warnings.ts`](../../packages/bim-script/examples/branch-rebase-warnings.ts).
+
+```ts
+/**
+ * Rebase a branch that stores an old record.
+ *
+ * Step "inspect" (the default) reports the current branch and its base
+ * revision. It changes nothing, so it also runs on Main or on a model server
+ * without branches.
+ *
+ * Step "rebase" pulls the parent's latest changes into the current branch
+ * with branches.rebase, in its own script. A record the branch already stores
+ * that the rebase carries unchanged (the parent never touched it) is kept as
+ * stored even when it breaks a rule it was saved before, such as a part type
+ * whose body names a material by display name: the saved result lists it in
+ * `warnings` (`element_ids`, `words`) instead of refusing the rebase. Fix it
+ * on the branch. A record the rebase changes, a resolved conflict, or one
+ * the parent's change breaks is still checked and refused.
+ *
+ * On Showcase (`npm run demo`), sheet G-712 walks through rebasing the
+ * "Access panels (stored material name)" branch after an unrelated Main change.
+ *
+ * Read-only start: npm run example -- branch-rebase-warnings
+ */
+import { defineScript, branches } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  notes: { publicNote: "Rebase the current branch; an old stored record it carries unchanged comes back as a warning." },
+  parameters: {
+    step: {
+      type: "choice", label: "Step", default: "inspect",
+      choices: [
+        { value: "inspect", label: "Report the current branch" },
+        { value: "rebase", label: "Rebase the current branch onto its parent" },
+      ],
+    },
+  },
+  run(ctx, { step }) {
+    const current = branches.current(ctx);
+    if (step === "rebase") {
+      if (!current) throw new Error("This runs on Main. Run it on the branch to rebase (pass branch to bim_run_script).");
+      branches.rebase(ctx, { summary: "Pull the parent's latest changes" });
+      ctx.label(`Rebase branch "${current.name}" onto its parent`);
+      return;
+    }
+    if (step !== "inspect") throw new Error("Choose inspect or rebase.");
+    ctx.report("Branch", {
+      current,
+      note: current
+        ? "Run again with step \"rebase\". The saved result's warnings name any stored record kept as it was."
+        : "On Main. Run this on a branch to rebase it.",
     });
   },
 });

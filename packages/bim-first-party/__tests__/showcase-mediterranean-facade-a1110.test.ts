@@ -3,7 +3,8 @@
  *
  * Sheet A-1110: a stucco pavilion's facade trim, each piece one profile swept along a path
  * (`architecture.sweep`): a cornice all the way round its outside faces as one closed loop, a sill course under
- * the south windows and a half-round ridge cap, on a clay barrel tile gable roof. The trim schedule reads each
+ * the south windows and a half-round ridge cap, on a clay barrel tile gable roof, and a fountain basin's curb swept
+ * round a ring of 40 corners as one sweep (a path that long travels as plan geometry). The trim schedule reads each
  * sweep's length and section; the 3D body is the kernel's mitred sweep.
  */
 import { buildSheetSceneFor, evaluateScheduleV2, fieldProviderRegistry, sceneToSvg, sheetProof, storedViewportOverhangs } from "@permitzip/bim-kernel";
@@ -34,10 +35,22 @@ it("runs the cornice round all four outside faces as one closed sweep, and the s
   expect((model.elements[MEDITERRANEAN_IDS.roof] as { values?: Record<string, unknown> }).values?.["material.id"]).toBe("architecture.clay_barrel_tile");
 });
 
+it("runs the fountain basin's curb round all 40 corners of its ring as one closed sweep", () => {
+  const curb = asSweep(model.elements[MEDITERRANEAN_IDS.basin]!)!;
+  expect(curb.points).toHaveLength(41);
+  expect(curb.points![40]).toEqual(curb.points![0]);
+  // Its inside face: a 40-gon inscribed in a 1'-6" circle.
+  expect(sweepLengthMm(curb) / FT).toBeCloseTo(40 * 2 * 1.5 * Math.sin(Math.PI / 40), 2);
+  expect((curb.values as Record<string, unknown>)["architecture.sweep_path"]).toBeUndefined();
+  const body = SWEEP_KIND_ROW.solid!(model.elements[MEDITERRANEAN_IDS.basin]!, { elements: model.elements, floorMm: 0 });
+  if (body?.form !== "mesh") throw new Error("no basin body");
+  expect(body.convex?.length).toBeGreaterThanOrEqual(40);
+});
+
 it("gives each sweep a closed 3D body that projects out of the faces, with convex pieces for clash checks", () => {
   const elementSolid = (el: (typeof model.elements)[string], ctx: { elements: typeof model.elements; floorMm: number }) => SWEEP_KIND_ROW.solid!(el, ctx);
   {
-    for (const id of [MEDITERRANEAN_IDS.cornice, MEDITERRANEAN_IDS.sillCourse, MEDITERRANEAN_IDS.ridgeCap]) {
+    for (const id of [MEDITERRANEAN_IDS.cornice, MEDITERRANEAN_IDS.sillCourse, MEDITERRANEAN_IDS.ridgeCap, MEDITERRANEAN_IDS.basin]) {
       const solid = elementSolid(model.elements[id]!, { elements: model.elements, floorMm: 0 });
       expect(solid?.form).toBe("mesh");
       if (solid?.form !== "mesh") continue;
@@ -59,11 +72,11 @@ it("schedules each sweep's length and section, in both unit systems", () => {
   const ctx = { viewId: MEDITERRANEAN_VIEWS.trim, revision: model.revision, registry: fieldProviderRegistry() };
   expect(validateScheduleDefinition(model, MEDITERRANEAN_TRIM_SCHEDULE, ctx)).toEqual([]);
   const result = evaluateScheduleV2(buildRowSet(model, MEDITERRANEAN_TRIM_SCHEDULE, ctx), MEDITERRANEAN_TRIM_SCHEDULE);
-  expect(result.elementIds.flat().sort()).toEqual([MEDITERRANEAN_IDS.cornice, MEDITERRANEAN_IDS.ridgeCap, MEDITERRANEAN_IDS.sillCourse].sort());
+  expect(result.elementIds.flat().sort()).toEqual([MEDITERRANEAN_IDS.basin, MEDITERRANEAN_IDS.cornice, MEDITERRANEAN_IDS.ridgeCap, MEDITERRANEAN_IDS.sillCourse].sort());
   for (const m of [model, showcaseInUnits(model, "metric")]) {
     expect(sheetProof(m, MEDITERRANEAN_SHEET, { projectName: "Showcase" }).counts.unit_leak).toBe(0);
     const page = sceneToSvg(buildSheetSceneFor(m, MEDITERRANEAN_SHEET, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
-    for (const text of ["A-1110 FACADE TRIM", "CR-1", "SC-1", "RC-1"]) expect(page).toContain(text);
-    for (const length of m === model ? ["82'-8", "24'-8", "27'-0"] : ["25 197 mm", "8 230 mm"]) expect(page).toContain(length);
+    for (const text of ["A-1110 FACADE TRIM", "CR-1", "SC-1", "RC-1", "BF-1"]) expect(page).toContain(text);
+    for (const length of m === model ? ["82'-8", "24'-8", "27'-0", "9'-5"] : ["25 197 mm", "8 230 mm", "2 870 mm"]) expect(page).toContain(length);
   }
 });

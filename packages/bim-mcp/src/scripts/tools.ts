@@ -4032,6 +4032,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               branch_head: branchResult.branchHead,
               main_head: branchResult.mainHead,
               auto_merged_ids: branchResult.autoMergedIds,
+              ...(branchResult.warnings ? { warnings: branchResult.warnings.map((w) => ({ element_ids: w.elementIds, words: w.words })) } : {}),
               message: branchResult.message,
               ...(rebasedFrom !== undefined ? { rebased_from_revision: rebasedFrom } : {}),
             });

@@ -12,7 +12,12 @@ import { encodeRailingPath, parseRailingPath } from "./railing";
  */
 
 export const SWEEP_KIND = "architecture.sweep";
-/** The plan path, `"x,y;x,y;…"` mm (`encodeSweepPath`): read when the sweep is made. */
+/**
+ * The plan path as text, `"x,y;x,y;…"` mm (`encodeSweepPoints`), beside a `line` placement: read when the sweep is
+ * made. Kept for older peers and saved commands; it is a value, so it holds at most 400 characters (about eight points
+ * at building coordinates). A longer path is drawn with a `polyline` placement (`elements:create_polyline`), which
+ * carries up to `SWEEP_PATH_MAX_POINTS` (512) points as plan geometry.
+ */
 export const SWEEP_PATH_KEY = "architecture.sweep_path";
 /** The section outline, `"x,y;x,y;…"` mm (x to the left of travel, y up): read when the sweep is made. */
 export const SWEEP_SECTION_KEY = "architecture.sweep_section";
@@ -166,13 +171,17 @@ export const SWEEP_KIND_ROW: ElementKindItem = {
     return s ? { x: (s.start.x + s.end.x) / 2, y: (s.start.y + s.end.y) / 2 } : null;
   },
   create: {
-    placements: ["line"],
+    placements: ["line", "polyline"],
     make(input, elements) {
-      if (input.placement.kind !== "line") return { refused: "A sweep is drawn along a line: click its start, then its end" };
+      const placement = input.placement;
+      if (placement.kind !== "line" && placement.kind !== "polyline") return { refused: "A sweep is drawn along a path: click its start, then each corner" };
       const section = parseSweepPoints(input.values?.[SWEEP_SECTION_KEY]);
       if (!section || section.length < 3) return { refused: `Give the sweep's section as ${SWEEP_SECTION_KEY}: at least three x,y corners in mm (x to the left of travel, y up)` };
-      const given = parseSweepPoints(input.values?.[SWEEP_PATH_KEY]);
-      const rawPath = given ?? [input.placement.start, input.placement.end];
+      if (placement.kind === "polyline" && input.values?.[SWEEP_PATH_KEY] !== undefined) return { refused: `Give the sweep's path once: as the polyline's points, without ${SWEEP_PATH_KEY}` };
+      // A polyline carries the path as geometry (a loop repeats its first point last when stored); a line, as text in a value.
+      const rawPath = placement.kind === "polyline"
+        ? (placement.closed ? [...placement.points, placement.points[0]!] : placement.points)
+        : (parseSweepPoints(input.values?.[SWEEP_PATH_KEY]) ?? [placement.start, placement.end]);
       const path = rawPath.map((p) => ({ x: tenth(p.x), y: tenth(p.y) }));
       const outline = section.map((p) => ({ x: tenth(p.x), y: tenth(p.y) }));
       const baseOffsetMm = num(input.values?.["architecture.base_offset_mm"]) ?? 0;

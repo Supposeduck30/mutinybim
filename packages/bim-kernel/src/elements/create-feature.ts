@@ -6,6 +6,13 @@
 export const ELEMENTS_CREATE_FEATURE = "elements:create";
 
 /**
+ * Contract 1.14.0: peers that accept `create_element` with a `polyline` placement (`points`, `closed`): an add-on
+ * kind drawn along a path through many points (a swept cornice round a facade) takes its path as plan geometry, not
+ * as text in a value. A peer without it is never sent one.
+ */
+export const ELEMENTS_CREATE_POLYLINE_FEATURE = "elements:create_polyline";
+
+/**
  * Contract 1.11.0: peers that read pipe specs by any add-on's id, not only
  * the names the core listed. Declared in wave 0; advertised once lane P13
  * opens the list.

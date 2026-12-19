@@ -264,6 +264,12 @@ export interface MergeLanding {
   readonly remove: readonly Connection[];
   /** Optional merged model settings landed alongside or instead of element writes (#828). */
   readonly settings?: ModelSettings;
+  /**
+   * Writes the receiving line already stores exactly as written (a rebase carrying a branch's own
+   * unchanged record): the landing starts from them, so a problem they already had stays open
+   * instead of refusing (`landMergePart`).
+   */
+  readonly asStored?: readonly ElementId[];
 }
 
 const NO_INTENTS = (): IntentPredicate[] => [];

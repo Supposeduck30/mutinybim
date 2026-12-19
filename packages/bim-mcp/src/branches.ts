@@ -36,6 +36,8 @@ export type AgentBranchResult =
       readonly branchHead: number;
       readonly mainHead: number;
       readonly autoMergedIds: readonly string[];
+      /** Records kept as the branch stores them, each with the problem it already had. */
+      readonly warnings?: readonly { readonly elementIds: readonly string[]; readonly words: string }[];
       readonly message: string;
     }
   | {
@@ -511,6 +513,7 @@ export async function rebaseBranchSession(input: {
     branchHead: reply.branchHead,
     mainHead: reply.mainHead,
     autoMergedIds: reply.autoMergedIds,
+    ...(reply.warnings && reply.warnings.length > 0 ? { warnings: reply.warnings } : {}),
     message: `${reply.message}${note}`,
   };
 }
