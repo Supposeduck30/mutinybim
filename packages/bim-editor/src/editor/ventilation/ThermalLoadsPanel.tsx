@@ -1254,19 +1254,32 @@ export function ThermalLoadsPanel({
                 spaces?: readonly {
                   spaceId: string
                   coolingSensibleW: number
-                  coolingLatentW: number
-                  coolingTotalW: number
+                  // null: the solver did not report it. Never filled in here.
+                  coolingLatentW: number | null
+                  coolingTotalW: number | null
                   heatingTotalW: number
                   supplyAirflowM3PerS: number
+                  loadBasis?: 'coil_with_ventilation' | 'zone'
                 }[]
               }
             }
             const eng = payload.mode === 'energyplus_native' || payload.mode === 'http_worker'
               ? `EnergyPlus ${payload.engineVersion ?? payload.result?.engineVersion ?? '26.x'}`
               : 'ASHRAE Design-Day Reference (epJSON 26.1 validated)'
+            // A solved row replaces the preview only when it is the same kind of load: the coil load with
+            // outdoor air and a solved latent part. A room-only or partly solved row is left out, and said so.
+            let notAdopted = 0
             if (Array.isArray(payload.result?.spaces) && payload.result.spaces.length > 0) {
               const bySpaceId = new Map<string, SpaceThermalLoads>()
               for (const s of payload.result.spaces) {
+                if (
+                  s.loadBasis !== 'coil_with_ventilation' ||
+                  typeof s.coolingLatentW !== 'number' ||
+                  typeof s.coolingTotalW !== 'number'
+                ) {
+                  notAdopted += 1
+                  continue
+                }
                 const coolingSensibleBtuh = Math.round(convert(Math.max(0, s.coolingSensibleW), 'W', 'Btu/h'))
                 const coolingLatentBtuh = Math.round(convert(Math.max(0, s.coolingLatentW), 'W', 'Btu/h'))
                 const coolingTotalBtuh = Math.round(convert(Math.max(0, s.coolingTotalW), 'W', 'Btu/h'))
@@ -1282,12 +1295,16 @@ export function ThermalLoadsPanel({
                   supplyCfm,
                 })
               }
-              setSolverOverride({ engineLabel: eng, bySpaceId })
+              setSolverOverride(bySpaceId.size > 0 ? { engineLabel: eng, bySpaceId } : null)
             }
             const c = payload.counts
             const dur = typeof payload.result?.durationMs === 'number' ? ` in ${Math.round(payload.result.durationMs)} ms` : ''
             const geo = c ? ` · ${c.zones ?? 0} zones, ${c.surfaces ?? 0} surfaces, ${c.designDays ?? 0} design days` : ''
-            setActionStatus(`Solved via ${eng}${dur}${geo}.`)
+            const kept =
+              notAdopted > 0
+                ? ` ${notAdopted} space${notAdopted === 1 ? '' : 's'} came back as room-only loads (no outdoor air, latent not solved) and keep${notAdopted === 1 ? 's' : ''} the ASHRAE design-day preview.`
+                : ''
+            setActionStatus(`Solved via ${eng}${dur}${geo}.${kept}`)
           }
         } catch {
           // Offline / standalone host without /api/thermal/run — instant local ASHRAE preview still renders.

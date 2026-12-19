@@ -832,6 +832,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["EnergyPlus", "thermal", "engineering", "design days", "native solver receipt", "SI units", "zero ACH trial"],
   },
   {
+    name: "energyplus-coil-loads",
+    title: "EnergyPlus loads with outdoor air",
+    builds: "Changes nothing. Reads each zone's design outdoor air in the EnergyPlus model (the governing ventilation result, Voz, with its source), checks it against the design-day calculation, reports what a native run returns (summary.nativeLoadBasis: coil loads with outdoor air and a solved latent load, or the room's own load with the latent load unknown) and queues a design-day run. On Showcase it lists the rooms of sheet M-305.",
+    topics: ["EnergyPlus", "thermal", "outdoor air", "ventilation", "Voz", "DesignSpecification:OutdoorAir", "latent load", "loadBasis", "coil load", "zone load", "native loads", "runEnergyPlus", "writeback", "M-305"],
+  },
+  {
     name: "split-room-energy-zones",
     title: "A split room in the energy model",
     builds: "Splits a 30 x 20 ft office into two sub-rooms with a window across the line, compiles epJSON and checks the sub-rooms are the zones and the office is not one beside them: summary.splitRooms names the zones that hold it and the window is written once. On Showcase it also lists room 219, held by 219A and 219B (M-305).",

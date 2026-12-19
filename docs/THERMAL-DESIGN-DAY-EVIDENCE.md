@@ -49,3 +49,35 @@ separate from existing thermal writeback and never applies commands. A
 reference solver, annual EPW run, or draft input review is not a native
 design-day receipt. The evidence records what the solver received and
 reported, not whether the assumptions or loads are approved for design.
+
+## What a native run's loads cover
+
+The receipt above stays on the room's sensible sizing rows. The per-space
+loads of the same run (`result.spaces`, and the summary a script gets from
+`thermal.runEnergyPlus`) say what they cover in `loadBasis`:
+
+- `"coil_with_ventilation"`: the coil load, the room plus its design outdoor
+  air, sensible and latent. A design-day run on ideal-loads systems asks
+  EnergyPlus for each system's `Zone Ideal Loads Supply Air` sensible and
+  latent cooling rates, its outdoor-air rates and flow, and its supply-air
+  heating rate at every timestep. The cooling values are read together at the
+  timestep with the largest coil total, the heating value at its own peak.
+  Each system holds its room at the indoor design humidity (50 % unless the
+  run sets `indoorRelativeHumidity`), so the latent rate is a load. This is
+  the same kind of load the design-day calculation and a space's saved load
+  record hold.
+- `"zone"`: the room's own sensible load from the sizing tables. A run with
+  real HVAC systems (`hvacMode` `"auto"` or `"detailed"`), a weather-file
+  period, or a worker that returns no `eplusout.eso` gives this. The latent
+  load and the total are `null`, with the reason in `unavailable`.
+
+No value is estimated from another. A sum with an unknown part is `null`.
+Writeback takes coil-side spaces only: `planThermalLoadWriteback` lists every
+space it left alone with the reason, and the script summary repeats it as
+`writebackSkipped`.
+
+Each zone's `DesignSpecification:OutdoorAir` is the governing ventilation
+result (Voz) when the ventilation calculation has one, else the space-use
+people and area rates. `thermal.compileEpJson` reports the flow and its source
+per zone in `summary.designOutdoorAir`; the design-day calculation reads the
+same figure. Run `npm run example -- energyplus-coil-loads` to see both.

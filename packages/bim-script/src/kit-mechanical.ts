@@ -628,7 +628,9 @@ export interface MechanicalDesignDayBasis {
     readonly equipment: ThermalEvidenceQuantity<"power_real", "W">;
     readonly infiltration: ThermalEvidenceQuantity<"air_change_rate", "ACH">;
     readonly outdoorAir: ThermalEvidenceQuantity<"flow_air", "m3/s">;
-    readonly sources: Readonly<Record<"occupants" | "lighting" | "equipment" | "infiltration" | "outdoorAir", "authored" | "space_use" | "load_point" | "ashrae_default">>;
+    /** `outdoorAir` is "ventilation_calc" when the governing ventilation result (Voz) set the figure. */
+    readonly sources: Readonly<Record<"occupants" | "lighting" | "equipment" | "infiltration", "authored" | "space_use" | "load_point" | "ashrae_default">>
+      & { readonly outdoorAir: "authored" | "space_use" | "load_point" | "ashrae_default" | "ventilation_calc" };
   }[];
   readonly missingFacts: readonly { readonly fact: string; readonly spaceId?: string }[];
   readonly compileWarnings: readonly string[];
