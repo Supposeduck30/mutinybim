@@ -215,6 +215,7 @@ import { showcaseConnectorFrameReceptor, showcaseConnectorFrameRuns, showcaseCon
 import { PART_LEVEL_GROUP, PART_LEVEL_SCHEMATIC_HIDDEN, showcasePartLevelEquipment, showcasePartLevelMove, showcasePartLevelSheet } from "./showcase-part-level";
 import { REJOIN_GROUP, REJOIN_SYSTEM, showcaseTypicalFloorRejoinCopy, showcaseTypicalFloorRejoinSheet, showcaseTypicalFloorRejoinUnit } from "./showcase-typical-floor-rejoin";
 import { showcasePrecastBay, showcasePrecastBeam, showcasePrecastSheet, showcasePrecastTags } from "./showcase-precast";
+import { showcasePrecastConnections, showcasePrecastConnectionSheet } from "./showcase-precast-connections";
 import { showcaseBeamConcreteSheet, showcaseConcreteTieBeams } from "./showcase-beam-concrete";
 import { showcaseFootingBodies, showcaseFootingBodiesSheet } from "./showcase-footing-bodies";
 import { PARTS_ON_SIDE_SYSTEM, showcasePartsOnSide, showcasePartsOnSideSheet } from "./showcase-parts-on-side";
@@ -7705,6 +7706,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseBeamConcreteSheet(m));
   // S-501's framing plan tagged with piece marks, each double tee's on the tee itself, clear of the S-503 cut drawn on it.
   m = runCmds(m, showcasePrecastTags(m));
+  // S-506: S-501's tee ends tied to their ledges as structural connections (UT-1, detail 1/S-504), scheduled live.
+  m = runCmds(m, showcasePrecastConnections());
+  m = runCmds(m, showcasePrecastConnectionSheet(m));
   // S-505: a pad, a strip and a turned footing drawn at their thickness, with their concrete takeoff.
   m = runCmds(m, showcaseFootingBodies());
   m = runCmds(m, showcaseFootingBodiesSheet(m));

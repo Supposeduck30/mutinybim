@@ -199,19 +199,19 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 
 | What it contributes | Items |
 | --- | --- |
-| Add-on library rows | 6 |
+| Add-on library rows | 7 |
 | Block dependencies | 1 |
 | Bodies by class | 5 |
 | Calculation sheets | 2 |
 | Calculations | 5 |
-| Commands | 1 |
+| Commands | 5 |
 | Derived-zone rules | 1 |
-| Element classes | 11 |
-| Element kinds | 1 |
-| Field providers | 1 |
+| Element classes | 12 |
+| Element kinds | 3 |
+| Field providers | 2 |
 | Linked model categories in plans | 1 |
 | Linked model elements as reference geometry | 2 |
-| Lint rules | 5 |
+| Lint rules | 6 |
 | Materials | 6 |
 | Measure rules | 5 |
 | Network adapters | 1 |

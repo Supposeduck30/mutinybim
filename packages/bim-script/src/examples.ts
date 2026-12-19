@@ -753,6 +753,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["precast connection details", "structural details sheet", "structural detail", "double tee", "inverted tee", "ledge bearing", "bearing pad", "embed plate", "headed stud", "weld symbol", "fillet weld", "rebar hook", "standard hook", "strand pattern", "component options", "drafting", "parking garage"],
   },
   {
+    name: "precast-uplift-ties",
+    title: "Precast uplift ties as connections",
+    builds: "Defines connection type UT-1 (embeds with headed studs, slug plate, field weld, bearing pad; tension and shear capacity per piece; linked to the drafting detail that draws it), places it at both ends of three double tees on the ledges that carry them with their uplift and shear, checks demand against each joint's capacity, adds a piece where the uplift needs it, and schedules pieces per type and level.",
+    topics: ["structural connection", "connection type", "uplift tie", "integrity tie", "double tee", "tee end", "ledge", "embed plate", "weld", "bearing pad", "connection schedule", "connection check", "capacity", "uplift", "building.connection", "building.connectionType", "precast"],
+  },
+  {
     name: "civil-swept-terrain",
     title: "Truck terrain on C-107 and C-108",
     fixture: "showcase",

@@ -46,6 +46,7 @@ export * from "./kit-parts";
 export * from "./kit-acoustics";
 export * from "./kit-routes";
 export * from "./kit-building";
+export type { ConnectionCheck, ConnectionChanges, ConnectionPieceSpec, ConnectionRow, ConnectionScheduleRead, ConnectionSpec, ConnectionTypeChanges, ConnectionTypeRow, ConnectionTypeSpec } from "./kit-connections";
 export type { PathOfTravelFrom, PathOfTravelKeepOut, PathOfTravelNarrowest, PathOfTravelPlace, PathOfTravelResult, PathOfTravelRoute, PathOfTravelSpec } from "./kit-path-of-travel";
 export type { MaterialFlowZone, MaterialFlowRoute, MaterialFlowEquipment, MaterialFlowFootprints, MaterialFlowSpec, MaterialFlowReport } from "./kit-material-flow";
 export type { FloorRoomCoverage, FloorRoomCoverageAreas, FloorRoomCoverageExclusion, FloorRoomCoverageRegion, ConnectorDisposition, ConnectorDispositionStatus, ConnectorRole, OpenEnd, OpenEndDisposition, OpenEndKind } from "@permitzip/bim-kernel";

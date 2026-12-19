@@ -234,6 +234,10 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`split_space`](#split_space) | kernel |
 | [`stretch_to_side`](#stretch_to_side) | kernel |
 | [`struct.create_column_head_contact`](#structcreate_column_head_contact) | add-on |
+| [`struct.create_connection`](#structcreate_connection) | add-on |
+| [`struct.create_connection_type`](#structcreate_connection_type) | add-on |
+| [`struct.update_connection`](#structupdate_connection) | add-on |
+| [`struct.update_connection_type`](#structupdate_connection_type) | add-on |
 | [`supersede_determination`](#supersede_determination) | kernel |
 | [`swap_fitting`](#swap_fitting) | kernel |
 | [`sync_levels`](#sync_levels) | kernel |
@@ -1986,6 +1990,44 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - columnId: string
 - targetId: string
 - clearanceMm?: number
+
+## struct.create_connection
+
+- id: string
+- memberId: string
+- end: "start"|"end"
+- supportId: string
+- typeId: string
+- count?: number
+- demand?: { tensionN?: number; shearN?: number }
+
+## struct.create_connection_type
+
+- id: string
+- mark: string
+- name?: string
+- components?: { role: string; description: string; count?: number; sizeMm?: number; lengthMm?: number }[]
+- capacity?: { tensionN?: number; shearN?: number }
+- basis?: string
+- detailViewId?: string
+
+## struct.update_connection
+
+- id: string
+- supportId?: string
+- typeId?: string
+- count?: number
+- demand?: { tensionN?: number; shearN?: number } | null
+
+## struct.update_connection_type
+
+- id: string
+- mark?: string
+- name?: string | null
+- components?: { role: string; description: string; count?: number; sizeMm?: number; lengthMm?: number }[]
+- capacity?: { tensionN?: number; shearN?: number } | null
+- basis?: string | null
+- detailViewId?: string | null
 
 ## supersede_determination
 

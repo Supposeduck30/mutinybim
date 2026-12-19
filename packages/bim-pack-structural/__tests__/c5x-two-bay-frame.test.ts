@@ -50,7 +50,7 @@ import { activeClassRegistry, buildClassIndex } from "@permitzip/bim-kernel/regi
 import { serviceById } from "@permitzip/bim-kernel/services";
 import { derivedZonePlacements, derivedZoneRule, derivedZonesOfHost, resolveDerivedZone } from "@permitzip/bim-kernel/spaces";
 import { asElementId, type BimElement, type ModelState } from "@permitzip/bim-kernel/types";
-import { FOOTING_UNSUPPORTED_RULE, LIVE_LOAD_RATE_KEY, LOAD_KEYS, STRUCTURAL_CLASSES, STRUCTURAL_PACK, STRUCT_CLASSES, footingUnsupportedAll, liveLoadRate, structuralLoadPath, type CaseLoads } from "../src";
+import { CONNECTION_CLASS, FOOTING_UNSUPPORTED_RULE, LIVE_LOAD_RATE_KEY, LOAD_KEYS, STRUCTURAL_CLASSES, STRUCTURAL_PACK, STRUCT_CLASSES, footingUnsupportedAll, liveLoadRate, structuralLoadPath, type CaseLoads } from "../src";
 import { FT, twoBayFrame } from "./two-bay-frame";
 
 const SET = PackSet.create([...FIRST_PARTY_PACKS, STRUCTURAL_PACK]);
@@ -101,7 +101,7 @@ describe("c5x the Structural pack goes through the contract", () => {
       rule: "Tributary area",
     });
     expect(seen()).toEqual({ cls: null, service: null, rule: null });
-    expect(addedBy(CLASS_POINT, (c) => c.id)).toEqual([...STRUCTURAL_CLASSES, ...STRUCT_CLASSES].map((c) => c.id));
+    expect(addedBy(CLASS_POINT, (c) => c.id)).toEqual([...STRUCTURAL_CLASSES, ...STRUCT_CLASSES, CONNECTION_CLASS].map((c) => c.id));
     expect(addedBy(SERVICE_POINT, (r) => r.id)).toEqual(["struct.gravity_load"]);
     expect(PackSet.create([]).packItems(DERIVED_ZONE_RULE_POINT).map((r) => r.id)).toEqual(["dedicated"]);
     expect(addedBy(DERIVED_ZONE_RULE_POINT, (r) => r.id)).toEqual(["struct.tributary"]);
@@ -111,7 +111,7 @@ describe("c5x the Structural pack goes through the contract", () => {
     expect(addedBy(SPACE_USE_RATE_VALUE_POINT, (r) => r.useId)).toEqual(["office_space", "corridor", "retail_sales", "storage"]);
     expect(addedBy(NETWORK_ADAPTER_POINT, (r) => r.id)).toEqual(["struct.load_path"]);
     expect(addedBy(PARAMETER_SET_POINT, (r) => r.id)).toEqual(["struct.framing"]);
-    expect(addedBy(LINT_RULE_POINT, (r) => r.id)).toEqual(["struct.footing_unsupported", "struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported", "struct.column_head_contact"]);
+    expect(addedBy(LINT_RULE_POINT, (r) => r.id)).toEqual(["struct.footing_unsupported", "struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported", "struct.column_head_contact", "struct.connection"]);
     expect(addedBy(CALC_POINT, (c) => c.info.id)).toEqual(["struct.simple_beam", "struct.prestressed_member", "struct.spread_footing", "struct.wall_footing", "struct.rc_column"]);
     expect(addedBy(CALC_SHEET_POINT, (r) => r.id)).toEqual(["struct.prestressed_member", "struct.spread_footing"]);
     // The beam class is the pack's own since round 14 (first-party, so built-in in a host that installs it); the electrical adapter is still there.

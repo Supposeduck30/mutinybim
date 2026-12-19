@@ -147,6 +147,7 @@ import { readCampusDisciplineHandoff } from "./kit-campus-disciplines";
 import { copyToLevels } from "./kit-level-copy";
 export type { CampusDisciplineHandoff, CampusDisciplineHandoffResult, CampusMemberCheck, CampusZoneCheck } from "./kit-campus-disciplines";
 import { readCampusFootprints, scaffoldCampus } from "./kit-campus";
+import { connection, connectionCheck, connectionSchedule, connectionType, setConnection, setConnectionType } from "./kit-connections";
 export type { CampusFootprint, CampusFootprintReview, CampusScaffold, CampusFootprintReviewResult, CampusScaffoldResult } from "./kit-campus";
 import { existingLevel, levelOf } from "./levels";
 import { materialFlow } from "./kit-material-flow";
@@ -2158,6 +2159,12 @@ export const building = {
     ctx.edit(command);
     return command.elementId;
   },
+  connectionType,
+  setConnectionType,
+  connection,
+  setConnection,
+  connectionSchedule,
+  connectionCheck,
   /** Declare contact over a column's entire head. Neither member is moved or cut. */
   columnHeadContact(ctx: ScriptContext, spec: { readonly columnId: string; readonly targetId: string; readonly clearance?: Measure; readonly id?: string }): string {
     const id = (spec.id ?? ctx.id("contact")).trim();

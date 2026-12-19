@@ -7,6 +7,13 @@
 export { STRUCTURAL_PACK, STRUCT_PACK_ID, STRUCT_PACK_VERSION, FOOTING_UNSUPPORTED_RULE, MEMBER_CLASH_RULE, BEARING_LENGTH_RULE, BEAM_END_UNSUPPORTED_RULE } from "./pack";
 export { MEMBER_CLASH_RULE_ID, BEARING_LENGTH_RULE_ID, BEAM_END_UNSUPPORTED_RULE_ID } from "./member-checks";
 export { COLUMN_HEAD_CONTACT, CREATE_COLUMN_HEAD_CONTACT, readColumnHeadContact, type ColumnHeadContact } from "./column-head-contact";
+export {
+  CONNECTION, CONNECTION_TYPE, CREATE_CONNECTION, CREATE_CONNECTION_TYPE, UPDATE_CONNECTION, UPDATE_CONNECTION_TYPE, CONNECTED_MEMBER_KINDS, CONNECTION_SUPPORT_KINDS, CONNECTION_READ_KINDS,
+  readConnection, readConnectionType, memberName, connections, connectionTypes, connectionsOn, connectionSchedule, connectionIssues, detailReference, connectionIssuesOf, unconnectedEnds, forceText,
+  type ConnectionComponent, type ConnectionType, type StructuralConnection, type MemberEnd, type ConnectionSchedule, type ConnectionScheduleRow, type ConnectionTypeSummary, type ConnectionLevelCount, type ConnectionIssue, type ConnectionIssueCode,
+} from "./connections";
+export { CONNECTION_RULE, CONNECTION_RULE_ID, jointPoint } from "./connection-check";
+export { CONNECTION_CLASS, CONNECTION_CLASS_ID, CONNECTION_FIELD_PROVIDER, CONNECTION_SCHEDULE, CONNECTION_SCHEDULE_TEMPLATE } from "./connection-fields";
 export { STRUCTURAL_LINKED_PLAN_DISPLAY } from "./linked-plan-display";
 export { STRUCTURAL_LINKED_REFERENCE } from "./linked-reference";
 export { STRUCT_LIBRARY_ROWS } from "./library-rows";

@@ -28,6 +28,12 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.grid`](#buildinggrid): A structural column grid line (`grid`, e.g. `1`, `A`) drawn with Revit circular bubbles across every plan, RCP, and building section; returns its id.
 - [`building.column`](#buildingcolumn): A structural or architectural column at a plan point with fixed `height` or level-tied `topLevel`/`topOffset`, optional `baseOffset`, `rotationDeg`, AISC wide-flange or precast concrete `section` (`PC18X18`, `PC24X24`, `PC24X36`: sized and classed `struct.column_precast`), `grade`, and `mark`; returns its id.
 - [`building.columnHeadContact`](#buildingcolumnheadcontact): Save a geometry check across the full head of a vertical column or post under a named beam, roof (including a rafter modeled as a sloping roof) or flat slab.
+- [`building.connectionType`](#buildingconnectiontype): Define a structural connection type once (an uplift or integrity tie `UT-1`, later a shear tab or base plate): its `mark`, `pieces` (role `embed`, `stud`, `weld`, `plate`, `bearing_pad`, `bolt`… with a description, count, `size` and `length` as lengths), its `tension` and `shear` capacity per piece as forces, the `basis` of that capacity and the `detailView` (a `drafting.view` id) that draws it, so a sheet can reference the detail.
+- [`building.setConnectionType`](#buildingsetconnectiontype): Change a connection type by id or mark: link or unlink its `detailView` (null clears), restate its `pieces`, `capacity` ({ tension, shear } per piece, null clears), `basis`, `name` or `mark`.
+- [`building.connection`](#buildingconnection): Record one structural connection (`struct.connection`): the `member` (a beam such as a double tee, or a column) whose `end` (`start` = its `from`, or `end`) it joins to the `support` that carries it (a girder ledge, bearing wall, cast-in-place beam, column, slab or footing), the connection `type` by id or mark, `count` pieces at the joint (2 at a tee end: one per stem) and the joint's design `tension` (uplift) and `shear` as forces.
+- [`building.setConnection`](#buildingsetconnection): Change one connection: its `support`, `type` (id or mark), `count` of pieces or its `demand` ({ tension, shear } as forces, replacing both; null clears).
+- [`building.connectionSchedule`](#buildingconnectionschedule): Schedule the structural connections: `connections` (type mark, member and end, support, level, pieces, tension and shear demand and joint capacity as forces in kip or kN, detail view id), `types` (mark, pieces, capacity per piece, basis, linked detail view name, joints and piece count) and `levels` (joints and pieces per type mark on each level).
+- [`building.connectionCheck`](#buildingconnectioncheck): Check the structural connections: a member, support, type or linked detail that is gone; a tension or shear demand over the joint's capacity (count × the type's capacity per piece; an error); a demand the type states no capacity for; and a member end with no connection, on `members` (default: every member with a connection).
 - [`building.beam`](#buildingbeam): A structural beam from `from` to `to` (top aligned to `level` + optional `baseOffset`) with rectangular `width`/`depth`, an AISC wide-flange `section` (`W16X26`), or a precast concrete `section`: double tees `10DT24` `10DT26` `12DT30` `12DT34` `15DT34` (pretopped, 4 in. flange) and their field-topped forms `12DT34+3` / `+2` (a 2 in. flange for a 3 in. or 2 in. site topping, drawn as its own floor); a double tee's `width` is its flange width, cut down or cast wider with the stems where they are (refused when it would miss its stems or overhang more than the space between them); inverted tees `IT24/20`…`IT42/24` and L-beams `L24/20`…`L42/24` (depth/web, 6 × 12 in. ledges; an L-beam's ledge is on its left looking from `from`), rectangular beams `RB24/16`…`RB36/24` and spandrels `SP60/8`…`SP84/8`.
 - [`building.footing`](#buildingfooting): A concrete pad footing (`struct.footing_pad`) centered at `at` below `level` with `width`, `depth`, `thickness`, and `mark`.
 - [`building.furniture`](#buildingfurniture): A piece of furniture or casework (`category`): a `width` by `depth` box centred at `at` on `level`, `height` tall from `baseOffset` above the floor (an upper cabinet starts above it); returns its id.
@@ -1120,6 +1126,637 @@ export default defineScript({
       ctx.note({ publicNote: "Compared the whole column head with the sloping roof underside." });
     }
     ctx.label("Check both edges of a post under a sloping rafter");
+  },
+});
+```
+
+</details>
+
+## building.connectionType
+
+Define a structural connection type once (an uplift or integrity tie `UT-1`, later a shear tab or base plate): its `mark`, `pieces` (role `embed`, `stud`, `weld`, `plate`, `bearing_pad`, `bolt`… with a description, count, `size` and `length` as lengths), its `tension` and `shear` capacity per piece as forces, the `basis` of that capacity and the `detailView` (a `drafting.view` id) that draws it, so a sheet can reference the detail. A second type with the same mark is refused. Returns its id (`struct.connection_type`). Does not rate the pieces: state the capacity from the producer's or engineer's calculation. See the precast-uplift-ties example.
+
+```ts
+connectionType(ctx: ScriptContext, spec: { readonly mark: string; readonly name?: string; readonly pieces?: readonly { readonly role: string; readonly description: string; readonly count?: number; readonly size?: Measure; readonly length?: Measure }[]; readonly tension?: Measure; readonly shear?: Measure; readonly basis?: string; readonly detailView?: string; readonly id?: string }): string
+```
+
+Topics: structural connection, connection type, uplift tie, integrity tie, precast connection, embed plate, headed stud, weld, bearing pad, connection capacity, detail view, detail reference
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Precast uplift ties as model records: a connection type UT-1 (embeds,
+ * headed studs, a slug plate weld and a bearing pad, with its capacity per
+ * piece and the drafting detail that draws it) placed at both ends of three
+ * double tees, where each stem bears on the ledge of the girder that carries
+ * it. One joint per tee end, two pieces per joint (one per stem).
+ *
+ * - `building.connectionType` defines UT-1 and links it to its detail view.
+ * - `building.connection` records a tee end, its support and its uplift and
+ *   shear (illustrative design forces, not an analysis).
+ * - `building.connectionCheck` flags a demand over the joint's capacity (two
+ *   pieces times UT-1's per-piece capacity) and an end left with none; the
+ *   script adds a piece where the uplift needs it and checks again.
+ * - `building.connectionSchedule` counts pieces per type and per level.
+ *
+ * UT-1's capacities are made up for the example, not rated values: use the
+ * precast producer's calculations and PCI Design Handbook methods for the
+ * real connection. Deleting a tee keeps it while it has connections (refuse
+ * or disconnect) or takes them with it (cascade).
+ *
+ * Run it: `npm run example -- precast-uplift-ties`.
+ */
+import { building, defineScript, drafting, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+const kip = (v: number) => units.of("force", v, "kip");
+const X0 = 900;
+const Y0 = 700;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+const pt = (x: number, y: number) => ({ x: inch(x), y: inch(y) });
+const SPAN = 62;
+
+export default defineScript({
+  kind: "layout",
+  // The schedule and the check read every connection, its members, supports, types and detail views.
+  reads: { levels: true, kinds: ["struct.connection", "struct.connection_type", "beam", "column", "wall", "slab", "component", "view"] },
+  parameters: {},
+  run(ctx) {
+    const named = (name: string) => ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id;
+    named("Level 1") ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const l2 = named("Level 2") ?? building.level(ctx, { name: "Level 2", elevation: ft(11) });
+
+    // The tees span 60 ft between an L-beam and an inverted tee, bearing on their ledges.
+    const lb1 = building.beam(ctx, { level: l2, from: at(0, 0), to: at(36, 0), section: "L42/24", mark: "LB-1" });
+    const it1 = building.beam(ctx, { level: l2, from: at(0, SPAN), to: at(36, SPAN), section: "IT42/24", mark: "IT-1" });
+    const tees = [6, 18, 30].map((x, i) => building.beam(ctx, { level: l2, from: at(x, 1), to: at(x, SPAN - 1), section: "12DT30", mark: `DT-${i + 1}` }));
+
+    // The detail that draws UT-1: embeds in the stem and the ledge, a slug plate welded to both, a bearing pad.
+    const detail = drafting.view(ctx, { name: "UT-1 UPLIFT TIE, DT STEM TO LEDGE", scale: 8, discipline: "structure" });
+    drafting.region(ctx, { view: detail, points: [pt(-12, 0), pt(9, 0), pt(9, 12), pt(0, 12), pt(0, 36), pt(-12, 36)], hatch: "concrete", tone: "halftone", lineStyle: "wide" });
+    drafting.region(ctx, { view: detail, rect: { at: pt(1, 12.5), width: inch(9.25), height: inch(23.5) }, hatch: "concrete", tone: "halftone", lineStyle: "wide" });
+    drafting.component(ctx, { view: detail, symbol: "structural.bearing_pad", at: pt(1.5, 12), width: inch(3.5), height: inch(0.5), options: { pad: "random_fiber" } });
+    const embed = { studs: 2, stud: "1/2", thickness: inch(0.375), studLength: inch(3) };
+    drafting.component(ctx, { view: detail, symbol: "structural.embed_plate", at: pt(5.25, 8.625), width: inch(3.25), options: embed });
+    drafting.component(ctx, { view: detail, symbol: "structural.embed_plate", at: pt(8.5, 15.875), width: inch(3.25), rotationDeg: 180, mirror: true, options: embed });
+    drafting.component(ctx, { view: detail, symbol: "structural.weld_symbol", at: pt(8.05, 12.3), width: inch(12), height: inch(6), options: { side: "arrow", size: "1/4", length: "3", fieldWeld: true } });
+
+    const ut1 = building.connectionType(ctx, {
+      mark: "UT-1",
+      name: "Uplift tie, double tee stem to ledge",
+      pieces: [
+        { role: "embed", description: "PL 3/8 x 3-1/4 with (2) 1/2 in. dia. headed studs, stem and ledge", count: 2 },
+        { role: "plate", description: "Slug plate 1/2 x 2, field placed" },
+        { role: "weld", description: "Fillet, slug plate to each embed, field weld", size: inch(0.25), length: inch(3) },
+        { role: "bearing_pad", description: "3-1/2 x 1/2 random-oriented fiber pad" },
+      ],
+      tension: kip(6),
+      shear: kip(9),
+      basis: "Illustrative capacity for this example, not a rated value. Use the producer's connection calculations.",
+      detailView: detail,
+    });
+
+    // Each tee end: two pieces (one per stem) on the ledge that carries it. DT-2's west end takes a larger uplift.
+    tees.forEach((dt, i) => {
+      building.connection(ctx, { member: dt, end: "start", support: lb1, type: "UT-1", count: 2, tension: kip(9.6), shear: kip(6) });
+      building.connection(ctx, { member: dt, end: "end", support: it1, type: ut1, count: 2, tension: kip(i === 1 ? 14.4 : 9.6), shear: kip(6) });
+    });
+
+    // Check, add a piece where the uplift needs more than two, and check again.
+    const first = building.connectionCheck(ctx);
+    ctx.report("First check", first.issues.map((i) => i.message));
+    const schedule = building.connectionSchedule(ctx);
+    for (const issue of first.issues) {
+      const row = schedule.connections.find((r) => r.id === issue.connectionId);
+      if (issue.code !== "tension_over_capacity" || !row?.tensionDemand) continue;
+      const perPiece = units.in_(kip(6), "kip");
+      building.setConnection(ctx, row.id, { count: Math.ceil(units.in_(row.tensionDemand, "kip") / perPiece) });
+    }
+    const second = building.connectionCheck(ctx);
+    if (!second.ok) throw new Error(`Connections still need work: ${second.issues.map((i) => i.message).join(" ")}`);
+
+    const final = building.connectionSchedule(ctx);
+    ctx.report("Connection schedule", final.connections.map((r) => ({
+      mark: r.mark, member: r.member, end: r.end, support: r.support, pieces: r.count,
+      uplift: r.tensionDemand && `${units.in_(r.tensionDemand, "kip")} kip`, capacity: r.tensionCapacity && `${units.in_(r.tensionCapacity, "kip")} kip`,
+    })));
+    ctx.report("Pieces per type", final.types.map((t) => ({ mark: t.mark, joints: t.joints, pieces: t.pieceCount, detail: t.detailView })));
+    ctx.report("Pieces per level", final.levels);
+    ctx.note({ publicNote: "Record precast uplift ties as connections at each double tee end, check them against capacity and schedule them." });
+    ctx.label("Uplift ties UT-1 at six double tee ends, checked and scheduled");
+  },
+});
+```
+
+</details>
+
+## building.setConnectionType
+
+Change a connection type by id or mark: link or unlink its `detailView` (null clears), restate its `pieces`, `capacity` ({ tension, shear } per piece, null clears), `basis`, `name` or `mark`.
+
+```ts
+setConnectionType(ctx: ScriptContext, type: string, changes: { readonly mark?: string; readonly name?: string | null; readonly pieces?: readonly ConnectionPieceSpec[]; readonly capacity?: { readonly tension?: Measure; readonly shear?: Measure } | null; readonly basis?: string | null; readonly detailView?: string | null }): void
+```
+
+Topics: connection type, detail view, connection capacity, uplift tie
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    building.setConnectionType(ctx, "UT-1", { detailView: "view-detail-ut1", capacity: { tension: units.of("force", 6, "kip"), shear: units.of("force", 9, "kip") } });
+  },
+});
+```
+
+</details>
+
+## building.connection
+
+Record one structural connection (`struct.connection`): the `member` (a beam such as a double tee, or a column) whose `end` (`start` = its `from`, or `end`) it joins to the `support` that carries it (a girder ledge, bearing wall, cast-in-place beam, column, slab or footing), the connection `type` by id or mark, `count` pieces at the joint (2 at a tee end: one per stem) and the joint's design `tension` (uplift) and `shear` as forces. It belongs to the member: deleting the member is refused (refuse, disconnect) while it has connections, and cascade deletes them with it. Deleting the support keeps the connection and building.connectionCheck reports it. A second connection of the same end to the same support is refused. Returns its id.
+
+```ts
+connection(ctx: ScriptContext, spec: { readonly member: string; readonly end: "start" | "end"; readonly support: string; readonly type: string; readonly count?: number; readonly tension?: Measure; readonly shear?: Measure; readonly id?: string }): string
+```
+
+Topics: structural connection, place connection, tee end, double tee, uplift tie, integrity tie, connection at member end, ledge, bearing wall, uplift, connection demand, delete policy
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Precast uplift ties as model records: a connection type UT-1 (embeds,
+ * headed studs, a slug plate weld and a bearing pad, with its capacity per
+ * piece and the drafting detail that draws it) placed at both ends of three
+ * double tees, where each stem bears on the ledge of the girder that carries
+ * it. One joint per tee end, two pieces per joint (one per stem).
+ *
+ * - `building.connectionType` defines UT-1 and links it to its detail view.
+ * - `building.connection` records a tee end, its support and its uplift and
+ *   shear (illustrative design forces, not an analysis).
+ * - `building.connectionCheck` flags a demand over the joint's capacity (two
+ *   pieces times UT-1's per-piece capacity) and an end left with none; the
+ *   script adds a piece where the uplift needs it and checks again.
+ * - `building.connectionSchedule` counts pieces per type and per level.
+ *
+ * UT-1's capacities are made up for the example, not rated values: use the
+ * precast producer's calculations and PCI Design Handbook methods for the
+ * real connection. Deleting a tee keeps it while it has connections (refuse
+ * or disconnect) or takes them with it (cascade).
+ *
+ * Run it: `npm run example -- precast-uplift-ties`.
+ */
+import { building, defineScript, drafting, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+const kip = (v: number) => units.of("force", v, "kip");
+const X0 = 900;
+const Y0 = 700;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+const pt = (x: number, y: number) => ({ x: inch(x), y: inch(y) });
+const SPAN = 62;
+
+export default defineScript({
+  kind: "layout",
+  // The schedule and the check read every connection, its members, supports, types and detail views.
+  reads: { levels: true, kinds: ["struct.connection", "struct.connection_type", "beam", "column", "wall", "slab", "component", "view"] },
+  parameters: {},
+  run(ctx) {
+    const named = (name: string) => ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id;
+    named("Level 1") ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const l2 = named("Level 2") ?? building.level(ctx, { name: "Level 2", elevation: ft(11) });
+
+    // The tees span 60 ft between an L-beam and an inverted tee, bearing on their ledges.
+    const lb1 = building.beam(ctx, { level: l2, from: at(0, 0), to: at(36, 0), section: "L42/24", mark: "LB-1" });
+    const it1 = building.beam(ctx, { level: l2, from: at(0, SPAN), to: at(36, SPAN), section: "IT42/24", mark: "IT-1" });
+    const tees = [6, 18, 30].map((x, i) => building.beam(ctx, { level: l2, from: at(x, 1), to: at(x, SPAN - 1), section: "12DT30", mark: `DT-${i + 1}` }));
+
+    // The detail that draws UT-1: embeds in the stem and the ledge, a slug plate welded to both, a bearing pad.
+    const detail = drafting.view(ctx, { name: "UT-1 UPLIFT TIE, DT STEM TO LEDGE", scale: 8, discipline: "structure" });
+    drafting.region(ctx, { view: detail, points: [pt(-12, 0), pt(9, 0), pt(9, 12), pt(0, 12), pt(0, 36), pt(-12, 36)], hatch: "concrete", tone: "halftone", lineStyle: "wide" });
+    drafting.region(ctx, { view: detail, rect: { at: pt(1, 12.5), width: inch(9.25), height: inch(23.5) }, hatch: "concrete", tone: "halftone", lineStyle: "wide" });
+    drafting.component(ctx, { view: detail, symbol: "structural.bearing_pad", at: pt(1.5, 12), width: inch(3.5), height: inch(0.5), options: { pad: "random_fiber" } });
+    const embed = { studs: 2, stud: "1/2", thickness: inch(0.375), studLength: inch(3) };
+    drafting.component(ctx, { view: detail, symbol: "structural.embed_plate", at: pt(5.25, 8.625), width: inch(3.25), options: embed });
+    drafting.component(ctx, { view: detail, symbol: "structural.embed_plate", at: pt(8.5, 15.875), width: inch(3.25), rotationDeg: 180, mirror: true, options: embed });
+    drafting.component(ctx, { view: detail, symbol: "structural.weld_symbol", at: pt(8.05, 12.3), width: inch(12), height: inch(6), options: { side: "arrow", size: "1/4", length: "3", fieldWeld: true } });
+
+    const ut1 = building.connectionType(ctx, {
+      mark: "UT-1",
+      name: "Uplift tie, double tee stem to ledge",
+      pieces: [
+        { role: "embed", description: "PL 3/8 x 3-1/4 with (2) 1/2 in. dia. headed studs, stem and ledge", count: 2 },
+        { role: "plate", description: "Slug plate 1/2 x 2, field placed" },
+        { role: "weld", description: "Fillet, slug plate to each embed, field weld", size: inch(0.25), length: inch(3) },
+        { role: "bearing_pad", description: "3-1/2 x 1/2 random-oriented fiber pad" },
+      ],
+      tension: kip(6),
+      shear: kip(9),
+      basis: "Illustrative capacity for this example, not a rated value. Use the producer's connection calculations.",
+      detailView: detail,
+    });
+
+    // Each tee end: two pieces (one per stem) on the ledge that carries it. DT-2's west end takes a larger uplift.
+    tees.forEach((dt, i) => {
+      building.connection(ctx, { member: dt, end: "start", support: lb1, type: "UT-1", count: 2, tension: kip(9.6), shear: kip(6) });
+      building.connection(ctx, { member: dt, end: "end", support: it1, type: ut1, count: 2, tension: kip(i === 1 ? 14.4 : 9.6), shear: kip(6) });
+    });
+
+    // Check, add a piece where the uplift needs more than two, and check again.
+    const first = building.connectionCheck(ctx);
+    ctx.report("First check", first.issues.map((i) => i.message));
+    const schedule = building.connectionSchedule(ctx);
+    for (const issue of first.issues) {
+      const row = schedule.connections.find((r) => r.id === issue.connectionId);
+      if (issue.code !== "tension_over_capacity" || !row?.tensionDemand) continue;
+      const perPiece = units.in_(kip(6), "kip");
+      building.setConnection(ctx, row.id, { count: Math.ceil(units.in_(row.tensionDemand, "kip") / perPiece) });
+    }
+    const second = building.connectionCheck(ctx);
+    if (!second.ok) throw new Error(`Connections still need work: ${second.issues.map((i) => i.message).join(" ")}`);
+
+    const final = building.connectionSchedule(ctx);
+    ctx.report("Connection schedule", final.connections.map((r) => ({
+      mark: r.mark, member: r.member, end: r.end, support: r.support, pieces: r.count,
+      uplift: r.tensionDemand && `${units.in_(r.tensionDemand, "kip")} kip`, capacity: r.tensionCapacity && `${units.in_(r.tensionCapacity, "kip")} kip`,
+    })));
+    ctx.report("Pieces per type", final.types.map((t) => ({ mark: t.mark, joints: t.joints, pieces: t.pieceCount, detail: t.detailView })));
+    ctx.report("Pieces per level", final.levels);
+    ctx.note({ publicNote: "Record precast uplift ties as connections at each double tee end, check them against capacity and schedule them." });
+    ctx.label("Uplift ties UT-1 at six double tee ends, checked and scheduled");
+  },
+});
+```
+
+</details>
+
+## building.setConnection
+
+Change one connection: its `support`, `type` (id or mark), `count` of pieces or its `demand` ({ tension, shear } as forces, replacing both; null clears).
+
+```ts
+setConnection(ctx: ScriptContext, id: string, changes: { readonly support?: string; readonly type?: string; readonly count?: number; readonly demand?: { readonly tension?: Measure; readonly shear?: Measure } | null }): void
+```
+
+Topics: connection demand, connection pieces, uplift, structural connection
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Precast uplift ties as model records: a connection type UT-1 (embeds,
+ * headed studs, a slug plate weld and a bearing pad, with its capacity per
+ * piece and the drafting detail that draws it) placed at both ends of three
+ * double tees, where each stem bears on the ledge of the girder that carries
+ * it. One joint per tee end, two pieces per joint (one per stem).
+ *
+ * - `building.connectionType` defines UT-1 and links it to its detail view.
+ * - `building.connection` records a tee end, its support and its uplift and
+ *   shear (illustrative design forces, not an analysis).
+ * - `building.connectionCheck` flags a demand over the joint's capacity (two
+ *   pieces times UT-1's per-piece capacity) and an end left with none; the
+ *   script adds a piece where the uplift needs it and checks again.
+ * - `building.connectionSchedule` counts pieces per type and per level.
+ *
+ * UT-1's capacities are made up for the example, not rated values: use the
+ * precast producer's calculations and PCI Design Handbook methods for the
+ * real connection. Deleting a tee keeps it while it has connections (refuse
+ * or disconnect) or takes them with it (cascade).
+ *
+ * Run it: `npm run example -- precast-uplift-ties`.
+ */
+import { building, defineScript, drafting, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+const kip = (v: number) => units.of("force", v, "kip");
+const X0 = 900;
+const Y0 = 700;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+const pt = (x: number, y: number) => ({ x: inch(x), y: inch(y) });
+const SPAN = 62;
+
+export default defineScript({
+  kind: "layout",
+  // The schedule and the check read every connection, its members, supports, types and detail views.
+  reads: { levels: true, kinds: ["struct.connection", "struct.connection_type", "beam", "column", "wall", "slab", "component", "view"] },
+  parameters: {},
+  run(ctx) {
+    const named = (name: string) => ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id;
+    named("Level 1") ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const l2 = named("Level 2") ?? building.level(ctx, { name: "Level 2", elevation: ft(11) });
+
+    // The tees span 60 ft between an L-beam and an inverted tee, bearing on their ledges.
+    const lb1 = building.beam(ctx, { level: l2, from: at(0, 0), to: at(36, 0), section: "L42/24", mark: "LB-1" });
+    const it1 = building.beam(ctx, { level: l2, from: at(0, SPAN), to: at(36, SPAN), section: "IT42/24", mark: "IT-1" });
+    const tees = [6, 18, 30].map((x, i) => building.beam(ctx, { level: l2, from: at(x, 1), to: at(x, SPAN - 1), section: "12DT30", mark: `DT-${i + 1}` }));
+
+    // The detail that draws UT-1: embeds in the stem and the ledge, a slug plate welded to both, a bearing pad.
+    const detail = drafting.view(ctx, { name: "UT-1 UPLIFT TIE, DT STEM TO LEDGE", scale: 8, discipline: "structure" });
+    drafting.region(ctx, { view: detail, points: [pt(-12, 0), pt(9, 0), pt(9, 12), pt(0, 12), pt(0, 36), pt(-12, 36)], hatch: "concrete", tone: "halftone", lineStyle: "wide" });
+    drafting.region(ctx, { view: detail, rect: { at: pt(1, 12.5), width: inch(9.25), height: inch(23.5) }, hatch: "concrete", tone: "halftone", lineStyle: "wide" });
+    drafting.component(ctx, { view: detail, symbol: "structural.bearing_pad", at: pt(1.5, 12), width: inch(3.5), height: inch(0.5), options: { pad: "random_fiber" } });
+    const embed = { studs: 2, stud: "1/2", thickness: inch(0.375), studLength: inch(3) };
+    drafting.component(ctx, { view: detail, symbol: "structural.embed_plate", at: pt(5.25, 8.625), width: inch(3.25), options: embed });
+    drafting.component(ctx, { view: detail, symbol: "structural.embed_plate", at: pt(8.5, 15.875), width: inch(3.25), rotationDeg: 180, mirror: true, options: embed });
+    drafting.component(ctx, { view: detail, symbol: "structural.weld_symbol", at: pt(8.05, 12.3), width: inch(12), height: inch(6), options: { side: "arrow", size: "1/4", length: "3", fieldWeld: true } });
+
+    const ut1 = building.connectionType(ctx, {
+      mark: "UT-1",
+      name: "Uplift tie, double tee stem to ledge",
+      pieces: [
+        { role: "embed", description: "PL 3/8 x 3-1/4 with (2) 1/2 in. dia. headed studs, stem and ledge", count: 2 },
+        { role: "plate", description: "Slug plate 1/2 x 2, field placed" },
+        { role: "weld", description: "Fillet, slug plate to each embed, field weld", size: inch(0.25), length: inch(3) },
+        { role: "bearing_pad", description: "3-1/2 x 1/2 random-oriented fiber pad" },
+      ],
+      tension: kip(6),
+      shear: kip(9),
+      basis: "Illustrative capacity for this example, not a rated value. Use the producer's connection calculations.",
+      detailView: detail,
+    });
+
+    // Each tee end: two pieces (one per stem) on the ledge that carries it. DT-2's west end takes a larger uplift.
+    tees.forEach((dt, i) => {
+      building.connection(ctx, { member: dt, end: "start", support: lb1, type: "UT-1", count: 2, tension: kip(9.6), shear: kip(6) });
+      building.connection(ctx, { member: dt, end: "end", support: it1, type: ut1, count: 2, tension: kip(i === 1 ? 14.4 : 9.6), shear: kip(6) });
+    });
+
+    // Check, add a piece where the uplift needs more than two, and check again.
+    const first = building.connectionCheck(ctx);
+    ctx.report("First check", first.issues.map((i) => i.message));
+    const schedule = building.connectionSchedule(ctx);
+    for (const issue of first.issues) {
+      const row = schedule.connections.find((r) => r.id === issue.connectionId);
+      if (issue.code !== "tension_over_capacity" || !row?.tensionDemand) continue;
+      const perPiece = units.in_(kip(6), "kip");
+      building.setConnection(ctx, row.id, { count: Math.ceil(units.in_(row.tensionDemand, "kip") / perPiece) });
+    }
+    const second = building.connectionCheck(ctx);
+    if (!second.ok) throw new Error(`Connections still need work: ${second.issues.map((i) => i.message).join(" ")}`);
+
+    const final = building.connectionSchedule(ctx);
+    ctx.report("Connection schedule", final.connections.map((r) => ({
+      mark: r.mark, member: r.member, end: r.end, support: r.support, pieces: r.count,
+      uplift: r.tensionDemand && `${units.in_(r.tensionDemand, "kip")} kip`, capacity: r.tensionCapacity && `${units.in_(r.tensionCapacity, "kip")} kip`,
+    })));
+    ctx.report("Pieces per type", final.types.map((t) => ({ mark: t.mark, joints: t.joints, pieces: t.pieceCount, detail: t.detailView })));
+    ctx.report("Pieces per level", final.levels);
+    ctx.note({ publicNote: "Record precast uplift ties as connections at each double tee end, check them against capacity and schedule them." });
+    ctx.label("Uplift ties UT-1 at six double tee ends, checked and scheduled");
+  },
+});
+```
+
+</details>
+
+## building.connectionSchedule
+
+Schedule the structural connections: `connections` (type mark, member and end, support, level, pieces, tension and shear demand and joint capacity as forces in kip or kN, detail view id), `types` (mark, pieces, capacity per piece, basis, linked detail view name, joints and piece count) and `levels` (joints and pieces per type mark on each level). Needs reads of struct.connection, struct.connection_type, the member and support kinds, levels and views.
+
+```ts
+connectionSchedule(ctx: ScriptContext): ConnectionScheduleRead
+```
+
+Topics: connection schedule, count connections, connections per level, connections per type, structural connection, detail reference, uplift tie schedule
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Precast uplift ties as model records: a connection type UT-1 (embeds,
+ * headed studs, a slug plate weld and a bearing pad, with its capacity per
+ * piece and the drafting detail that draws it) placed at both ends of three
+ * double tees, where each stem bears on the ledge of the girder that carries
+ * it. One joint per tee end, two pieces per joint (one per stem).
+ *
+ * - `building.connectionType` defines UT-1 and links it to its detail view.
+ * - `building.connection` records a tee end, its support and its uplift and
+ *   shear (illustrative design forces, not an analysis).
+ * - `building.connectionCheck` flags a demand over the joint's capacity (two
+ *   pieces times UT-1's per-piece capacity) and an end left with none; the
+ *   script adds a piece where the uplift needs it and checks again.
+ * - `building.connectionSchedule` counts pieces per type and per level.
+ *
+ * UT-1's capacities are made up for the example, not rated values: use the
+ * precast producer's calculations and PCI Design Handbook methods for the
+ * real connection. Deleting a tee keeps it while it has connections (refuse
+ * or disconnect) or takes them with it (cascade).
+ *
+ * Run it: `npm run example -- precast-uplift-ties`.
+ */
+import { building, defineScript, drafting, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+const kip = (v: number) => units.of("force", v, "kip");
+const X0 = 900;
+const Y0 = 700;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+const pt = (x: number, y: number) => ({ x: inch(x), y: inch(y) });
+const SPAN = 62;
+
+export default defineScript({
+  kind: "layout",
+  // The schedule and the check read every connection, its members, supports, types and detail views.
+  reads: { levels: true, kinds: ["struct.connection", "struct.connection_type", "beam", "column", "wall", "slab", "component", "view"] },
+  parameters: {},
+  run(ctx) {
+    const named = (name: string) => ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id;
+    named("Level 1") ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const l2 = named("Level 2") ?? building.level(ctx, { name: "Level 2", elevation: ft(11) });
+
+    // The tees span 60 ft between an L-beam and an inverted tee, bearing on their ledges.
+    const lb1 = building.beam(ctx, { level: l2, from: at(0, 0), to: at(36, 0), section: "L42/24", mark: "LB-1" });
+    const it1 = building.beam(ctx, { level: l2, from: at(0, SPAN), to: at(36, SPAN), section: "IT42/24", mark: "IT-1" });
+    const tees = [6, 18, 30].map((x, i) => building.beam(ctx, { level: l2, from: at(x, 1), to: at(x, SPAN - 1), section: "12DT30", mark: `DT-${i + 1}` }));
+
+    // The detail that draws UT-1: embeds in the stem and the ledge, a slug plate welded to both, a bearing pad.
+    const detail = drafting.view(ctx, { name: "UT-1 UPLIFT TIE, DT STEM TO LEDGE", scale: 8, discipline: "structure" });
+    drafting.region(ctx, { view: detail, points: [pt(-12, 0), pt(9, 0), pt(9, 12), pt(0, 12), pt(0, 36), pt(-12, 36)], hatch: "concrete", tone: "halftone", lineStyle: "wide" });
+    drafting.region(ctx, { view: detail, rect: { at: pt(1, 12.5), width: inch(9.25), height: inch(23.5) }, hatch: "concrete", tone: "halftone", lineStyle: "wide" });
+    drafting.component(ctx, { view: detail, symbol: "structural.bearing_pad", at: pt(1.5, 12), width: inch(3.5), height: inch(0.5), options: { pad: "random_fiber" } });
+    const embed = { studs: 2, stud: "1/2", thickness: inch(0.375), studLength: inch(3) };
+    drafting.component(ctx, { view: detail, symbol: "structural.embed_plate", at: pt(5.25, 8.625), width: inch(3.25), options: embed });
+    drafting.component(ctx, { view: detail, symbol: "structural.embed_plate", at: pt(8.5, 15.875), width: inch(3.25), rotationDeg: 180, mirror: true, options: embed });
+    drafting.component(ctx, { view: detail, symbol: "structural.weld_symbol", at: pt(8.05, 12.3), width: inch(12), height: inch(6), options: { side: "arrow", size: "1/4", length: "3", fieldWeld: true } });
+
+    const ut1 = building.connectionType(ctx, {
+      mark: "UT-1",
+      name: "Uplift tie, double tee stem to ledge",
+      pieces: [
+        { role: "embed", description: "PL 3/8 x 3-1/4 with (2) 1/2 in. dia. headed studs, stem and ledge", count: 2 },
+        { role: "plate", description: "Slug plate 1/2 x 2, field placed" },
+        { role: "weld", description: "Fillet, slug plate to each embed, field weld", size: inch(0.25), length: inch(3) },
+        { role: "bearing_pad", description: "3-1/2 x 1/2 random-oriented fiber pad" },
+      ],
+      tension: kip(6),
+      shear: kip(9),
+      basis: "Illustrative capacity for this example, not a rated value. Use the producer's connection calculations.",
+      detailView: detail,
+    });
+
+    // Each tee end: two pieces (one per stem) on the ledge that carries it. DT-2's west end takes a larger uplift.
+    tees.forEach((dt, i) => {
+      building.connection(ctx, { member: dt, end: "start", support: lb1, type: "UT-1", count: 2, tension: kip(9.6), shear: kip(6) });
+      building.connection(ctx, { member: dt, end: "end", support: it1, type: ut1, count: 2, tension: kip(i === 1 ? 14.4 : 9.6), shear: kip(6) });
+    });
+
+    // Check, add a piece where the uplift needs more than two, and check again.
+    const first = building.connectionCheck(ctx);
+    ctx.report("First check", first.issues.map((i) => i.message));
+    const schedule = building.connectionSchedule(ctx);
+    for (const issue of first.issues) {
+      const row = schedule.connections.find((r) => r.id === issue.connectionId);
+      if (issue.code !== "tension_over_capacity" || !row?.tensionDemand) continue;
+      const perPiece = units.in_(kip(6), "kip");
+      building.setConnection(ctx, row.id, { count: Math.ceil(units.in_(row.tensionDemand, "kip") / perPiece) });
+    }
+    const second = building.connectionCheck(ctx);
+    if (!second.ok) throw new Error(`Connections still need work: ${second.issues.map((i) => i.message).join(" ")}`);
+
+    const final = building.connectionSchedule(ctx);
+    ctx.report("Connection schedule", final.connections.map((r) => ({
+      mark: r.mark, member: r.member, end: r.end, support: r.support, pieces: r.count,
+      uplift: r.tensionDemand && `${units.in_(r.tensionDemand, "kip")} kip`, capacity: r.tensionCapacity && `${units.in_(r.tensionCapacity, "kip")} kip`,
+    })));
+    ctx.report("Pieces per type", final.types.map((t) => ({ mark: t.mark, joints: t.joints, pieces: t.pieceCount, detail: t.detailView })));
+    ctx.report("Pieces per level", final.levels);
+    ctx.note({ publicNote: "Record precast uplift ties as connections at each double tee end, check them against capacity and schedule them." });
+    ctx.label("Uplift ties UT-1 at six double tee ends, checked and scheduled");
+  },
+});
+```
+
+</details>
+
+## building.connectionCheck
+
+Check the structural connections: a member, support, type or linked detail that is gone; a tension or shear demand over the joint's capacity (count × the type's capacity per piece; an error); a demand the type states no capacity for; and a member end with no connection, on `members` (default: every member with a connection). Returns { ok, issues: [{ code, severity, connectionId, memberId, end, elementIds, message }] }. The same checks run as the struct.connection lint rule. Does not rate the connection or check geometry.
+
+```ts
+connectionCheck(ctx: ScriptContext, opts?: { readonly members?: readonly string[] }): ConnectionCheck
+```
+
+Topics: connection check, unconnected end, over capacity, uplift check, structural connection, missing connection, capacity check
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Precast uplift ties as model records: a connection type UT-1 (embeds,
+ * headed studs, a slug plate weld and a bearing pad, with its capacity per
+ * piece and the drafting detail that draws it) placed at both ends of three
+ * double tees, where each stem bears on the ledge of the girder that carries
+ * it. One joint per tee end, two pieces per joint (one per stem).
+ *
+ * - `building.connectionType` defines UT-1 and links it to its detail view.
+ * - `building.connection` records a tee end, its support and its uplift and
+ *   shear (illustrative design forces, not an analysis).
+ * - `building.connectionCheck` flags a demand over the joint's capacity (two
+ *   pieces times UT-1's per-piece capacity) and an end left with none; the
+ *   script adds a piece where the uplift needs it and checks again.
+ * - `building.connectionSchedule` counts pieces per type and per level.
+ *
+ * UT-1's capacities are made up for the example, not rated values: use the
+ * precast producer's calculations and PCI Design Handbook methods for the
+ * real connection. Deleting a tee keeps it while it has connections (refuse
+ * or disconnect) or takes them with it (cascade).
+ *
+ * Run it: `npm run example -- precast-uplift-ties`.
+ */
+import { building, defineScript, drafting, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+const kip = (v: number) => units.of("force", v, "kip");
+const X0 = 900;
+const Y0 = 700;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+const pt = (x: number, y: number) => ({ x: inch(x), y: inch(y) });
+const SPAN = 62;
+
+export default defineScript({
+  kind: "layout",
+  // The schedule and the check read every connection, its members, supports, types and detail views.
+  reads: { levels: true, kinds: ["struct.connection", "struct.connection_type", "beam", "column", "wall", "slab", "component", "view"] },
+  parameters: {},
+  run(ctx) {
+    const named = (name: string) => ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id;
+    named("Level 1") ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const l2 = named("Level 2") ?? building.level(ctx, { name: "Level 2", elevation: ft(11) });
+
+    // The tees span 60 ft between an L-beam and an inverted tee, bearing on their ledges.
+    const lb1 = building.beam(ctx, { level: l2, from: at(0, 0), to: at(36, 0), section: "L42/24", mark: "LB-1" });
+    const it1 = building.beam(ctx, { level: l2, from: at(0, SPAN), to: at(36, SPAN), section: "IT42/24", mark: "IT-1" });
+    const tees = [6, 18, 30].map((x, i) => building.beam(ctx, { level: l2, from: at(x, 1), to: at(x, SPAN - 1), section: "12DT30", mark: `DT-${i + 1}` }));
+
+    // The detail that draws UT-1: embeds in the stem and the ledge, a slug plate welded to both, a bearing pad.
+    const detail = drafting.view(ctx, { name: "UT-1 UPLIFT TIE, DT STEM TO LEDGE", scale: 8, discipline: "structure" });
+    drafting.region(ctx, { view: detail, points: [pt(-12, 0), pt(9, 0), pt(9, 12), pt(0, 12), pt(0, 36), pt(-12, 36)], hatch: "concrete", tone: "halftone", lineStyle: "wide" });
+    drafting.region(ctx, { view: detail, rect: { at: pt(1, 12.5), width: inch(9.25), height: inch(23.5) }, hatch: "concrete", tone: "halftone", lineStyle: "wide" });
+    drafting.component(ctx, { view: detail, symbol: "structural.bearing_pad", at: pt(1.5, 12), width: inch(3.5), height: inch(0.5), options: { pad: "random_fiber" } });
+    const embed = { studs: 2, stud: "1/2", thickness: inch(0.375), studLength: inch(3) };
+    drafting.component(ctx, { view: detail, symbol: "structural.embed_plate", at: pt(5.25, 8.625), width: inch(3.25), options: embed });
+    drafting.component(ctx, { view: detail, symbol: "structural.embed_plate", at: pt(8.5, 15.875), width: inch(3.25), rotationDeg: 180, mirror: true, options: embed });
+    drafting.component(ctx, { view: detail, symbol: "structural.weld_symbol", at: pt(8.05, 12.3), width: inch(12), height: inch(6), options: { side: "arrow", size: "1/4", length: "3", fieldWeld: true } });
+
+    const ut1 = building.connectionType(ctx, {
+      mark: "UT-1",
+      name: "Uplift tie, double tee stem to ledge",
+      pieces: [
+        { role: "embed", description: "PL 3/8 x 3-1/4 with (2) 1/2 in. dia. headed studs, stem and ledge", count: 2 },
+        { role: "plate", description: "Slug plate 1/2 x 2, field placed" },
+        { role: "weld", description: "Fillet, slug plate to each embed, field weld", size: inch(0.25), length: inch(3) },
+        { role: "bearing_pad", description: "3-1/2 x 1/2 random-oriented fiber pad" },
+      ],
+      tension: kip(6),
+      shear: kip(9),
+      basis: "Illustrative capacity for this example, not a rated value. Use the producer's connection calculations.",
+      detailView: detail,
+    });
+
+    // Each tee end: two pieces (one per stem) on the ledge that carries it. DT-2's west end takes a larger uplift.
+    tees.forEach((dt, i) => {
+      building.connection(ctx, { member: dt, end: "start", support: lb1, type: "UT-1", count: 2, tension: kip(9.6), shear: kip(6) });
+      building.connection(ctx, { member: dt, end: "end", support: it1, type: ut1, count: 2, tension: kip(i === 1 ? 14.4 : 9.6), shear: kip(6) });
+    });
+
+    // Check, add a piece where the uplift needs more than two, and check again.
+    const first = building.connectionCheck(ctx);
+    ctx.report("First check", first.issues.map((i) => i.message));
+    const schedule = building.connectionSchedule(ctx);
+    for (const issue of first.issues) {
+      const row = schedule.connections.find((r) => r.id === issue.connectionId);
+      if (issue.code !== "tension_over_capacity" || !row?.tensionDemand) continue;
+      const perPiece = units.in_(kip(6), "kip");
+      building.setConnection(ctx, row.id, { count: Math.ceil(units.in_(row.tensionDemand, "kip") / perPiece) });
+    }
+    const second = building.connectionCheck(ctx);
+    if (!second.ok) throw new Error(`Connections still need work: ${second.issues.map((i) => i.message).join(" ")}`);
+
+    const final = building.connectionSchedule(ctx);
+    ctx.report("Connection schedule", final.connections.map((r) => ({
+      mark: r.mark, member: r.member, end: r.end, support: r.support, pieces: r.count,
+      uplift: r.tensionDemand && `${units.in_(r.tensionDemand, "kip")} kip`, capacity: r.tensionCapacity && `${units.in_(r.tensionCapacity, "kip")} kip`,
+    })));
+    ctx.report("Pieces per type", final.types.map((t) => ({ mark: t.mark, joints: t.joints, pieces: t.pieceCount, detail: t.detailView })));
+    ctx.report("Pieces per level", final.levels);
+    ctx.note({ publicNote: "Record precast uplift ties as connections at each double tee end, check them against capacity and schedule them." });
+    ctx.label("Uplift ties UT-1 at six double tee ends, checked and scheduled");
   },
 });
 ```
