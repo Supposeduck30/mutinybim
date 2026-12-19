@@ -5,6 +5,15 @@ import { MutinyThemeProvider } from '@permitzip/bim-ui'
 import { LinkedModelDisplayFields } from '../src/editor/linked-display/LinkedModelDisplayControls'
 import { makeLinkedDisplay } from '../src/editor/linked-display/use-linked-display'
 
+// The shared slider and checkbox measure their controls in a browser.
+beforeAll(() => {
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+})
+
 it.each(['light', 'dark'] as const)('opts a 3D link into overhead ceiling printing and preserves its style in %s mode', (scheme) => {
   const save = jest.fn()
   const panel = (show: boolean, surface: '3d' | 'drawing' = '3d', canEdit = true) => {
