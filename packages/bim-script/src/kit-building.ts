@@ -14,6 +14,7 @@ import {
   OPENING_SILL_KEY,
   hostVoidsOf,
   openingCutOf,
+  openingSillMm,
   PARTS_PACK_VALUES_FEATURE,
   SPACES_PARAMETER_RATES_FEATURE,
   TILE_2FT_MM,
@@ -732,7 +733,20 @@ export interface WindowSpec extends OpeningSpec {
   readonly partitioning?: WindowPartitioning;
 }
 
+/** A value key that names a sill but isn't `opening.sill_mm`, the one sill the hole, 3D, energy and daylight read. */
+const NOT_THE_SILL_KEY = /(^|[._])sill_height(_mm)?$/i;
+
+/** Refuse a sill given under a key no reader takes: the opening would stand at its type's sill or 900 mm instead. */
+function refuseOtherSillKeys(values: Values | undefined): void {
+  for (const key of Object.keys(values ?? {})) {
+    if (NOT_THE_SILL_KEY.test(key)) {
+      throw new Error(`No reader of a sill takes "${key}": the opening would stand at its type's sill, else 900 mm. Give \`sill\` instead (stored as "${OPENING_SILL_KEY}"), or change it later with building.setOpeningSill.`);
+    }
+  }
+}
+
 function opening(ctx: ScriptContext, openingType: string, spec: OpeningSpec, extraValues?: Values, resolvedSide?: 1 | -1): string {
+  refuseOtherSillKeys(spec.values);
   const size = sizeMm({ width: spec.width, height: spec.height });
   const merged: Record<string, string | number | boolean> = {
     ...(spec.values ?? {}),
@@ -2642,6 +2656,27 @@ export const building = {
     const el = ctx.model.get(openingId);
     if (el.kind !== "opening") throw new Error(`${openingId} is not a door, window or opening.`);
     ctx.edit({ type: "set_element_values", elementIds: [openingId], values: holeValues(ctx, reach ?? {}, true) });
+  },
+  /**
+   * The sill a door, window or opening stands at above its wall's base, mm: its own `opening.sill_mm`, else its
+   * type's, else 0 for a door and 900 mm for anything else. The hole, 3D, energy export and daylight all read it.
+   */
+  openingSill(ctx: ScriptContext, openingId: string): number {
+    return onWorking(ctx, "building.openingSill", (model) => {
+      const el = model.elements[openingId];
+      if (el?.kind !== "opening") throw new Error(`${openingId} is not a door, window or opening.`);
+      return openingSillMm(el, model.elements);
+    });
+  },
+  /**
+   * Give a door, window or opening its own sill above its wall's base (stored as `opening.sill_mm`); null clears it,
+   * so the opening takes its type's sill again, else the default. The kernel refuses a sill that puts the head above
+   * the wall.
+   */
+  setOpeningSill(ctx: ScriptContext, openingId: string, sill: Measure | null): void {
+    const el = ctx.model.get(openingId);
+    if (el.kind !== "opening") throw new Error(`${openingId} is not a door, window or opening.`);
+    ctx.edit({ type: "set_element_values", elementIds: [openingId], values: { [OPENING_SILL_KEY]: sill === null ? null : mm(sill, "Sill height") } });
   },
   /** The hole a door, window or opening cuts in its wall, and how far it reaches past it on each side, mm. */
   openingHole(ctx: ScriptContext, openingId: string): OpeningHole {

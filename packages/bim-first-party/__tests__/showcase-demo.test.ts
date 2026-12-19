@@ -1111,8 +1111,11 @@ describe("createShowcaseDemoModel", () => {
         };
         expect(verticalExtents("showcase-sill-default")).toEqual([900, 2600]);
         expect(verticalExtents("showcase-sill-inherited")).toEqual([1100, 2600]);
+        // Its own sill under opening.sill_mm, over its type's 1100 mm (bug 76).
+        expect(verticalExtents("showcase-sill-own")).toEqual([1500, 2500]);
         expect(scene.primitives.length).toBeGreaterThan(10);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("NO INSTANCE SILL OVERRIDE");
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("OWN SILL");
       } else if (sh.number === "M-214") {
         const drawing = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(drawing).toContain("ROOF EXHAUST FANS OVER SHAFT OPENINGS");

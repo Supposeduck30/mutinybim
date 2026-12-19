@@ -12985,7 +12985,7 @@ export default defineScript({
 
 ## Opening effective sill
 
-In Showcase, reads the existing A-1076 windows and A-1098 doors without edits. In an empty model, places two windows without instance sills (900 mm default and 1100 mm inherited) and shows how to reproduce the refusal when the inherited sill puts the head above the wall. In a second wall, three 930 x 2100 doors cut holes of their own size, a 1045 x 2190 frame opening (building.door hole) and one off to a side (building.setOpeningHole), each read back with building.openingHole.
+In Showcase, reads the existing A-1076 windows and A-1098 doors without edits. In an empty model, places two windows without instance sills (900 mm default and 1100 mm inherited) and a third given its own 1500 mm sill with building.setOpeningSill (stored as opening.sill_mm), reads each with building.openingSill, and shows how to reproduce the refusal when the inherited sill puts the head above the wall. In a second wall, three 930 x 2100 doors cut holes of their own size, a 1045 x 2190 frame opening (building.door hole) and one off to a side (building.setOpeningHole), each read back with building.openingHole.
 
 Run it: `npm run example -- opening-effective-sill`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/opening-effective-sill.ts`](../../packages/bim-script/examples/opening-effective-sill.ts).
 
@@ -13000,7 +13000,7 @@ export default defineScript({
   run(ctx) {
     // A-1076 and A-1098 already contain these walls in Showcase. Read them in place so a preview never doubles the quantities.
     if (ctx.model.find("showcase-sill-wall") || ctx.model.find("showcase-door-hole-wall")) {
-      for (const id of ["showcase-sill-default", "showcase-sill-inherited", "showcase-door-hole-own", "showcase-door-hole-frame", "showcase-door-hole-side"]) {
+      for (const id of ["showcase-sill-default", "showcase-sill-inherited", "showcase-sill-own", "showcase-door-hole-own", "showcase-door-hole-frame", "showcase-door-hole-side"]) {
         const opening = ctx.model.find(id);
         if (opening?.kind === "opening") ctx.report(opening.mark || id, building.openingHole(ctx, id));
       }
@@ -13015,8 +13015,13 @@ export default defineScript({
       forKinds: ["opening"], values: { "opening.sill_mm": 1100 },
     });
     const spec = { wall, width: units.mm(900) };
-    building.window(ctx, { ...spec, id: "demo-sill-default", along: units.mm(1500), height: units.mm(1700) });
-    building.window(ctx, { ...spec, id: "demo-sill-inherited", typeId, along: units.mm(3000), height: units.mm(1500) });
+    const fallback = building.window(ctx, { ...spec, id: "demo-sill-default", along: units.mm(1500), height: units.mm(1700) });
+    const inherited = building.window(ctx, { ...spec, id: "demo-sill-inherited", typeId, along: units.mm(3000), height: units.mm(1500) });
+    // Its own sill over the type's: stored as opening.sill_mm, the one sill the hole, 3D, energy and daylight read.
+    // A sill under any other key (values: { "architecture.sill_height": ... }) is refused.
+    const own = building.window(ctx, { ...spec, id: "demo-sill-own", typeId, along: units.mm(4500), height: units.mm(1000) });
+    building.setOpeningSill(ctx, own, units.mm(1500));
+    for (const id of [fallback, inherited, own]) ctx.report(`Sill of ${id} (mm)`, building.openingSill(ctx, id));
     // To see the refusal, change the inherited window height from 1500 to 1650 mm.
     // The script stops without offering any edits: 1100 + 1650 > 2700 mm.
 
@@ -13037,7 +13042,7 @@ export default defineScript({
     for (const id of [own, framed, side]) ctx.report(`Hole of ${id}`, building.openingHole(ctx, id));
     // A hole that runs past the wall's end, below its base or into a neighbour's hole is refused, like a sill that
     // puts the head above the wall.
-    ctx.note({ publicNote: "Show how a default or inherited window sill changes wall fit, and doors cutting holes larger than themselves." });
+    ctx.note({ publicNote: "Show how a default, inherited or own window sill changes wall fit, and doors cutting holes larger than themselves." });
     ctx.label("Fit windows using their default or inherited sill");
   },
 });

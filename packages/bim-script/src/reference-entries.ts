@@ -1700,6 +1700,20 @@ export default defineScript({
     topics: ["door", "window", "opening", "hole", "rough opening", "read hole", "wall cut", "imported door"],
   },
   {
+    name: "building.openingSill",
+    summary: "Read the sill a door, window or opening stands at above its wall's base, mm: its own `opening.sill_mm`, else its type's, else 0 for a door and 900 mm for anything else. Its hole, 3D, sections, the energy export, daylight and ceiling plans all read this one sill. Include the opening and `element_type` in reads.",
+    signature: "openingSill(ctx: ScriptContext, openingId: string): number",
+    example: layout(`${WALLS}\n    const win = building.window(ctx, { wall: walls.element(2), along: units.ft(10), width: units.in(48), height: units.in(48) });\n    ctx.report("Sill (mm)", building.openingSill(ctx, win));`),
+    topics: ["window", "door", "opening", "sill", "sill height", "read sill", "effective sill", "inherited sill", "opening.sill_mm"],
+  },
+  {
+    name: "building.setOpeningSill",
+    summary: "Give a door, window or opening its own sill above its wall's base, stored as `opening.sill_mm` (the only sill key any reader takes; a value such as `architecture.sill_height` is no sill). null clears it, so the opening takes its type's sill again, else the default (0 for a door, 900 mm otherwise). Refused: a sill below the wall's base or one that puts the head above the wall.",
+    signature: "setOpeningSill(ctx: ScriptContext, openingId: string, sill: Measure | null): void",
+    example: layout(`${WALLS}\n    const win = building.window(ctx, { wall: walls.element(2), along: units.ft(10), width: units.in(48), height: units.in(36) });\n    building.setOpeningSill(ctx, win, units.ft(5));\n    ctx.report("Sill (mm)", building.openingSill(ctx, win));`),
+    topics: ["window", "door", "opening", "sill", "sill height", "change sill", "raise window", "clerestory", "high window", "opening.sill_mm"],
+  },
+  {
     name: "building.glazingDividers",
     summary: "Read the horizontal and vertical divider positions of a glazed single swing door, including values inherited from its type. An undivided pane returns `{}`. Include the door in reads.",
     signature: "glazingDividers(ctx: ScriptContext, doorId: string): GlazingDividers",
@@ -1749,7 +1763,7 @@ export default defineScript({
   },
   {
     name: "building.window",
-    summary: "A window in a wall, its centre `along` the wall from its start, its bottom `sill` above the wall's floor (the type's sill, else 900 mm, when left out; the kernel refuses a sill that puts the head above the wall); supports `partitioning` (`SINGLE_PANEL`, `DOUBLE_PANEL_VERTICAL`, `DOUBLE_PANEL_HORIZONTAL`/`\"double_hung\"`, `TRIPLE_PANEL_VERTICAL`, etc.), `frameDepth`, and `external`; returns its id.",
+    summary: "A window in a wall, its centre `along` the wall from its start, its bottom `sill` above the wall's floor (stored as `opening.sill_mm`, the one sill every reader takes; the type's sill, else 900 mm, when left out; the kernel refuses a sill that puts the head above the wall; a `values` key such as `architecture.sill_height` is refused, and `building.setOpeningSill` changes it later); supports `partitioning` (`SINGLE_PANEL`, `DOUBLE_PANEL_VERTICAL`, `DOUBLE_PANEL_HORIZONTAL`/`\"double_hung\"`, `TRIPLE_PANEL_VERTICAL`, etc.), `frameDepth`, and `external`; returns its id.",
     signature: "window(ctx: ScriptContext, spec: WindowSpec): string",
     example: layout(`${WALLS}\n    building.window(ctx, { wall: walls.element(2), along: units.ft(10), width: units.in(48), height: units.in(48), sill: units.ft(3), partitioning: "DOUBLE_PANEL_HORIZONTAL" });`),
     topics: ["window", "opening", "glazing", "architecture", "sill", "sill height", "partitioning"],

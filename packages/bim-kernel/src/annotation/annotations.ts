@@ -21,6 +21,7 @@ import { fieldPaths, fieldText, isRelationshipField } from "../fields/resolver";
 import { fillTemplate, parseFieldTemplate } from "../fields/template";
 import { elbowLeaderPath, elbowLeaderSegments } from "./elbow-leader";
 import { kindFieldValue } from "../kinds";
+import { openingSillMm } from "../hosting/rows";
 import { localBounds, paramNamed, partToWorld } from "../parts";
 import { placedGeometry } from "../part-placed";
 import { drawingHull, outlineRim } from "../view-mapping/outline";
@@ -423,8 +424,7 @@ function pointOf(model: Pick<ModelState, "elements">, el: BimElement): Point3 | 
           ? levelZ(model, host.placement.levelId)
           : (viewModelLevel(model, host?.partition?.level ?? el.partition?.level)?.elevationMm ?? 0);
       const hostBase = host ? wallBaseAtMm(host, el.offset) : 0;
-      const rawSill = (el as unknown as { readonly values?: Readonly<Record<string, unknown>> }).values?.["opening.sill_mm"];
-      const sillMm = typeof rawSill === "number" ? rawSill : el.openingType === "window" ? 915 : 0;
+      const sillMm = openingSillMm(el, model.elements);
       return { ...el.position, z: hostZ + hostBase + sillMm + el.height / 2 };
     }
     case "run_fitting":
