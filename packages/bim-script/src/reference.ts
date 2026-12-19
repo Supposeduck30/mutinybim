@@ -5501,6 +5501,8 @@ export interface HvacTopologySummary {
   readonly simulationControlOverrides: Readonly<Record<string, string>>;
 }
 export interface CompileEpJsonSpec {
+  /** Trial envelope ACH (0–50) for exposed zones. Zero leaves ventilation unchanged. */
+  readonly infiltrationAch?: number;
   readonly version?: string;
   readonly terrain?: BuildingTerrain;
   readonly timestepsPerHour?: number;
