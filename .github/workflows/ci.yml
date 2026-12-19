@@ -123,8 +123,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Three shards of about 22 minutes each (tools/jest/sequencer.cjs splits by measured time),
-        # so a runner 1.5x slower than usual still finishes inside the limit.
+        # tools/jest/sequencer.cjs splits the suites by their CI time (tools/jest/durations.json;
+        # refresh with `node tools/jest/durations.cjs --from-ci`). Three workers per 4-vCPU runner
+        # keep each shard near 25 minutes, so a runner 1.5x slower than usual still finishes in time.
         shard: [1, 2, 3]
     env:
       CI_JOB_KEY: test-${{ matrix.shard }}
@@ -161,7 +162,7 @@ jobs:
           MUTINYBIM_PERF_BUDGETS: relative
         run: |
           $REPORT --kind jest --name "Jest" --json "$RUNNER_TEMP/ci-artifacts/jest-results.json" -- \
-            npx jest --shard=${{ matrix.shard }}/3 --maxWorkers=2 --workerIdleMemoryLimit=1GB \
+            npx jest --shard=${{ matrix.shard }}/3 --maxWorkers=3 --workerIdleMemoryLimit=1GB \
               --json --testLocationInResults --outputFile="$RUNNER_TEMP/ci-artifacts/jest-results.json"
       - name: Upload the full log
         if: failure() || cancelled()
