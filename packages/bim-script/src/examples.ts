@@ -995,6 +995,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["checks.surfaceContacts", "open face", "sheet thickness", "opening check", "folded sheet", "boundary contact"],
   },
   {
+    name: "linked-run-crossings",
+    title: "Check straight runs through linked roofs and slabs",
+    builds: "Reads the attached IFC and lists roof and slab findings in a hard clash report. A mesh crossing identifies a face. Check linked bounds in section where face data is unavailable or inconclusive.",
+    topics: ["linked roof penetration", "linked slab crossing", "vertical duct", "mesh face", "riser", "IFC clash", "checks.clashReport"],
+  },
+  {
     name: "clashes-near-ids",
     title: "Check clashes near new pipes",
     builds: "Draws a pipe across an existing one, a clear pipe 60 m away and an unrelated crossing between them. `checks.clashes({ ids })` at the default scope finds the crossing near the new pipes only.",

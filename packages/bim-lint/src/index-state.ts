@@ -30,6 +30,7 @@ export interface BodyRecord {
   readonly elementId: string | null;
   readonly linked: LinkedRef | null;
   readonly linkedKind: LinkedKind | null;
+  readonly trianglesMm?: readonly number[];
   readonly kind: BodyKind;
   readonly box: Aabb;
   /** A duct or pipe running (nearly) plumb: a riser through a floor is expected, not a clash with the slab. */
@@ -117,6 +118,7 @@ class Body implements BodyRecord {
     readonly box: Aabb,
     readonly plumb: boolean,
     readonly layer: string | null,
+    readonly trianglesMm?: readonly number[],
   ) {}
 
   pieces(): readonly Convex[] {
@@ -295,6 +297,7 @@ export class IndexState {
       box,
       this.plumbOf[slot] === 1,
       this.layerNames[this.layerOf[slot] ?? 0] ?? null,
+      linkedEl?.trianglesMm,
     );
   }
 

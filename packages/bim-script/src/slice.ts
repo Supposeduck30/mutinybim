@@ -291,6 +291,7 @@ const linkedSurfaceElementSchema = z.object({
     z.number().finite(),
   ]),
   hull: z.array(z.number().finite()).max(512).optional(),
+  trianglesMm: z.array(z.number().finite()).min(9).max(2048 * 9).refine(v => v.length % 9 === 0).optional(),
   wallCuts: z.array(z.object({ zMm: z.number().finite(), segments: z.array(z.number().finite()).max(8192) })).max(64).optional(),
 });
 

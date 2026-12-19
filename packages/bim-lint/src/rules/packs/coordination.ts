@@ -1,5 +1,6 @@
 import { pipeRow, runOuterSize, wallBaseAtMm, elementsOfKind, fineLengthText, hostVoidsOf, organizationOf, phaseCoversOverlap, lengthText, sizeHeight, sizeWidth, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { growAabb, measurePair, pointsInBand, sharedCentre, type Convex, type P3, type PairMeasure } from "../../geometry/convex";
+import { linkedFaceCrossing } from "../../geometry/linked-faces";
 import { intersectsSlabVoid, measureSlabPair } from "../../geometry/slab-overlap";
 import type { BodyRecord } from "../../index-state";
 import { boreEntries, convexHull2, isHollowBody, partApproximation, levelElevation } from "../../shapes";
@@ -276,7 +277,9 @@ export function pairsOf(ctx: RuleContext, el: BimElement): PairResult[] {
     const obstacle = other.elementId ? ctx.model.elements[other.elementId] : undefined;
     if (isPart && obstacle?.kind === "slab" && !isHollowBody(body.pieces())) continue;
     const floor = surface && body.plumb && other.elementId ? ctx.model.elements[other.elementId] : undefined;
-    if (surface && body.plumb && (floor?.kind !== "slab" || floor.placement?.kind !== "area" || !floor.placement.holes?.length)) continue;
+    // The native penetration rule can only pick up a native slab. A linked
+    // deck has no native void record. Never discard a riser just for being plumb.
+    if (surface && body.plumb && other.elementId && (floor?.kind !== "slab" || floor.placement?.kind !== "area" || !floor.placement.holes?.length)) continue;
     const isStructure = other.kind === "architecture" || other.kind === "structure" || (other.kind === "linked_obstacle" && other.linkedKind !== "mep");
     const clearanceMm = isStructure ? structure : soft;
     // Boxes farther apart than the clearance can't hold solids closer than it (overlapping boxes have gap 0 and must still be tested when clearance is 0).
@@ -328,10 +331,10 @@ function usesNominalDiameter(el: BimElement | undefined): boolean {
   return el?.kind === "run_fitting" && el.ports.some(({ size }) => size.shape === "pipe" && !pipeRow(size));
 }
 
-function emitPair(ctx: RuleContext, rule: string, severity: "error" | "warning" | "info", el: BimElement, p: PairResult, message: string, fixHint: string, fixTool: string): void {
+function emitPair(ctx: RuleContext, rule: string, severity: "error" | "warning" | "info", el: BimElement, p: PairResult, message: string, fixHint: string, fixTool: string, contact?: P3): void {
   const body = ctx.body(el.id);
   if (!body) return;
-  const c = sharedCentre(body.box, p.other.box);
+  const c = contact ?? sharedCentre(body.box, p.other.box);
   // A mesh host and a script without a mesh provider can use different
   // approximations for general solids. State which one produced the finding.
   const other = p.other.elementId ? ctx.model.elements[p.other.elementId] : undefined;
@@ -376,6 +379,17 @@ function hardOrSelf(ctx: RuleContext, el: BimElement, wantSelf: boolean): void {
     const a = ctx.name(el.id);
     const b = otherName(ctx, p.other);
     const rule = wantSelf ? "clash-self" : "clash-hard";
+    if (el.kind === "run_segment" && !el.flex && (p.other.linkedKind === "roof" || p.other.linkedKind === "slab")) {
+      const triangles = p.other.trianglesMm;
+      const body = ctx.body(el.id);
+      const contact = triangles && body ? linkedFaceCrossing(body.pieces(), p.other.box, triangles, tol) : undefined;
+      if (contact === null) continue;
+      emitPair(ctx, rule, "error", el, p, contact
+        ? `${a} crosses a mesh face of ${b}`
+        : `Check linked bounds where ${a} overlaps ${b} by ${depth}`,
+        "Check the opening and sleeve in section before cutting or moving the run", "bim_run_script", contact);
+      continue;
+    }
     if (linkedContact(el, p.other)) {
       // The link index has no cuts or detailed mesh. A curb or a recessed
       // terminal can have an intentional penetration, so do not prescribe a move.
