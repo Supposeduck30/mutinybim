@@ -133,6 +133,21 @@ describe("linked models in a printed 3D view", () => {
     expect(prims(shown, [only(overhead, space, { ...ceiling, box: wallFar.box })])).toEqual(bare);
   });
 
+  it.each(["IfcSlabStandardCase", "IfcSlabElementedCase", "IfcPlateStandardCase"])("applies overhead and hidden settings to %s", (ifcClass) => {
+    const category = ifcClass.startsWith("IfcSlab") ? "IFCSLAB" : "IFCPLATE";
+    const source = only({ ...overhead, ifcClass });
+    const display = (categories: Record<string, { visible: boolean }>) =>
+      apply(model, [{ type: "set_view_properties", viewId: "v-fit", props: { references: {
+        "link-arch": { visible: true, halftone: true, categories },
+      } } } as Command]);
+    const hidden = display({ [category]: { visible: false } });
+    const shown = display({ [category]: { visible: true } });
+    const exceptOne = display({ [category]: { visible: true }, [ifcClass.toUpperCase()]: { visible: false } });
+    for (const m of [model, hidden, exceptOne]) expect(prims(m, [source])).toEqual(prims(m));
+    expect(halftone(prims(shown, [source]))).toBeGreaterThan(halftone(prims(shown)));
+    expect(prims(hidden, [only({ ...wallIn, ifcClass })])).toEqual(prims(hidden));
+  });
+
   it("keeps sheet renders isolated across opt-out and refreshed geometry under the same link ID", async () => {
     const req = { kind: "sheet" as const, targetId: "sheet-p108", label: "Pipe iso", maxPx: 920 };
     const crop = (SHOWCASE.elements["view-p108-dcw-service-iso"] as ViewElement).props!.cropBox3d!;

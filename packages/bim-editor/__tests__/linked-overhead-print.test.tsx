@@ -34,6 +34,7 @@ it.each(['light', 'dark'] as const)('opts a 3D link into overhead ceiling printi
   const name = /Print overhead ceilings and finishes of Studio/
   const toggle = () => screen.getByRole('checkbox', { name })
   expect(screen.queryByRole('checkbox', { name: /Print overhead roofs/ })).toBeNull()
+  expect(screen.getByRole('checkbox', { name: /Print overhead plates of Studio/ })).not.toBeChecked()
   expect(toggle()).not.toBeChecked()
   fireEvent.click(toggle())
   expect(save).toHaveBeenCalledWith('ref', expect.objectContaining({ categories: { IFCCOVERING: { visible: true, halftone: false }, IFCROOF: { visible: false } } }), expect.any(String))

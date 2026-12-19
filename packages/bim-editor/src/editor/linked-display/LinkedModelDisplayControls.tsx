@@ -1,7 +1,7 @@
 'use client'
 
 import { ChevronDown } from 'lucide-react'
-import { LINE_WEIGHTS, REFERENCE_DISPLAY_PRESETS, REFERENCE_PRESET_LABEL, MAX_REFERENCE_TRANSPARENCY_PCT, type LineWeight, type ReferenceCategoryDisplay, type ReferenceDisplayPreset } from '@permitzip/bim-kernel'
+import { isOverheadReferenceCategory, LINE_WEIGHTS, REFERENCE_DISPLAY_PRESETS, REFERENCE_PRESET_LABEL, MAX_REFERENCE_TRANSPARENCY_PCT, type LineWeight, type ReferenceCategoryDisplay, type ReferenceDisplayPreset } from '@permitzip/bim-kernel'
 import { Button } from '../../ui/button'
 import { Checkbox } from '../../ui/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../ui/collapsible'
@@ -87,6 +87,7 @@ export const LINKED_CATEGORY_CHOICES: readonly { readonly category: string; read
   { category: 'IFCWINDOW', label: 'Windows' },
   { category: 'IFCSLAB', label: 'Floors' },
   { category: 'IFCROOF', label: 'Roofs' },
+  { category: 'IFCPLATE', label: 'Plates' },
   { category: 'IFCCOVERING', label: 'Ceilings and finishes' },
   { category: 'IFCCOLUMN', label: 'Columns' },
   { category: 'IFCFURNISHINGELEMENT', label: 'Furniture' },
@@ -213,7 +214,7 @@ export function LinkedModelDisplayFields({ display, references, canEdit, disable
                       const id = `linked-cat-${r.id}-${c.category}`
                       const category = stored?.categories?.[c.category]
                       const choice = categoryChoice(category)
-                      const overhead = display.surface === '3d' && ['IFCCOVERING', 'IFCROOF', 'IFCSLAB'].includes(c.category)
+                      const overhead = display.surface === '3d' && isOverheadReferenceCategory(c.category)
                       const showOverhead = overhead && category?.visible === true
                       return (
                         <Field key={c.category} orientation="horizontal" className="justify-between gap-2">
