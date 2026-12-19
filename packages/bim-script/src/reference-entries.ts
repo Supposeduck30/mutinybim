@@ -5567,6 +5567,22 @@ const authoredRecipes = defineRecipes([
     example: KIT_EXAMPLE_SOURCES["concrete-foundation-design"]!,
   },
   {
+    name: "Wind pressures and roof uplift (ASCE 7-22)",
+    task: "wind load",
+    summary:
+      "Work ASCE 7-22 components and cladding wind for a building with h ≤ 60 ft and a low-slope roof (θ ≤ 7°) with `struct.asce7_wind`: velocity pressure qh = 0.00256 Kz Kzt Ke V² (Kz from Table 26.10-1, interpolated), GCp by roof zone 1', 1, 2, 3 (Fig. 30.3-2A) and wall zone 4, 5 (Fig. 30.3-1) at the effective wind area, GCpi by enclosure (Table 26.13-1), p = qh Kd [(GCp) − (GCpi)] with the 16 psf minimum, zone sizes (0.6h, 0.2h, a), and for a roof member the net uplift at 0.9D + 1.0W and 0.6D + 0.6W with the tie force per support. The coefficient tables are marked verified: false (transcribed without the printed standard): check them against ASCE 7-22, or give kz_override. Needs licensed review.",
+    steps: [
+      "ctx.calc({ calc: \"struct.asce7_wind\", inputs }) with wind_speed_mph (V, ultimate), exposure (B, C, D), mean_roof_height_ft (≤ 60), kzt, ke, kd (0.85), enclosure (enclosed, partially_enclosed, partially_open, open), optional kz_override, z_ft (qz at another height), least_horizontal_dimension_ft (for a), wall_effective_area_ft2 (10 by default).",
+      "For a roof member: span_ft and width_ft (effective wind area = span × max(width, span/3)), dead_load_psf, zone (1', 1, 2, 3; default 3) and supports (2). Without a member give roof_effective_area_ft2 (10 by default).",
+      "Read run.values by key: kz, qh, gcpi, p_roof_1p / p_roof_1 / p_roof_2 / p_roof_3, p_roof_positive, p_wall_4, p_wall_5, p_wall_positive, roof_zone_2_width, roof_zone_3_width, roof_zone_3_length, a, net_strength, net_asd, net_uplift, tie_strength, tie_asd (lbf per support). Pressures are strength level, negative away from the surface.",
+      "Every run has an info issue that a licensed engineer must review it and a warning that the coefficient tables are unverified; a member the wind lifts adds a warning with the tie force.",
+      "A live sheet block: documents.placeCalcBlock(ctx, sheet, \"struct.asce7_wind\", at, { subjectId: beamId, options }) with the same inputs as options; with a beam as subject the span comes from the beam.",
+    ],
+    uses: ["ctx.calc", "ctx.calcs", "building.beam", "documents.sheet", "documents.placeCalcBlock", "ctx.report"],
+    topics: ["wind", "wind load", "wind pressure", "ASCE 7", "ASCE 7-22", "components and cladding", "C&C", "velocity pressure", "qh", "qz", "Kz", "Kzt", "Kd", "GCp", "GCpi", "roof zones", "wall zones", "effective wind area", "uplift", "net uplift", "wind uplift", "tie force", "hold-down", "load combination", "precast", "double tee", "parking garage", "open building", "struct.asce7_wind", "structural calc"],
+    example: KIT_EXAMPLE_SOURCES["asce7-wind-uplift"]!,
+  },
+  {
     name: "Prestressed precast member check",
     task: "prestressed member",
     summary:

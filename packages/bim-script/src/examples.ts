@@ -1106,6 +1106,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["building code", "ibc", "stairs", "riser", "guard", "parking garage", "clear height", "openness", "vehicle barrier", "code check"],
   },
   {
+    name: "asce7-wind-uplift",
+    title: "Wind uplift on a precast deck (ASCE 7-22)",
+    builds: "Works ASCE 7-22 components and cladding wind for the top deck of an open precast parking structure with struct.asce7_wind (V 170 mph, Exposure C, h 48 ft): qh with Kz interpolated from Table 26.10-1, GCp by roof zone 1', 1, 2, 3 and wall zone 4, 5 at the effective wind area, GCpi by enclosure, p = qh Kd [(GCp) − (GCpi)] with the 16 psf minimum, zone sizes, and the net uplift on a 12 x 64 ft double tee at 0.9D + 1.0W and 0.6D + 0.6W with the tie force at each end. Places the same check as a live calc block on S-506. Coefficient tables are unverified transcriptions; needs licensed review.",
+    topics: ["structural", "wind", "wind load", "ASCE 7", "ASCE 7-22", "components and cladding", "C&C", "velocity pressure", "qh", "Kz", "GCp", "GCpi", "roof zones", "uplift", "net uplift", "wind uplift", "tie force", "hold-down", "precast", "double tee", "parking garage", "open building", "load combination", "0.9D + 1.0W", "calc block", "struct.asce7_wind"],
+  },
+  {
     name: "prestressed-double-tee",
     title: "Prestressed double tee check",
     builds: "A field-topped 12DT34-like double tee over a 60 ft parking bay, checked with struct.prestressed_member to ACI 318-19: strand stresses, concrete stresses at transfer and service (Class U / T / C), φMn against Mu, 1.2 Mcr, shear at h/2, camber with the PCI long-time multipliers and live-load deflection. The same check goes on sheet S-502 as a live calculation block that reads the span from the tee. Needs licensed review.",

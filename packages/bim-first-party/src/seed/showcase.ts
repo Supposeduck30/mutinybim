@@ -131,7 +131,7 @@ import {
   WATER_HEATER_SCHEDULE,
   WATER_PRESSURE_LOSS_TEMPLATE_ID,
 } from "@permitzip/bim-pack-plumbing";
-import { BEAM_SCHEDULE, COLUMN_SCHEDULE, CREATE_COLUMN_HEAD_CONTACT, FOOTING_SCHEDULE, PRESTRESSED_MEMBER_EXAMPLE, PRESTRESSED_MEMBER_SHEET_ID, ROOF_ORDINARY_USE, SPREAD_FOOTING_SHEET_ID, sectionById } from "@permitzip/bim-pack-structural";
+import { ASCE7_WIND_EXAMPLE, ASCE7_WIND_SHEET_ID, BEAM_SCHEDULE, COLUMN_SCHEDULE, CREATE_COLUMN_HEAD_CONTACT, FOOTING_SCHEDULE, PRESTRESSED_MEMBER_EXAMPLE, PRESTRESSED_MEMBER_SHEET_ID, ROOF_ORDINARY_USE, SPREAD_FOOTING_SHEET_ID, sectionById } from "@permitzip/bim-pack-structural";
 import { installFirstPartyAddOns } from "../index";
 import { publicationMetadataShowcaseCommands } from "./publication-metadata-showcase";
 import { SHOWCASE_ISSUE_VARIANT_COMMANDS } from "./showcase-issue-variants";
@@ -3703,6 +3703,20 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "3. ACI 318-19: STRAND STRESSES, TRANSFER AND SERVICE STRESSES (CLASS U/T/C), PHI MN WITH APPROXIMATE FPS, 1.2 MCR, SIMPLIFIED SHEAR AT H/2, LIVE DEFLECTION L/360; CAMBER BY PCI LONG-TIME MULTIPLIERS." }] },
         { runs: [{ text: "4. NOT CHECKED: VCI/VCW AND STIRRUP DESIGN, TOPPING INTERFACE SHEAR, DEVELOPMENT REGION, LEDGES, BEARING, CONNECTIONS, HANDLING. NEEDS LICENSED REVIEW." }] },
       ],
+    },
+    // Wind uplift on a top-deck tee (struct.asce7_wind): ASCE 7-22 C&C, open parking deck, V 170 mph, Exposure C, h 48 ft;
+    // the same case packages/bim-script/examples/asce7-wind-uplift.ts checks with ctx.calc. Coefficient tables are unverified.
+    {
+      type: "add_field_block",
+      itemId: "calc-s502-wind",
+      sheetId: "sheet-s502",
+      at: { x: 530, y: 50 },
+      textSize: 1.85,
+      block: {
+        template: "Wind uplift on a roof member (ASCE 7-22)",
+        title: "TOP DECK DOUBLE TEE WIND UPLIFT (ASCE 7-22 C&C)",
+        calc: { template: ASCE7_WIND_SHEET_ID, options: { ...ASCE7_WIND_EXAMPLE } },
+      },
     },
 
     // G-058 describes the intentionally synthetic, runnable native subsystem example.

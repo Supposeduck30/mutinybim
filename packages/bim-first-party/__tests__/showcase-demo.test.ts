@@ -1587,6 +1587,10 @@ describe("createShowcaseDemoModel", () => {
         expect(svg).toContain("Strength: Mu ≤ phi Mn");
         expect(svg).toContain("Table 24.5.3.1");
         expect(svg.replace(/\u00a0/g, " ")).toContain("NEEDS LICENSED REVIEW");
+        // The live struct.asce7_wind block: the open deck's zone 3 tee, 6,100 lbf factored at each end.
+        expect(svg).toContain("TOP DECK DOUBLE TEE WIND UPLIFT (ASCE 7-22 C&amp;C)");
+        expect(svg).toContain("Fig. 30.3-2A");
+        expect(svg).toContain("Unverified coefficients");
       }
     }
   });

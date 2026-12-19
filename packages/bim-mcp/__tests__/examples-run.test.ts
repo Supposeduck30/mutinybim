@@ -1587,6 +1587,22 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     // The hand-worked 12DT34 (c5x-prestressed-member.test.ts): φMn 1,152.9 vs Mu 932.5 kip-ft at 25.5 ft, Class U.
     expect(report?.[0]?.value).toMatchObject({ phiMnKipFt: 1152.9, muKipFt: 932.5, serviceClass: "U", checksFailed: 0 });
   }, 120_000);
+  it("asce7-wind-uplift: struct.asce7_wind works the deck's C&C pressures and the tee's tie force, and puts a live block on S-506 that names the tee", async () => {
+    const { model: m, label, report } = await run("asce7-wind-uplift");
+    // The hand-worked case (asce7-wind.test.ts): qh 79.90 psf, zone 3 −95.08 psf, 0.9(88) − 95.08 = −15.88 psf over 768 ft², 6,100 lbf at each end.
+    expect(label).toBe("DT-R1 lifts in zone 3: tie each end for 6100 lbf factored");
+    const tee = ofKind(m, "beam").find((b) => field<Record<string, unknown>>(b, "values")?.mark === "DT-R1");
+    expect(tee).toBeDefined();
+    const sheet = ofKind(m, "sheet").find((s) => field<string>(s, "number") === "S-506");
+    const block = ofKind(m, "drawing_item").find((i) => field<string>(i, "shape") === "field_block");
+    const spec = field<{ subjectId?: string; calc?: { template: string; options?: Record<string, unknown> } }>(block, "block");
+    expect([field<string>(block, "ownerId") ?? field<string>(block, "sheetId"), spec?.subjectId, spec?.calc?.template]).toEqual([sheet?.id, tee?.id, "struct.asce7_wind"]);
+    expect(spec?.calc?.options).toMatchObject({ wind_speed_mph: 170, exposure: "C", dead_load_psf: 88, zone: "3" });
+    expect(report?.[0]?.value).toMatchObject({ qhPsf: 79.9, kz: 1.08, roofPressurePsf: { "3": -95.08 }, netStrengthPsf: -15.88, tiePerEndLbf: { strength: 6100, asd: 1632 } });
+    const issues = (report?.[0]?.value as { issues: string[] }).issues;
+    expect(issues[0]).toMatch(/^info: A licensed engineer has not reviewed/);
+    expect(issues.some((i) => /verified: false/.test(i))).toBe(true);
+  }, 120_000);
   it("presentation-render saves its view, then the apply returns a path-traced PNG still and a ZIP of 13 frames", async () => {
     const { model: m, exported, report } = await run("presentation-render");
     expect(ofKind(m, "view").map((v) => field<string>(v, "name"))).toContain("Pavilion entry");

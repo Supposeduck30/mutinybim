@@ -28,6 +28,42 @@ export { REBAR, beta1, developmentLength, oneWayShearVc, requiredFlexuralSteel, 
 export { spreadFooting, runSpreadFooting, spreadFootingInputSchema, SPREAD_FOOTING_CALC, SPREAD_FOOTING_CALC_ID, SPREAD_FOOTING_EXAMPLE, type SpreadFootingInput, type SpreadFootingResult, type FootingDirection } from "./spread-footing";
 export { wallFooting, runWallFooting, wallFootingInputSchema, WALL_FOOTING_CALC, WALL_FOOTING_CALC_ID, WALL_FOOTING_EXAMPLE, type WallFootingInput, type WallFootingResult } from "./wall-footing";
 export { SPREAD_FOOTING_SHEET, SPREAD_FOOTING_SHEET_ID, FOOTING_BLOCK_DEPENDENCY, spreadFootingSheetSpec } from "./footing-sheet";
+export {
+  asce7Wind,
+  runAsce7Wind,
+  asce7WindInputSchema,
+  kzAt,
+  gcpAt,
+  velocityPressurePsf,
+  zoneWidthA,
+  effectiveWindAreaFt2,
+  ASCE7_WIND_CALC,
+  ASCE7_WIND_CALC_ID,
+  ASCE7_WIND_CALC_VERSION,
+  ASCE7_WIND_EXAMPLE,
+  GCPI,
+  KZ_HEIGHTS_FT,
+  KZ_TABLE,
+  MIN_CC_PRESSURE_PSF,
+  ROOF_GCP,
+  WALL_GCP,
+  ROOF_ZONES,
+  WALL_ZONES,
+  WIND_CITES,
+  WIND_REVIEW_NOTICE,
+  WIND_TABLE_SOURCES,
+  UNVERIFIED_TABLES_NOTICE,
+  type Asce7WindInput,
+  type Asce7WindResult,
+  type RoofZone,
+  type WallZone,
+  type WindEnclosure,
+  type WindExposure,
+  type WindTableSource,
+  type ZonePressure,
+  type UpliftCombination,
+} from "./asce7-wind";
+export { ASCE7_WIND_SHEET, ASCE7_WIND_SHEET_ID, asce7WindSheetSpec } from "./wind-sheet";
 export { rcColumn, runRcColumn, rcColumnInputSchema, RC_COLUMN_CALC, RC_COLUMN_CALC_ID, RC_COLUMN_EXAMPLE, type RcColumnInput, type RcColumnResult, type InteractionPoint } from "./rc-column";
 export {
   prestressedMember,
