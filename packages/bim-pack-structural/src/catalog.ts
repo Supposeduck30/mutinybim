@@ -27,6 +27,8 @@ const SECTIONED = [...MEMBERS, "struct.beam_precast", "struct.column_precast"];
 /** The element kinds a shared section types. */
 export const SECTION_TYPE_KINDS = ["beam", "column"] as const;
 const DECKS = ["struct.roof_deck", "struct.floor_deck"];
+/** Decks and the precast members that are their own deck (a double tee). */
+const DECK_MEMBERS = [...DECKS, "struct.beam_precast"];
 
 /**
  * The `struct.*` parameter set: what the Inspector, schedules, agent tools
@@ -42,7 +44,8 @@ export const STRUCT_PARAMETER_SET: PackParameterSet = {
     { key: "struct.flange_width", label: "Flange width", classes: ["struct.beam_precast"], valueType: "quantity", kind: "length", unit: "mm", group: "Structural", description: "A double tee's flange width where it is cut down or cast wider than its section's nominal width; the stems stay where they are.", ifc: { pset: "MutinyBIM_Structural", property: "FlangeWidth" } },
     { key: "struct.grade", label: "Steel grade", classes: MEMBERS, valueType: "choice", choices: ["A992", "A36", "A572 Gr. 50"], group: "Structural", ifc: { pset: "MutinyBIM_Structural", property: "Grade" } },
     { key: "struct.elastic_modulus", label: "Elastic modulus (E)", classes: MEMBERS, valueType: "quantity", kind: "stress", unit: "ksi", group: "Structural", description: "Modulus of elasticity E for elastic bending deflection (e.g. 29,000 ksi for ASTM A992 steel per AISC 360).", ifc: { pset: "MutinyBIM_Structural", property: "ElasticModulus" } },
-    { key: "struct.occupancy", label: "Live load use", classes: DECKS, valueType: "text", group: "Structural", description: "The use the deck's live load comes from (struct.roof_ordinary, office_space).", ifc: { pset: "MutinyBIM_Structural", property: "LiveLoadUse" } },
+    { key: "struct.occupancy", label: "Live load use", classes: DECK_MEMBERS, valueType: "text", group: "Structural", description: "The use a deck's live load comes from (struct.roof_ordinary, office_space, struct.parking_garage); on a double tee, over its own flange width when no deck is drawn over it.", ifc: { pset: "MutinyBIM_Structural", property: "LiveLoadUse" } },
+    { key: "struct.superimposed_dead", label: "Superimposed dead load", classes: DECK_MEMBERS, valueType: "quantity", kind: "area_load", unit: "psf", group: "Structural", description: "Dead load on a one-way deck beyond its framing's own weight (a field topping, finishes, ceiling, services), carried to its supports by tributary area; on a double tee, over its own flange width.", ifc: { pset: "MutinyBIM_Structural", property: "SuperimposedDeadLoad" } },
     { key: "struct.footing_thickness_mm", label: "Footing thickness", classes: ["struct.footing"], valueType: "quantity", kind: "length", unit: "mm", group: "Structural", description: "Thickness of a concrete footing below its top of footing elevation (a pad footing without one is 18 in.).", ifc: { pset: "MutinyBIM_Structural", property: "FootingThickness" } },
   ],
 };

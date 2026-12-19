@@ -19,6 +19,13 @@ import { SPREAD_FOOTING_CALC_ID, spreadFooting, spreadFootingInputSchema } from 
  * concrete and steel grades, the base plate) comes from the block's options,
  * and the sheet says so on each line: an allowable bearing pressure is the
  * geotechnical engineer's number, never this add-on's.
+ *
+ * Options the model would otherwise answer (`dead_kip` with `live_kip`,
+ * `column_x_in` with `column_y_in`) are honoured, never silently replaced:
+ * the line says it is the sheet's number and what the model gives. When the
+ * loads come from the model and the take-down looks incomplete (no live load
+ * reaches the pad, or a beam end next to its column stack bears on nothing),
+ * the result says in words that it is not a pass.
  */
 
 export const SPREAD_FOOTING_SHEET_ID = SPREAD_FOOTING_CALC_ID;
@@ -34,6 +41,52 @@ function loadPathOf(model: ModelState): LoadPathResult {
   return r;
 }
 
+/** An explicit pair of options (both or neither); a bad or lone value is refused, never replaced by the model's. */
+function pairOption(opts: Readonly<Record<string, unknown>> | undefined, a: string, b: string, min: number): { readonly a: number; readonly b: number } | null | { readonly refused: string } {
+  const va = opts?.[a];
+  const vb = opts?.[b];
+  if (va === undefined && vb === undefined) return null;
+  const ok = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= min;
+  if (!ok(va) || !ok(vb)) return { refused: `Give both ${a} and ${b} (numbers${min > 0 ? " above zero" : ", zero or more"}), or neither to read them from the model.` };
+  return { a: va, b: vb };
+}
+
+/** Plan reach, beyond a column's half size, within which an unsupported beam end counts as missing from that column's load. */
+const NEAR_COLUMN_MM = 1000;
+
+/**
+ * Why the load path's reaction on this pad looks incomplete, in words; empty
+ * when it looks whole. A pad no live load reaches carries member self weight
+ * at most (a deck, its occupancy or its bearing is missing), and a beam end
+ * near its column stack that bears on nothing is load that never arrives.
+ */
+function loadGaps(model: ModelState, lp: LoadPathResult, footingLabel: string, columnIds: readonly string[], liveKip: number): string[] {
+  const stack = new Set(columnIds);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const c of lp.columns) {
+      if (c.bearsOn?.kind === "column" && stack.has(c.bearsOn.id) && !stack.has(c.id)) {
+        stack.add(c.id);
+        grew = true;
+      }
+    }
+  }
+  const frame = frameOf(model);
+  const columns = frame.columns.filter((c) => stack.has(c.id));
+  const beams = new Map(frame.beams.map((b) => [b.id, b]));
+  const loose = new Set<string>();
+  for (const u of lp.unsupportedBeamEnds) {
+    const b = beams.get(u.beamId);
+    if (!b) continue;
+    const at = u.end === "start" ? b.start : b.end;
+    if (columns.some((c) => Math.hypot(at.x - c.position.x, at.y - c.position.y) <= c.radiusMm + NEAR_COLUMN_MM)) loose.add(b.label);
+  }
+  const gaps: string[] = [];
+  if (liveKip <= 0) gaps.push(`no live load reaches ${footingLabel} through the gravity load path, so it carries member self weight at most (check the decks, their occupancy and how the beams bear)`);
+  if (loose.size) gaps.push(`${[...loose].sort().join(", ")} ${loose.size === 1 ? "has an end" : "have ends"} next to its columns bearing on nothing`);
+  return gaps;
+}
+
 const num = (opts: Readonly<Record<string, unknown>> | undefined, key: string): number | undefined => {
   const v = opts?.[key];
   return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined;
@@ -47,7 +100,7 @@ function barsOption(opts: Readonly<Record<string, unknown>> | undefined, dir: "x
 }
 
 /** Footing data the sheet reads from the model, or why it can't. */
-function footingFromModel(model: ModelState, footingId: string): { readonly label: string; readonly widthXFt: number; readonly widthYFt: number; readonly thicknessIn: number; readonly thicknessBasis: string; readonly column: { readonly label: string; readonly xIn: number; readonly yIn: number; readonly steel: boolean }; readonly deadKip: number; readonly liveKip: number } | { readonly refused: string } {
+function footingFromModel(model: ModelState, footingId: string): { readonly label: string; readonly widthXFt: number; readonly widthYFt: number; readonly thicknessIn: number; readonly thicknessBasis: string; readonly column: { readonly label: string; readonly xIn: number; readonly yIn: number; readonly steel: boolean }; readonly deadKip: number; readonly liveKip: number; readonly columnIds: readonly string[] } | { readonly refused: string } {
   const frame = frameOf(model);
   const footing = frame.footings.find((f) => f.id === footingId);
   if (!footing) return { refused: "Pick a pad footing: this sheet checks one isolated spread footing." };
@@ -74,6 +127,7 @@ function footingFromModel(model: ModelState, footingId: string): { readonly labe
     column: { label: (typeof column.values?.["mark"] === "string" ? column.values["mark"] : null) ?? column.id, xIn: round(column.size.x / 25.4, 2), yIn: round(column.size.y / 25.4, 2), steel: column.material === "steel" },
     deadKip: round((to(loads.load.dead, "N") + to(loads.load.equipment, "N")) / N_PER_KIP, 2),
     liveKip: round(to(loads.load.live, "N") / N_PER_KIP, 2),
+    columnIds: loads.columnIds,
   };
 }
 
@@ -82,6 +136,13 @@ export function spreadFootingSheetSpec(model: ModelState, request: { readonly su
   const found = footingFromModel(model, request.subjectId);
   if ("refused" in found) return found;
   const o = request.options;
+  const loadsOpt = pairOption(o, "dead_kip", "live_kip", 0);
+  if (loadsOpt && "refused" in loadsOpt) return loadsOpt;
+  const columnOpt = pairOption(o, "column_x_in", "column_y_in", Number.MIN_VALUE);
+  if (columnOpt && "refused" in columnOpt) return columnOpt;
+  const columnXIn = columnOpt ? columnOpt.a : found.column.xIn;
+  const columnYIn = columnOpt ? columnOpt.b : found.column.yIn;
+  const gaps = loadsOpt ? [] : loadGaps(model, loadPathOf(model), found.label, found.columnIds, found.liveKip);
   const allowable = num(o, "allowable_bearing_psf");
   if (allowable === undefined) return { refused: "Give the allowable soil bearing pressure (option allowable_bearing_psf) from the geotechnical report." };
   const barsX = barsOption(o, "x");
@@ -89,20 +150,20 @@ export function spreadFootingSheetSpec(model: ModelState, request: { readonly su
   const barsY = barsOption(o, "y");
   if (!barsY && (o?.bars_y_size !== undefined || o?.bars_y_count !== undefined)) return { refused: "Give both a valid bars_y_size and bars_y_count or omit both to match the x bars." };
   const assumePlate = o?.base_plate_x_in === undefined && o?.base_plate_y_in === undefined;
-  const plateX = assumePlate ? found.column.xIn + 4 : num(o, "base_plate_x_in");
-  const plateY = assumePlate ? found.column.yIn + 4 : num(o, "base_plate_y_in");
+  const plateX = assumePlate ? columnXIn + 4 : num(o, "base_plate_x_in");
+  const plateY = assumePlate ? columnYIn + 4 : num(o, "base_plate_y_in");
   if (found.column.steel && (plateX === undefined || plateY === undefined)) return { refused: "Give positive base_plate_x_in and base_plate_y_in together." };
   const parsed = spreadFootingInputSchema.safeParse({
     mark: found.label,
     width_x_ft: found.widthXFt,
     width_y_ft: found.widthYFt,
     thickness_in: found.thicknessIn,
-    column_x_in: found.column.xIn,
-    column_y_in: found.column.yIn,
+    column_x_in: columnXIn,
+    column_y_in: columnYIn,
     column_type: found.column.steel ? "steel_base_plate" : "concrete",
     ...(found.column.steel ? { base_plate_x_in: plateX, base_plate_y_in: plateY } : {}),
-    dead_kip: found.deadKip,
-    live_kip: found.liveKip,
+    dead_kip: loadsOpt ? loadsOpt.a : found.deadKip,
+    live_kip: loadsOpt ? loadsOpt.b : found.liveKip,
     allowable_bearing_psf: allowable,
     fc_psi: o?.fc_psi,
     fy_psi: o?.fy_psi,
@@ -119,9 +180,14 @@ export function spreadFootingSheetSpec(model: ModelState, request: { readonly su
     typed("width_x", "Footing size, x", "ft", i.width_x_ft, `${found.label} plan size (model)`),
     typed("width_y", "Footing size, y", "ft", i.width_y_ft, `${found.label} plan size (model)`),
     typed("thickness", "Footing thickness", "in", i.thickness_in, found.thicknessBasis),
-    typed("column", "Column size", "in", Math.max(i.column_x_in, i.column_y_in), `${found.column.label} (model)${found.column.steel && plateX !== undefined && plateY !== undefined ? `, steel on a ${fmt(plateX, 0)} x ${fmt(plateY, 0)} in. base plate${assumePlate ? " (assumed: column + 4 in.)" : ""}` : ""}`),
-    typed("dead", "Service dead load", "kip", i.dead_kip, "gravity load path: member self-weight + fixed equipment (no deck or superimposed dead)"),
-    typed("live", "Service live load", "kip", i.live_kip, "gravity load path: live, unreduced"),
+    ...(["x", "y"] as const).map((d) => {
+      const fromModel = d === "x" ? found.column.xIn : found.column.yIn;
+      const basis = columnOpt ? `sheet option (${found.column.label} is ${fmt(fromModel, 0)} in. in the model)` : `${found.column.label} (model)`;
+      const plate = d === "x" && found.column.steel && plateX !== undefined && plateY !== undefined ? `, steel on a ${fmt(plateX, 0)} x ${fmt(plateY, 0)} in. base plate${assumePlate ? " (assumed: column + 4 in.)" : ""}` : "";
+      return typed(`column_${d}`, `Column size, ${d}`, "in", d === "x" ? i.column_x_in : i.column_y_in, basis + plate);
+    }),
+    typed("dead", "Service dead load", "kip", i.dead_kip, loadsOpt ? `sheet option (the gravity load path gives ${fmt(found.deadKip, 2)} kip)` : `gravity load path: member self weight, deck superimposed dead and fixed equipment${gaps.length ? " (INCOMPLETE, see the result)" : ""}`),
+    typed("live", "Service live load", "kip", i.live_kip, loadsOpt ? `sheet option (the gravity load path gives ${fmt(found.liveKip, 2)} kip)` : "gravity load path: live by occupancy, unreduced"),
     typed("pu", "Factored load Pu", "kip", round(r.pu / 1000, 2), `max(1.4D, 1.2D + 1.6L): ${r.puBasis}`),
     typed("allowable", "Allowable soil pressure", "psf", i.allowable_bearing_psf, "sheet option (geotechnical report)"),
     typed("q", "Service soil pressure", "psf", round(r.bearingPressurePsf, 0), "with footing and soil weight"),
@@ -148,7 +214,15 @@ export function spreadFootingSheetSpec(model: ModelState, request: { readonly su
         rows: r.checks.map((c) => [c.label, c.words.replace(/φ/g, "phi "), fmt(c.utilisation, 2), passes(c) ? "OK" : "NG", clauseOf(c)]),
       },
     ],
-    result: { key: "max_utilisation", label: r.passes ? "Largest D/C (all checks pass)" : "Largest D/C (a check FAILS)" },
+    // A pass on loads that never arrived is the dangerous answer: say so instead.
+    result: {
+      key: "max_utilisation",
+      label: gaps.length
+        ? `Largest D/C on incomplete loads, NOT A PASS: ${gaps.join("; ")}. Give dead_kip and live_kip, or complete the load path`
+        : r.passes
+          ? "Largest D/C (all checks pass)"
+          : "Largest D/C (a check FAILS)",
+    },
   };
 }
 

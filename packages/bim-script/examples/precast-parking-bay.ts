@@ -7,6 +7,10 @@
  * exterior line and an inverted tee on the interior line, 62 ft apart. Three
  * 12 ft x 30 in. double tees span the 60 ft between the beams' webs and bear
  * on their 6 x 12 in. ledges, so the tees' tops are flush with the beams'.
+ * Each tee is its own deck: a parking garage's 40 psf live load and 5 psf
+ * superimposed dead load over its flange, which the gravity load path takes
+ * down through the ledges, girders and columns to the footings (see the
+ * precast-footing-reactions example for the footing schedule it fills).
  * Flat 8 in. spandrels close the two sides at barrier height. Each member is
  * drawn with its real cross-section in 3D, plans and sections; an unknown
  * section name is refused with the list of what the catalogue has.
@@ -85,7 +89,7 @@ export default defineScript({
 
     // Three double tees side by side, each 60 ft between the beams' web faces.
     const tees = [6, 18, 30].map((x, i) =>
-      building.beam(ctx, { level: l2, from: at(x, 1), to: at(x, SPAN - 1), section: v.tee, mark: `DT-${i + 1}` }),
+      building.beam(ctx, { level: l2, from: at(x, 1), to: at(x, SPAN - 1), section: v.tee, occupancy: "struct.parking_garage", superimposedDead: units.of("area_load", 5, "psf"), mark: `DT-${i + 1}` }),
     );
 
     // Flat spandrels outside the columns, their tops at 42 in. above the deck.

@@ -219,7 +219,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Parametric detail components | 13 |
 | Plan graphics by class | 7 |
 | Services | 1 |
-| Space uses | 1 |
+| Space uses | 2 |
 | Space-use rate values | 4 |
 | Space-use rates | 1 |
 | Symbols | 13 |

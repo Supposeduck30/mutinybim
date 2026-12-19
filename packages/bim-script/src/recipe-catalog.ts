@@ -47,6 +47,7 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "Calculations": { stage: "check" },
   "Schematic development pro forma from the model": { stage: "check" },
   "Concrete footings and columns (ACI 318-19)": { stage: "check", packs: ["struct"] },
+  "Footing and column reactions from the gravity load path": { stage: "check", packs: ["struct"] },
   "Prestressed precast member check": { stage: "check", packs: ["struct"] },
   "Receptacles by code spacing": { stage: "model", packs: ["electrical"] },
   "Room and space schedules": { stage: "document" },

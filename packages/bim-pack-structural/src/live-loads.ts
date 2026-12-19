@@ -29,9 +29,12 @@ const rate = (useId: string, useLabel: string, psf: number, row: string, note?: 
 
 /** The pack's roof use: ordinary flat, pitched and curved roofs. */
 export const ROOF_ORDINARY_USE = "struct.roof_ordinary";
+/** The pack's parking garage use: passenger vehicles only. */
+export const PARKING_GARAGE_USE = "struct.parking_garage";
 
 export const LIVE_LOAD_RATES: readonly LiveLoadRate[] = Object.freeze([
   rate(ROOF_ORDINARY_USE, "Roof (ordinary flat, pitched or curved)", 20, "Roofs, ordinary flat, pitched, and curved"),
+  rate(PARKING_GARAGE_USE, "Parking garage (passenger vehicles only)", 40, "Garages, passenger vehicles only", "The 3,000 lb concentrated wheel load on 4.5 x 4.5 in. (§4.10.1) is not applied; check it on the deck itself."),
   rate("office_space", "Office", 50, "Office buildings, offices"),
   rate("corridor", "Corridor", 100, "Office buildings, corridors, first floor", "Above the first floor ASCE 7 allows 80 psf; the first-floor value is used everywhere."),
   rate("retail_sales", "Retail sales", 100, "Stores, retail, first floor", "Upper floors are 75 psf; the first-floor value is used everywhere."),

@@ -9,10 +9,11 @@
  */
 import { buildSheetSceneFor, buildViewScene, documentIndex, executeCommand, evaluateScheduleV2, fieldProviderRegistry, sceneToSvg, sheetProof, tagSituation, takeoffTotals, type ModelState } from "@permitzip/bim-kernel";
 import { buildRowSet, validateScheduleDefinition } from "@permitzip/bim-kernel/schedules";
-import { doubleTeeOfWidth, footingUnsupportedAll, PRECAST_SCHEDULE, precastSectionById, profileProperties, type PrecastSection } from "@permitzip/bim-pack-structural";
+import { DEFAULT_LINT_CONFIG, LintEngine, activeLintRules } from "@permitzip/bim-lint";
+import { doubleTeeOfWidth, footingUnsupportedAll, PRECAST_SCHEDULE, precastSectionById, profileProperties, structuralLoadPath, type PrecastSection } from "@permitzip/bim-pack-structural";
 import { to } from "@permitzip/bim-units";
 import { createShowcaseDemoModel } from "../src/seed";
-import { PRECAST_CROSS_SECTION_VIEW, PRECAST_ELEMENT_IDS, PRECAST_PLAN_VIEW, PRECAST_SCHEDULE_VIEW, PRECAST_SHEET } from "../src/seed/showcase-precast";
+import { PRECAST_CROSS_SECTION_VIEW, PRECAST_ELEMENT_IDS, PRECAST_FOOTING_SCHEDULE_VIEW, PRECAST_PLAN_VIEW, PRECAST_SCHEDULE_VIEW, PRECAST_SHEET } from "../src/seed/showcase-precast";
 import { DOUBLE_TEE_TROUGH_IDS } from "../src/seed/showcase-double-tee-trough";
 import { WALL_HEAD_GAP_IDS } from "../src/seed/showcase-wall-head-gap";
 
@@ -24,7 +25,7 @@ it("draws the bay with the precast classes and puts S-501 in the structural set"
   expect(PRECAST_ELEMENT_IDS.every((id) => model.elements[id] !== undefined)).toBe(true);
   expect(beams.map((id) => model.elements[id]).every((el) => el?.kind === "beam" && el.classId === "struct.beam_precast")).toBe(true);
   expect(model.elements[PRECAST_SHEET]).toMatchObject({ kind: "sheet", number: "S-501" });
-  for (const vp of ["vp-s501-plan", "vp-s501-cross", "vp-s501-long", "vp-s501-schedule"]) expect(model.elements[vp]).toBeDefined();
+  for (const vp of ["vp-s501-plan", "vp-s501-cross", "vp-s501-long", "vp-s501-schedule", "vp-s501-footings"]) expect(model.elements[vp]).toBeDefined();
   // Every precast column stands on a footing.
   expect(footingUnsupportedAll(model).filter((f) => f.elementIds.some((id) => PRECAST_ELEMENT_IDS.includes(id)))).toEqual([]);
 });
@@ -75,6 +76,48 @@ it("schedules each member's designation, concrete volume and weight from the tak
   expect(rampPage).not.toContain("MEASURE MEMBERS ALONG THEIR SLOPE");
   const page = sceneToSvg(buildSheetSceneFor(model, PRECAST_SHEET, { projectName: "Showcase" }));
   for (const text of ["12DT30", "IT42/24", "L42/24", "SP72/8", "PC24X24", "PRECAST CONCRETE MEMBER SCHEDULE"]) expect(page).toContain(text);
+});
+
+/**
+ * #1214: the tees' deck loads reach F1 to F4. Hand check, lbf (150 pcf, unreduced live load):
+ *   12DT30, 940 in² → 979.17 plf × 60 ft = 58,750, 29,375 each end; its own deck, 12 ft of flange:
+ *   40 psf parking live → 14,400 each end; 5 psf superimposed dead → 1,800 each end.
+ *   L42/24 (1,125 plf × 36 ft) end: 20,250 + 1.5 tee ends × 31,175 = 67,012.5 dead, 21,600 live.
+ *   IT42/24 (1,200 plf) end: 21,600 + 46,762.5 = 68,362.5 dead, 21,600 live.
+ *   Tie beam: 7,200. PC24X24, 600 plf × (Level 2 − 42 in., 8.5 ft) = 5,100.
+ *   F1, F2: 67,012.5 + 7,200 + 5,100 = 79,312.5 dead. F3, F4: 80,662.5. Each 21,600 live.
+ *   The SP72/8 spandrels stand at barrier height, clear above the columns' tops: nothing modeled carries them.
+ *   (Before: the tees bore on nothing too, and F1 read 32,550 dead and no live.)
+ */
+it("carries the tees' own deck loads tee → ledge → girder → column → footing, and prints them on S-501", () => {
+  const lp = structuralLoadPath(model);
+  const lbf = (id: string) => {
+    const f = lp.footings.find((x) => x.id === id)!;
+    return [to(f.load.dead, "lbf"), to(f.load.live, "lbf")];
+  };
+  // Level 2 sits on whole millimetres (3,658 mm), so the columns are 0.4 mm over 8.5 ft: within 1 lbf.
+  for (const [id, dead] of [["s501-ftg-c1", 79_312.5], ["s501-ftg-c2", 79_312.5], ["s501-ftg-c3", 80_662.5], ["s501-ftg-c4", 80_662.5]] as const) {
+    const [d, l] = lbf(id);
+    expect(Math.abs(d! - dead)).toBeLessThan(1);
+    expect(l).toBeCloseTo(21_600, 6);
+  }
+  expect(lp.unsupportedBeamEnds.filter((u) => PRECAST_ELEMENT_IDS.includes(u.beamId)).map((u) => u.beamId)).toEqual(["s501-sp1", "s501-sp1", "s501-sp2", "s501-sp2"]);
+  for (const id of ["s501-dt1", "s501-dt2", "s501-dt3"]) expect(lp.beams.find((b) => b.id === id)).toMatchObject({ startBeamId: "s501-lb1", endBeamId: "s501-it1" });
+  // The bearing lint reads the same seats from the solids: no tee end bears on nothing, and the spandrels' ends do.
+  const engine = new LintEngine(activeLintRules().filter((rule) => rule.id === "struct.beam_end_unsupported"));
+  engine.build(model);
+  const free = engine.check({ config: DEFAULT_LINT_CONFIG }).filter((f) => f.elementIds.some((id) => PRECAST_ELEMENT_IDS.includes(id)));
+  expect(free.flatMap((f) => f.elementIds).sort()).toEqual(["s501-sp1", "s501-sp1", "s501-sp2", "s501-sp2"]);
+  // The bay's footing reaction schedule reads them live.
+  const view = model.elements[PRECAST_FOOTING_SCHEDULE_VIEW];
+  if (view?.kind !== "view" || !view.props?.scheduleV2) throw new Error("Missing S-501 footing schedule");
+  const def = view.props.scheduleV2;
+  const ctx = { viewId: PRECAST_FOOTING_SCHEDULE_VIEW, revision: model.revision, registry: fieldProviderRegistry() };
+  expect(validateScheduleDefinition(model, def, ctx)).toEqual([]);
+  const result = evaluateScheduleV2(buildRowSet(model, def, ctx), def);
+  expect(result.elementIds.flat().sort()).toEqual(["s501-ftg-c1", "s501-ftg-c2", "s501-ftg-c3", "s501-ftg-c4"]);
+  const page = sceneToSvg(buildSheetSceneFor(model, PRECAST_SHEET, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
+  for (const text of ["PRECAST BAY FOOTING REACTIONS", "40 PSF PARKING LIVE LOAD"]) expect(page).toContain(text);
 });
 
 it("tags each piece with its mark, a double tee's on the tee itself at midspan", () => {

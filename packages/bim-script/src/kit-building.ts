@@ -243,6 +243,13 @@ function ksi(m: Measure, what: string): number {
   return Math.round(v * 1000) / 1000;
 }
 
+function psf(m: Measure, what: string): number {
+  if (m.kind !== "area_load") throw new Error(`${what} is a load per area (units.of("area_load", 15, "psf")); the value given is a ${m.kind}.`);
+  const v = measureIn(m, "psf");
+  if (!(Number.isFinite(v) && v >= 0)) throw new Error(`${what} must be a finite load per area of zero or more.`);
+  return Math.round(v * 1000) / 1000;
+}
+
 function planMm(p: PlanPoint, what: string): { x: number; y: number } {
   return { x: mm(p.x, `${what} x`), y: mm(p.y, `${what} y`) };
 }
@@ -1650,7 +1657,7 @@ export const building = {
       netArea: m2(net),
     };
   },
-  /** A floor or structural deck slab with this outline (and optional stairwell/atrium `holes`, one-way `spanDirectionDeg`, and live-load `occupancy`); returns its id. A sloped floor (a parking ramp, a topping over sloped double tees): `slope: { directionDeg, pitch }`, rising `pitch` (0.05 is 5%) toward `directionDeg` from its low edge, where `baseOffset` is measured. */
+  /** A floor or structural deck slab with this outline (and optional stairwell/atrium `holes`, one-way `spanDirectionDeg`, live-load `occupancy` and `superimposedDead` load per area); returns its id. A one-way deck's live and superimposed dead load go down the gravity load path to the beams or double tees it spans between. A sloped floor (a parking ramp, a topping over sloped double tees): `slope: { directionDeg, pitch }`, rising `pitch` (0.05 is 5%) toward `directionDeg` from its low edge, where `baseOffset` is measured. */
   floor(
     ctx: ScriptContext,
     spec: Omit<ChainSpec, "closed" | "topLevel" | "topOffset" | "top" | "base"> & {
@@ -1662,17 +1669,21 @@ export const building = {
       readonly slope?: { readonly directionDeg: number; readonly pitch: number };
       readonly classId?: string;
       readonly occupancy?: string;
+      /** Superimposed dead load on a one-way deck, per area (a field topping, finishes, ceiling and services): `units.of("area_load", 40, "psf")`. Stored as `struct.superimposed_dead` in psf. */
+      readonly superimposedDead?: Measure;
       readonly mark?: string;
     },
   ): string {
     const size = sizeMm({ thickness: spec.thickness });
     const slope = spec.slope ? floorSlope(spec.slope) : undefined;
+    const sdl = spec.superimposedDead !== undefined ? psf(spec.superimposedDead, "building.floor superimposedDead") : undefined;
     const mergedValues =
-      spec.material || spec.values || spec.occupancy || spec.mark
+      spec.material || spec.values || spec.occupancy || spec.mark || sdl !== undefined
         ? {
             ...(spec.values ?? {}),
             ...(spec.material ? { [MATERIAL_ID_KEY]: spec.material } : {}),
             ...(spec.occupancy ? { "struct.occupancy": spec.occupancy } : {}),
+            ...(sdl !== undefined ? { "struct.superimposed_dead": sdl } : {}),
             ...(spec.mark ? { mark: spec.mark } : {}),
           }
         : undefined;
@@ -2167,7 +2178,7 @@ export const building = {
     } as unknown as Command);
     return id;
   },
-  /** A structural beam from `from` to `to` (top aligned to `level` + optional `baseOffset`), with optional rectangular `width`/`depth`, AISC `section` or precast concrete `section` (`12DT30`, field-topped `12DT34+3`, `IT32/20`, `L32/20`, `RB36/24`, `SP72/8`; a double tee's `width` is its flange width), `grade`, `elasticModulus` (E), `camber`, and `mark`; returns its id. An unknown section is refused. A sloped beam (a parking ramp's double tee): `startOffset` and `endOffset`, each end's top above the level (ends plumb, depth vertical, at most 45°). */
+  /** A structural beam from `from` to `to` (top aligned to `level` + optional `baseOffset`), with optional rectangular `width`/`depth`, AISC `section` or precast concrete `section` (`12DT30`, field-topped `12DT34+3`, `IT32/20`, `L32/20`, `RB36/24`, `SP72/8`; a double tee's `width` is its flange width), `grade`, `elasticModulus` (E), `camber`, and `mark`; returns its id. An unknown section is refused. A double tee is its own deck: give it the live-load `occupancy` (`"struct.parking_garage"`, 40 psf) and `superimposedDead` it carries over its flange width, and the gravity load path takes them down through the girder ledge it bears on, the columns and the footings. A sloped beam (a parking ramp's double tee): `startOffset` and `endOffset`, each end's top above the level (ends plumb, depth vertical, at most 45°). */
   beam(
     ctx: ScriptContext,
     spec: {
@@ -2180,6 +2191,10 @@ export const building = {
       readonly grade?: string;
       readonly elasticModulus?: Measure;
       readonly camber?: Measure;
+      /** A double tee's live-load use over its flange width (`struct.occupancy`), when no deck is drawn over it. */
+      readonly occupancy?: string;
+      /** A double tee's superimposed dead load over its flange width (`struct.superimposed_dead`, psf): `units.of("area_load", 5, "psf")`. */
+      readonly superimposedDead?: Measure;
       readonly mark?: string;
       readonly baseOffset?: Measure;
       /** A sloped beam: its start's top above the level (the same as `baseOffset`; give one or the other). */
@@ -2199,12 +2214,16 @@ export const building = {
     // A double tee at other than its nominal width keeps the width as its flange width.
     const flangeWidthMm = precast && precast.family === "double_tee" && precast !== sec ? mm(measure("length", qtyIn(precast.width, "mm"), "mm"), "Flange width") : undefined;
     const material = spec.material ?? (precast ? STRUCTURAL_MATERIAL.precastConcrete : undefined);
+    if ((spec.occupancy !== undefined || spec.superimposedDead !== undefined) && precast?.family !== "double_tee") {
+      throw new ScriptRunError("building.beam: occupancy and superimposedDead are a double tee's own deck loads. For other framing draw the deck with building.floor({ spanDirectionDeg, occupancy, superimposedDead }).");
+    }
+    const sdl = spec.superimposedDead !== undefined ? psf(spec.superimposedDead, "building.beam superimposedDead") : undefined;
     if (spec.baseOffset !== undefined && spec.startOffset !== undefined) throw new Error("Give the beam's start height as baseOffset or startOffset, not both.");
     const startOffset = spec.startOffset ?? spec.baseOffset;
     const startOffsetMm = startOffset !== undefined ? mm(startOffset, "Beam start offset") : undefined;
     const endOffsetMm = spec.endOffset !== undefined ? mm(spec.endOffset, "Beam end offset") : undefined;
     const mergedValues =
-      material || spec.values || sec || spec.grade || spec.elasticModulus || spec.camber || spec.mark
+      material || spec.values || sec || spec.grade || spec.elasticModulus || spec.camber || spec.mark || spec.occupancy || sdl !== undefined
         ? {
             ...(spec.values ?? {}),
             ...(material ? { [MATERIAL_ID_KEY]: material } : {}),
@@ -2213,6 +2232,8 @@ export const building = {
             ...(spec.grade ? { "struct.grade": spec.grade } : {}),
             ...(spec.elasticModulus ? { "struct.elastic_modulus": ksi(spec.elasticModulus, "Elastic modulus (E)") } : {}),
             ...(spec.camber ? { "struct.camber": mm(spec.camber, "Beam camber") } : {}),
+            ...(spec.occupancy ? { "struct.occupancy": spec.occupancy } : {}),
+            ...(sdl !== undefined ? { "struct.superimposed_dead": sdl } : {}),
             ...(spec.mark ? { mark: spec.mark } : {}),
           }
         : undefined;

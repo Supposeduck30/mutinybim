@@ -107,7 +107,7 @@ describe("c5x the Structural pack goes through the contract", () => {
     expect(addedBy(DERIVED_ZONE_RULE_POINT, (r) => r.id)).toEqual(["struct.tributary"]);
     expect(addedBy(ZONE_PURPOSE_POINT, (r) => r.id)).toEqual(["struct.tributary"]);
     expect(addedBy(SPACE_USE_RATE_POINT, (r) => r.key)).toEqual(["struct.live_load"]);
-    expect(addedBy(SPACE_USE_POINT, (r) => r.id)).toEqual(["struct.roof_ordinary"]);
+    expect(addedBy(SPACE_USE_POINT, (r) => r.id)).toEqual(["struct.roof_ordinary", "struct.parking_garage"]);
     expect(addedBy(SPACE_USE_RATE_VALUE_POINT, (r) => r.useId)).toEqual(["office_space", "corridor", "retail_sales", "storage"]);
     expect(addedBy(NETWORK_ADAPTER_POINT, (r) => r.id)).toEqual(["struct.load_path"]);
     expect(addedBy(PARAMETER_SET_POINT, (r) => r.id)).toEqual(["struct.framing"]);
@@ -334,7 +334,7 @@ describe("c5x two-bay frame: the load path reaches the right footings (hand chec
 
   it("outside the pack scope nothing is totalled, and it says so", () => {
     const r = structuralLoadPath(model);
-    expect(r.problems).toContain("Tributary areas aren't computed for this model (the Structural pack isn't in its pack set), so no live load reaches the beams");
+    expect(r.problems).toContain("Tributary areas aren't computed for this model (the Structural pack isn't in its pack set), so no live or superimposed dead load reaches the beams");
     expect(r.problems).toContain('The gravity load path wasn\'t totalled: "struct.gravity_load" isn\'t a service this model knows');
     expect(r.footings.every((f) => to(f.load.total, "lbf") === 0)).toBe(true);
   });

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { planAutoTags, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { to } from "@permitzip/bim-units";
-import { doubleTeeOfWidth, PRECAST_SCHEDULE, precastSectionById } from "@permitzip/bim-pack-structural";
+import { doubleTeeOfWidth, FOOTING_SCHEDULE, PARKING_GARAGE_USE, PRECAST_SCHEDULE, precastSectionById, SPREAD_FOOTING_SHEET_ID } from "@permitzip/bim-pack-structural";
 
 /**
  * S-501: one bay of a precast parking structure drawn from the Structural
@@ -14,6 +14,15 @@ import { doubleTeeOfWidth, PRECAST_SCHEDULE, precastSectionById } from "@permitz
  * plan shows the tees' stems dashed under the flange, the cross section cuts
  * the real tee and ledger outlines, and the schedule reads each member's
  * designation, concrete volume and weight from the takeoff.
+ *
+ * The tees are their own deck (a 40 psf parking garage live load and 5 psf
+ * superimposed dead load over each 12 ft flange), so the gravity load path
+ * carries them tee → ledge → girder → column → footing, and the bay's footing
+ * reaction schedule prints F1 to F4's dead, live and total loads live (#1214).
+ * A live spread footing check on F1 reads the same reactions, and because the
+ * spandrels hang at barrier height bearing on nothing beside F1's column, it
+ * prints NOT A PASS and names SP-1 instead of passing the pad on loads that
+ * never arrive.
  *
  * Synthetic, far outside the campus, in its own group shown only on S-501.
  */
@@ -34,6 +43,11 @@ export const PRECAST_PLAN_VIEW = "view-s501-plan";
 export const PRECAST_CROSS_SECTION_VIEW = "view-s501-cross";
 export const PRECAST_LONG_SECTION_VIEW = "view-s501-long";
 export const PRECAST_SCHEDULE_VIEW = "view-s501-schedule";
+export const PRECAST_FOOTING_SCHEDULE_VIEW = "view-s501-footings";
+/** The live spread footing check on F1. */
+export const PRECAST_FOOTING_CHECK = "calc-s501-footing-f1";
+/** The tees' own deck: a parking garage's live load and a superimposed dead load over each flange (psf). */
+export const PRECAST_TEE_DECK = { "struct.occupancy": PARKING_GARAGE_USE, "struct.superimposed_dead": 5 } as const;
 /** Every member's id: the four footings, four columns and seven beams. */
 export const PRECAST_ELEMENT_IDS: readonly string[] = [
   ...["c1", "c2", "c3", "c4"].flatMap((c) => [`s501-ftg-${c}`, `s501-col-${c}`]),
@@ -65,6 +79,12 @@ export function showcasePrecastBeam(id: string, section: string, mark: string, f
   };
 }
 
+/** The same create command with more values on the element. */
+function withValues(command: Command, values: Readonly<Record<string, string | number>>): Command {
+  if (command.type !== "create_element") throw new Error("showcase: values go on a create_element command");
+  return { ...command, values: { ...(command.values ?? {}), ...values } };
+}
+
 /** The bay's members, in the order the example draws them. */
 export function showcasePrecastBay(): readonly Command[] {
   const out: Command[] = [];
@@ -79,9 +99,7 @@ export function showcasePrecastBay(): readonly Command[] {
     // West to east, so the L-beam's ledge is on its north side, under the tees.
     showcasePrecastBeam("s501-lb1", "L42/24", "LB-1", at(0, 0), at(BAY, 0)),
     showcasePrecastBeam("s501-it1", "IT42/24", "IT-1", at(0, SPAN), at(BAY, SPAN)),
-    showcasePrecastBeam("s501-dt1", "12DT30", "DT-1", at(6, 1), at(6, SPAN - 1)),
-    showcasePrecastBeam("s501-dt2", "12DT30", "DT-2", at(18, 1), at(18, SPAN - 1)),
-    showcasePrecastBeam("s501-dt3", "12DT30", "DT-3", at(30, 1), at(30, SPAN - 1)),
+    ...[6, 18, 30].map((x, i) => withValues(showcasePrecastBeam(`s501-dt${i + 1}`, "12DT30", `DT-${i + 1}`, at(x, 1), at(x, SPAN - 1)), PRECAST_TEE_DECK)),
     showcasePrecastBeam("s501-sp1", "SP72/8", "SP-1", at(-16 / 12, 0), at(-16 / 12, SPAN), 42 * IN),
     showcasePrecastBeam("s501-sp2", "SP72/8", "SP-2", at(BAY + 16 / 12, 0), at(BAY + 16 / 12, SPAN), 42 * IN),
   );
@@ -134,11 +152,35 @@ export function showcasePrecastSheet(model: ModelState): readonly Command[] {
       },
     },
     { type: "create_view", viewId: PRECAST_SCHEDULE_VIEW, name: "Precast Concrete Member Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: PRECAST_SCHEDULE } },
+    // F1 to F4 under the bay, their reactions read live from the gravity load path.
+    {
+      type: "create_view",
+      viewId: PRECAST_FOOTING_SCHEDULE_VIEW,
+      name: "Precast Bay Footing Reactions",
+      viewType: "schedule",
+      props: { discipline: "structure", scheduleV2: { ...FOOTING_SCHEDULE, name: "PRECAST BAY FOOTING REACTIONS", filters: [{ path: "group_id", op: "equals", value: PRECAST_GROUP }] } },
+    },
     { type: "create_sheet", sheetId: PRECAST_SHEET, number: "S-501", name: "PRECAST PARKING BAY", discipline: "structure", group: "Structural", sortOrder: 355 },
     { type: "place_viewport", viewportId: "vp-s501-plan", sheetId: PRECAST_SHEET, viewId: PRECAST_PLAN_VIEW, center: { x: 170, y: 255 } },
     { type: "place_viewport", viewportId: "vp-s501-cross", sheetId: PRECAST_SHEET, viewId: PRECAST_CROSS_SECTION_VIEW, center: { x: 520, y: 130 } },
     { type: "place_viewport", viewportId: "vp-s501-long", sheetId: PRECAST_SHEET, viewId: PRECAST_LONG_SECTION_VIEW, center: { x: 520, y: 270 } },
     { type: "place_viewport", viewportId: "vp-s501-schedule", sheetId: PRECAST_SHEET, viewId: PRECAST_SCHEDULE_VIEW, center: { x: 560, y: 430 } },
+    { type: "place_viewport", viewportId: "vp-s501-footings", sheetId: PRECAST_SHEET, viewId: PRECAST_FOOTING_SCHEDULE_VIEW, center: { x: 560, y: 545 } },
+    // Live ACI 318-19 check on F1 from the load path's reactions. The soil pressure and bars are assumed for the demo.
+    {
+      type: "add_field_block",
+      itemId: PRECAST_FOOTING_CHECK,
+      sheetId: PRECAST_SHEET,
+      // Between the framing plan and the member schedule, below the long section.
+      at: { x: 318, y: 352 },
+      textSize: 1.6,
+      block: {
+        template: "Spread Footing Check (ACI 318-19)",
+        subjectId: "s501-ftg-c1",
+        title: "SPREAD FOOTING F1 — ACI 318-19 CHECK",
+        calc: { template: SPREAD_FOOTING_SHEET_ID, options: { allowable_bearing_psf: 4000, bars_x_size: "#7", bars_x_count: 10 } },
+      },
+    },
     {
       type: "create_text_note",
       itemId: "note-s501-basis",
@@ -151,6 +193,7 @@ export function showcasePrecastSheet(model: ModelState): readonly Command[] {
         { runs: [{ text: "1. SECTIONS FROM THE STRUCTURAL PACK'S PRECAST CATALOGUE: TYPICAL PCI DESIGN HANDBOOK (8TH ED.) PROPORTIONS, NOT CHECKED AGAINST THE HANDBOOK. THE PRODUCER'S SHOP DRAWINGS GOVERN." }] },
         { runs: [{ text: "2. 12DT30 DOUBLE TEES BEAR ON THE 6 × 12 IN. LEDGES OF L42/24 AND IT42/24 WITH TOPS FLUSH. STEMS ARE DASHED IN PLAN." }] },
         { runs: [{ text: "3. SCHEDULE INCLUDES THE S-202 RAMP. BEAM VOLUME USES PROFILE AREA × PLAN LENGTH FOR PLUMB ENDS. WEIGHT ASSUMES 150 PCF CONCRETE." }] },
+        { runs: [{ text: "4. GRAVITY LOAD PATH: EACH TEE CARRIES 40 PSF PARKING LIVE LOAD (ASCE 7-22 TABLE 4.3-1, UNREDUCED) AND 5 PSF SUPERIMPOSED DEAD OVER ITS FLANGE, TO THE LEDGES, GIRDERS, COLUMNS AND FOOTINGS. SERVICE LOADS, UNFACTORED." }] },
       ],
     },
   ];

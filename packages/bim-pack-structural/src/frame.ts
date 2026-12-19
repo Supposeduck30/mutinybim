@@ -1,7 +1,7 @@
 import { elementsOfKind, kindsWrittenSince, paramValue } from "@permitzip/bim-kernel";
 import { elementPlacementOf, elementTypeValue } from "@permitzip/bim-pack/runtime";
 import type { BimElement, ElementId, ModelState, Vec2 } from "@permitzip/bim-kernel/types";
-import { fromCanonical, qty, type Quantity } from "@permitzip/bim-units";
+import { fromCanonical, qty, to, type Quantity } from "@permitzip/bim-units";
 import { memberSectionById, type MemberSection } from "./sections";
 import { withFlangeWidth } from "./sections-precast";
 
@@ -24,6 +24,8 @@ export const STRUCT_KEYS = {
   flangeWidth: "struct.flange_width",
   elasticModulus: "struct.elastic_modulus",
   occupancy: "struct.occupancy",
+  /** A one-way deck's superimposed dead load, psf. */
+  superimposedDead: "struct.superimposed_dead",
   /** The baseline Structural set's operating weight (bim-library parameter-sets.ts), stored on the part as `weight` in pounds. */
   operatingWeight: "struct.operating_weight",
 } as const;
@@ -52,6 +54,13 @@ export interface FrameBeam {
   readonly section: MemberSection | null;
   /** Explicit modulus of elasticity E read from the beam or its type (`struct.elastic_modulus`, ksi); null when absent (never defaulted). */
   readonly elasticModulus: Quantity<"stress"> | null;
+  /** Overall depth below its top, mm: its section's, else its drawn depth; null when neither is known. */
+  readonly depthMm: number | null;
+  /** How far its section reaches across its line, mm: to its left and to its right looking from start to end (an L-beam's ledge is on its left). */
+  readonly leftMm: number;
+  readonly rightMm: number;
+  /** A double tee's own deck: its flange width, mm, and the use and superimposed dead load it carries over it; null on other members. */
+  readonly ownDeck: { readonly widthMm: number; readonly useId: string | null; readonly superimposedDead: Quantity<"area_load"> | null } | null;
 }
 
 /** A column as a support: where it stands and what it reaches, without its section. */
@@ -90,6 +99,8 @@ export interface FrameDeck {
   readonly outline: readonly Vec2[];
   readonly spanDirectionDeg: number;
   readonly useId: string | null;
+  /** Its superimposed dead load (`struct.superimposed_dead`, psf on the deck or its type); null when none is entered. */
+  readonly superimposedDead: Quantity<"area_load"> | null;
 }
 
 /** What a piece of equipment stands on: a beam at a station from its start, a slab or deck, or nothing the pack reads. */
@@ -135,6 +146,42 @@ function levelAbove(levels: readonly LevelRow[], elevationMm: number): LevelRow 
   let best: LevelRow | null = null;
   for (const l of levels) if (l.elevationMm > elevationMm + 1 && (!best || l.elevationMm < best.elevationMm)) best = l;
   return best;
+}
+
+/** A beam's depth and its reach either side of its line: the section's outline, else its drawn width and depth. */
+export function beamExtentOf(elements: Elements, b: Extract<BimElement, { kind: "beam" }>): { readonly depthMm: number | null; readonly leftMm: number; readonly rightMm: number } {
+  const name = sectionNameOf(elements, b) ?? "";
+  return beamExtent(b, sectionAt(memberSectionById(name), elementTypeValue(elements, b, STRUCT_KEYS.flangeWidth)));
+}
+
+function beamExtent(b: Extract<BimElement, { kind: "beam" }>, section: MemberSection | null): { readonly depthMm: number | null; readonly leftMm: number; readonly rightMm: number } {
+  if (section && "profile" in section && section.profile.length > 0) {
+    let left = -Infinity;
+    let right = Infinity;
+    for (const pt of section.profile) {
+      left = Math.max(left, pt.x);
+      right = Math.min(right, pt.x);
+    }
+    return { depthMm: to(section.depth, "mm"), leftMm: Math.max(0, left), rightMm: Math.max(0, -right) };
+  }
+  if (section && "flangeWidth" in section) {
+    const half = to(section.flangeWidth, "mm") / 2;
+    return { depthMm: to(section.depth, "mm"), leftMm: half, rightMm: half };
+  }
+  const half = typeof b.widthMm === "number" && Number.isFinite(b.widthMm) && b.widthMm > 0 ? b.widthMm / 2 : 0;
+  return { depthMm: typeof b.depthMm === "number" && Number.isFinite(b.depthMm) && b.depthMm > 0 ? b.depthMm : null, leftMm: half, rightMm: half };
+}
+
+/** A load per area the element or its type states in psf; null when none is entered. */
+function areaLoad(elements: Elements, el: BimElement, key: string): Quantity<"area_load"> | null {
+  const v = elementTypeValue(elements, el, key);
+  return typeof v === "number" && Number.isFinite(v) && v > 0 ? qty("area_load", v, "psf") : null;
+}
+
+/** Text the element or its type states; null when blank. */
+function typeText(elements: Elements, el: BimElement, key: string): string | null {
+  const v = elementTypeValue(elements, el, key);
+  return typeof v === "string" && v.trim() ? v.trim() : null;
 }
 
 const textValue = (el: { readonly values?: Readonly<Record<string, unknown>> }, key: string): string | null => {
@@ -237,7 +284,9 @@ function read(elements: Elements): Frame {
     const sectionName = sectionNameOf(elements, b) ?? "";
     const rawE = elementTypeValue(elements, b, STRUCT_KEYS.elasticModulus);
     const elasticModulus = typeof rawE === "number" && Number.isFinite(rawE) && rawE > 0 ? qty("stress", rawE, "ksi") : null;
-    beams.push({ id: b.id, label: nameOf(b, b.id), levelId: p.levelId, start: b.start, end: b.end, startZMm: at.z0 + p.startOffsetMm, endZMm: at.z0 + p.endOffsetMm, sectionName, section: sectionAt(memberSectionById(sectionName), elementTypeValue(elements, b, STRUCT_KEYS.flangeWidth)), elasticModulus });
+    const section = sectionAt(memberSectionById(sectionName), elementTypeValue(elements, b, STRUCT_KEYS.flangeWidth));
+    const ownDeck = section && "family" in section && section.family === "double_tee" ? { widthMm: to(section.width, "mm"), useId: typeText(elements, b, STRUCT_KEYS.occupancy), superimposedDead: areaLoad(elements, b, STRUCT_KEYS.superimposedDead) } : null;
+    beams.push({ id: b.id, label: nameOf(b, b.id), levelId: p.levelId, start: b.start, end: b.end, startZMm: at.z0 + p.startOffsetMm, endZMm: at.z0 + p.endOffsetMm, sectionName, section, elasticModulus, ...beamExtent(b, section), ownDeck });
   }
 
   for (const c of elementsOfKind(elements, "column")) {
@@ -266,7 +315,7 @@ function read(elements: Elements): Frame {
       unplaced.push(sl.id);
       continue;
     }
-    decks.push({ id: sl.id, label: nameOf(sl, sl.id), levelId: p.levelId, outline: sl.outline, spanDirectionDeg: p.spanDirectionDeg, useId: textValue(sl, STRUCT_KEYS.occupancy) });
+    decks.push({ id: sl.id, label: nameOf(sl, sl.id), levelId: p.levelId, outline: sl.outline, spanDirectionDeg: p.spanDirectionDeg, useId: textValue(sl, STRUCT_KEYS.occupancy), superimposedDead: areaLoad(elements, sl, STRUCT_KEYS.superimposedDead) });
   }
 
   for (const part of elementsOfKind(elements, "part")) {
