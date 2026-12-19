@@ -991,7 +991,7 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
     const tagSz = resolveTextStyle(model, "tag")?.textSizeMm ?? 2.4;
     const mid = scale(add(a, b), 0.5);
     // A schematic line has no drawn throat or vanes to protect. Let the
-    // existing label solver keep its preferred side and avoid fixture symbols
+    // existing label solver keep its preferred side and avoid nearby symbols
     // and inline system codes, even when a branch crosses the midpoint.
     if (singleLine) {
       const offset = scale(n, 6 * scaleMmPerPaperMm);
