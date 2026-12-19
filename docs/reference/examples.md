@@ -7641,7 +7641,7 @@ export default defineScript({
     building.beam(ctx, { level, from: at(-1, 7), to: at(15, 7), section: "W16X26", mark: "B2" });
 
     // The panel on the north wall: its working space is in front of it, inside the room.
-    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@2", at: at(4, 9.5), onWall: "nearest", height: units.in(48), mark: "LP-2" });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@3", at: at(4, 9.5), onWall: "nearest", height: units.in(48), mark: "LP-2" });
 
     // Power plan: tag the panel. The tag keeps off the working space's name, on a leader.
     const power = documents.planView(ctx, { level, name: "Level 2 - Power", scale: 96, discipline: "electrical", crop });
@@ -7837,7 +7837,7 @@ export default defineScript({
 
     // The unit's panel, on the bedroom wall: its door faces the room and its working space is in front of it.
     // `height` is the bottom of the enclosure: 48 in. puts the top of this 30 in. load center at 6'-6".
-    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@2", at: at(2, 13.5), onWall: "nearest", height: units.in(48), mark: "LP-1" });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@3", at: at(2, 13.5), onWall: "nearest", height: units.in(48), mark: "LP-1" });
 
     // Receptacles by code spacing: the add-on proposes them, with the clause for each; the script keeps them all.
     const proposal = ctx.propose("electrical.receptacles", { typeId: "builtin:duplex-receptacle@1", roomIds: [bedroom, living], options: { mode: "dwelling", edition: NEC } });
@@ -7962,7 +7962,7 @@ export default defineScript({
     building.walls(ctx, { level, points: [at(24, 0), at(24, 20)], thickness: units.in(4), height: ft(10) });
     const lab = building.room(ctx, { level, number: "101", name: "Lab", outline: box(0, 24) });
     const office = building.room(ctx, { level, number: "102", name: "Office", outline: box(24, 40) });
-    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@2", at: at(2, 19.5), onWall: "nearest", height: units.in(48), mark: "LP-1" });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@3", at: at(2, 19.5), onWall: "nearest", height: units.in(48), mark: "LP-1" });
 
     // Receptacles along the walls, each room on its own circuit.
     const proposal = ctx.propose("electrical.receptacles", { typeId: "builtin:duplex-receptacle@1", roomIds: [lab, office], options: { mode: "dwelling", edition: NEC } });
@@ -8047,7 +8047,7 @@ export default defineScript({
     const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
 
     // A dwelling unit's 120/208 V single-phase, 3-wire panel (fed from a 208Y/120 V building service).
-    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@2", at: at(2, 0), mark: "LP-1A" });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@3", at: at(2, 0), mark: "LP-1A" });
 
     // The air handler's part type: one 2-pole power connector rated at both voltages.
     const ah = parts.part("Air handler", { type: "2 ton, 208/230 V", category: "mechanical_equipment" });
@@ -8104,7 +8104,7 @@ export default defineScript({
       mark: "P2",
       values: { panel_name: "P2" },
     });
-    equipment.changeType(ctx, { parts: placed.id, type: "builtin:panelboard-225-mcb@2" });
+    equipment.changeType(ctx, { parts: placed.id, type: "builtin:panelboard-225-mcb@3" });
     ctx.label("P2 is a panelboard");
   },
 });

@@ -3671,7 +3671,7 @@ export interface PlaceSpec {
   readonly at?: PlanPoint;
   /**
    * Height of its base above the level (a unit on a roof curb, a heater on a stand, a receptacle at 18" AFF).
-   * For a wall cabinet (panelboard, switchboard) at version 2, the bottom of the enclosure; version 1
+   * For a wall cabinet (panelboard, switchboard) at version 2 or 3, the bottom of the enclosure; version 1
    * (`builtin:panelboard-…@1`) drew the enclosure 300 mm above this height.
    */
   readonly height?: Measure;

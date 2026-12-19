@@ -2663,6 +2663,8 @@ export interface LinkedOpening {
   readonly box: readonly [number, number, number, number, number, number];
 }
 export interface LinkedSpace {
+  /** Source of polygon and areaM2. Both can enclose space outside the room. */
+  readonly footprintSource: "hull" | "bounding_box";
   readonly linkedModelId: string;
   readonly linkedModelLabel: string;
   readonly globalId: string;
