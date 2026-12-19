@@ -407,6 +407,25 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("ifc-kept reads what the imported partition on Showcase G-912 kept from its IFC file, without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-kept"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report["Kept sets"]).toEqual([
+      { set: "Pset_ManufacturerTypeInformation", kind: "properties", properties: ["Manufacturer", "ModelLabel"] },
+      { set: "Pset_WallCommon", kind: "properties", properties: ["FireRating", "AcousticRating", "IsExternal"] },
+      { set: "Pset_FieldData", kind: "properties", properties: ["Finishes", "InstallTolerance", "Finish", "TransmissionLoss", "Inspection"] },
+      { set: "Qto_WallBaseQuantities", kind: "quantities", properties: ["Length", "Width", "Height", "NetSideArea", "NetVolume"] },
+    ]);
+    expect(report["Fire rating"]).toEqual({ kind: "single", value: "2 HR", measure: "IFCLABEL" });
+    expect(report["Finishes (a list)"]).toEqual({ kind: "list", values: ["Primer", "Two coats latex"], measure: "IFCLABEL" });
+    expect(report["Transmission loss (a table)"]).toMatchObject({ kind: "table", defining: [125, 500, 2000], defined: [36, 48, 56] });
+    expect(report["Net side area"]).toEqual({ kind: "quantity", quantity: "area", value: 11.148, unit: "m2" });
+    expect(report["Quantities still describe the wall"]).toBe(true);
+  }, 120_000);
+
   it("beam-concrete-volume schedules plain beams' concrete: rectangles, a named section, and a blank for the unsized beam", async () => {
     const result = await run("beam-concrete-volume");
     expect(result.model.elements).toBeDefined();

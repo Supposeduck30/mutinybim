@@ -5944,6 +5944,27 @@ export interface SightlineStudyRow { readonly viewpoint: string; readonly target
 export interface SightlineStudyResult { readonly viewpoints: readonly SightlineVisibilityResult[]; readonly rows: readonly SightlineStudyRow[]; readonly summary: Readonly<Record<SightlineVerdict, number>> }
 export interface SightlineViewpointViewsSpec { readonly study: SightlineStudyResult; readonly target?: string; readonly fovDeg?: number; readonly nameSuffix?: string }
 export interface SightlineSectionKitSpec { readonly result: SightlineVisibilityResult; readonly target?: string; readonly name?: string; readonly scale?: number; readonly level?: string; readonly discipline?: string; readonly id?: string }
+/** A text, number or truth value as an IFC file gives it. */
+export type IfcKeptScalar = string | number | boolean;
+/** The IFC measure type a value was written as (IFCLABEL, IFCLENGTHMEASURE) and the unit code its number is in, when the file settles one. */
+export interface IfcKeptMeasure { readonly measure?: string; readonly unit?: string }
+/** One property or quantity as the file wrote it. */
+export type IfcKeptValue =
+  | (IfcKeptMeasure & { readonly kind: "single"; readonly value: IfcKeptScalar | null })
+  | (IfcKeptMeasure & { readonly kind: "list"; readonly values: readonly IfcKeptScalar[] })
+  | (IfcKeptMeasure & { readonly kind: "bounded"; readonly lower?: IfcKeptScalar; readonly upper?: IfcKeptScalar; readonly setPoint?: IfcKeptScalar })
+  | { readonly kind: "enumerated"; readonly values: readonly IfcKeptScalar[]; readonly measure?: string; readonly enumeration?: { readonly name: string; readonly choices: readonly IfcKeptScalar[] } }
+  | { readonly kind: "table"; readonly defining: readonly IfcKeptScalar[]; readonly defined: readonly IfcKeptScalar[]; readonly definingMeasure?: IfcKeptMeasure; readonly definedMeasure?: IfcKeptMeasure; readonly expression?: string; readonly interpolation?: string }
+  | { readonly kind: "complex"; readonly usage?: string; readonly properties: readonly IfcKeptProperty[] }
+  | { readonly kind: "quantity"; readonly quantity: "length" | "area" | "volume" | "weight" | "time" | "count" | "number"; readonly value: number; readonly unit?: string; readonly formula?: string };
+export interface IfcKeptProperty { readonly name: string; readonly description?: string; readonly value: IfcKeptValue }
+/** A property set ("properties") or quantity set ("quantities") as the file gave it. */
+export interface IfcKeptSet { readonly name: string; readonly kind: "properties" | "quantities"; readonly description?: string; readonly properties: readonly IfcKeptProperty[] }
+export interface IfcKeptSetsRead {
+  readonly elementId: string; readonly ifcGlobalId: string | null;
+  /** False once the element was edited after import or had a door or window added or taken out: an IFC export then leaves out its kept quantity sets and the sizes in its property sets. */
+  readonly quantitiesCurrent: boolean; readonly sets: readonly IfcKeptSet[];
+}
 export interface SightlineTableSpec { readonly study: SightlineStudyResult; readonly name?: string; readonly discipline?: string; readonly id?: string }
 export interface RenderingMaterialFilter { readonly pattern?: RenderingMaterialPattern; readonly query?: string; }
 export interface RenderingLayerSetFilter { readonly query?: string; }

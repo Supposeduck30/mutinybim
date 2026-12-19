@@ -4590,6 +4590,22 @@ export default defineScript({
     topics: ["sightline table", "line of sight", "visibility summary", "screening table", "schedule", "sheet"],
   },
   {
+    name: "ifc.keptSets",
+    summary: "Every property set and quantity set an element kept from the IFC file it was imported from, as the file wrote them: single values, lists, ranges (bounded values), choices with their enumeration, tables, groups of properties (complex properties) and quantities with the unit the file settles, its type's sets merged under its own. An element drawn in this model has none. `quantitiesCurrent` is false once the element was edited after import, or had a door or window added to it or taken out: an IFC export then leaves out its kept quantity sets and the lengths, areas and volumes in its kept property sets (they described the shape it had), and keeps writing the rest. The model's own fields still win in an export. Read-only.",
+    signature: "keptSets(ctx: ScriptContext, elementId: string): IfcKeptSetsRead",
+    example: KIT_EXAMPLE_SOURCES["ifc-kept"] ?? "",
+    searchPhrases: ["what did the IFC file say about this wall", "read the imported property sets", "read IFC quantities of an imported element", "Pset values from the IFC file", "Qto quantities from the IFC file", "IfcElementQuantity of an imported object", "property list value from IFC", "type property sets from the imported file", "does an imported element keep its IFC data"],
+    topics: ["ifc", "import", "imported", "property set", "pset", "quantity set", "qto", "IfcElementQuantity", "IfcPropertySet", "IfcPropertyListValue", "IfcPropertyBoundedValue", "IfcPropertyEnumeratedValue", "IfcPropertyTableValue", "IfcComplexProperty", "type properties", "source data", "provenance", "linked model", "round trip"],
+  },
+  {
+    name: "ifc.keptValue",
+    summary: "One property or quantity an imported element kept from its IFC file, by set and name (`ifc.keptValue(ctx, id, \"Pset_WallCommon\", \"FireRating\")`), as `ifc.keptSets` reads it: `{ kind: \"single\", value, measure, unit? }`, a list's `values`, a range's `lower`/`upper`/`setPoint`, a choice's `values` and `enumeration`, a table's `defining`/`defined`, a group's `properties`, or a quantity's `value` and `unit`. Null when it kept none of that name. Read-only.",
+    signature: "keptValue(ctx: ScriptContext, elementId: string, set: string, name: string): IfcKeptValue | null",
+    example: KIT_EXAMPLE_SOURCES["ifc-kept"] ?? "",
+    searchPhrases: ["fire rating from the IFC file", "one imported IFC property", "imported net side area"],
+    topics: ["ifc", "import", "imported", "property", "quantity", "pset", "qto", "fire rating", "net side area"],
+  },
+  {
     name: "rendering.materials",
     summary: "Lists registered PBR materials (including clearcoat, IOR, transmission, sheen, emissive, and external texture map URIs), then the model's own project materials (`project: true`), with optional pattern or search filter. Thermal fields (conductivity, density, specific heat, solar reflectance, emittance) come along when set. Filter by water to inspect ripples and placement settings (example water-features).",
     signature: "materials(ctx: ScriptContext, filter?: RenderingMaterialFilter): readonly RenderingMaterialInfo[]",
