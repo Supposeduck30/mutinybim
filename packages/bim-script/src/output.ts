@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MAX_EDIT_BATCH_STEPS, MAX_ELEMENT_IDS_PER_EDIT, SHEET_SETS_NOT_BUILT, type BranchBase, type Changeset, type Command, type CommandContext, commandIssueMessage, commandSchema, isEditBatchCommand, isServerOnlyCommand, isSheetSetCommand, localRuleElementId, partTypeDefinitionSchema, type EditBatchCommand, type ParamValue, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
+import { presentationRenderSchema, renderExportIssue, type PresentationRenderJob } from "./render-job";
 
 /**
  * What a script produces (SCRIPTING-PROPOSAL §5.1): ordinary `batch_edits`
@@ -79,6 +80,12 @@ export interface ScriptExportRequest {
   readonly version?: "AC1015" | "AC1018" | "AC1024" | "AC1032";
   /** CAD export mode for model/level/elements scopes: `"3d"` (default) or `"2d"` (flat XY plan projection). */
   readonly mode?: "3d" | "2d";
+  /**
+   * A presentation render instead of a model file (`target` `"still"` or `"flythrough"`):
+   * the host path traces the saved revision in a render job (`rendering.renderStill`,
+   * `rendering.renderFlythrough`). Scope is the model or a saved 3D view.
+   */
+  readonly render?: PresentationRenderJob;
 }
 
 /** At most this many reports per run. */
@@ -246,9 +253,17 @@ const exportRequestSchema = z
     upAxis: z.enum(["y", "z"]).optional(),
     version: z.enum(["AC1015", "AC1018", "AC1024", "AC1032"]).optional(),
     mode: z.enum(["3d", "2d"]).optional(),
+    render: presentationRenderSchema.optional(),
   })
   .strict();
-const exportsSchema = z.array(exportRequestSchema).max(MAX_SCRIPT_EXPORTS).optional();
+const exportsSchema = z.array(exportRequestSchema).max(MAX_SCRIPT_EXPORTS).superRefine((requests, ctx) => {
+  let count = 0;
+  requests.forEach((request, index) => {
+    const message = renderExportIssue(request, count);
+    if (message) ctx.addIssue({ code: "custom", path: [index, "render"], message });
+    if (request.render) count++;
+  });
+}).optional();
 
 const impactFields = z
   .object({

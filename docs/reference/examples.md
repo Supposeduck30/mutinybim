@@ -9147,6 +9147,103 @@ export default defineScript({
 });
 ```
 
+## Landscape amenity deck at dusk
+
+A pool deck with royal, sabal, foxtail and Medjool date palms in a groundcover bed, a clipped hedge, ornamental grass and a tropical shrub, chaise lounges, a market umbrella open and one furled, a cabana, a fire pit in a curved bench, standing and seated scale figures, 2700K and 3000K uplights, string lights and a pool light glowing with emissive materials, a plan and a dusk view.
+
+Run it: `npm run example -- landscape-amenity-deck`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/landscape-amenity-deck.ts`](../../packages/bim-script/examples/landscape-amenity-deck.ts).
+
+```ts
+/**
+ * Landscape amenity deck at dusk: the Civil add-on's built-in planting,
+ * amenity, scale figure and dusk light parts round a pool.
+ *
+ * Every part is a built-in, parametric type (`builtin:civil-…@1`) pinned into
+ * the model when first placed. Each has real dimensions, its own materials,
+ * a true-size plan symbol, and stands on the level or the slab it names:
+ * - civil.plant: royal, sabal, foxtail and Medjool date palms (trunkHeight,
+ *   frondLength), a clipped hedge (length, width, plantHeight), a clumping
+ *   ornamental grass and a tropical broadleaf shrub (plantHeight);
+ * - civil.groundcover: a planted area fill (a site surface of
+ *   civil.groundcover) under the palms;
+ * - civil.amenity: chaise lounges, a market umbrella open and one furled, a
+ *   cabana and a fire pit in a curved bench;
+ * - civil.scaleFigure: people standing and seated, for scale;
+ * - civil.siteLight: in-grade uplights at 2700K and 3000K, a festoon of
+ *   string lights and a pool light, whose lenses glow with the emissive
+ *   materials `rendering.materials(ctx, { emissive: true })` lists. The
+ *   viewer draws a surface's `emissive` colour at `emissiveIntensity`.
+ *
+ * Run it: `npm run example -- landscape-amenity-deck`.
+ */
+import { building, civil, defineScript, documents, rendering, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // A concrete deck round a 24 x 12 ft pool, 5 ft deep, with tiled basin walls and water at its line.
+    const pool = [at(10, 8), at(34, 8), at(34, 20), at(10, 20)];
+    building.floor(ctx, { level, classId: "civil.site_surface", points: [at(0, 0), at(56, 0), at(56, 30), at(0, 30)], holes: [pool], thickness: inch(6), material: "civil.concrete_sidewalk", mark: "AMENITY DECK" });
+    building.floor(ctx, { level, classId: "civil.basin_base", points: pool, baseOffset: ft(-5), thickness: inch(8), material: "architecture.ceramic_tile", mark: "POOL FLOOR" });
+    const basin = building.walls(ctx, {
+      level, closed: true, thickness: inch(8), material: "architecture.ceramic_tile",
+      points: [at(9 + 8 / 12, 7 + 8 / 12), at(34 + 4 / 12, 7 + 8 / 12), at(34 + 4 / 12, 20 + 4 / 12), at(9 + 8 / 12, 20 + 4 / 12)],
+      base: { offset: ft(-5) }, height: inch(54),
+    });
+    const water = building.floor(ctx, { level, classId: "civil.water_body", points: pool, baseOffset: inch(-6), thickness: inch(54), mark: "POOL WATER" });
+    rendering.setMaterial(ctx, water, "civil.water_pool");
+
+    // Planting: a groundcover bed along the back, the four palms staggered in it so no crown runs into
+    // the next, a hedge behind them and shrubs between.
+    const bed = civil.groundcover(ctx, { level, species: "Asiatic jasmine", points: [at(0, 30), at(56, 30), at(56, 44), at(0, 44)] });
+    const spots = [[4, 33], [19, 41], [34, 33], [52, 41]] as const;
+    const palms = [
+      civil.plant(ctx, { species: "royal_palm", level, at: at(...spots[0]), trunkHeight: ft(20), frondLength: ft(9), mark: "RP-1" }),
+      civil.plant(ctx, { species: "sabal_palm", level, at: at(...spots[1]), trunkHeight: ft(14), mark: "SP-1" }),
+      civil.plant(ctx, { species: "foxtail_palm", level, at: at(...spots[2]), mark: "FP-1" }),
+      civil.plant(ctx, { species: "date_palm", level, at: at(...spots[3]), trunkHeight: ft(16), frondLength: ft(11), mark: "DP-1" }),
+    ];
+    civil.plant(ctx, { species: "clipped_hedge", level, at: at(28, 45), length: ft(52), width: ft(2), plantHeight: ft(3.5), mark: "HG-1" });
+    civil.plant(ctx, { species: "ornamental_grass", level, at: at(11.5, 37), plantHeight: ft(3), mark: "MG-1" });
+    civil.plant(ctx, { species: "ornamental_grass", level, at: at(26.5, 37), plantHeight: ft(3), mark: "MG-2" });
+    civil.plant(ctx, { species: "tropical_shrub", level, at: at(43, 37), plantHeight: ft(5), mark: "BP-1" });
+
+    // Amenities: loungers along the pool, an umbrella open and one furled, a cabana and the fire pit.
+    for (const [i, x] of [14, 19, 24].entries()) civil.amenity(ctx, { item: "chaise_lounge", level, at: at(x, 3.5), rotationDeg: 90, mark: `CL-${i + 1}` });
+    civil.amenity(ctx, { item: "market_umbrella", level, at: at(16.5, 3.5), mark: "UM-1" });
+    civil.amenity(ctx, { item: "market_umbrella", level, at: at(26.5, 3.5), open: false, mark: "UM-2" });
+    civil.amenity(ctx, { item: "cabana", level, at: at(4.5, 14), mark: "CB-1" });
+    const firePit = civil.amenity(ctx, { item: "fire_pit", level, at: at(46, 14), mark: "FP-A" });
+
+    // People for scale: one standing at the pool's edge, one seated on the fire pit's bench.
+    civil.scaleFigure(ctx, { pose: "standing", level, at: at(36, 6) });
+    civil.scaleFigure(ctx, { pose: "seated", level, at: at(46, 14 + 7.5) });
+
+    // Dusk lights: uplights under the palms, string lights over the fire pit, a pool light on the north wall.
+    for (const [i, [x, y]] of spots.entries()) civil.siteLight(ctx, { item: i % 2 === 0 ? "uplight_2700k" : "uplight_3000k", level, at: at(x + 1.5, y) });
+    civil.siteLight(ctx, { item: "string_lights", level, at: at(46, 14), span: ft(18), hangHeight: ft(9), sag: inch(12) });
+    civil.siteLight(ctx, { item: "pool_light", level, onWall: { wall: basin.element(3), along: ft(12), toward: at(22, 14) }, height: inch(-24), mark: "PL-1" });
+
+    documents.planView(ctx, { level, name: "Amenity deck plan", scale: 96, viewBottom: ft(-6) });
+    rendering.realisticView(ctx, { name: "Amenity deck at dusk", eye: [ft(28), ft(-30), ft(16)], target: [ft(28), ft(18), ft(4)], fovDeg: 55, lightingPreset: "dusk" });
+
+    const glow = rendering.materials(ctx, { emissive: true });
+    ctx.report("Dusk materials", glow.map((m) => ({ id: m.id, emissive: m.emissive, emissiveIntensity: m.emissiveIntensity })));
+    ctx.report("Placed", { bed, palms: palms.map((p) => p.id), firePit: firePit.id });
+    ctx.note({ publicNote: "An amenity deck with palms, shrubs, groundcover, loungers, umbrellas, a cabana, a fire pit, scale figures and dusk lights." });
+    ctx.label("Landscape amenity deck at dusk");
+  },
+});
+```
+
 ## Pool, fountain and pond with water materials
 
 A pool (a recessed tiled floor under a slab of civil.water_pool at its water line), a raised fountain basin (civil.water_fountain) and a pond (civil.water_pond over a gravel bottom, banked by a lawn), a plan deep enough to show the pool floor and the water symbol, and a realistic view that sees through the pool to its tile.
@@ -9724,6 +9821,9 @@ export default defineScript({
     if (showcase) {
       // Schedule values use canonical SI. Changing the display units must not change the check.
       const rows = documents.scheduleRows(ctx, "Pad Footing Schedule");
+      // The three S-505 samples have dimensions but no column reactions.
+      // Never coerce an absent reaction to zero when checking a foundation.
+      const missing = rows.rows.filter((row) => row.cells.gravity_total == null);
       const f2b = rows.rows.find((row) => row.cells.mark === "F2B");
       if (!f2b) throw new Error("Open the Showcase model: its Pad Footing Schedule has F2B.");
       const n = (id: string) => {
@@ -9742,7 +9842,7 @@ export default defineScript({
         },
         ["bearing_pressure", "pu", "phi_vc_two_way", "as_min_x", "as_provided_x"],
       );
-      ctx.report("Showcase F2B spread footing (ACI 318-19)", result);
+      ctx.report("Showcase F2B spread footing (ACI 318-19)", { ...result, footingsWithoutReactions: missing.map((row) => row.cells.mark) });
       return;
     }
 
@@ -11219,35 +11319,43 @@ export default defineScript({
 });
 ```
 
-## HVAC zones in epJSON
+## HVAC systems in epJSON
 
-One apartment, two HVAC options side by side: a ducted split air handler ducted to its living-room diffusers from a closet on the bedroom side, and a VPAK in the bedroom, under a roof drawn with its own roof type. Compiles epJSON with hvacMode auto and checks each unit is in the zone it serves and none is unmapped.
+One apartment with a ducted split heat pump air handler serving two rooms, a PTAC with electric heat and a heat-pump VPAK, each type carrying its ratings (PartBuilder.hvacRatings). Compiles epJSON with hvacMode auto and checks the split is one AirLoopHVAC with one UnitarySystem and a terminal per room, the PTAC is a PackagedTerminalAirConditioner and the VPAK a PackagedTerminalHeatPump, and reports each unit's control zone and what is hard-sized from product data or autosized.
 
 Run it: `npm run example -- hvac-zone-map`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/hvac-zone-map.ts`](../../packages/bim-script/examples/hvac-zone-map.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * HVAC zones in the energy model: one apartment, two HVAC options in rooms
- * side by side, checked in the epJSON the energy export compiles.
+ * HVAC in the energy model: one apartment, three kinds of unit, each compiled
+ * into the EnergyPlus object a mechanical engineer would pick for it.
  *
- * - Living (101) is served by AHU-1, a ducted split air handler. It hangs in
- *   a closet on the bedroom side of the partition; its supply duct runs over
- *   the partition to two ceiling diffusers in the living room.
- * - Bedroom (102) has VPAK-1, a vertical packaged unit in a closet in the
- *   room it conditions.
+ * - AHU-1, a ducted split heat pump air handler, hangs in a closet on the
+ *   bedroom side. Its supply duct runs over the partitions to two diffusers in
+ *   Living (101) and one in Bedroom (102). It becomes ONE `AirLoopHVAC` with
+ *   one `AirLoopHVAC:UnitarySystem` (supply fan, DX cooling coil, DX heat pump
+ *   heating coil, electric supplemental heat) and a constant-volume terminal in
+ *   each room: one unit, sized once.
+ * - PTAC-1 in Studio (103) has electric resistance heat:
+ *   `ZoneHVAC:PackagedTerminalAirConditioner` with an electric heating coil.
+ * - VPAK-1 in Office (104) is a heat pump: `ZoneHVAC:PackagedTerminalHeatPump`.
  *
- * `thermal.compileEpJson(ctx, { hvacMode: "auto" })` puts each unit in the
- * zone it serves: AHU-1 in 101 by its diffusers, not 102 where it hangs;
- * VPAK-1 in 102, the room it sits in, because nothing else links it. Its
- * `summary.hvacTopology.equipment` lists every unit with its zones and how
- * they were found; a unit it can't map is listed with why (`unmapped`), and
- * named in `warnings`, never left out.
+ * `part.hvacRatings({ heating, coolingBtuh, airflowCfm, seer2, ... })` puts
+ * each unit's product data on its type. The export hard-sizes what the ratings
+ * state and autosizes the rest; each row of `summary.hvacTopology.equipment`
+ * says which, with the unit's system object, zones and control zone. A unit
+ * with no stated heating is left out and reported (`unmapped: heating type
+ * unknown`), never guessed.
+ *
+ * AHU-1's control zone: no thermostat or design loads here, so the zone with
+ * the largest floor area (Living). The row says so.
  *
  * The roof takes a type of its own: `create_element_type` with
  * `forKinds: ["architecture.roof"]`, then `building.roof(..., { typeId })`.
  *
- * Sizes, airflows and the roof's R-value are placeholders for a layout.
+ * The ratings are illustrative, not a selection: use the submitted
+ * equipment's AHRI certificate.
  *
  * Run it: `npm run example -- hvac-zone-map`.
  */
@@ -11257,21 +11365,23 @@ const ft = units.ft;
 const inch = units.in;
 // An isolated area, away from the building and other Showcase demos.
 const at = (x: number, y: number) => ({ x: ft(1800 + x), y: ft(1400 + y) });
-const outline = [at(0, 0), at(32, 0), at(32, 20), at(0, 20)];
+const outline = [at(0, 0), at(48, 0), at(48, 20), at(0, 20)];
 
 export default defineScript({
   kind: "layout",
-  notes: { publicNote: "Compile one apartment's two HVAC options to epJSON and check each unit lands in the zone it serves." },
+  notes: { publicNote: "Compile one apartment's ducted split, PTAC and VPAK to epJSON: one air loop for the split, the right packaged terminal object for each unit." },
   reads: { levels: true, kinds: ["wall", "space", "zone", "part", "part_type", "mep_system", "run_segment", "run_fitting", "service_link", "element_type", "architecture.roof"] },
   parameters: {},
   run(ctx) {
     const level = building.level(ctx, { name: "Apartment level", elevation: ft(0) });
 
-    // 1. The apartment: 32 ft x 20 ft, a partition at 16 ft that stops at the 8 ft ceiling, a typed roof over both rooms.
+    // 1. The apartment: 48 ft x 20 ft, partitions at 18, 32 and 40 ft that stop at the 8 ft ceiling, a typed roof over every room.
     building.walls(ctx, { level, points: outline, closed: true, thickness: inch(6), height: ft(10) });
-    building.wall(ctx, { level, from: at(16, 0), to: at(16, 20), thickness: inch(4.5), height: ft(8) });
+    for (const x of [18, 32, 40]) building.wall(ctx, { level, from: at(x, 0), to: at(x, 20), thickness: inch(4.5), height: ft(8) });
     const living = building.spaceInWalls(ctx, { level, inside: at(8, 10), number: "101", name: "Living" });
-    const bedroom = building.spaceInWalls(ctx, { level, inside: at(24, 10), number: "102", name: "Bedroom" });
+    const bedroom = building.spaceInWalls(ctx, { level, inside: at(25, 10), number: "102", name: "Bedroom" });
+    const studio = building.spaceInWalls(ctx, { level, inside: at(36, 10), number: "103", name: "Studio" });
+    const office = building.spaceInWalls(ctx, { level, inside: at(44, 10), number: "104", name: "Office" });
     ctx.edit({
       type: "create_element_type",
       typeId: "example.roof.white-membrane",
@@ -11282,37 +11392,77 @@ export default defineScript({
     });
     building.roof(ctx, { level, points: outline, form: "flat", typeId: "example.roof.white-membrane", baseOffset: ft(10) });
 
-    // 2. The two units: a ducted split air handler and a vertical packaged unit.
-    const ahu = parts.part("Air handler, ducted split", { type: "2 ton", category: "mechanical_equipment" });
+    // 2. The units and their AHRI ratings (net capacities).
+    const ahu = parts.part("Air handler, ducted split heat pump", { type: "2 ton", category: "mechanical_equipment" });
     ahu.box({ length: inch(24), width: inch(22), height: inch(48) });
     ahu.connector("top", { id: "sa", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "round", diameter: inch(10), flowDirection: "out" });
-    const vpak = parts.part("Vertical packaged unit", { type: "VPAK 1.5 ton", category: "mechanical_equipment" });
+    ahu.hvacRatings({ heating: "heat_pump", coolingBtuh: 24_000, heatingBtuh: 23_600, supplementalHeatKw: 5, airflowCfm: 800, seer2: 15.2, eer2: 11.7, hspf2: 7.8 });
+    const ptac = parts.part("Packaged terminal air conditioner", { type: "12,000 Btu/h, 3.5 kW electric heat", category: "mechanical_equipment" });
+    ptac.box({ length: inch(42), width: inch(14), height: inch(16) });
+    ptac.hvacRatings({ heating: "electric_resistance", coolingBtuh: 11_800, heatingBtuh: 11_900, airflowCfm: 350, eer: 11.4 });
+    const vpak = parts.part("Vertical packaged heat pump", { type: "VPAK 1.5 ton", category: "mechanical_equipment" });
     vpak.box({ length: inch(24), width: inch(24), height: inch(60) });
-    ctx.edit({ type: "save_part_types", label: "Ducted split and VPAK", types: [{ typeId: "example.ducted-split-2t", definition: ahu.build() }, { typeId: "example.vpak-1-5t", definition: vpak.build() }] });
+    vpak.hvacRatings({ heating: "heat_pump", coolingBtuh: 18_000, heatingBtuh: 16_400, supplementalHeatKw: 5, airflowCfm: 600, eer: 11, cop47: 3.3 });
+    ctx.edit({
+      type: "save_part_types",
+      label: "Ducted split, PTAC and VPAK",
+      types: [
+        { typeId: "example.ducted-split-hp-2t", definition: ahu.build() },
+        { typeId: "example.ptac-12k-elec", definition: ptac.build() },
+        { typeId: "example.vpak-hp-1-5t", definition: vpak.build() },
+      ],
+    });
 
-    // AHU-1 hangs in a closet on the bedroom side; VPAK-1 stands in the bedroom closet.
-    const ahu1 = equipment.place(ctx, { level, type: "example.ducted-split-2t", at: at(24, 2), mark: "AHU-1" });
-    equipment.place(ctx, { level, type: "example.vpak-1-5t", at: at(28, 3), mark: "VPAK-1" });
+    // AHU-1 hangs in a closet on the bedroom side; PTAC-1 sits under the studio window; VPAK-1 stands in the office closet.
+    const ahu1 = equipment.place(ctx, { level, type: "example.ducted-split-hp-2t", at: at(24, 2), mark: "AHU-1" });
+    const ptac1 = equipment.place(ctx, { level, type: "example.ptac-12k-elec", at: at(36, 1), mark: "PTAC-1" });
+    const vpak1 = equipment.place(ctx, { level, type: "example.vpak-hp-1-5t", at: at(44, 3), mark: "VPAK-1" });
 
-    // 3. AHU-1's supply runs over the partition at 9'-6" to two ceiling diffusers in the living room.
-    const diffusers = [5, 12].map((x, i) =>
-      equipment.place(ctx, { level, type: "builtin:supply-diffuser-10@1", at: at(x, 10), height: ft(8), mark: `SD-${i + 1}`, values: { airflow: 200, room: "Living" } }),
-    );
+    // 3. AHU-1's supply runs over the partitions at 9'-6" to two diffusers in the living room and one in the bedroom.
+    const outlets = [
+      { x: 5, cfm: 300, room: "Living" },
+      { x: 12, cfm: 300, room: "Living" },
+      { x: 20, cfm: 200, room: "Bedroom" },
+    ];
+    const diffusers = outlets.map((d, i) => equipment.place(ctx, { level, type: "builtin:supply-diffuser-10@1", at: at(d.x, 10), height: ft(8), mark: `SD-${i + 1}`, values: { airflow: d.cfm, room: d.room } }));
     const run = routes.along(ctx, { id: "ahu1-sa", level, domain: "duct", size: routes.round(inch(10)), system: { id: "ahu1-supply", kind: "supply_air", name: "AHU-1 supply" }, height: ft(9.5), from: ahu1.connector("sa"), points: [at(24, 12), at(1.5, 12)] });
     mechanical.connectDiffusers(ctx, { from: diffusers, into: run.segment(3) });
 
-    // 4. Compile and check: each unit is in the zone it serves, and nothing is left out.
-    const compiled = thermal.compileEpJson(ctx, { hvacMode: "auto", includeEpJson: false });
-    const units_ = compiled.summary.hvacTopology?.equipment ?? [];
-    const zoneOf = (space: string) => compiled.summary.zoneNames.find((z) => z.endsWith(`_${space}`));
-    const byMark = new Map(units_.map((u) => [u.equipmentMark, u]));
-    const ahuZones = byMark.get("AHU-1")?.zoneNames ?? [];
-    const vpakZones = byMark.get("VPAK-1")?.zoneNames ?? [];
-    if (ahuZones.join() !== zoneOf(living) || vpakZones.join() !== zoneOf(bedroom) || units_.some((u) => u.unmapped)) {
-      throw new Error(`Units in the wrong zone: ${JSON.stringify(units_)}`);
-    }
-    ctx.report("HVAC units by zone", units_.map((u) => ({ unit: u.equipmentMark, kind: u.kind, zones: u.zoneNames, by: u.mappedBy, unmapped: u.unmapped })));
-    ctx.label("AHU-1 in 101 Living by its diffusers; VPAK-1 in 102 Bedroom; roof typed");
+    // 4. Compile and check the object graph: this apartment's three units (a model can hold others).
+    const compiled = thermal.compileEpJson(ctx, { hvacMode: "auto" });
+    const mine = [ahu1.id, ptac1.id, vpak1.id];
+    const rows = (compiled.summary.hvacTopology?.equipment ?? []).filter((u) => mine.includes(u.equipmentId));
+    const zoneOf = (space: string) => compiled.summary.zoneNames.find((z) => z.endsWith(`_${space}`)) ?? space;
+    const byMark = new Map(rows.map((u) => [u.equipmentMark, u]));
+    const loop = byMark.get("AHU-1")?.airLoopName ?? "none";
+    const count = (cls: string) => Object.keys((compiled.epJson?.[cls] as object | undefined) ?? {}).filter((name) => name === loop || name.startsWith(`${loop}_`)).length;
+    const check = (ok: boolean, what: string) => {
+      if (!ok) throw new Error(`${what}: ${JSON.stringify(rows)}`);
+    };
+    const ahuRow = byMark.get("AHU-1");
+    check(ahuRow?.systemObject === "AirLoopHVAC:UnitarySystem" && [...ahuRow.zoneNames].sort().join() === [zoneOf(living), zoneOf(bedroom)].sort().join(), "AHU-1 is one unitary system serving 101 and 102");
+    check(ahuRow?.terminals?.length === 2 && count("AirLoopHVAC") === 1 && count("AirLoopHVAC:UnitarySystem") === 1, "one air loop, one unitary system, a terminal in each room");
+    check(count("Fan:OnOff") === 1 && count("AirTerminal:SingleDuct:ConstantVolume:NoReheat") === 2, "one supply fan and two terminals on the loop");
+    check(byMark.get("PTAC-1")?.systemObject === "ZoneHVAC:PackagedTerminalAirConditioner" && byMark.get("PTAC-1")?.zoneNames.join() === zoneOf(studio), "PTAC-1 is a PTAC in 103");
+    check(byMark.get("VPAK-1")?.systemObject === "ZoneHVAC:PackagedTerminalHeatPump" && byMark.get("VPAK-1")?.zoneNames.join() === zoneOf(office), "VPAK-1 is a PTHP in 104");
+    check(!rows.some((u) => u.unmapped), "every unit is in the simulation");
+
+    ctx.report(
+      "HVAC units in the energy model",
+      rows.map((u) => ({
+        unit: u.equipmentMark,
+        object: u.systemObject,
+        zones: u.zoneNames,
+        controlZone: u.controlZone,
+        controlZoneBasis: u.controlZoneBasis,
+        heating: u.heating?.type,
+        capacity: u.sizing?.coolingCapacity?.source,
+        airflow: u.sizing?.airflow.source,
+        efficiency: u.sizing?.coolingEfficiency?.source,
+        terminals: u.terminals?.map((t) => `${t.zoneName}: ${t.airflow.detail}`),
+      })),
+    );
+    ctx.label("AHU-1 one air loop for 101 and 102; PTAC-1 in 103; VPAK-1 a heat pump in 104; roof typed");
   },
 });
 ```
@@ -11819,6 +11969,79 @@ export default defineScript({
       shots: saved?.shots.map((s) => `${s.label}: ${s.caption}`),
       unitMix: UNIT_MIX,
     });
+  },
+});
+```
+
+## Rendered still and flythrough files
+
+A synthetic pavilion on a site pad with a saved entry view, then two server renders of the saved model: a path-traced PNG still from the view in late-afternoon sun and a 2-second approach as a ZIP of PNG frames. Each arrives as an export row with a download link or file path.
+
+Run it: `npm run example -- presentation-render`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/presentation-render.ts`](../../packages/bim-script/examples/presentation-render.ts).
+
+```ts
+/**
+ * A presentation still and a short flythrough, made from a script and handed
+ * back as files: the server path traces the saved model and saves each render
+ * as an export row, like a GLB.
+ *
+ * The script builds a small synthetic pavilion on a site pad, saves a
+ * realistic 3D view of its entry, and asks for two renders: a PNG still from
+ * that view in late-afternoon sun, and a 2-second approach along a camera path
+ * as a ZIP of PNG frames (with `flythrough.json` and an ffmpeg line to make a
+ * video). Nothing is rendered until the edits are saved: the renders come from
+ * the saved revision, and the approved apply answers with each file's row
+ * (`download_url` on a hosted server, a file path on your own computer).
+ *
+ * The sizes here are small so the example runs in seconds. For a final
+ * picture raise width, height and samples, up to the limits the reference
+ * names. A render over a limit is refused in words before anything is traced.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- presentation-render`.
+ */
+import { building, defineScript, rendering, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["view"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const roofLevel = building.level(ctx, { name: "Pavilion Roof", elevation: ft(12) });
+    // A site pad around the pavilion, so the walls stand on something and cast shadows onto it.
+    building.floor(ctx, { level, points: [at(-30, -40), at(70, -40), at(70, 50), at(-30, 50)], thickness: inch(6) });
+    const walls = building.walls(ctx, { level, points: [at(0, 0), at(40, 0), at(40, 24), at(0, 24)], closed: true, thickness: inch(8), height: ft(12) });
+    building.door(ctx, { wall: walls.element(1), along: ft(20), width: inch(72), height: inch(84) });
+    for (const along of [6, 12, 28, 34]) building.window(ctx, { wall: walls.element(1), along: ft(along), width: inch(48), height: inch(60), sill: ft(3) });
+    building.roof(ctx, { level: roofLevel, points: [at(-3, -3), at(43, -3), at(43, 27), at(-3, 27)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.3, thickness: inch(10) });
+
+    // A saved 3D view: the still renders from its camera, inside its 3D box, in its light.
+    const entry = rendering.realisticView(ctx, {
+      name: "Pavilion entry",
+      eye: [ft(-22), ft(-34), ft(6)],
+      target: [ft(20), ft(8), ft(7)],
+      fovDeg: 50,
+      localTimeHours: 16.5,
+    });
+    const still = rendering.renderStill(ctx, { view: entry, width: 640, height: 360, samples: 16, timeOfDay: 16.5, exposure: -0.6, fileName: "pavilion-entry.png" });
+
+    // A short approach, rendered as frames in the same light.
+    const path = rendering.cameraPath(ctx, {
+      name: "Pavilion approach",
+      keyframes: [
+        { timeSec: 0, eye: [ft(-60), ft(-70), ft(24)], target: [ft(20), ft(12), ft(6)] },
+        { timeSec: 2, eye: [ft(-22), ft(-34), ft(6)], target: [ft(20), ft(8), ft(7)] },
+      ],
+    });
+    const frames = rendering.renderFlythrough(ctx, { path, width: 320, height: 180, samples: 2, fps: 6, timeOfDay: 16.5 });
+
+    ctx.report("Renders", { still, frames });
+    ctx.note({ publicNote: "A synthetic pavilion with a path-traced still of its entry and a short approach flythrough, rendered from the saved model." });
+    ctx.label("Pavilion with a rendered still and approach flythrough");
   },
 });
 ```
@@ -13161,6 +13384,55 @@ export default defineScript({
 });
 ```
 
+## Read what an imported element kept from its IFC file
+
+Reads the imported partition on Showcase G-912: every property and quantity set its IFC file gave it (a list, a range, a choice, a table, a group and its base quantities, its type's sets merged under its own), one value by set and name, and whether its kept quantities still describe it. Makes no edits.
+
+Run it: `npm run example -- ifc-kept --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/ifc-kept.ts`](../../packages/bim-script/examples/ifc-kept.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- ifc-kept --showcase
+ *
+ * Reads what an imported wall kept from its IFC file. Showcase sheet G-912 has
+ * a partition that came in from another tool's file and converted to a native
+ * wall. It keeps every property set and quantity set the file gave it, its
+ * type's merged under its own: single values, a list, a range, a choice, a
+ * table, a group of properties and its base quantities.
+ *
+ * `ifc.keptSets` lists them; `ifc.keptValue` reads one by set and name.
+ * `quantitiesCurrent` says whether the kept quantities still describe the
+ * wall: once it is edited or gets a new door, an IFC export leaves them out,
+ * and the sizes in its property sets too. On an empty model
+ * the wall isn't there, so the script reports that and stops. Makes no edits.
+ */
+import { defineScript, ifc } from "@permitzip/bim-script";
+
+const WALL = "imp.showcase-ifc.2kEpT0dQX3x8vUa1Lr5wQe";
+
+export default defineScript({
+  kind: "layout",
+  reads: { ids: ["imp.showcase-ifc.2kEpT0dQX3x8vUa1Lr5wQe"] },
+  parameters: {},
+  run(ctx) {
+    let kept;
+    try {
+      kept = ifc.keptSets(ctx, WALL);
+    } catch {
+      ctx.report("No imported wall", "This model has no imported partition W-IFC-1. Run with --showcase.");
+      return;
+    }
+    ctx.report("Kept sets", kept.sets.map((s) => ({ set: s.name, kind: s.kind, properties: s.properties.map((p) => p.name) })));
+    ctx.report("Fire rating", ifc.keptValue(ctx, WALL, "Pset_WallCommon", "FireRating"));
+    ctx.report("Finishes (a list)", ifc.keptValue(ctx, WALL, "Pset_FieldData", "Finishes"));
+    ctx.report("Transmission loss (a table)", ifc.keptValue(ctx, WALL, "Pset_FieldData", "TransmissionLoss"));
+    ctx.report("Net side area", ifc.keptValue(ctx, WALL, "Qto_WallBaseQuantities", "NetSideArea"));
+    ctx.report("Quantities still describe the wall", kept.quantitiesCurrent);
+  },
+});
+```
+
 ## Check floor finish coverage
 
 Checks the saved limestone pavers on Showcase A-101. Finds a 0.30 m² gap and checks the same zone with a planned border.
@@ -13389,6 +13661,35 @@ export default defineScript({
     // EF-1 stands on its cap: its floor is the cap's top.
     ctx.report("EF-1 stands on", building.surfacesAt(ctx, { element: ef1.id }).floor);
     ctx.label("Roof exhaust fans over shaft openings in their cap slabs");
+  },
+});
+```
+
+## Check an opening against folded sheet faces
+
+Tests a 20 mm box in the empty corner of two supplied faces, touching one face, and crossing it. Reports triangle indices and points without adding model elements.
+
+Run it: `npm run example -- open-face-check`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/open-face-check.ts`](../../packages/bim-script/examples/open-face-check.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Check two measured faces without closing their open corner or assigning thickness.
+import { checks, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const p = (x: number, y: number, z: number) => ({ x: units.mm(x), y: units.mm(y), z: units.mm(z) });
+    const a = p(0, 0, 0), b = p(400, 0, 0);
+    const c = p(400, 100, 0), d = p(0, 100, 0);
+    const e = p(400, 0, 100), f = p(0, 0, 100);
+    const triangles = [[a, b, c], [a, c, d], [a, b, e], [a, e, f]];
+    const at = (y: number) => checks.surfaceContacts({
+      min: p(190, y - 10, 40), max: p(210, y + 10, 60), triangles,
+    });
+    ctx.report("Open corner", { clear: at(50), touching: at(10), crossing: at(0) });
   },
 });
 ```

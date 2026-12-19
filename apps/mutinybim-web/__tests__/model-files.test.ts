@@ -39,7 +39,7 @@ import { memoryObjectStore } from "@permitzip/bim-object-store/memory";
 import { ok, valueOrThrow } from "@permitzip/bim-object-store/result";
 import { readAll } from "@permitzip/bim-object-store/streams";
 import { diskFileUrl, diskObjectStore } from "@permitzip/bim-object-store/disk";
-import { downloadName, fileGroups, fileKindHint, fileKindLabel, formatBytes, modelFileId, type ModelFile, type NewModelFile } from "../src/model-files";
+import { downloadName, fileGroups, fileKindHint, fileKindLabel, formatBytes, isBearerExport, modelExportKind, modelFileId, type ModelFile, type NewModelFile } from "../src/model-files";
 import { migrateSqliteToSupabase } from "../src/migrate-sqlite";
 import type { Fetch } from "../src/oauth";
 
@@ -688,6 +688,14 @@ test("a download's name, a size and a kind read plainly", () => {
   expect(downloadName("Sample Warehouse", { name: "RTU-1.obj", revision: 4, content_type: "model/obj" })).toBe("Sample-Warehouse-RTU-1-rev4.obj");
   expect([fileKindLabel("export_3d"), fileKindLabel("export_ifc")]).toEqual(["3D export", "IFC export"]);
   expect(fileGroups([of("a", "export_3d"), of("b", "issued_set")]).map((g) => g.title)).toEqual(["Issued sets", "3D exports"]);
+  // A script's renders: their own kind and group, saved as PNG or ZIP, and never released to a model token.
+  expect([modelExportKind("still"), modelExportKind("flythrough"), modelExportKind("glb"), modelExportKind("ifc")]).toEqual(["export_render", "export_render", "export_3d", "export_ifc"]);
+  expect(fileKindLabel("export_render")).toBe("Render");
+  expect(fileKindHint({ kind: "export_render", revision: 7 })).toBe("Render: a path-traced still (PNG) or flythrough frames (ZIP of PNG) made from the saved model at Rev 7.");
+  expect(fileGroups([of("a", "export_render"), of("b", "export_3d")]).map((g) => g.title)).toEqual(["3D exports", "Renders"]);
+  expect(downloadName("Sample Pavilion", { name: "entry.png", revision: 5, content_type: "image/png" })).toBe("Sample-Pavilion-entry-rev5.png");
+  expect(downloadName("Sample Pavilion", { name: "approach.zip", revision: 5, content_type: "application/zip" })).toBe("Sample-Pavilion-approach-rev5.zip");
+  expect([isBearerExport("export_render", "image/png"), isBearerExport("export_render", "application/zip"), isBearerExport("export_3d", "model/gltf-binary")]).toEqual([false, false, true]);
 });
 
 test("the base model file store refuses private-copy exports and drawing PDFs before writing bytes", async () => {

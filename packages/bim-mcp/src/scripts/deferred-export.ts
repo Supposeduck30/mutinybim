@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { BRANCH_SEPARATOR, DEFAULT_SETTINGS, parseBranchModelId, type ModelState } from "@permitzip/bim-kernel";
-import type { ScriptExportRequest } from "@permitzip/bim-script";
+import { RENDER_QUALITY_TIER, flythroughFrameCount, type PresentationRenderJob, type ScriptExportRequest } from "@permitzip/bim-script";
 import type { ModelAccess, ModelArgs, ScriptExportedFile, ScriptToolHost } from "../host";
 import { exportScriptRequests } from "./export-files";
 
@@ -29,13 +29,34 @@ export function scriptExportManifest(
         ...(r.unit === undefined ? {} : { unit: r.unit }),
         ...(r.upAxis === undefined ? {} : { up_axis: r.upAxis }),
       },
+      ...(r.render ? { render: renderSettings(r.render) } : {}),
     })),
+  };
+}
+
+/** What an approval names of a render: its size and cost, never its camera path's keyframes. */
+function renderSettings(job: PresentationRenderJob) {
+  return {
+    kind: job.kind,
+    width: job.width,
+    height: job.height,
+    samples: job.samples,
+    bounces: job.bounces,
+    ...(job.kind === "flythrough" ? { fps: job.fps, frames: flythroughFrameCount(job.path, job.fps) } : {}),
+    quality_tier: RENDER_QUALITY_TIER,
   };
 }
 
 /** Plain settings on the approval card. Do not copy a large list of element IDs into MCP elicitation. */
 export function describeScriptExports(requests: readonly ScriptExportRequest[]): string[] {
   return requests.map((r) => {
+    if (r.render) {
+      const where = r.scope.kind === "view" ? `view ${r.scope.viewId}` : "whole model";
+      const size = r.render.kind === "still"
+        ? `${r.render.width} × ${r.render.height} PNG`
+        : `${flythroughFrameCount(r.render.path, r.render.fps)} PNG frames of ${r.render.width} × ${r.render.height} in a ZIP, ${r.render.fps} fps`;
+      return `Render ${JSON.stringify(r.label)} on the server, path traced (${where}, ${size}, ${r.render.samples} samples)${r.fileName ? ` to ${JSON.stringify(r.fileName)}` : ""}.`;
+    }
     const scope = r.scope.kind === "model" ? "whole model"
       : r.scope.kind === "level" ? `level ${r.scope.levelId}`
       : r.scope.kind === "view" ? `view ${r.scope.viewId}`
