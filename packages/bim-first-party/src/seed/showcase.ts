@@ -3616,6 +3616,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_sheet", sheetId: "sheet-s101", number: "S-101", name: "FOUNDATION & LEVEL 1 COLUMN PLAN", discipline: "structure", group: "Structural", sortOrder: 351 },
     { type: "place_viewport", viewportId: "vp-struct-fnd", sheetId: "sheet-s101", viewId: "view-struct-fnd", center: { x: 275, y: 300 } },
     { type: "place_viewport", viewportId: "vp-sched-footings", sheetId: "sheet-s101", viewId: "view-sched-footings", center: { x: 670, y: 295 } },
+    // The footing-clash example previews a pipe through F2B and a second one below this same S-101 pad.
     // Live ACI 318-19 spread footing check (struct.spread_footing, #1225) on the most heavily loaded pad, F2B: its plan size,
     // thickness and load-path dead and live load come from the model; the allowable bearing pressure and the bars are the
     // block's options (assumed for the demo; on a project they come from the geotechnical report and the footing schedule).

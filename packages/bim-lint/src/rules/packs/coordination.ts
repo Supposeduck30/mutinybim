@@ -72,7 +72,8 @@ function isSurfaceKind(b: BodyRecord, ctx: RuleContext): boolean {
 /** Supports and finishes can meet a body by design. Review overlap beyond
  * tolerance without inventing a separation at a bearing or mounting face. */
 function linkedContact(el: BimElement, other: BodyRecord): boolean {
-  return other.linkedKind === "covering" || (el.kind === "part" && (other.linkedKind === "roof" || other.linkedKind === "slab"));
+  return other.linkedKind === "covering" || ((el.kind === "component" || el.kind === "slab") && other.linkedKind === "slab") ||
+    (el.kind === "part" && (other.linkedKind === "roof" || other.linkedKind === "slab"));
 }
 
 function systemOf(el: BimElement | undefined): string | null {
@@ -254,13 +255,18 @@ export function pairsOf(ctx: RuleContext, el: BimElement): PairResult[] {
   const out: PairResult[] = [];
   byEl.set(el.id, out);
   if (ctx.pairsFrom !== null && !ctx.pairsFrom.has(el.id)) return out;
+  // A structural component or floor can duplicate or cut into a linked
+  // floor. Keep native bearing pairs out of this bounds-only review.
+  const checkDeck = el.kind === "component" || el.kind === "slab";
+  if (checkDeck && ctx.linked.length === 0) return out;
   const body = ctx.body(el.id);
-  if (!body || !INITIATORS.has(body.kind)) return out;
+  if (!body || (checkDeck ? body.kind !== "structure" : !INITIATORS.has(body.kind))) return out;
   const soft = ctx.config.soft_clearance_in * MM_PER_IN;
   const structure = ctx.config.structure_clearance_in * MM_PER_IN;
   const far = Math.max(soft, structure, 1);
   const isPart = el.kind === "part";
-  for (const other of ctx.obstaclesNear(growAabb(body.box, far))) {
+  for (const other of ctx.obstaclesNear(checkDeck ? body.box : growAabb(body.box, far))) {
+    if (checkDeck && other.linkedKind !== "slab") continue;
     if (other.key === body.key) continue;
     // Two elements whose heights are both assumed from different level names can't be compared in height.
     if (body.layer !== null && other.layer !== null && body.layer !== other.layer) continue;
@@ -283,7 +289,8 @@ export function pairsOf(ctx: RuleContext, el: BimElement): PairResult[] {
     const gap = boxGap(body.box, other.box);
     if (gap > 0 && (gap >= clearanceMm || linkedContact(el, other))) continue;
     const known = ctx.measured(body.key, other.key, far);
-    const measure = known ?? measureNeighbor(ctx, body, other, far);
+    // The native slab must be the second body so its cutouts are respected.
+    const measure = known ?? (checkDeck ? measureNeighbor(ctx, other, body, far) : measureNeighbor(ctx, body, other, far));
     if (!known) ctx.remember(body.key, other.key, far, measure);
     if (measure.kind === "gap" && measure.gapMm >= clearanceMm) continue;
     const shell = isPart && isHollowBody(body.pieces());
@@ -561,7 +568,8 @@ export const coordinationRules: readonly RuleDef[] = [
     severity: "error",
     title: "Solids overlap by more than the tolerance (ours against ours, or a linked model)",
     scope: "element",
-    kinds: ["run_segment", "run_fitting", "part", "duct_segment", "equipment"],
+    kinds: ["run_segment", "run_fitting", "part", "duct_segment", "equipment", "slab", "component"],
+    pairObstacles: { kinds: ["slab", "component"] },
     run: (ctx, el) => hardOrSelf(ctx, el, false),
   },
   {

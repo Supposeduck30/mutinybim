@@ -86,7 +86,7 @@ const PIECE_CACHE_MAX = 4096;
 /** Kinds whose body height comes from their level id (`elementShape`). */
 const LEVEL_ID_KINDS = ["run_segment", "run_fitting", "part"] as const;
 /** Kinds whose body or surface can take its height from the partition's level name. */
-const LEVEL_NAME_KINDS = ["duct_segment", "equipment", "wall", "column", "slab", "room"] as const;
+const LEVEL_NAME_KINDS = ["duct_segment", "equipment", "wall", "column", "slab", "component", "room"] as const;
 const PAIR_CACHE_MAX = 200_000;
 
 function hullOf(e: LinkedElement): Array<{ x: number; y: number }> {
@@ -561,7 +561,7 @@ export class IndexState {
 
   /**
    * Elements not among `ids` whose body or surface height a level edit
-   * changes: runs, parts and slabs on a level id whose elevation moved,
+   * changes: runs, parts, slabs and components on a level id whose elevation moved,
    * elements whose partition's level name now resolves to another height,
    * and the doors and windows in walls among them.
    * Read from the kind index over the kinds that take a height from a level.
@@ -591,8 +591,8 @@ export class IndexState {
     for (const el of elementsOfKind(next, ...LEVEL_NAME_KINDS)) {
       if (changed.has(el.id)) continue;
       const name = el.partition?.level;
-      const slabLevel = el.kind === "slab" ? el.placement?.levelId : undefined;
-      if ((slabLevel && movedIds.has(slabLevel)) || (name && nameMoved(name))) out.push(el);
+      const placedLevel = el.kind === "slab" || el.kind === "component" ? el.placement?.levelId : undefined;
+      if ((placedLevel && movedIds.has(placedLevel)) || (name && nameMoved(name))) out.push(el);
     }
     // An add-on's roof or deck stands on its level (its datum plus base offset).
     for (const el of recordsOfKinds(next, facedSurfaceKinds())) {
