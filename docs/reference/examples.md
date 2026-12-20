@@ -1103,7 +1103,7 @@ export default defineScript({
 
 ## Linked wall receptacle
 
-Locks a duplex to the nearest linked finish face on the first level and reports its IFC GlobalId and station.
+Locks a duplex to the nearest linked finish face on the first level and reports its IFC GlobalId and station. Preview it with clashes: { scope: "touched", types: ["hard"] }: no clash with the wall it is mounted on, and any other linked element it meets is listed.
 
 Run it: `npm run example -- linked-wall-receptacle`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/linked-wall-receptacle.ts`](../../packages/bim-script/examples/linked-wall-receptacle.ts).
 
@@ -1129,6 +1129,8 @@ export default defineScript({
     ctx.note({ publicNote: "Place a wall-mounted duplex on the first linked partition." });
     const part = equipment.place(ctx, { level: level.id, type: "builtin:duplex-receptacle@1",
       at: { x: units.mm(snap.pointOnFace.x), y: units.mm(snap.pointOnFace.y) }, height: units.in(18) });
+    // Seated on the face, the duplex is no clash with its host wall. Preview with
+    // clashes: { scope: "touched", types: ["hard"] } to list any other linked element it meets.
     ctx.edit({ type: "set_part_host", ids: [part.id], host: snap.host });
     ctx.report("Linked wall", { partId: part.id, globalId: snap.host.globalId, stationMm: snap.stationMm });
   },

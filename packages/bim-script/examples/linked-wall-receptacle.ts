@@ -19,6 +19,8 @@ export default defineScript({
     ctx.note({ publicNote: "Place a wall-mounted duplex on the first linked partition." });
     const part = equipment.place(ctx, { level: level.id, type: "builtin:duplex-receptacle@1",
       at: { x: units.mm(snap.pointOnFace.x), y: units.mm(snap.pointOnFace.y) }, height: units.in(18) });
+    // Seated on the face, the duplex is no clash with its host wall. Preview with
+    // clashes: { scope: "touched", types: ["hard"] } to list any other linked element it meets.
     ctx.edit({ type: "set_part_host", ids: [part.id], host: snap.host });
     ctx.report("Linked wall", { partId: part.id, globalId: snap.host.globalId, stationMm: snap.stationMm });
   },

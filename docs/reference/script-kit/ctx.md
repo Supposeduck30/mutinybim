@@ -233,13 +233,13 @@ export default defineScript({
 
 ## ctx.model.snapToLinkedWall
 
-Snaps a plan point (mm) to the nearest finish face of a linked architectural wall, returning `{ wall, host, pointOnFace, normal, rotationDeg, distanceMm, stationMm, side }`. Pass `host` to place_part or set_part_host to lock to the IFC GlobalId and station. An explicit cutZMm requires a matching mesh cut at that absolute elevation. Without one the snap returns null. The result gives the face frame where local `+Y` points outward into the room along `normal` (matching native `wall_face` hosting).
+Snaps a plan point (mm) to the nearest finish face of a linked architectural wall, returning `{ wall, host, pointOnFace, normal, rotationDeg, distanceMm, stationMm, side }`. Pass `host` to place_part or set_part_host to lock to the IFC GlobalId and station. An explicit cutZMm requires a matching mesh cut at that absolute elevation. Without one the snap returns null. The result gives the face frame where local `+Y` points outward into the room along `normal` (matching native `wall_face` hosting). A part seated on that face is no clash with its host wall in checks.clashes, checks.clashReport or the run's clash report; any other linked element it meets is still reported, and so is the host once the part is moved off the face. See example linked-wall-receptacle.
 
 ```ts
 model.snapToLinkedWall(point: { readonly x: number; readonly y: number }, opts?: LinkedWallSnapScriptOptions): LinkedWallSnap | null
 ```
 
-Topics: linked, snap, linked wall, wall face, wall_face, mount, rotation, normal, snapToLinkedWall
+Topics: linked, snap, linked wall, wall face, wall_face, mount, rotation, normal, snapToLinkedWall, linked_wall_face, linked host, host wall clash
 
 <details><summary>Example script</summary>
 

@@ -42,6 +42,10 @@ import { bearsOnThisWall } from "./footprint";
  * Anything else there, a run or a part that only stands in the opening (a
  * sleeve across a doorway), goes through the glass or the leaf: still a
  * clash with the wall.
+ *
+ * A part seated on a finish face of a linked wall (`linked_wall_face`) never
+ * clashes with that wall, at any depth: the link is read-only and holds no
+ * opening for a recessed box. Every other linked element is still tested.
  */
 
 const MM_PER_IN = 25.4;
@@ -189,6 +193,23 @@ function wallMountStation(el: BimElement, wall: BimElement): number | undefined 
 }
 
 /**
+ * A part seated on a finish face of this linked wall (`set_part_host` with
+ * the host `ctx.model.snapToLinkedWall` gives). It meets that wall by design,
+ * and a link has no opening or recess of ours to cut for a device box, so the
+ * pair is never a clash. The host names the link by its stable id when it has
+ * one, else by that version's model id. A part moved off its face, another
+ * wall, or the same GlobalId in another linked model is still tested.
+ */
+function onLinkedHostWall(ctx: RuleContext, el: BimElement, other: BodyRecord): boolean {
+  if (el.kind !== "part") return false;
+  const host = el.host;
+  const ref = other.linked;
+  if (host?.kind !== "linked_wall_face" || !ref || ref.globalId !== host.globalId) return false;
+  if (!ctx.linked.some((m) => m.modelId === ref.modelId && (m.linkId === host.linkedModelId || m.modelId === host.linkedModelId))) return false;
+  return hostState(ctx.model, el).status === "seated";
+}
+
+/**
  * A part's body inside a wall opening that nothing fills: a packaged unit's
  * wall plenum in a louver opening, a hollow sleeve in a core-drilled bore,
  * a wall cap's sleeve. For an accessory mounted on this wall, a window's
@@ -323,6 +344,7 @@ export function pairsOf(ctx: RuleContext, el: BimElement): PairResult[] {
       if (!ctx.coexists(el.id, other.elementId)) continue;
     } else {
       if (other.kind !== "linked_obstacle" || !ctx.config.include_linked) continue;
+      if (isPart && onLinkedHostWall(ctx, el, other)) continue;
     }
     const surface = isSurfaceKind(other, ctx);
     const obstacle = other.elementId ? ctx.model.elements[other.elementId] : undefined;
