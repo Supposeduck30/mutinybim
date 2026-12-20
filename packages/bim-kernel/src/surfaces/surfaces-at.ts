@@ -46,6 +46,31 @@ export interface LinkedSurfaceElement {
   readonly trianglesMm?: readonly number[];
   /** Host-mm exterior segments [x1,y1,x2,y2,...] at a known plan cut. */
   readonly wallCuts?: readonly { readonly zMm: number; readonly segments: readonly number[] }[];
+  // What the linked file states about this occurrence. Every field below is
+  // optional: a host that did not read it, or an index built before a host
+  // read it, leaves it out, and a reader treats absent as "not stated".
+  /** A room's number or short tag (IfcSpace Name) when `name` holds its long name. */
+  readonly number?: string;
+  /** The occurrence's type as the file names it (an IfcWallType's Name). */
+  readonly typeName?: string;
+  /** IsExternal from the element's common property set (its own, else its type's). */
+  readonly isExternal?: boolean;
+  /** ThermalTransmittance as the file states it, W/(m²·K), the unit IFC gives the measure. */
+  readonly uValueWPerM2K?: number;
+  /** Solar heat gain coefficient as the file states it, 0 to 1. */
+  readonly shgc?: number;
+  /** GlobalId of the element an opening, door or window sits in (IfcRelVoidsElement, through IfcRelFillsElement for a door or window). */
+  readonly hostGlobalId?: string;
+  /** A room's stated occupancy type (Pset_SpaceOccupancyRequirements OccupancyType), as written. */
+  readonly occupancyType?: string;
+  /** A room's stated number of occupants (OccupancyNumber). */
+  readonly occupants?: number;
+  /** A room's plan outline in host mm: one simple ring that may be concave, flat [x0, y0, x1, y1, …]. `hull` stays convex. */
+  readonly footprint?: readonly number[];
+  /** Rings cut out of `footprint` (a core a ring of floor goes round), each flat like it. */
+  readonly footprintHoles?: readonly (readonly number[])[];
+  /** How the host got `footprint`: "mesh" is the body's faces projected to plan. Open: a reader keeps a value it does not know. */
+  readonly footprintSource?: string;
 }
 
 export interface LinkedSurfaceSource {

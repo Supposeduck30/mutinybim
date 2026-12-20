@@ -41,10 +41,11 @@ export function fragmentReader(files: Pick<ManagedFiles, "open">): Read {
             timeout: 30000, killSignal: "SIGKILL", maxBuffer: 12 * 1024 ** 2, env: { PATH: process.env.PATH, TMPDIR: folder },
           });
         // Keep the fragment worker independent of the full model runtime.
-        const raw = JSON.parse(stdout) as { elements: Pick<LinkedSurfaceElement, "globalId" | "ifcClass" | "box" | "trianglesMm">[]; skipped: number; columns?: Column[] };
+        const raw = JSON.parse(stdout) as { elements: (Omit<LinkedSurfaceElement, "name" | "kind"> & { name?: string })[]; skipped: number; columns?: Column[] };
         return {
           skipped: raw.skipped, ...(raw.columns ? { columns: raw.columns } : {}),
-          elements: raw.elements.map(el => ({ ...el, name: el.ifcClass, kind: linkedIfcKind(el.ifcClass) })),
+          // A file that names an occurrence keeps that name. The class stands in only where it gives none.
+          elements: raw.elements.map(el => ({ ...el, name: el.name || el.ifcClass, kind: linkedIfcKind(el.ifcClass) })),
         };
       } finally { await rm(folder, { recursive: true, force: true }); }
     } finally { active--; }
