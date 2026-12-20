@@ -41,6 +41,7 @@ export { mechanicalStarterTypes, supersededMechanicalStarterTypes } from "./libr
 export { ADDON_UI } from "./ui";
 export * from "./kind-shapes";
 export * from "./routing/pressure";
+export * from "./routing/part-pressure";
 export * from "./types";
 export { MECHANICAL_SERVICE_ROWS } from "./services/rows";
 export { MECHANICAL_AIR_LOAD_SECTION } from "./facets/air";

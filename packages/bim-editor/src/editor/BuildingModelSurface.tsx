@@ -128,6 +128,7 @@ const ViewProperties = dynamic(() => import('./views-sheets/ViewPropertiesPanel'
 const DiagramProperties = dynamic(() => import('./diagrams/DiagramProperties').then((m) => m.DiagramProperties), { ssr: false, loading: () => <LoadingLine label="Loading diagram properties…" /> })
 const SelectionPanel = dynamic(() => import('./SelectionPanel').then((m) => m.SelectionPanel), { ssr: false, loading: () => <LoadingLine label="Loading properties…" /> })
 const GroupProperties = dynamic(() => import('./GroupProperties').then((m) => m.GroupProperties), { ssr: false, loading: () => <LoadingLine label="Loading selection properties…" /> })
+const StructuralMemberDesignSettings = dynamic(() => import('./structural/StructuralMemberDesignSettings').then((m) => m.StructuralMemberDesignSettings), { ssr: false, loading: () => <LoadingLine label="Loading structural settings…" /> })
 const ElementOrganizationFields = dynamic(() => import('./organization/ElementOrganizationFields').then((m) => m.ElementOrganizationFields), { ssr: false, loading: () => <LoadingLine label="Loading groups and phases…" /> })
 const LoadsBreakdownPopover = dynamic(() => import('./loads/LoadsBreakdownPopover').then((m) => m.LoadsBreakdownPopover), { ssr: false, loading: () => <LoadingLine label="Loading loads…" /> })
 const OriginOverlay = dynamic(() => import('./orientation/OriginOverlay').then((m) => m.OriginOverlay), {
@@ -5792,24 +5793,37 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     }}
                   />
                   {selection.kind === 'group' ? (
-                    <GroupProperties
-                      key={groupSelectionKeys(selection).properties}
-                      scope={selection.scope}
-                      count={selection.ids.length}
-                      totals={groupTotals}
-                      units={unitSystem}
-                      canEdit={canEdit}
-                      onMove={(delta, upMm) => {
-                        // null is success; only a missing session is "not connected".
-                        const session = sessionRef.current
-                        return session ? session.moveGroupBy(selection.ids, delta, upMm) : "Live editing isn't connected."
-                      }}
-                      onResize={(size, transition) => {
-                        const session = sessionRef.current
-                        return session ? session.resizeGroup(selection.ids, size, transition) : "Live editing isn't connected."
-                      }}
-                      onDelete={() => requestGroupDelete(selection.ids)}
-                    />
+                    <>
+                      <GroupProperties
+                        key={groupSelectionKeys(selection).properties}
+                        scope={selection.scope}
+                        count={selection.ids.length}
+                        totals={groupTotals}
+                        units={unitSystem}
+                        canEdit={canEdit}
+                        onMove={(delta, upMm) => {
+                          // null is success; only a missing session is "not connected".
+                          const session = sessionRef.current
+                          return session ? session.moveGroupBy(selection.ids, delta, upMm) : "Live editing isn't connected."
+                        }}
+                        onResize={(size, transition) => {
+                          const session = sessionRef.current
+                          return session ? session.resizeGroup(selection.ids, size, transition) : "Live editing isn't connected."
+                        }}
+                        onDelete={() => requestGroupDelete(selection.ids)}
+                      />
+                      <ModelFromStore store={viewStore}>
+                        {(shown) => shown && <StructuralMemberDesignSettings
+                          model={shown}
+                          selectedIds={selection.ids}
+                          canEdit={canEdit}
+                          onSubmit={(command, label) => {
+                            const session = sessionRef.current
+                            return session ? session.submitCommand(command, label) : "Live editing isn't connected."
+                          }}
+                        />}
+                      </ModelFromStore>
+                    </>
                   ) : (
                   <SelectionPanel
                     key={selection.kind === 'authored' && selection.element.kind === 'part'

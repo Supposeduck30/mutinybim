@@ -62,10 +62,16 @@ export function matchesRegistration(model: string, refs: readonly IfcReference[]
     refs.every(ref => expected.includes(sourceRevision(model, ref)));
 }
 
-/** No ambient project key, shared selection or persistent geometry cache. */
+/**
+ * No ambient project key, shared selection or persistent geometry cache.
+ * `expected` guards a read made for a working copy of `model`: an array pins the whole
+ * registration, and "current" reads it as it stands. Both answer with `verify`, which the
+ * caller runs again after the script and before an approved edit saves.
+ */
 export function hostedSurfaces(list: (model: string) => Promise<readonly IfcReference[]>, read: Read) {
-  return async (model: string, allowed: () => Promise<boolean>, points?: readonly Probe[], expected?: readonly string[]): Promise<{
+  return async (model: string, allowed: () => Promise<boolean>, points?: readonly Probe[], expected?: readonly string[] | "current"): Promise<{
     sources: readonly LinkedSurfaceSource[]; note: string | null; samples?: readonly LinkedPointSample[]; verify?: () => Promise<boolean>;
+    currentRevisions?: readonly string[];
   }> => {
     try {
       if (!/^[a-z0-9-]{1,100}$/.test(model) || !await allowed()) return unavailable;
@@ -76,7 +82,11 @@ export function hostedSurfaces(list: (model: string) => Promise<readonly IfcRefe
       const snapshot = JSON.stringify(refs);
       // The caller can pin an entire current registration. Never use a pin as
       // an object key or let it select a subset of the obstacles.
-      if (expected && !matchesRegistration(model, refs, expected)) return unavailable;
+      // A stale pin gets the registration it must name instead. The caller was admitted above,
+      // and a report on Main shows the same revisions.
+      if (expected && expected !== "current" && !matchesRegistration(model, refs, expected)) {
+        return { ...unavailable, currentRevisions: refs.map(ref => sourceRevision(model, ref)) };
+      }
       const verify = async () => {
         try { return await allowed() && snapshot === JSON.stringify(await list(model)) && await allowed(); }
         catch { return false; }

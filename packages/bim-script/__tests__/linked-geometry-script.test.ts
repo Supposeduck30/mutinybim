@@ -1,4 +1,6 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { scriptReadsSchema } from "@permitzip/bim-library";
+import branchRegister from "../examples/branch-linked-register";
 import linkedReceptacle from "../examples/linked-wall-receptacle";
 import { executeCommand, withUpgradePolicy, PARTS_LINKED_WALL_FACE_FEATURE, DEFAULT_SETTINGS, asRevision, type BimElement, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
 import {
@@ -279,6 +281,45 @@ describe("bim-script linked architectural geometry & wall-face snapping", () => 
       typeId: "builtin:duplex-receptacle@1", position: { x: 2000, y: 4100 }, rotationDeg: 0,
       host: { kind: "linked_wall_face", linkedModelId: "architect", globalId: "w-1", stationMm: 2000, side: 1 },
     });
+  });
+
+  it("hosts the branch register example on the linked wall and reports the branch and the revisions it read", async () => {
+    installFirstPartyAddOns();
+    let model = baseModel();
+    const revision = `sha384:${"a".repeat(96)}`;
+    const linkedSources = LINKED_SOURCES.map(source => ({ ...source, linkId: "architect", revision }));
+    // A branch made from another branch: the slice a host hands a script that runs there.
+    const branch = { id: "rooms", name: "Mechanical rooms", state: "open" as const, baseRevision: 1, parentId: "mechanical" };
+    const slice = sliceModel(model, branchRegister.manifest.reads, [], [PARTS_LINKED_WALL_FACE_FEATURE], {}, { linkedSources, branch, branches: [branch] });
+    const output = await runScript(branchRegister, { slice: modelSliceSchema.parse(slice), values: {}, scriptHash: "branch-register" });
+    if (output.kind !== "edits") throw new Error("expected edits");
+    for (const batch of output.batches) {
+      const result = withUpgradePolicy(() => true, () => executeCommand(model, batch));
+      if (!result.ok) throw new Error(result.error.message);
+      model = result.model;
+    }
+    const part = Object.values(model.elements).find(e => e.kind === "part");
+    expect(part).toMatchObject({
+      typeId: "builtin:sidewall-register-10x6@1", position: { x: 6000, y: 4100 },
+      host: { kind: "linked_wall_face", linkedModelId: "architect", globalId: "w-1", stationMm: 6000, side: 1 },
+    });
+    expect(output.report).toMatchObject([{ label: "Linked wall", value: {
+      branch: "Mechanical rooms", partId: part?.id, globalId: "w-1", stationMm: 6000, linkedRevisions: [revision],
+    } }]);
+    // On Main the same script names Main and hosts the same part.
+    const onMain = await runScript(branchRegister, {
+      slice: modelSliceSchema.parse(sliceModel(baseModel(), branchRegister.manifest.reads, [], [PARTS_LINKED_WALL_FACE_FEATURE], {}, { linkedSources, branch: null, branches: [] })),
+      values: {}, scriptHash: "branch-register",
+    });
+    expect(onMain).toMatchObject({ kind: "edits", report: [{ value: { branch: "Main", globalId: "w-1", stationMm: 6000 } }] });
+  });
+
+  it("accepts a tagged digest or the hosted 64 hex digits as a linked revision pin, and nothing weaker", () => {
+    const reads = (linkedRevisions: string[]) => scriptReadsSchema.safeParse({ linked: true, linkedRevisions }).success;
+    expect(reads(["a".repeat(64)])).toBe(true);
+    expect(reads([`sha384:${"a".repeat(96)}`, `sha512:${"b".repeat(128)}`, `sha256:${"c".repeat(64)}`])).toBe(true);
+    for (const weak of ["a".repeat(63), `sha1:${"a".repeat(40)}`, `md5:${"a".repeat(32)}`, `sha384:${"a".repeat(64)}`, "v3", ""]) expect(reads([weak])).toBe(false);
+    expect(reads([])).toBe(false);
   });
 
   it("documents ctx.model.linked* and snapToLinkedWall in reference search and kitDeclarations()", () => {

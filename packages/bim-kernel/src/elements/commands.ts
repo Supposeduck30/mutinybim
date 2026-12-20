@@ -41,6 +41,7 @@ import { coreElementName, ELEMENT_CORE_KINDS, ELEMENT_TYPES_FEATURE, elementCore
 import { CREATE_COMMAND_TYPES, checkedKindPlacement, checkSurfaceBindings, createCommandSchemas, executeCreateCommand, isCreateCommand, surfaceBindingSchema, toBinding } from "./create";
 import { withLockChange } from "./lock";
 import { upgradeToElementCore } from "./upgrade";
+import { sectionParameterFor } from "./section-parameter-point";
 import { ELEMENTS_LINKED_COPY_FEATURE } from "../reference-geometry/linked-copy-feature";
 
 /**
@@ -500,6 +501,48 @@ const sameVec = (a: Vec2, b: Vec2): boolean => a.x === b.x && a.y === b.y;
 
 /** A dimension as stored: to 0.1 mm. */
 const roundDim = (mm: number): number => Math.round(mm * 10) / 10;
+
+type Member = Extract<CoreElement, { kind: "column" | "beam" }>;
+
+const sameDesignation = (a: string, b: string): boolean => a.trim().toUpperCase() === b.trim().toUpperCase();
+
+/**
+ * A column or beam redrawn from each section parameter this edit sets
+ * (`kernel.section_parameter`): a column's plan size, a beam's width and depth,
+ * and a beam's section name where it shows the section, so the stored value and
+ * the drawn member agree. Everything else (id, placement, mark, phase, stage,
+ * type) stays. The row's words refuse a section the member can't take; a cleared
+ * value leaves the member drawn as it is.
+ */
+function drawnFromSection(el: Member, base: Member, incoming: Readonly<Record<string, ParamValue | null>>, reader: TrackedReader): Member {
+  let out = el;
+  for (const [key, value] of Object.entries(incoming)) {
+    if (!PACK_PARAMETER_KEY.test(key)) continue;
+    const row = sectionParameterFor(key);
+    if (!row) continue;
+    const before = base.values?.[key];
+    const shown = out.kind === "beam" && ((typeof before === "string" && sameDesignation(out.sectionName, before)) || out.sectionName === "Beam" || (before === undefined && out.typeId === undefined));
+    if (value === null) {
+      if (out.kind === "beam" && typeof before === "string" && sameDesignation(out.sectionName, before)) {
+        const type = out.typeId !== undefined ? reader.find(out.typeId) : undefined;
+        out = { ...out, sectionName: type?.kind === "element_type" ? type.name : "Beam" };
+      }
+      continue;
+    }
+    const mark = base.values?.["mark"];
+    const drawn = row.resolve({ kind: out.kind, classId: out.classId, value, values: out.values ?? {}, name: typeof mark === "string" && mark.trim() ? `${elementName(base)} (${mark.trim()})` : elementName(base) });
+    if (typeof drawn === "string") refuse("invalid_value", drawn, [base.id]);
+    const widthMm = roundDim(drawn.widthMm);
+    const depthMm = roundDim(drawn.depthMm);
+    if (!(widthMm > 0 && depthMm > 0)) refuse("invalid_value", `${drawn.name} has no width and depth to draw ${elementName(base)} with`, [base.id]);
+    // A pack can resize a member without contributing a catalogue of physical profiles.
+    // The new section replaces the old outline even if both have the same bounding box.
+    out = withoutSectionOutline(out);
+    const values = { ...out.values, [key]: drawn.name };
+    out = out.kind === "column" ? { ...out, values, size: { x: widthMm, y: depthMm } } : { ...out, values, widthMm, depthMm, ...(shown ? { sectionName: drawn.name } : {}) };
+  }
+  return out;
+}
 
 /** A wall at a new thickness, rounded to 0.1 mm. A wall placed by a face keeps that face where it is; its centreline moves with the new thickness. */
 function withWallThickness(wall: Extract<CoreElement, { kind: "wall" }>, thicknessMm: number): CoreElement {
@@ -990,6 +1033,7 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
           }
           return merged;
         };
+        let redrawn = 0;
         const openingSillEdits = new Map<ElementId, Opening>();
         const openingCutEdits = new Map<ElementId, Opening>();
         const changedSillTypes = new Set<ElementId>();
@@ -1042,11 +1086,13 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
             else values[k] = v;
           }
           const valued = Object.keys(values).length === 0 ? without(base, "values") : { ...base, values };
-          // Choosing a section from the catalogue replaces the member's own outline (undo brings it back).
           const fields = memberSectionFields(valued);
-          const choose = fields.some((key) => typeof effValues[key] === "string");
-          const next = choose && (valued.kind === "beam" || valued.kind === "column") ? applyCatalogueBox(valued, working) : valued;
           if (fields.some((key) => effValues[key] === null)) clearedSections.add(el.id);
+          const drawn = (valued.kind === "column" || valued.kind === "beam") && (base.kind === "column" || base.kind === "beam") ? drawnFromSection(valued, base, effValues, reader) : valued;
+          if (drawn !== valued) redrawn++;
+          // Discard a superseded outline even if the new section has the same outer dimensions.
+          const choose = fields.some((key) => typeof effValues[key] === "string");
+          const next = choose && (drawn.kind === "beam" || drawn.kind === "column") ? applyCatalogueBox(drawn, working) : drawn;
           write(el, next);
           if (next.kind === "element_type" && memberCatalogues().some((c) => effValues[c.field] !== undefined)) typeValueEdits.set(next.id, effValues);
           if (next.kind === "opening" && Object.values(OPENING_CUT_KEYS).some((k) => effValues[k] !== undefined)) {
@@ -1143,7 +1189,7 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
           reader.find(asElementId(opening.hostId));
           checkOpeningHole(opening, working, model);
         }
-        summary = `Set ${plural(totalKeys, "value")} on ${plural(targets.length, "element")}`;
+        summary = `Set ${plural(totalKeys, "value")} on ${plural(targets.length, "element")}${redrawn > 0 ? `; redrew ${plural(redrawn, "member")} from ${redrawn === 1 ? "its section" : "their sections"}` : ""}`;
         break;
       }
       case "set_element_placement": {

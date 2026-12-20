@@ -262,6 +262,7 @@ export * from "./library/rows-point";
 export { layoutRowFor } from "./diagrams/evaluate";
 export * from "./routing/insert-part";
 export * from "./registry/class-plan-graphics-point";
+export * from "./elements/section-parameter-point";
 export * from "./connections/run-faces";
 export * from "./elements/create-feature";
 export * from "./datums/rows";

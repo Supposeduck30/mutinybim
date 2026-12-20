@@ -99,13 +99,13 @@ export default defineScript({
 
 ## ctx.model.linkedModels
 
-Compact summaries of every linked IFC/architectural reference model attached by the host or referenced by the model's levels/views (`id`, `name`, `format`, `source`, `revision?`, `elementCount`, `wallCount`, `openingCount`, `spaceCount`, `levelCount`). Calling `ctx.model.linkedModels()` automatically hydrates linked sources. For read-only reports, documents.renderSheet proofs or sheet PDF exports on a direct open proposal in MutinyBIM Web, first collect every host revision on Main, then supply that complete array in reads.linkedRevisions on the copy. Requires edit access to the copy and current Main access. A changed link, version or placement requires new revisions. Use reads.all and checks.clashes(ctx, { scope: 'all', includeLinked: true }) to check saved copy geometry against those bounds.
+Compact summaries of every linked IFC/architectural reference model attached by the host or referenced by the model's levels/views (`id`, `name`, `format`, `source`, `revision?`, `elementCount`, `wallCount`, `openingCount`, `spaceCount`, `levelCount`). Calling `ctx.model.linkedModels()` automatically hydrates linked sources. On an open proposal in MutinyBIM Web, made from Main or from another open proposal, reads.linked reads the linked models Main registers, for edits and reports alike (example branch-linked-register). The preview returns linked_revisions, apply_with.args carries them, and bim_apply_output refuses and names the current revisions once a link, version or placement changes. Requires edit access to the copy and current Main access. To pin a run to one registration, collect every host revision on Main (example branch-ifc-revisions) and supply that complete array in reads.linkedRevisions on the copy. documents.renderSheet proofs and sheet PDF exports on a copy need those pins. Run other exports separately. Use reads.all and checks.clashes(ctx, { scope: 'all', includeLinked: true }) to check saved copy geometry against those bounds.
 
 ```ts
 model.linkedModels(): readonly LinkedModelSummary[]
 ```
 
-Topics: linked, linked models, ifc, architecture, reference model, background, linkedModels, linkedRevisions, branch IFC, branch sheet, branch IFC PDF, pinned sheet background
+Topics: linked, linked models, ifc, architecture, reference model, background, linkedModels, linkedRevisions, linked_revisions, branch IFC, branch linked edit, branch of a branch, branch sheet, branch IFC PDF, pinned sheet background
 
 <details><summary>Example script</summary>
 

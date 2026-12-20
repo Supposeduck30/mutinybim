@@ -149,6 +149,7 @@ export type { CampusDisciplineHandoff, CampusDisciplineHandoffResult, CampusMemb
 import { readCampusFootprints, scaffoldCampus } from "./kit-campus";
 export type { CampusFootprint, CampusFootprintReview, CampusScaffold, CampusFootprintReviewResult, CampusScaffoldResult } from "./kit-campus";
 import { existingLevel, levelOf } from "./levels";
+import { passageBottleneckEvidence } from "./passage-evidence";
 import { materialFlow } from "./kit-material-flow";
 import { pathOfTravel } from "./kit-path-of-travel";
 import { compareMaterialFlowAlternatives } from "./kit-material-flow-alternatives";
@@ -167,6 +168,8 @@ import { placeValueRefusal } from "./place-values";
 export type { WallAlternativeBase, WallAlternativeCheck, WallAlternativeDraft, WallAlternativeEvidence, WallAlternativeRow, WallAlternativesResult, WallAlternativesSpec } from "./wall-alternatives";
 export type { NativeSubsystemRecipe, NativeSubsystemReceipt } from "@permitzip/bim-kernel";
 export type { GlazingDividers } from "@permitzip/bim-pack-architecture";
+
+export type { PassageBottleneckEvidence, PassageBottleneckSpec, PassageSection, PassageSectionEvidence } from "./passage-evidence";
 
 /**
  * `building` and `equipment`: the kit's helpers for the building and what
@@ -2260,6 +2263,32 @@ export const building = {
     ctx.edit(command);
     return command.elementId;
   },
+  /**
+   * Re-section columns or beams in place (`section`: `PC24X36`, `W8X31`, `IT42/24`, `12DT34`): each is redrawn from
+   * the catalogue in the same edit (a precast member's box, a steel member's flange width by depth, a beam's section
+   * name) and keeps its id, placement, mark, phase and construction stage. An unknown section, a beam section on a
+   * column, or steel on a precast member (or precast on a steel one) is refused in words listing what it can take.
+   * A double tee keeps its flange width when given another tee, or takes `width`; any other section drops it.
+   */
+  setSection(ctx: ScriptContext, memberIds: string | readonly string[], section: string, opts: { readonly width?: Measure } = {}): void {
+    const ids = typeof memberIds === "string" ? [memberIds] : [...memberIds];
+    if (ids.length === 0) throw new ScriptRunError("building.setSection: name the columns or beams to re-section.");
+    for (const id of ids) {
+      const el = ctx.model.find(id);
+      if (el && el.kind !== "column" && el.kind !== "beam") throw new ScriptRunError(`building.setSection: ${id} is a ${el.kind.replace(/_/g, " ")}, not a column or beam.`);
+      const named = typeof section === "string" ? memberSectionById(section) : null;
+      const member = el?.kind === "beam" || el?.kind === "column" ? el.kind : isPrecastSection(named) ? named.member : "column";
+      const problem = typeof section === "string" ? sectionProblem(section, member) : `the section must be a designation such as "PC24X36" or "W16X26"`;
+      if (problem) throw new ScriptRunError(`building.setSection: ${id}: ${problem}`);
+    }
+    const sec = memberSectionById(section)!;
+    const tee = isPrecastSection(sec) && sec.family === "double_tee";
+    if (opts.width !== undefined && !tee) throw new ScriptRunError(`building.setSection: ${sec.id} isn't a double tee, so it takes no flange width; leave width out.`);
+    editElementValues(ctx, ids, {
+      "struct.section": sec.id,
+      ...(opts.width !== undefined ? { "struct.flange_width": mm(opts.width, "Flange width") } : tee ? {} : { "struct.flange_width": null }),
+    });
+  },
   /** A concrete pad footing (`struct.footing_pad`) centered at `at` below `level` (plus optional `baseOffset`); returns its id. */
   footing(
     ctx: ScriptContext,
@@ -2869,6 +2898,8 @@ export const building = {
     ctx.edit({ type: "create_space", spaces: [space] });
     return spaceId;
   },
+  /** Compare modeled widths at explicitly selected sections. Does not find a route or check clear width. */
+  passageBottleneckEvidence,
   /** Review what rejoining a saved native split would do, without editing it. */
   previewSpaceRejoin(ctx: ScriptContext, spec: SpaceRejoinSpec): SpaceRejoinReview {
     return previewSpaceRejoin(ctx, spec);

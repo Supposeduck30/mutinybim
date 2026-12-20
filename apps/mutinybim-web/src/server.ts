@@ -6,6 +6,7 @@
 import { valueOrThrow } from "@permitzip/bim-object-store/result";
 import { createLocalWebStorage } from "./web-storage";
 import { createApp } from "./app";
+import { startWebApp } from "./host-adapter";
 import { prepareStarterTemplates } from "./models";
 import { configuredReviews } from "./review-provider";
 import { parseStorage, readConfig, senderDomain } from "./config";
@@ -53,7 +54,7 @@ const timer = hosted && setInterval(() => {
   cleanup ??= hosted.uploads.reap().then(() => hosted.ifc?.reap()).catch(() => console.error("Upload cleanup failed. Will retry."))
     .finally(() => { cleanup = undefined; });
 }, 60_000).unref();
-const app = createApp(config, {
+const app = await startWebApp(createApp, config, {
   storage: (context) => createLocalWebStorage(context, bucket, hosted),
   reviews: configuredReviews(config.origin),
 });

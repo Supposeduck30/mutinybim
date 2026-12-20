@@ -5,6 +5,7 @@ import {
   columnSectionPieces,
   classSolidsOf,
   columnVerticalSpan,
+  fittingBody,
   kindRowOf,
   slabTop,
   wallBaseAtMm,
@@ -13,6 +14,7 @@ import {
   hostVoidsOf,
   ringPoint,
   runOuterSize,
+  segmentWidthAxis,
   tradeSizeEnvelope,
   mountedGeometry,
   mountedPositions,
@@ -39,6 +41,7 @@ import {
   type PartInstance,
   type PartTypeElement,
   type ResolvedPrimitive,
+  type RunFitting,
   type RunPoint,
   type RunSize,
   type SweepState,
@@ -108,10 +111,10 @@ export function placedFloor(elements: Elements, el: { readonly placement?: { rea
   return named === null ? { floorMm: ASSUMED_FLOOR_FALLBACK, layer: name } : { floorMm: named, layer: null };
 }
 
-/** A ring of a run's cross-section at `center`, facing along `along`. */
-function ring(center: RunPoint, along: RunPoint, size: RunSize): P3[] {
+/** A ring of a run's cross-section at `center`, facing along `along`; `across` is the width axis of one that stands plumb. */
+function ring(center: RunPoint, along: RunPoint, size: RunSize, across: RunPoint = { x: 1, y: 0, z: 0 }): P3[] {
   const t = scale3(along, 1 / Math.max(len3(along), 1e-9));
-  const w = widthAxisFor(t, { x: 1, y: 0, z: 0 });
+  const w = widthAxisFor(t, across);
   let h = cross3(t, w);
   const hl = len3(h);
   h = scale3(h, 1 / Math.max(hl, 1e-9));
@@ -134,8 +137,41 @@ function ring(center: RunPoint, along: RunPoint, size: RunSize): P3[] {
   return out;
 }
 
-/** Half the widest extent of a cross-section: grows a centreline box to a safe broad-phase box. */
-function halfExtent(size: RunSize): number {
+/** A section with flat sides: turning it about its travel changes what it hits. A round one reads the same either way. */
+export function hasFlatSides(size: RunSize): boolean {
+  return size.shape === "rect" || size.shape === "oval";
+}
+
+/**
+ * The width axis a fitting's library body has at a port, from the body itself (`fittingBody`, what 3D and the sheets
+ * draw): the level direction of its section nearest that port. Undefined for a fitting drawn without a library body,
+ * which every view draws port to centre with its width along X.
+ */
+function fittingBodyWidthAt(elements: Elements, f: RunFitting, port: RunPoint): RunPoint | undefined {
+  if (f.family === undefined) return undefined;
+  let width: RunPoint | undefined;
+  let nearest = Infinity;
+  for (const tube of fittingBody(elements, f).tubes) {
+    for (const section of tube.rings) {
+      const away = len3(sub3(section.center, port));
+      if (away >= nearest) continue;
+      nearest = away;
+      width = section.a;
+    }
+  }
+  if (!width) return undefined;
+  const level = { x: width.x, y: width.y, z: 0 };
+  return len3(level) > 1e-6 ? level : undefined;
+}
+
+/** Same threshold as widthAxisFor: only these legs read the fallback axis. */
+function plumbSection(delta: RunPoint): boolean {
+  return Math.abs(delta.z) >= 0.999 * len3(delta);
+}
+
+/** A plumb rectangular section may turn about its axis. Enclose even its furthest corner at every turn. */
+function halfExtent(size: RunSize, plumb = false): number {
+  if (plumb && size.shape === "rect") return Math.hypot(size.width, size.height) / 2;
   return Math.max(sizeWidth(size), sizeHeight(size)) / 2;
 }
 
@@ -598,18 +634,23 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       if (len3(along) < 1e-6) return null;
       return {
         role: "mep",
-        box: lineBox(a, b, halfExtent(outer)),
-        pieces: () => [loftConvex(ring(a, along, outer), ring(b, along, outer))],
+        box: lineBox(a, b, halfExtent(outer, plumbSection(along))),
+        pieces: () => {
+          // A riser with flat sides is tested the way it is drawn (the kernel's width axis), not always square to plan.
+          const across = outer.shape === "rect" || outer.shape === "oval" ? segmentWidthAxis(elements, el) : undefined;
+          return [loftConvex(ring(a, along, outer, across), ring(b, along, outer, across))];
+        },
       };
     }
     case "run_fitting": {
       const z = levelElevation(elements, el.levelId);
       const center = { x: el.position.x, y: el.position.y, z: el.position.z + z };
-      const ports = el.ports.map((port) => ({ at: { x: port.position.x, y: port.position.y, z: port.position.z + z }, size: clashSize(port.size, el.insulation) }));
+      const ports = el.ports.map((port) => ({ at: { x: port.position.x, y: port.position.y, z: port.position.z + z }, own: port.position, size: clashSize(port.size, el.insulation) }));
       if (ports.length === 0) return null;
       let box: Aabb | null = null;
       for (const port of ports) {
-        const pb = lineBox(port.at, center, halfExtent(port.size));
+        const leg = sub3(center, port.at);
+        const pb = lineBox(port.at, center, halfExtent(port.size, plumbSection(leg)));
         box = box ? { min: p3(Math.min(box.min.x, pb.min.x), Math.min(box.min.y, pb.min.y), Math.min(box.min.z, pb.min.z)), max: p3(Math.max(box.max.x, pb.max.x), Math.max(box.max.y, pb.max.y), Math.max(box.max.z, pb.max.z)) } : pb;
       }
       return {
@@ -619,7 +660,9 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
           ports.flatMap((port) => {
             const along = sub3(center, port.at);
             if (len3(along) < 1) return [];
-            return [loftConvex(ring(port.at, along, port.size), ring(center, along, port.size))];
+            // A leg that stands plumb is turned as the fitting's own body is there, as a riser is.
+            const across = hasFlatSides(port.size) && plumbSection(along) ? fittingBodyWidthAt(elements, el, port.own) : undefined;
+            return [loftConvex(ring(port.at, along, port.size, across), ring(center, along, port.size, across))];
           }),
       };
     }

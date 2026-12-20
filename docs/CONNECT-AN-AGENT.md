@@ -168,6 +168,16 @@ should return the same wall and station. Requesting 1300 mm should return
 `null`. This fixture supplies script geometry only. The editor's live link
 refresh requires a loaded reference.
 
+The same read works on a branch and on a branch made from that branch. Find
+`branch-linked-register`, make a branch with `branches.create`, and preview
+the example with `branch` set to it. The preview returns `linked_revisions`
+(both IFC revisions) and `apply_with.args` carries them. To try a replaced
+link, copy `scripts/bim/studio.ifc` elsewhere, start the launcher with
+`BIM_SHOWCASE_IFC` set to the copy, preview, then save any change to the
+copy. `bim_apply_output` refuses and names the new revision. Main keeps
+reading the file directly. This demo has no sign-in, so it shows the
+revision check only. Hosted access rules are in the MutinyBIM Web README.
+
 The launcher links a second synthetic file, `scripts/bim/rooms.ifc`, 60 m west
 and 60 m north of the origin. It is converted and read the way the hosted app
 reads a link, so a script gets what the file states. Find

@@ -219,6 +219,44 @@ test("branch pins bind the full active set, Main identity, file revision and tra
   expect(await result.verify?.()).toBe(false);
 });
 
+test("a copy's read is rechecked whether pinned or as registered, and only an admitted caller learns the current revisions", async () => {
+  const first = fixture("a"), second = fixture("b");
+  let refs = [first, second];
+  const read = jest.fn(async () => ({ elements: [], skipped: 0 }));
+  const load = hostedSurfaces(async () => refs, read);
+  const main = await load("m-1", allow);
+  const pins = main.sources.map(s => String(s.revision));
+  // Main reads its own registration with no recheck handed back, as before.
+  expect(main).not.toHaveProperty("verify");
+  expect(main).not.toHaveProperty("currentRevisions");
+  let allowed = true;
+  const asRegistered = await load("m-1", async () => allowed, undefined, "current");
+  expect(asRegistered.sources.map(s => s.revision)).toEqual(pins);
+  expect(asRegistered).not.toHaveProperty("currentRevisions");
+  expect(await asRegistered.verify?.()).toBe(true);
+  allowed = false;
+  expect(await asRegistered.verify?.()).toBe(false);
+  allowed = true;
+  refs = [first, { ...second, currentVersionId: "b-old" }];
+  expect(await asRegistered.verify?.()).toBe(false);
+  // The second file was replaced. The stale pins read nothing and are answered with the registration to pin.
+  read.mockClear();
+  const stale = await load("m-1", allow, undefined, pins);
+  expect(stale).toMatchObject({ sources: [], note: expect.stringContaining("unverified") });
+  expect(stale).not.toHaveProperty("verify");
+  expect(stale.currentRevisions).toHaveLength(2);
+  expect(stale.currentRevisions?.[0]).toBe(pins[0]);
+  expect(stale.currentRevisions?.[1]).not.toBe(pins[1]);
+  expect(read).not.toHaveBeenCalled();
+  expect((await load("m-1", allow, undefined, [...(stale.currentRevisions ?? [])])).sources).toHaveLength(2);
+  // Someone the host does not admit learns neither the geometry nor the revisions.
+  for (const expected of [pins, "current"] as const) {
+    const denied = await load("m-1", async () => false, undefined, expected);
+    expect(denied).toEqual({ sources: [], note: expect.stringContaining("unverified") });
+  }
+  expect((await load("m-1~copy", allow, undefined, "current")).sources).toEqual([]);
+});
+
 
 test("a stale or partial branch registration never opens IFC source bytes to cut a plan", async () => {
   const refs = [fixture("north"), fixture("south")];

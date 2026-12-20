@@ -6,7 +6,9 @@ check and apply (`bim_run_script` → check → `bim_apply_output`).
 
 | Example | What it builds |
 | --- | --- |
+| [`passage-widths.ts`](passage-widths.ts) | Compare a modeled corridor section and a door opening, or read the print room on Showcase A-103. |
 | [`inspect-decision.ts`](inspect-decision.ts) | Uses the Showcase Receiving Hall to record four ordered clash decisions and camera paths across three edits, then reports whether the checked route is clear. |
+| [`structural-member-settings.ts`](structural-member-settings.ts) | Sets explicit type-level structural design settings and one member override through the existing script command; illustrative values only, no calculation. |
 | [`structural-code-of-record.ts`](structural-code-of-record.ts) | Reads the separately recorded IBC, ASCE 7, AISC 360 and ACI 318 editions and source references from Showcase; unresolved slots stay unresolved. |
 | [`script-parameters.ts`](script-parameters.ts) | Typed parameters: a text, a quantity and a choice, each with a type and a label, read as `run(ctx, values)` (`ctx` has no `params`). Adds one level from the values with the Storybook note a strict-provenance model asks for. `bim_check_output` checks the parameters before a run, in the run's own words. |
 | [`opening-effective-sill.ts`](opening-effective-sill.ts) | Fits two windows with no instance sill override, then shows how to reproduce a head-over-wall refusal. |

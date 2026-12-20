@@ -1564,6 +1564,8 @@ export interface HvacRatings {
   readonly coolingBtuh?: number; readonly heatingBtuh?: number; readonly supplementalHeatKw?: number; readonly airflowCfm?: number; readonly outdoorAirCfm?: number;
   readonly seer2?: number; readonly eer2?: number; readonly hspf2?: number; readonly eer?: number; readonly cop47?: number; readonly afue?: number;
 }
+/** A part's air pressure drop on its type: inches of water at the airflow it is rated at, or a loss coefficient C. The manufacturer's or the engineer's value. */
+export interface AirPressureDrop { readonly inWc?: number; readonly atCfm?: number; readonly lossCoefficient?: number }
 export type TitleSignatureField = "engineer_name" | "checked_by" | "seal_statement";
 export type TitleReviewField = "project_name" | "project_number" | "contract_number" | TitleSignatureField;
 export type TitleSignaturePolicy = { readonly field: TitleSignatureField; readonly expectation: "required" } | { readonly field: TitleSignatureField; readonly expectation: "not_applicable"; readonly reason: string };
@@ -1653,6 +1655,12 @@ export interface BranchCheckoutSpec { readonly target: string }
 export interface ScriptPullAnchor { kind: "element" | "sheet" | "view" | "revision"; id: string; revision: number }
 export interface ScriptPullPerson { id: string; name: string }
 export interface ScriptPullCommentView { reactions?: { kind: "thumbs_up" | "heart" | "celebrate" | "eyes"; person: ScriptPullPerson }[]; purpose?: "request_review" | "finding"; recipients?: ScriptPullPerson[]; id: string; author: ScriptPullPerson; agent?: ScriptPullPerson; body: string; createdAt: string }
+/** How one side's long value differs from the merge base: size (items, keys or characters) and counts, with the first few ids. */
+export interface ScriptPullSideDifference { size: number; added: number; removed: number; changed: number; addedIds?: string[]; removedIds?: string[]; changedIds?: string[]; reordered?: boolean }
+/** One conflicting field. Short values come whole (ours: the target, theirs: the branch). A long list, map or text comes as compact. withheld: private notes, never printed. */
+export interface ScriptPullConflictField { path: string; base?: unknown; ours?: unknown; theirs?: unknown; compact?: { type: string; baseSize: number; ours: ScriptPullSideDifference; theirs: ScriptPullSideDifference }; withheld?: boolean }
+/** kind: "both_modified", "deleted_on_main", "deleted_on_branch", "both_added", "connection", "duplicate_document" or a newer kind. fieldCount, dependentIdCount: totals when the lists were cut. */
+export interface ScriptPullConflict { elementId: string; elementKind?: string; elementName?: string; kind?: string; words: string; fields?: ScriptPullConflictField[]; fieldCount?: number; duplicateOfElementId?: string; dependentIds?: string[]; dependentIdCount?: number; lock?: { kind: string; reason?: string; by?: string; at?: string; name?: string } }
 export interface ScriptPullRequest {
   id: string; number: number; version: number; title: string; body: string;
   status: "draft" | "open" | "closed" | "merged"; author: ScriptPullPerson; createdAt: string; updatedAt: string;
@@ -1660,6 +1668,8 @@ export interface ScriptPullRequest {
   branchHead: number; mainHead: number; baseRevision: number; elementIds: string[]; blockers: string[]; canComment: boolean;
   /** outdated: the branch or its target moved after the request was submitted. submitted (pullRequests.get only): the revisions awaiting re-submission; branchHead, mainHead, elementIds and checks then describe the current revisions. */
   submitted?: { branchHead: number; mainHead: number }; outdated?: boolean;
+  /** pullRequests.get only, draft or open: what conflicts with the target at branchHead and mainHead (up to 25; conflictsCount: the total when more). Absent: none. */
+  conflicts?: ScriptPullConflict[]; conflictsCount?: number;
   /** pullRequests.get only: up to 200 recent commits on the branch. earlierCommits: older ones were left out. */
   commits?: { revision: number; actorName: string; actorKind: "agent" | "human" | "system"; committedAt: string; summary: string; elementCount: number }[];
   earlierCommits?: boolean;
@@ -2940,6 +2950,12 @@ export interface WallOpeningSpec extends OpeningSpec { diameter?: Measure }
 export interface GlazingDividers { readonly horizontal?: readonly number[]; readonly vertical?: readonly number[] }
 export interface DoorSpec extends OpeningSpec { operation?: DoorOperation; hinge?: "left" | "right"; swing?: DoorSwing; handing?: DoorHanding; fireRating?: string; glazedLeaf?: boolean; glazingDividers?: GlazingDividers }
 export interface WindowSpec extends OpeningSpec { partitioning?: WindowPartitioning }
+export type PassageSection = { readonly kind: "space_section"; readonly space: string; readonly from: PlanPoint; readonly to: PlanPoint } | { readonly kind: "door_opening"; readonly opening: string };
+export interface PassageBottleneckSpec { readonly level: string; readonly sections: readonly PassageSection[] }
+export type PassageSectionEvidence = { readonly sectionIndex: number; readonly kind: PassageSection["kind"]; readonly sourceId: string } & (
+  { readonly status: "measured"; readonly modeledWidth: Measure; readonly hostId?: string } | { readonly status: "not_checked"; readonly reason: string });
+export type PassageBottleneckEvidence = { readonly scope: "selected_modeled_widths_only"; readonly level: string; readonly sections: readonly PassageSectionEvidence[] } & (
+  { readonly status: "measured"; readonly limitingWidth: Measure; readonly limitingSectionIndexes: readonly number[] } | { readonly status: "not_checked"; readonly reason: string });
 export interface PlacedPart { readonly id: string; connector(connectorId: string): RouteEnd }
 export type SystemLinePattern = "solid" | "dashed" | "dotted" | "dash_dot" | "dash_dot_dot" | "dash_dot_dot_dot" | "long_dash";
 export type SystemLineWeight = "thin" | "medium" | "wide" | "heavy";
@@ -4543,9 +4559,21 @@ export interface AirBalanceResult {
   readonly ok: boolean; readonly scope: "model" | "level" | "zone";
   readonly building: { readonly netCfm: number | null; readonly exhaustCfm: number | null; readonly makeupCfm: number | null; readonly outdoorCfm: number | null; readonly state: string | null } | null;
   readonly zones: readonly unknown[]; readonly issues: readonly { readonly severity: string; readonly message: string }[];
-  readonly pressure?: { readonly systemId: string; readonly requiredEspInWc: number | null; readonly totalPa: number | null; readonly criticalEnd: string | null; readonly issues: readonly { readonly severity: string; readonly message: string }[] };
+  readonly pressure?: { readonly systemId: string; readonly requiredEspInWc: number | null; readonly totalPa: number | null; readonly criticalEnd: string | null; readonly criticalPath: readonly AirPressureStep[]; readonly partsWithoutDrop: readonly { readonly elementId: string; readonly label: string }[]; readonly issues: readonly { readonly severity: string; readonly message: string }[] };
   readonly raw: unknown;
 }
+/** One step of a duct system's critical path; kind "part" is an inline part or terminal counted from its entered pressure drop. Losses in in. w.g. */
+export interface AirPressureStep { readonly elementId: string; readonly label: string; readonly kind: "duct" | "fitting" | "part"; readonly lossInWc: number; readonly cumulativeInWc: number }
+export interface SetPressureDropSpec {
+  readonly parts: string | PlacedPart | readonly (string | PlacedPart)[];
+  /** A pressure measure, or a number in inches of water. null clears this placement's own drop. */
+  readonly drop?: Measure | number | null;
+  /** The airflow the drop is rated at, CFM; omit when the drop is at the design airflow. */
+  readonly atCfm?: number | null;
+  /** Loss coefficient C on the velocity pressure at the part's fan-side duct connector. */
+  readonly lossCoefficient?: number | null;
+}
+export interface SetPressureDropResult { readonly partIds: readonly string[]; readonly updated: Readonly<Record<string, number | null>> }
 export type DamperKind = "volume" | "fire" | "smoke" | "fire_smoke" | "backdraft";
 export interface MountRegisterSpec {
   readonly segment: string;

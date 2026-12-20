@@ -58,6 +58,85 @@ export default defineScript({
 });
 ```
 
+## Structural member design settings
+
+Creates one synthetic W16×26 beam, sets explicit type defaults and a member-level Cb override through set_element_values, and reports both. Values are illustrative; the script runs no design calculation.
+
+Run it: `npm run example -- structural-member-settings`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/structural-member-settings.ts`](../../packages/bim-script/examples/structural-member-settings.ts).
+
+```ts
+// A script-only example of structural member settings. Values are illustrative, not engineering recommendations.
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const BEAM_ID = "EXAMPLE-STRUCTURAL-MEMBER-SETTINGS";
+const TYPE_ID = "EXAMPLE-STRUCTURAL-MEMBER-SETTINGS-TYPE";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "element_type"] },
+  parameters: {},
+  run(ctx) {
+    const existing = ctx.model.find(BEAM_ID);
+    if (existing) {
+      if (existing.kind !== "beam" || existing.classId !== "struct.beam_steel") {
+        throw new Error(`${BEAM_ID} exists but is not the example structural steel beam.`);
+      }
+      const type = ctx.model.find(TYPE_ID);
+      ctx.report("Structural member settings", {
+        beam: BEAM_ID,
+        section: existing.values?.["struct.section"] ?? null,
+        inheritedSectionBehavior: type?.kind === "element_type" ? type.values?.["struct.section_behavior"] ?? null : null,
+        memberMomentGradientOverride: existing.values?.["struct.moment_gradient_factor"] ?? null,
+        note: "Illustrative saved settings only; no design calculation is run.",
+      });
+      ctx.label("Inspect the existing structural member settings example");
+      return;
+    }
+
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "STRUCTURAL-MEMBER-SETTINGS-L1", name: "Structural settings example", elevation: units.ft(0) });
+    building.beam(ctx, {
+      id: BEAM_ID,
+      level,
+      from: { x: units.ft(0), y: units.ft(0) },
+      to: { x: units.ft(20), y: units.ft(0) },
+      classId: "struct.beam_steel",
+      section: "W16X26",
+      mark: "SETTINGS-1",
+    });
+    ctx.edit({
+      type: "create_element_type",
+      typeId: TYPE_ID,
+      name: "Illustrative W16×26 member settings",
+      classId: "struct.beam_steel",
+      forKinds: ["beam"],
+      values: {
+        "struct.section": "W16X26",
+        "struct.grade": "A992",
+        "struct.section_behavior": "Non-composite",
+        "struct.boundary_condition": "Pinned–Pinned",
+        "struct.top_flange_continuously_restrained": true,
+        "struct.bottom_flange_continuously_restrained": false,
+        "struct.unbraced_length": 4000,
+        "struct.moment_gradient_factor": 1,
+        "struct.serviceability.relative_deflection_limit": 360,
+        "struct.serviceability.absolute_deflection_limit": 25.4,
+      },
+    });
+    ctx.edit({ type: "set_element_type", elementIds: [BEAM_ID], typeId: TYPE_ID });
+    // The member value overrides its type's Cb. The Inspector can clear it to restore 1.0 from the type.
+    ctx.edit({ type: "set_element_values", elementIds: [BEAM_ID], values: { "struct.moment_gradient_factor": 1.1 } });
+    ctx.report("Structural member settings", {
+      beam: BEAM_ID,
+      type: TYPE_ID,
+      typeDefaults: "Explicit section, grade, behavior, boundary, restraint, Lb, Cb and serviceability criteria",
+      memberOverride: { key: "struct.moment_gradient_factor", value: 1.1, typeValue: 1 },
+      note: "Illustrative values only; they are not engineering recommendations and no design calculation is run.",
+    });
+    ctx.label("Set explicit structural member defaults and one member override");
+  },
+});
+```
+
 ## Read Structural Codes of Record
 
 Reads the independently recorded IBC, ASCE 7, AISC 360 and ACI 318 slots, including their saved source references. A missing recorded slot remains unresolved; the script supplies no defaults and makes no design check.
@@ -350,6 +429,113 @@ export default defineScript({
       suggested: sized.segments[0]?.suggested,
     });
     ctx.label(`${grilles.length} bath exhaust grilles at ${BATH_CFM} CFM each on the ERV exhaust run`);
+  },
+});
+```
+
+## Duct static pressure with dampers, attenuators and diffusers counted
+
+A rooftop unit, an 18x12 supply trunk, a sound attenuator whose type carries its pressure drop (PartBuilder.airPressureDrop), a balancing damper and a ceiling diffuser. Reads the fan's external static pressure and the critical path with mechanical.airBalance, enters the damper's and the diffuser's drop with mechanical.setPressureDrop, and reads them again: every part is then a step of the critical path, and the warning naming the parts the total left out is gone.
+
+Run it: `npm run example -- duct-pressure-part-losses`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/duct-pressure-part-losses.ts`](../../packages/bim-script/examples/duct-pressure-part-losses.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Duct static pressure with the parts counted: a rooftop unit, a trunk, a
+ * sound attenuator, a balancing damper and a ceiling diffuser.
+ *
+ * The duct pressure report counts duct friction and routed fittings on its
+ * own. A part the air passes through (a damper, an attenuator, a filter, a
+ * coil) and the terminal a path ends on (a diffuser, grille, register,
+ * louver) add only what is entered for them. Until then the report says, in
+ * one warning, which parts its total leaves out.
+ *
+ * Two ways to enter the value are shown here:
+ *   - on the part type, with `PartBuilder.airPressureDrop` (the attenuator:
+ *     0.12 in. w.g. at 1,000 CFM on every placement of the type);
+ *   - on one placed part, with `mechanical.setPressureDrop` (the damper and
+ *     the diffuser). A value on the placed part wins over its type's.
+ * A loss coefficient on the connector's velocity pressure works in both
+ * places too, for a part whose catalog gives C in place of a pressure drop.
+ *
+ * A drop rated at another airflow is scaled by the square of the flow ratio:
+ * the attenuator carries 800 CFM, so it adds 0.12 x (800 / 1,000)² = 0.0768
+ * in. w.g. The script reports the critical path before and after.
+ *
+ * The numbers here are made up. Use the manufacturer's published pressure
+ * drop for the selected product, or the engineer's own value.
+ *
+ * Run it: `npm run example -- duct-pressure-part-losses`.
+ */
+import { building, defineScript, equipment, mechanical, parts, routes, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+/** Design supply airflow at the diffuser. */
+const SUPPLY_CFM = 800;
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Enter the pressure drop of an attenuator, a balancing damper and a diffuser, and read the fan's external static before and after." },
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting", "part", "part_type", "load_point"], calc: ["mech.pressurization", "mech.duct_system_pressure"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // 1. The unit and the diffuser the trunk ends on.
+    const rtu = equipment.place(ctx, { level, type: "builtin:rtu-5-ton@2", at: at(0, 0), height: ft(12), mark: "RTU-1" });
+    const diffuser = equipment.place(ctx, { level, type: "builtin:supply-diffuser-24@1", at: at(40, 0), height: ft(8), mark: "S-101", values: { airflow: SUPPLY_CFM } });
+
+    // 2. The supply trunk, 18x12 at 10 ft 6 in., from the unit to the diffuser's neck.
+    const sa = routes.along(ctx, {
+      id: "sa-trunk",
+      level,
+      domain: "duct",
+      size: routes.rect(inch(18), inch(12)),
+      system: { id: "sa-1", kind: "supply_air", name: "Supply Air" },
+      height: ft(10.5),
+      from: rtu.connector("supply"),
+      to: diffuser.connector("neck"),
+      points: [],
+    });
+    // The route drops out of the unit, runs level, then drops into the diffuser: segment 2 is the level trunk.
+    const trunk = sa.segment(2);
+
+    // 3. A balancing damper 20 ft along the trunk, with nothing entered yet. Placing a part splits the run and
+    //    the handle keeps the piece nearer the start, so the part further from the unit goes in first.
+    const damper = mechanical.placeDamper(ctx, { segment: trunk, at: ft(20), kind: "volume", mark: "VD-1" });
+
+    // 4. A sound attenuator 8 ft from the unit, whose type carries the manufacturer's pressure drop.
+    const attenuator = parts.part("Sound attenuator", { type: "18x12, 36 in. long", category: "duct_accessory" });
+    attenuator.box({ length: inch(36), width: inch(18), height: inch(12) });
+    attenuator.connector("left", { id: "in", label: "Inlet", domain: "duct", systemKind: "supply_air", shape: "rect", width: inch(18), height: inch(12), flowDirection: "in" });
+    attenuator.connector("right", { id: "out", label: "Outlet", domain: "duct", systemKind: "supply_air", shape: "rect", width: inch(18), height: inch(12), flowDirection: "out" });
+    attenuator.airPressureDrop({ inWc: 0.12, atCfm: 1000 });
+    const attenuatorType = "example.sound-attenuator-18x12";
+    ctx.edit({ type: "save_part_types", label: "Sound attenuator, 18x12", types: [{ typeId: attenuatorType, definition: attenuator.build() }] });
+    const sa1 = mechanical.placeAccessory(ctx, { segment: trunk, at: ft(8), typeId: attenuatorType, mark: "SA-1" });
+
+    // 5. Before: the attenuator counts (its type has a drop); the damper and the diffuser do not.
+    const before = mechanical.airBalance(ctx, { system: "sa-1" }).pressure;
+
+    // 6. Enter the damper's and the diffuser's drop on the placed parts.
+    mechanical.setPressureDrop(ctx, { parts: damper.id, drop: 0.05, atCfm: 1000 });
+    mechanical.setPressureDrop(ctx, { parts: diffuser, drop: units.of("pressure", 0.08, "in_wc") });
+
+    // 7. After: every part on the path is a step of the critical path.
+    const after = mechanical.airBalance(ctx, { system: "sa-1" }).pressure;
+
+    const partSteps = (p: typeof after) => (p?.criticalPath ?? []).filter((s) => s.kind === "part").map((s) => ({ part: s.label, addsInWc: s.lossInWc }));
+    ctx.report("fanStaticPressure", {
+      before: { requiredEspInWc: before?.requiredEspInWc, partsCounted: partSteps(before), partsLeftOut: before?.partsWithoutDrop.map((p) => p.label) },
+      after: { requiredEspInWc: after?.requiredEspInWc, partsCounted: partSteps(after), partsLeftOut: after?.partsWithoutDrop.map((p) => p.label) },
+      criticalPath: after?.criticalPath.map((s) => ({ step: s.label, kind: s.kind, addsInWc: s.lossInWc, runningInWc: s.cumulativeInWc })),
+      placed: { attenuator: sa1.id, damper: damper.id, diffuser: diffuser.id },
+    });
+    ctx.label(`Supply Air: fan external static ${before?.requiredEspInWc ?? "?"} in. w.g. before the damper and diffuser carry their pressure drop, ${after?.requiredEspInWc ?? "?"} after`);
   },
 });
 ```
@@ -1170,29 +1356,76 @@ export default defineScript({
 
 ## Read IFC revisions on Main
 
-Reports every hosted IFC revision for a read-only clash report, sheet proof or sheet PDF on an open direct proposal. Refresh on Main after any replacement or placement change.
+Reports every hosted IFC revision, to pin an edit, clash report, sheet proof or sheet PDF on an open proposal with reads.linkedRevisions. Refresh on Main after any replacement or placement change.
 
 Run it: `npm run example -- branch-ifc-revisions`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-ifc-revisions.ts`](../../packages/bim-script/examples/branch-ifc-revisions.ts).
 
 ```ts
 import { defineScript } from "@permitzip/bim-script";
 
-// Run on Main. Use the complete reported array as reads.linkedRevisions
-// in a separate report on an open direct proposal. Never use model_reference IDs.
-// On that copy, use reads.all and the full pin array, then call
+// Run on Main: the revision of every linked model the host registers.
+// A script on an open proposal reads the same models with reads: { linked: true }
+// and its preview names them as linked_revisions (see branch-linked-register).
+// To pin a run on the proposal to exactly this registration, use the complete
+// reported array as reads.linkedRevisions: an edit, a report with reads.all,
 // documents.renderSheet(ctx, "M-101") or
 // documents.exportModel(ctx, { format: "pdf", scope: { sheet: "M-101" } }).
+// Never use model_reference IDs.
 export default defineScript({
   kind: "report",
   reads: { linked: true },
   parameters: {},
   run(ctx) {
     const linked = ctx.model.linkedModels().filter(m => m.source === "host");
-    if (!linked.length || linked.some(m => !m.revision || !/^[a-f0-9]{64}$/.test(m.revision))) {
+    if (!linked.length || linked.some(m => !m.revision)) {
       ctx.report("IFC", "No complete hosted revision set. Branch linked checks are unverified.");
       return;
     }
     ctx.report("linkedRevisions", linked.map(m => m.revision));
+  },
+});
+```
+
+## Linked wall register on a branch
+
+Hosts a sidewall register on the first linked wall of the first level, on Main or an open proposal, and reports the branch and the linked revisions the preview is bound to.
+
+Run it: `npm run example -- branch-linked-register`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-linked-register.ts`](../../packages/bim-script/examples/branch-linked-register.ts).
+
+```ts
+import { branches, defineScript, equipment, units } from "@permitzip/bim-script";
+
+// Run on Main or on an open proposal, made from Main or from another open proposal.
+// reads.linked reads the linked models Main registers. On a proposal the preview
+// returns linked_revisions, and bim_apply_output refuses and names the current
+// revisions once a linked file or its placement changes. To hold a run to one
+// registration, add the complete array as reads.linkedRevisions
+// (branch-ifc-revisions reports it on Main).
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, linked: true, kinds: ["part_type"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.ofKind("level")[0];
+    const wall = level && ctx.model.linkedWalls({ levelId: level.id })[0];
+    if (!level || !wall) {
+      ctx.report("Linked wall", "Load a linked IFC with a wall on the first level.");
+      return;
+    }
+    // Three quarters along the wall, clear of the Showcase receptacles on the same partition.
+    const at = { x: wall.start.x + (wall.end.x - wall.start.x) * 0.75, y: wall.start.y + (wall.end.y - wall.start.y) * 0.75 };
+    const toward = { x: at.x + wall.normalLeft.x * 500, y: at.y + wall.normalLeft.y * 500 };
+    const snap = ctx.model.snapToLinkedWall(at, { levelId: level.id, modelId: wall.linkedModelId, preferRoomSidePoint: toward });
+    if (!snap) throw new Error("No finish face within reach.");
+    ctx.note({ publicNote: "Host a sidewall register on the first linked partition." });
+    const part = equipment.place(ctx, { level: level.id, type: "builtin:sidewall-register-10x6@1",
+      at: { x: units.mm(snap.pointOnFace.x), y: units.mm(snap.pointOnFace.y) }, height: units.ft(7), values: { airflow: 75 } });
+    ctx.edit({ type: "set_part_host", ids: [part.id], host: snap.host });
+    ctx.label("Sidewall register on the linked wall");
+    ctx.report("Linked wall", {
+      branch: branches.current(ctx)?.name ?? "Main", partId: part.id, globalId: snap.host.globalId, stationMm: snap.stationMm,
+      linkedRevisions: ctx.model.linkedModels().filter(m => m.source === "host").map(m => m.revision ?? null),
+    });
   },
 });
 ```
@@ -7445,7 +7678,7 @@ export default defineScript({
 
 ## Review a hosted model pull request
 
-List visible requests, inspect checks and discussion, or preview a comment, reply, finding or request for human review. The host records the assistant alongside the account holder after confirmation.
+List visible requests, inspect checks and discussion, list which elements and fields conflict with the target, or preview a comment, reply, finding or request for human review. The host records the assistant alongside the account holder after confirmation.
 
 Run it: `npm run example -- model-pull-requests`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/model-pull-requests.ts`](../../packages/bim-script/examples/model-pull-requests.ts).
 
@@ -7456,6 +7689,16 @@ Run it: `npm run example -- model-pull-requests`, or paste it to an assistant co
  * its discussion with the discussion step. Choose one optional publication step after reading it.
  * A person confirms the exact post in MutinyBIM. No step approves a review,
  * changes the reviewers, edits the model or merges a branch.
+ *
+ * Step "conflicts" (with one id in reads, as for the discussion step)
+ * answers a request whose blocker says "Resolve the merge conflicts on the
+ * branch": it reports each conflicting element (id, record
+ * kind, name), the kind of conflict and the conflicting field paths. A short
+ * value comes whole (ours: the target, theirs: the branch). A long list, map
+ * or text comes as counts with a few added, removed and changed ids, never
+ * three full copies. Fix each one with an ordinary edit on the branch, then
+ * run the step again. Once nothing conflicts, the request's author or the
+ * model owner submits the latest revisions for review.
  */
 import { pullRequests, defineScript } from "@permitzip/bim-script";
 
@@ -7468,6 +7711,7 @@ export default defineScript({
       choices: [
         { value: "inspect", label: "List requests" },
         { value: "discussion", label: "Open one discussion" },
+        { value: "conflicts", label: "List what conflicts with the target" },
         { value: "comment", label: "Comment" },
         { value: "reply", label: "Reply to an open thread" },
         { value: "finding", label: "Record a finding on the reviewed revision" },
@@ -7487,6 +7731,19 @@ export default defineScript({
     const pull = pullRequests.get(ctx);
     if (step === "discussion") {
       ctx.report("Review", pull ? { title: pull.title, version: pull.version, checks: pull.checks, commits: pull.commits?.slice(-5), threads: pull.threads.slice(-5) } : "No model review service.");
+      return;
+    }
+    if (step === "conflicts") {
+      const conflicts = pullRequests.conflicts(ctx);
+      ctx.report("Conflicts", !pull || conflicts === null ? "No model review service." : {
+        title: pull.title, branchHead: pull.branchHead, targetHead: pull.mainHead, blockers: pull.blockers,
+        total: pull.conflictsCount ?? conflicts.length,
+        conflicts: conflicts.map(c => ({
+          id: c.elementId, element: c.elementName ?? c.elementKind ?? "", kind: c.kind ?? "", settle: c.words,
+          fields: (c.fields ?? []).map(f => f.compact ? { path: f.path, type: f.compact.type, ours: f.compact.ours, theirs: f.compact.theirs }
+            : f.withheld ? { path: f.path, withheld: true } : { path: f.path, base: f.base, ours: f.ours, theirs: f.theirs }),
+        })),
+      });
       return;
     }
     if (!pull?.canComment || !text.trim()) throw new Error("Open a writable review and supply a message.");
@@ -9642,6 +9899,87 @@ export default defineScript({
       fanDetail: { ok: fanQa.ok, items: fanQa.itemCount, notes: fanQa.noteCount, dims: fanQa.dimCount, issues: fanQa.issues },
     });
     ctx.label("Mechanical Details sheet M-501 (RTU curb & toilet exhaust fan)");
+  },
+});
+```
+
+## Re-section a column and a beam in place
+
+Draws two PC24X24 precast columns and an IT32/20 inverted tee, then re-sections column C2 to PC24X36 and the tee to IT42/24 with building.setSection: each is redrawn from the catalogue in one edit and keeps its id, mark and placement. Reports the sizes read back and the words that refuse a made-up PC99X99.
+
+Run it: `npm run example -- column-resection`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/column-resection.ts`](../../packages/bim-script/examples/column-resection.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Re-section a column and a beam in place.
+ *
+ * Two precast columns are drawn PC24X24 with an IT32/20 inverted tee between
+ * them. Then `building.setSection` re-sections C2 to PC24X36 and the tee to
+ * IT42/24. Each member is redrawn from the catalogue in that one edit (a
+ * column's plan size, a beam's width, depth and section name) and keeps its
+ * id, mark, placement, phase and construction stage: no delete and redraw.
+ * A section the member can't take is refused in words listing the families
+ * it can; the script reports that refusal for a made-up PC99X99.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- column-resection`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+// Far outside the Showcase campus and the other precast examples.
+const X0 = 860;
+const Y0 = 760;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+const inches = (mm: unknown) => {
+  if (typeof mm !== "number" || !Number.isFinite(mm)) throw new Error("Expected a member dimension in millimetres.");
+  return Math.round((mm / 25.4) * 10) / 10;
+};
+function designation(values: unknown) {
+  if (!values || typeof values !== "object" || !("mark" in values) || !("struct.section" in values)) throw new Error("The member needs a mark and section.");
+  return { mark: values.mark, section: values["struct.section"] };
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["column", "beam"] },
+  run(ctx) {
+    const named = (name: string) => ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id;
+    const l1 = named("Level 1") ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const l2 = named("Level 2") ?? building.level(ctx, { name: "Level 2", elevation: ft(11) });
+
+    const c1 = building.column(ctx, { level: l1, at: at(0, 0), topLevel: l2, topOffset: units.in(-42), section: "PC24X24", mark: "C1" });
+    const c2 = building.column(ctx, { level: l1, at: at(24, 0), topLevel: l2, topOffset: units.in(-42), section: "PC24X24", mark: "C2" });
+    const tee = building.beam(ctx, { level: l2, from: at(0, 0), to: at(24, 0), section: "IT32/20", mark: "IT-1" });
+
+    // The load went up: re-section C2 and the tee in place.
+    building.setSection(ctx, c2, "PC24X36");
+    building.setSection(ctx, tee, "IT42/24");
+
+    let refused = "";
+    try {
+      building.setSection(ctx, c1, "PC99X99");
+    } catch (e) {
+      refused = (e as Error).message;
+    }
+
+    const column = (id: string) => {
+      const c = ctx.model.get(id);
+      if (c.kind !== "column") throw new Error(`${id} is not a column`);
+      const size = c.size;
+      if (!size || typeof size !== "object" || !("x" in size) || !("y" in size)) throw new Error("Expected a column with a plan size.");
+      return { id, ...designation(c.values), sizeIn: [inches(size.x), inches(size.y)] };
+    };
+    const b = ctx.model.get(tee);
+    if (b.kind !== "beam") throw new Error(`${tee} is not a beam`);
+    ctx.report("Re-sectioned in place", {
+      columns: [column(c1), column(c2)],
+      beam: { id: tee, ...designation(b.values), sectionName: b.sectionName, widthIn: inches(b.widthMm), depthIn: inches(b.depthMm) },
+      refused,
+    });
+    ctx.note({ publicNote: "Re-section a precast column and an inverted tee in place; each is redrawn from the catalogue and keeps its id and mark." });
+    ctx.label("Re-section column C2 to PC24X36 and tee IT-1 to IT42/24");
   },
 });
 ```
@@ -13688,6 +14026,45 @@ export default defineScript({
 });
 ```
 
+## Compare a passage section with a door opening
+
+Report the limiting modeled width of a 1200 mm corridor and a 900 mm door. The Showcase option reads the existing print room on A-103.
+
+Run it: `npm run example -- passage-widths`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/passage-widths.ts`](../../packages/bim-script/examples/passage-widths.ts).
+
+```ts
+/** Selected modeled widths only. No path, obstruction or clearance analysis. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const point = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["space", "wall", "opening"] },
+  parameters: { showcase: { type: "boolean", label: "Read space 105 and D106 on Showcase A-103", default: false } },
+  run(ctx, { showcase }) {
+    if (showcase) {
+      ctx.report("Print room", building.passageBottleneckEvidence(ctx, { level: "L1", sections: [
+        { kind: "space_section", space: "sp-105", from: point(14326, 7400), to: point(17069, 7400) },
+        { kind: "door_opening", opening: "d-106" },
+      ] }));
+      return;
+    }
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const space = building.space(ctx, { level, id: "sample-passage", name: "Sample passage", number: "P-S",
+      outline: [point(-46000, -42000), point(-40000, -42000), point(-40000, -40800), point(-46000, -40800)] });
+    const wall = building.wall(ctx, { level, from: point(-46000, -42000), to: point(-46000, -40800),
+      thickness: units.mm(150), height: units.mm(3000) });
+    const opening = building.door(ctx, { wall, id: "sample-narrow", along: units.mm(600), width: units.mm(900), mark: "D-S" });
+    ctx.report("Sample passage", building.passageBottleneckEvidence(ctx, { level, sections: [
+      { kind: "space_section", space, from: point(-43000, -42000), to: point(-43000, -40800) },
+      { kind: "door_opening", opening },
+    ] }));
+    ctx.note({ publicNote: "Compare a synthetic passage section with its modeled door opening." });
+  },
+});
+```
+
 ## Furniture and casework heights
 
 Places a table, a base cabinet and an upper cabinet 1,400 mm up with their own heights, a desk at the usual height, then raises the table to counter height.
@@ -14780,6 +15157,81 @@ export default defineScript({
     // EF-1 stands on its cap: its floor is the cap's top.
     ctx.report("EF-1 stands on", building.surfacesAt(ctx, { element: ef1.id }).floor);
     ctx.label("Roof exhaust fans over shaft openings in their cap slabs");
+  },
+});
+```
+
+## A rectangular drop out of a rooftop unit through its framed opening
+
+Two cap slabs, a curb-mounted rooftop unit on each, and a 600 x 300 mm supply drop straight down out of each unit's base through the framed opening under it (`routes.along` from `routes.atConnector`, capped). The clash check tests a plumb rectangular or flat-oval duct in the section it is drawn with: the drop with 100 mm round it has no finding, and the same drop through the opening turned a quarter turn is a `clash-hard` with the slab.
+
+Run it: `npm run example -- rooftop-drop-through-curb`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/rooftop-drop-through-curb.ts`](../../packages/bim-script/examples/rooftop-drop-through-curb.ts).
+
+```ts
+/**
+ * A rectangular supply drop straight down out of a rooftop unit, through the
+ * framed opening in the cap slab under it. The drop is 600 x 300 mm with its
+ * 600 mm running north to south, as the opening in the unit's base says. A
+ * plumb duct has no "level" to square its section to, so the clash check
+ * tests it in the section it is drawn with (3D, sheets and IFC), not with
+ * its width turned to plan X.
+ *
+ * RTU-1's opening is 500 mm east to west by 800 mm: 100 mm clear of the bare
+ * duct on every side (room for a project's default 2 in. wrap), so the drop
+ * has no clash finding. RTU-2's opening is the same one turned a quarter
+ * turn, 800 x 500 mm: the drop stands 50 mm into the slab on its north and
+ * south sides, a `clash-hard`.
+ *
+ * Run locally with `npm run example -- rooftop-drop-through-curb`.
+ */
+import { building, checks, defineScript, equipment, parts, routes, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+// Plan in mm, clear of anything else in the model.
+const at = (x: number, y: number) => ({ x: mm(740_000 + x), y: mm(y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+/** The drop: 600 mm along the unit's Y by 300 mm. */
+const DROP = { width: 600, height: 300 };
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["slab", "part", "part_type", "run_segment", "run_fitting", "mep_system"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Compare one synthetic supply drop through two framed slab openings for clash review. Verify actual curb and opening dimensions separately." });
+    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+
+    // A curb-mounted unit, a plain box, with one rectangular supply opening in its base.
+    const unit = parts.part("Rooftop unit", { type: "Curb-mounted, bottom supply", category: "mechanical_equipment" });
+    unit.box({ length: mm(1500), width: mm(1500), height: mm(1000) });
+    unit.connector("bottom", { id: "supply", label: "Supply air", domain: "duct", systemKind: "supply_air", shape: "rect", width: mm(DROP.width), height: mm(DROP.height), flowDirection: "out" });
+    ctx.edit({ type: "save_part_types", label: "Rooftop unit", types: [{ typeId: "example.rooftop-unit.bottom-supply", definition: unit.build() }] });
+
+    // A 3.6 m x 1.8 m cap at x0 (mm east) with one opening `x` by `y` mm under the unit, the unit on it, and its drop.
+    const drop = (name: string, x0: number, opening: { x: number; y: number }) => {
+      const cx = x0 + 900;
+      const cap = building.floor(ctx, {
+        level, points: rect(x0, 0, x0 + 3600, 1800), thickness: mm(200), mark: `CURB CAP ${name}`,
+        holes: [rect(cx - opening.x / 2, 900 - opening.y / 2, cx + opening.x / 2, 900 + opening.y / 2)],
+      });
+      const rtu = equipment.place(ctx, { level, type: "example.rooftop-unit.bottom-supply", at: at(cx, 900), mark: `RTU-${name}`, onSlab: cap });
+      // Straight down out of the unit's base to 1.5 m below the slab's top, capped there.
+      const run = routes.along(ctx, {
+        id: `rooftop-drop-${name}`, level, domain: "duct", size: routes.rect(mm(DROP.width), mm(DROP.height)),
+        system: { id: `rooftop-drop-sa-${name}`, kind: "supply_air", name: `Supply air ${name}` },
+        height: mm(-1500), from: routes.atConnector(rtu.id, "supply"), points: [], capEnd: true,
+      });
+      return { cap, unit: rtu.id, duct: run.segment(1) };
+    };
+    const clear = drop("1", 0, { x: 500, y: 800 });
+    const tight = drop("2", 5000, { x: 800, y: 500 });
+
+    // The hard clashes each drop is in.
+    const found = checks.clashes(ctx, { ids: [clear.duct, tight.duct], involving: true, types: ["hard"] })
+      .map((f) => ({ rule: f.rule, elements: f.elementIds, message: f.message }));
+    ctx.report("Drops", { clear, tight });
+    ctx.report("Hard clashes", found);
+    ctx.label(`Rooftop unit drops through framed openings: ${found.length} hard clash(es)`);
   },
 });
 ```

@@ -181,6 +181,7 @@ export { CONNECTION_FIELD_POINT, type ConnectionFieldRow, type ConnectionFieldVa
 export { GRAVITY_OUTFALL_POINT, type GravityOutfallRow, type GravityOutfall, outfallOf, walkToOutfall } from "@permitzip/bim-kernel";
 export { modelIdsOf, diagramEntriesOf } from "@permitzip/bim-kernel";
 export { CLASS_PLAN_GRAPHICS_POINT, type ClassPlanGraphicsRow } from "@permitzip/bim-kernel";
+export { SECTION_PARAMETER_POINT, type SectionParameterInput, type SectionParameterResult, type SectionParameterRow } from "@permitzip/bim-kernel";
 export { LINKED_PLAN_DISPLAY_POINT, linkedPlanDisplay, linkedPlanPlacement, type LinkedPlanDisplayRow, type LinkedPlanDisplay, type LinkedPlanRule, type LinkedPlanRange, type LinkedPlanPlacement } from "@permitzip/bim-kernel";
 export { LINKED_REFERENCE_POINT, linkedReferenceRules, type LinkedReferenceRow, type LinkedReferenceRule, type LinkedReferenceRules, type LinkedEnvelopeRole } from "@permitzip/bim-kernel";
 export { CLASS_SOLIDS_POINT, SOLID_LOOKS, type ClassSolidsRow, type ClassSolidPart, type ClassSolidsFace, type SolidLook } from "@permitzip/bim-kernel";

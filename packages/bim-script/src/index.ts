@@ -33,7 +33,7 @@ export {
   type ScriptUndoHistory,
 } from "./slice";
 export * from "./output";
-export { scriptPullRequestSchema, type ScriptPullRequest, type ScriptPullAnchor, type ScriptPullComment } from "./pull-requests";
+export { scriptPullRequestSchema, scriptPullConflictSchema, type ScriptPullRequest, type ScriptPullAnchor, type ScriptPullComment, type ScriptPullConflict } from "./pull-requests";
 export * from "./render-job";
 // Automated checks on a merge proposal (the host runs them when a branch is proposed; `branches.list` carries them on the branch).
 export { mergeProposalChecks, mergeProposalChecksAsync, type MergeCheckFinding, type MergeCheckKind, type MergeCheckSummary, type MergeProposalCheckOptions, type MergeProposalChecks } from "@permitzip/bim-lint";

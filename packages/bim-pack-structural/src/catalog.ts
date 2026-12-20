@@ -23,6 +23,17 @@ export const STRUCT_CLASSES: readonly PackClass[] = [
 
 const MEMBERS = ["struct.beam_steel", "struct.column_steel"];
 const SECTIONED = [...MEMBERS, "struct.beam_precast", "struct.column_precast"];
+const STRUCTURAL_BEAMS = ["struct.beam_steel", "struct.beam_precast"];
+const STEEL_BEAMS = ["struct.beam_steel"];
+
+/** Boundary choices are explicit analysis inputs; the pack never infers them from drawn geometry. */
+export const STRUCTURAL_BOUNDARY_CONDITIONS = [
+  "Fixed–Fixed",
+  "Pinned–Pinned",
+  "Fixed–Pinned",
+  "Pinned–Fixed",
+  "Cantilever",
+] as const;
 
 /** The element kinds a shared section types. */
 export const SECTION_TYPE_KINDS = ["beam", "column"] as const;
@@ -42,6 +53,14 @@ export const STRUCT_PARAMETER_SET: PackParameterSet = {
     { key: "struct.flange_width", label: "Flange width", classes: ["struct.beam_precast"], valueType: "quantity", kind: "length", unit: "mm", group: "Structural", description: "A double tee's flange width where it is cut down or cast wider than its section's nominal width; the stems stay where they are.", ifc: { pset: "MutinyBIM_Structural", property: "FlangeWidth" } },
     { key: "struct.grade", label: "Steel grade", classes: MEMBERS, valueType: "choice", choices: ["A992", "A36", "A572 Gr. 50"], group: "Structural", ifc: { pset: "MutinyBIM_Structural", property: "Grade" } },
     { key: "struct.elastic_modulus", label: "Elastic modulus (E)", classes: MEMBERS, valueType: "quantity", kind: "stress", unit: "ksi", group: "Structural", description: "Modulus of elasticity E for elastic bending deflection (e.g. 29,000 ksi for ASTM A992 steel per AISC 360).", ifc: { pset: "MutinyBIM_Structural", property: "ElasticModulus" } },
+    { key: "struct.section_behavior", label: "Section behavior", classes: SECTIONED, valueType: "choice", choices: ["Non-composite", "Composite"], group: "Structural design", description: "Records whether the member is treated as composite. Selecting Composite records intent only; it does not enable composite design calculations.", ifc: { pset: "MutinyBIM_Structural", property: "SectionBehavior" } },
+    { key: "struct.boundary_condition", label: "Boundary condition", classes: SECTIONED, valueType: "choice", choices: [...STRUCTURAL_BOUNDARY_CONDITIONS], group: "Structural design", description: "Explicit analytical end restraint input. It is not inferred from the modeled geometry or connectivity.", ifc: { pset: "MutinyBIM_Structural", property: "BoundaryCondition" } },
+    { key: "struct.top_flange_continuously_restrained", label: "Top flange continuously restrained", classes: STEEL_BEAMS, valueType: "boolean", group: "Structural design", description: "Explicit lateral restraint input for steel beam design; unknown remains unset.", ifc: { pset: "MutinyBIM_Structural", property: "TopFlangeContinuouslyRestrained" } },
+    { key: "struct.bottom_flange_continuously_restrained", label: "Bottom flange continuously restrained", classes: STEEL_BEAMS, valueType: "boolean", group: "Structural design", description: "Explicit lateral restraint input for steel beam design; unknown remains unset.", ifc: { pset: "MutinyBIM_Structural", property: "BottomFlangeContinuouslyRestrained" } },
+    { key: "struct.unbraced_length", label: "Unbraced length (Lb)", classes: STEEL_BEAMS, valueType: "quantity", kind: "length", unit: "mm", group: "Structural design", description: "Explicit positive unbraced length. No bracing or length is inferred from model geometry.", ifc: { pset: "MutinyBIM_Structural", property: "UnbracedLength" } },
+    { key: "struct.moment_gradient_factor", label: "Moment gradient factor (Cb)", classes: STEEL_BEAMS, valueType: "quantity", kind: "dimensionless", unit: "1", group: "Structural design", description: "Explicit positive moment gradient factor. No value is inferred from modeled loads.", ifc: { pset: "MutinyBIM_Structural", property: "MomentGradientFactor" } },
+    { key: "struct.serviceability.relative_deflection_limit", label: "Relative serviceability limit (L/Δ)", classes: STRUCTURAL_BEAMS, valueType: "quantity", kind: "dimensionless", unit: "1", group: "Structural design", description: "Store the positive denominator; for example, 360 represents L/360. This is a member criterion, not a calculation result.", ifc: { pset: "MutinyBIM_Structural", property: "RelativeDeflectionLimit" } },
+    { key: "struct.serviceability.absolute_deflection_limit", label: "Absolute serviceability limit", classes: STRUCTURAL_BEAMS, valueType: "quantity", kind: "length", unit: "mm", group: "Structural design", description: "Explicit positive member-level absolute deflection limit. Project-wide criteria are outside this member setting.", ifc: { pset: "MutinyBIM_Structural", property: "AbsoluteDeflectionLimit" } },
     { key: "struct.occupancy", label: "Live load use", classes: DECKS, valueType: "text", group: "Structural", description: "The use the deck's live load comes from (struct.roof_ordinary, office_space).", ifc: { pset: "MutinyBIM_Structural", property: "LiveLoadUse" } },
     { key: "struct.footing_thickness_mm", label: "Footing thickness", classes: ["struct.footing"], valueType: "quantity", kind: "length", unit: "mm", group: "Structural", description: "Thickness of a concrete footing below its top of footing elevation (a pad footing without one is 18 in.).", ifc: { pset: "MutinyBIM_Structural", property: "FootingThickness" } },
   ],

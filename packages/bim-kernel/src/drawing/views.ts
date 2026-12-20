@@ -17,6 +17,7 @@ import { DOCUMENT_ZONE, documentIndex, viewContentItems, viewportAnchorSize } fr
 import { TEXT_WIDTH_PER_CHAR, effectiveCrop, rectCenter, viewWindow, windowPaperSize, type Rect } from "../crop";
 import {
   DEFAULT_ANNOTATION_CROP_OFFSET_MM,
+  DEFAULT_CUT_HEIGHT_MM,
   DEFAULT_DETAIL_SCALE,
   DEFAULT_PLAN_SCALE,
   dualScaleLabel,
@@ -971,6 +972,18 @@ function fillIn(p: Painter, poly: readonly Vec2[], grey: number, tone: Tone): vo
   }
 }
 
+/** The point of a solid nearest the viewer, as the projector's `near`; minus infinity for a solid with no points. */
+function solidNearest(solid: ElementSolid, proj: Projector): number {
+  let nearest = -Infinity;
+  for (const piece of solid.pieces) {
+    for (const q of piece.r0) nearest = Math.max(nearest, proj.project(q).near);
+    for (const q of piece.r1) nearest = Math.max(nearest, proj.project(q).near);
+  }
+  const positions = solid.mesh?.positions;
+  if (positions) for (let i = 0; i + 2 < positions.length; i += 3) nearest = Math.max(nearest, proj.project({ x: positions[i] ?? 0, y: positions[i + 1] ?? 0, z: positions[i + 2] ?? 0 }).near);
+  return nearest;
+}
+
 /** Front faces filled farthest first, so nearer surfaces cover farther ones. */
 function fillFaces(p: Painter, faces: readonly Face[], roleOf: (owner: string) => SolidRole, toneOf: (owner: string) => Tone): void {
   const sorted = [...faces].sort((a, b) => a.meanNear - b.meanNear);
@@ -1723,7 +1736,13 @@ function drawPlan(
     drawPlanForegroundUnderlays();
     return idx;
   }
+  // The view range's rule for what hides what. A plan cuts the building at its cut plane and looks one way
+  // from it: down for a floor plan, up for a ceiling plan. A body of the building itself (a roof, a stair,
+  // any kind whose solid has the building role) hides only with what it has on the seen side of that plane:
+  // wholly beyond the cut it hides nothing, and cut by it, it hides with what is left and its section there.
+  // Services and equipment are never cut by a plan: it shows them whole through its range, so they hide whole.
   const projector = planProjector(ceiling);
+  const cutProjector = planProjector(ceiling, ceiling ? rcpCutZ : floor + (view.props?.cutHeightMm ?? DEFAULT_CUT_HEIGHT_MM));
   const index = new FaceIndex(cellFor(p.min.x, p.min.y, p.max.x, p.max.y));
   const top = new Map<string, number>();
   const roles = new Map<string, SolidRole>();
@@ -1732,8 +1751,14 @@ function drawPlan(
   for (const el of bodies) {
     const solid = elementSolid(model, el, reached.get(el.id) ?? floor);
     if (!solid) continue;
-    const projectedFaces = projectSolidFaces(solid, projector);
-    if (projectedFaces.length === 0) continue;
+    const cutAway = solid.role === BUILDING_ROLE;
+    const projectedFaces = projectSolidFaces(solid, cutAway ? cutProjector : projector);
+    if (projectedFaces.length === 0) {
+      // Wholly beyond the cut: it hides nothing. Its own linework keeps its own height, so services above it still hide it.
+      const own = cutAway ? solidNearest(solid, projector) : -Infinity;
+      if (Number.isFinite(own)) top.set(el.id, own);
+      continue;
+    }
     let nearest = -Infinity;
     for (const f of projectedFaces) {
       index.add(f);
