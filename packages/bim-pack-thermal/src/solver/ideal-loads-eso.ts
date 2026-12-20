@@ -61,6 +61,7 @@ const FIRST_VARIABLE_CODE = 7;
 interface SystemState {
   row: Float64Array;
   seenVariables: Set<number>;
+  incomplete: boolean;
   cooling: IdealLoadsCoolingPeak | null;
   coolingTotalW: number;
   heating: IdealLoadsHeatingPeak | null;
@@ -76,7 +77,7 @@ function timestepLabel(fields: readonly string[]): string {
   const day = Number(fields[3]);
   const hour = Number(fields[5]);
   const endMinute = Math.round(Number(fields[7]));
-  if (![month, day, hour, endMinute].every(Number.isFinite)) return "";
+  if (![month, day, hour, endMinute].every(Number.isInteger) || month < 1 || month > 12 || day < 1 || day > 31 || hour < 1 || hour > 24 || endMinute < 1 || endMinute > 60) return "";
   const minutes = (hour - 1) * 60 + endMinute;
   return `${pad2(month)}/${pad2(day)} ${pad2(Math.floor(minutes / 60))}:${pad2(minutes % 60)}`;
 }
@@ -105,10 +106,18 @@ export function readIdealLoadsDesignDayPeaks(esoText: string): IdealLoadsEsoRead
     const variable = VARIABLE_INDEX.get(line.slice(third + 1, unitAt < 0 ? undefined : unitAt).trim().toUpperCase());
     if (variable === undefined) continue;
     const system = line.slice(second + 1, third).trim().toUpperCase();
+    // A rate with different units or a different reporting interval cannot
+    // be combined with the other values at the design timestep.
+    const unit = variable === IDX.outdoorAirFlow ? "m3/s" : "W";
+    const detail = line.slice(unitAt).trim();
+    if (!detail.startsWith(`[${unit}]`) || !/!TimeStep\b/i.test(detail)) {
+      problems.push(`${system}: expected [${unit}] at each timestep for ${VARIABLE_ORDER[variable]}.`);
+      continue;
+    }
     codes.set(code, { system, variable });
     let state = states.get(system);
     if (!state) {
-      state = { row: new Float64Array(VARIABLE_ORDER.length).fill(Number.NaN), seenVariables: new Set(), cooling: null, coolingTotalW: -1, heating: null };
+      state = { row: new Float64Array(VARIABLE_ORDER.length).fill(Number.NaN), seenVariables: new Set(), incomplete: false, cooling: null, coolingTotalW: -1, heating: null };
       states.set(system, state);
     }
     state.seenVariables.add(variable);
@@ -124,7 +133,11 @@ export function readIdealLoadsDesignDayPeaks(esoText: string): IdealLoadsEsoRead
     if (!at) return;
     for (const state of states.values()) {
       const row = state.row;
-      if (COOLING_INDEXES.every((i) => Number.isFinite(row[i]))) {
+      // A missing sample could be the peak. Do not substitute the greatest
+      // complete row and treat it as a solved load.
+      if (!COOLING_INDEXES.every((i) => Number.isFinite(row[i])) || !Number.isFinite(row[IDX.coilHeating])) {
+        state.incomplete = true;
+      } else {
         const total = row[IDX.coilSensibleCooling]! + row[IDX.coilLatentCooling]!;
         if (total > state.coolingTotalW) {
           state.coolingTotalW = total;
@@ -165,12 +178,16 @@ export function readIdealLoadsDesignDayPeaks(esoText: string): IdealLoadsEsoRead
     } else if (code === 2) {
       closeTimestep();
       at = timestepLabel(line.split(","));
+      if (!at || !environment) return { systems: new Map(), problems: ["EnergyPlus reported an invalid timestep or unnamed design day."] };
     } else if (code >= FIRST_VARIABLE_CODE) {
       const target = codes.get(code);
       if (!target || !at) continue;
       const next = line.indexOf(",", comma + 1);
-      const value = Number(line.slice(comma + 1, next < 0 ? undefined : next));
-      if (Number.isFinite(value)) states.get(target.system)!.row[target.variable] = value;
+      const raw = line.slice(comma + 1, next < 0 ? undefined : next).trim();
+      const value = raw ? Number(raw) : Number.NaN;
+      const state = states.get(target.system)!;
+      if (!Number.isFinite(value) || value < 0 || Number.isFinite(state.row[target.variable])) state.incomplete = true;
+      else state.row[target.variable] = value;
     } else {
       // Daily, monthly, run-period and annual time stamps: not a timestep row.
       closeTimestep();
@@ -187,6 +204,10 @@ export function readIdealLoadsDesignDayPeaks(esoText: string): IdealLoadsEsoRead
   for (const [system, state] of states) {
     const missing = VARIABLE_ORDER.filter((_, i) => !state.seenVariables.has(i)).map((key) => IDEAL_LOADS_REPORT_VARIABLES[key]);
     if (missing.length > 0) problems.push(`${system}: EnergyPlus did not report ${missing.join(", ")}.`);
+    if (state.incomplete) {
+      problems.push(`${system}: incomplete or invalid timestep data could hide the design peak. No coil loads were used.`);
+      continue;
+    }
     systems.set(system, { cooling: state.cooling, heating: state.heating });
   }
   return { systems, problems };

@@ -413,7 +413,7 @@ describe('ThermalLoadsPanel UI', () => {
       fireEvent.click(screen.getByTestId('thermal-run-loads-btn'))
       await waitFor(() => {
         expect(screen.getByTestId('thermal-action-status')).toHaveTextContent(
-          '1 space came back as room-only loads (no outdoor air, latent not solved) and keeps the ASHRAE design-day preview.',
+          '1 space lacked complete coil loads or outdoor air data.',
         )
       })
       const previewTotal = screen.getByTestId('thermal-total-cooling').textContent
@@ -422,13 +422,23 @@ describe('ThermalLoadsPanel UI', () => {
       // 20,000 W sensible alone would be 68,243 Btu/h: the room-only number is not shown as the total.
       expect(previewTotal).not.toContain('68,243')
 
+      expect(screen.getByTestId('thermal-apply-loads-btn')).toBeDisabled()
+
       // The same room solved as a coil load with outdoor air: 20,000 + 8,000 W.
-      fetchMock.mockResolvedValueOnce(solved({ coolingLatentW: 8_000, coolingTotalW: 28_000, loadBasis: 'coil_with_ventilation' }))
+      fetchMock.mockResolvedValueOnce(solved({ coolingLatentW: 8_000, coolingTotalW: 28_000, outdoorAirM3PerS: 0.05, loadBasis: 'coil_with_ventilation' }))
       fireEvent.click(screen.getByTestId('thermal-run-loads-btn'))
       await waitFor(() => {
         expect(screen.getByTestId('thermal-total-cooling')).toHaveTextContent('95,540 Btu/h')
       })
-      expect(screen.getByTestId('thermal-action-status')).not.toHaveTextContent('room-only')
+      expect(screen.getByTestId('thermal-totals-card')).toHaveTextContent('individual space peaks')
+      expect(screen.getByTestId('thermal-apply-loads-btn')).toBeEnabled()
+
+      // A later incomplete result must not retain the previous solved load.
+      fetchMock.mockResolvedValueOnce(solved({ coolingLatentW: 8_000, coolingTotalW: 28_000, outdoorAirM3PerS: null, loadBasis: 'coil_with_ventilation' }))
+      fireEvent.click(screen.getByTestId('thermal-run-loads-btn'))
+      await waitFor(() => expect(screen.getByTestId('thermal-action-status')).toHaveTextContent('lacked complete coil loads or outdoor air data'))
+      expect(screen.getByTestId('thermal-total-cooling').textContent).toBe(previewTotal)
+      expect(screen.getByTestId('thermal-apply-loads-btn')).toBeDisabled()
     } finally {
       globalThis.fetch = realFetch
     }

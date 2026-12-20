@@ -1693,6 +1693,9 @@ export function resolveEpJsonCompileOptions(input: ExportTargetInput): EpJsonCom
   if (opts.infiltrationAch !== undefined && typeof opts.infiltrationAch !== "number") {
     throw new TypeError("Set infiltrationAch to a number from 0 to 50 air changes per hour.");
   }
+  if (opts.indoorRelativeHumidity !== undefined && typeof opts.indoorRelativeHumidity !== "number") {
+    throw new TypeError("Set indoorRelativeHumidity to a fraction between 0 and 1, such as 0.5 for 50 %.");
+  }
   const terrainRaw = typeof opts.terrain === "string" ? opts.terrain : undefined;
   const terrain = terrainRaw && VALID_EXPORT_TERRAINS.has(terrainRaw) ? (terrainRaw as BuildingTerrain) : undefined;
   const version = typeof opts.version === "string" && opts.version.trim().length > 0 ? opts.version.trim() : undefined;
@@ -1720,6 +1723,7 @@ export function resolveEpJsonCompileOptions(input: ExportTargetInput): EpJsonCom
 
   return {
     ...(opts.infiltrationAch !== undefined ? { infiltrationAch: opts.infiltrationAch } : {}),
+    ...(opts.indoorRelativeHumidity !== undefined ? { indoorRelativeHumidity: opts.indoorRelativeHumidity } : {}),
     ...(version !== undefined ? { version } : {}),
     ...(terrain !== undefined ? { terrain } : {}),
     ...(timestepsPerHour !== undefined ? { timestepsPerHour } : {}),

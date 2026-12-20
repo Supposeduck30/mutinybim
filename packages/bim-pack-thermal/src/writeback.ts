@@ -124,14 +124,17 @@ export function thermalWritebackRefusal(space: ThermalSpaceLoadResult): string |
   if (space.coolingLatentW === null || space.coolingTotalW === null) {
     return space.unavailable?.coolingLatentW ?? "The solver did not report a latent cooling load for this space.";
   }
+  if (space.outdoorAirM3PerS === null || !Number.isFinite(space.outdoorAirM3PerS) || space.outdoorAirM3PerS < 0) {
+    return space.unavailable?.outdoorAirM3PerS ?? "The solver did not report valid design outdoor air for this space.";
+  }
   if (thermalLoadBasisOf(space) !== "coil_with_ventilation") {
-    return "This result is the room's own load, without outdoor air. The space's load record includes outdoor air, so writing it would understate the load.";
+    return "This result covers the room alone. The saved load must also cover outdoor air.";
   }
   return null;
 }
 
 function isWritable(space: ThermalSpaceLoadResult): space is SolvedThermalSpaceLoadResult {
-  return thermalWritebackRefusal(space) === null && space.outdoorAirM3PerS !== null;
+  return thermalWritebackRefusal(space) === null;
 }
 
 function sameWritebackState(

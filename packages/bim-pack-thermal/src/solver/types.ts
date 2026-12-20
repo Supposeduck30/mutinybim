@@ -86,6 +86,9 @@ export interface ThermalSpaceLoadResult {
   readonly outdoorAirM3PerS: number | null;
   readonly peakCoolingConditionId: string;
   readonly peakHeatingConditionId: string;
+  /** EnergyPlus design-day timestep ends, in local simulation time (MM/DD HH:MM). */
+  readonly peakCoolingAt?: string;
+  readonly peakHeatingAt?: string;
   readonly components: ThermalSpaceLoadComponents;
   /** What the cooling and heating numbers cover. Absent on results from an older solver: read it as `"zone"`. */
   readonly loadBasis?: ThermalLoadBasis;

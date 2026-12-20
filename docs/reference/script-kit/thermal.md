@@ -50,7 +50,7 @@ export default defineScript({
 
 ## thermal.exportEpJson
 
-Queue a downloadable EnergyPlus 26.1 `.epjson` file export via `EXPORT_TARGET_POINT` (`target: "epjson"`) for the whole model or a single level.
+Queue a downloadable EnergyPlus 26.1 `.epjson` file export via `EXPORT_TARGET_POINT` (`target: "epjson"`) for the whole model or a single level. Set `indoorRelativeHumidity` to the same dehumidification fraction used for compilation and simulation (default 0.5).
 
 ```ts
 exportEpJson(ctx: ScriptContext, spec?: ExportEpJsonSpec): ScriptExportRequest

@@ -221,6 +221,8 @@ export interface CompileEpJsonResult {
 }
 
 export interface ExportEpJsonSpec {
+  /** Indoor dehumidification setpoint as a fraction (default 0.5). */
+  readonly indoorRelativeHumidity?: number;
   /** Optional level id or name to export a single storey (default: whole model). */
   readonly level?: string;
   /** Optional human-readable label for the export manifest and download card. */
@@ -564,6 +566,10 @@ export const thermal = {
    * file.
    */
   exportEpJson(ctx: ScriptContext, opts: ExportEpJsonSpec = {}): ScriptExportRequest {
+    const rh = opts.indoorRelativeHumidity;
+    if (rh !== undefined && !(Number.isFinite(rh) && rh > 0 && rh < 1)) {
+      throw new ScriptRunError("thermal.exportEpJson requires indoorRelativeHumidity as a fraction between 0 and 1, such as 0.45 for 45 %.");
+    }
     let scope: ScriptExportRequest["scope"] = { kind: "model" };
     let defaultLabel = "EnergyPlus 26.1 epJSON export";
     let modelStem = "model";
@@ -589,6 +595,7 @@ export const thermal = {
 
     const req: ScriptExportRequest = {
       target: "epjson",
+      ...(rh !== undefined ? { indoorRelativeHumidity: rh } : {}),
       scope,
       label,
       fileName,

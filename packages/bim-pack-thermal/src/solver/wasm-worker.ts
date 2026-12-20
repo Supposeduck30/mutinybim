@@ -162,7 +162,7 @@ function parseCsvRows(csv: string): ReadonlyMap<string, SizingCsvRow> {
     const entry = byZone.get(key) ?? {};
     const loadIdx = headers.findIndex((h) => h.includes("USER DESIGN LOAD") || h.includes("CALCULATED DESIGN LOAD"));
     const flowIdx = headers.findIndex((h) => h.includes("USER DESIGN AIR FLOW") || h.includes("CALCULATED DESIGN AIR FLOW"));
-    const outdoorAirIdx = headers.findIndex((h) => h.includes("MINIMUM OUTDOOR AIR FLOW RATE"));
+    const outdoorAirIdx = headers.findIndex((h) => h === "MINIMUM OUTDOOR AIR FLOW RATE [M3/S]");
     const designDayIdx = headers.findIndex((h) => h === "DESIGN DAY NAME");
     const loadVal = loadIdx >= 0 ? num(cols[loadIdx]) : 0;
     const flowVal = flowIdx >= 0 ? num(cols[flowIdx]) : 0;
@@ -278,7 +278,7 @@ export function parseEnergyPlusSummaryOutput(
         const outdoorAirRaw =
           numOrNull(item.outdoorAirM3PerS) ??
           (numOrNull(item.outdoorAirCfm) !== null ? convert(numOrNull(item.outdoorAirCfm)!, "cfm", "m3/s") : null);
-        const outdoorAirM3PerS = outdoorAirRaw === null ? null : round6(Math.max(0, outdoorAirRaw));
+        const outdoorAirM3PerS = outdoorAirRaw === null || outdoorAirRaw < 0 ? null : round6(outdoorAirRaw);
         // A solver says what its numbers cover; one that does not is read as the room's own load.
         const complete = coolingLatentW !== null && outdoorAirM3PerS !== null;
         resultsBySpace.set(match.spaceId, {
@@ -323,7 +323,7 @@ export function parseEnergyPlusSummaryOutput(
           ),
         );
         const outdoorAirRaw = numOrNull(cool?.minimum_outdoor_air_flow_rate_m3s);
-        const outdoorAirM3PerS = outdoorAirRaw === null ? null : round6(Math.max(0, outdoorAirRaw));
+        const outdoorAirM3PerS = outdoorAirRaw === null || outdoorAirRaw < 0 ? null : round6(outdoorAirRaw);
         resultsBySpace.set(spaceId, {
           spaceId,
           zoneName,
@@ -389,6 +389,18 @@ export function parseEnergyPlusSummaryOutput(
         missing += 1;
         continue;
       }
+      const coolingDay = conditionByDesignDay.get(normalizeZoneKey(peaks.cooling.environment));
+      const heatingDay = conditionByDesignDay.get(normalizeZoneKey(peaks.heating.environment));
+      if (!coolingDay || !heatingDay) {
+        warnings.push(`${base.zoneName}: the coil peak does not match a compiled design day.`);
+        missing += 1;
+        continue;
+      }
+      if (peaks.cooling.outdoorAirM3PerS === 0 && (compiled.designOutdoorAir.get(spaceId)?.m3PerS ?? 0) > 0) {
+        warnings.push(`${base.zoneName}: zero outdoor air at the cooling peak does not cover the specified design outdoor air.`);
+        missing += 1;
+        continue;
+      }
       const coolingSensibleW = round2(Math.max(0, peaks.cooling.coilSensibleW));
       const coolingLatentW = round2(Math.max(0, peaks.cooling.coilLatentW));
       resultsBySpace.set(spaceId, {
@@ -400,8 +412,10 @@ export function parseEnergyPlusSummaryOutput(
         heatingTotalW: round2(Math.max(0, peaks.heating.coilHeatingW)),
         supplyAirflowM3PerS: base.supplyAirflowM3PerS,
         outdoorAirM3PerS: round6(Math.max(0, peaks.cooling.outdoorAirM3PerS)),
-        peakCoolingConditionId: conditionOf(peaks.cooling.environment, base.peakCoolingConditionId),
-        peakHeatingConditionId: conditionOf(peaks.heating.environment, base.peakHeatingConditionId),
+        peakCoolingConditionId: coolingDay,
+        peakHeatingConditionId: heatingDay,
+        peakCoolingAt: peaks.cooling.at,
+        peakHeatingAt: peaks.heating.at,
         components: {
           ...ZERO_THERMAL_COMPONENTS,
           ventilationSensibleW: round2(peaks.cooling.outdoorAirSensibleW),
@@ -422,11 +436,13 @@ export function parseEnergyPlusSummaryOutput(
   }
 
   const spaces = [...resultsBySpace.values()].sort((a, b) => (a.spaceId < b.spaceId ? -1 : a.spaceId > b.spaceId ? 1 : 0));
+  const missingZones = [...compiled.zoneNameToSpaceId].filter(([, id]) => !resultsBySpace.has(id));
+  if (missingZones.length) warnings.push(`No sizing results for ${missingZones.map(([name]) => name).join(", ")}. Totals cover only the reported spaces.`);
   const zoneOnly = spaces.filter((s) => s.loadBasis !== "coil_with_ventilation");
   if (zoneOnly.length > 0) {
     const reason = zoneOnly.find((s) => s.unavailable?.coolingLatentW)?.unavailable?.coolingLatentW;
     warnings.push(
-      `${zoneOnly.length} of ${spaces.length} space(s) hold the room's own load only, with no outdoor-air load${zoneOnly.some((s) => s.coolingLatentW === null) ? " and no latent load" : ""}. They are smaller than the load the equipment sees and are not written back.${reason ? ` ${reason}` : ""}`,
+      `${zoneOnly.length} of ${spaces.length} space(s) hold the room's own load only, with no outdoor-air load${zoneOnly.some((s) => s.coolingLatentW === null) ? " and no latent load" : ""}. These results cannot establish an equipment load and are not written back.${reason ? ` ${reason}` : ""}`,
     );
   }
   return { spaces, warnings };

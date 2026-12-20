@@ -25,6 +25,7 @@ import {
   createAnalysisRunner,
   createDefaultThermalAnalysisRunner,
   createEnergyPlusAnalysisHandler,
+  exportScriptRequests,
   type AnalysisEngineHandler,
 } from "@permitzip/bim-mcp";
 import { EPJSON_EXPORT_TARGET, registerEpJsonExportTarget } from "@permitzip/bim-pack-thermal";
@@ -173,6 +174,7 @@ describe("Script-first EnergyPlus 26.1 runner and epJSON export (#852)", () => {
         thermal.exportEpJson(ctx, {
           label: "Sample Office EnergyPlus Export",
           fileName: "sample-office",
+          indoorRelativeHumidity: 0.45,
         });
         thermal.exportEpJson(ctx, {
           level: "Level 1",
@@ -196,6 +198,7 @@ describe("Script-first EnergyPlus 26.1 runner and epJSON export (#852)", () => {
       scope: { kind: "model" },
       label: "Sample Office EnergyPlus Export",
       fileName: "sample-office.epjson",
+      indoorRelativeHumidity: 0.45,
     });
     expect(out.exports?.[1]).toEqual({
       target: "epjson",
@@ -204,8 +207,19 @@ describe("Script-first EnergyPlus 26.1 runner and epJSON export (#852)", () => {
       fileName: "sample-office-l1.epjson",
     });
 
+    const humiditySchedules: number[] = [];
+    await exportScriptRequests(model, out.exports ?? [], {
+      persist: async ({ bytes }) => {
+        const doc = JSON.parse(new TextDecoder().decode(bytes));
+        humiditySchedules.push(doc["Schedule:Constant"].IndoorDesignRh_Dehumidify.hourly_value);
+      },
+    });
+    expect(humiditySchedules).toEqual([45, 50]);
+
     expect(EPJSON_EXPORT_TARGET.id).toBe("epjson");
+    const options = { indoorRelativeHumidity: out.exports?.[0]?.indoorRelativeHumidity };
     const first = exportTo("epjson", {
+      options,
       model,
       project: { id: "demo-site", name: "Sample Office" },
       timeStamp: "2026-01-01T00:00:00.000Z",
@@ -213,6 +227,7 @@ describe("Script-first EnergyPlus 26.1 runner and epJSON export (#852)", () => {
       fileName: "sample-office.epjson",
     });
     const second = exportTo("epjson", {
+      options,
       model,
       project: { id: "demo-site", name: "Sample Office" },
       timeStamp: "2026-01-01T00:00:00.000Z",
@@ -228,6 +243,7 @@ describe("Script-first EnergyPlus 26.1 runner and epJSON export (#852)", () => {
     expect(parsed.Version).toBeDefined();
     expect(parsed.Zone).toBeDefined();
     expect(parsed["BuildingSurface:Detailed"]).toBeDefined();
+    expect(parsed["Schedule:Constant"]?.IndoorDesignRh_Dehumidify).toMatchObject({ hourly_value: 45 });
   });
 
   it("thermal.runEnergyPlus queues energyplus_native ctx.analyze requests and validates runPeriod", async () => {
@@ -495,6 +511,8 @@ describe("Script-first EnergyPlus 26.1 runner and epJSON export (#852)", () => {
     it("reports coil loads with outdoor air when the worker returns the ideal-loads rates, and writes them back", async () => {
       const { result, executorCalls, seen } = await run(true, { indoorRelativeHumidity: 0.45 });
       const space = (result?.summary?.spaces as SpaceRow[])[0]!;
+      expect(space).toMatchObject({ peakCoolingAt: "07/21 14:15", peakHeatingAt: "07/21 14:15" });
+      expect(result?.summary?.sizingNote).toMatch(/individual space peaks/);
       expect(space).toMatchObject({ spaceId: "sp-101", loadBasis: "coil_with_ventilation", coolingSensibleW: 4650, coolingLatentW: 2110, coolingTotalW: 6760, heatingTotalW: 3900, outdoorAirM3PerS: 0.05 });
       expect(space.unavailable).toBeUndefined();
       expect(result?.summary).toMatchObject({ loadBasis: "coil_with_ventilation", totals: { coolingLatentW: 2110, coolingTotalW: 6760 }, proposedWritebackCommandCount: 1, writebackSkipped: [] });

@@ -417,6 +417,7 @@ export function createEnergyPlusAnalysisHandler(config: EnergyPlusAnalysisHandle
         // What the loads cover: the coil (room plus outdoor air) or the room alone. "mixed" when spaces differ.
         ...(solved.totals.loadBasis !== undefined ? { loadBasis: solved.totals.loadBasis } : {}),
         totals: solved.totals,
+        sizingNote: "Totals sum individual space peaks, which can occur at different times. Native coil loads exclude sizing factors. Supply flow is from the zone sizing tables and can occur at another time.",
         spaces: solved.spaces.map((s) => ({
           spaceId: s.spaceId,
           zoneName: s.zoneName,
@@ -431,6 +432,8 @@ export function createEnergyPlusAnalysisHandler(config: EnergyPlusAnalysisHandle
           outdoorAirM3PerS: s.outdoorAirM3PerS,
           peakCoolingConditionId: s.peakCoolingConditionId,
           peakHeatingConditionId: s.peakHeatingConditionId,
+          ...(s.peakCoolingAt !== undefined ? { peakCoolingAt: s.peakCoolingAt } : {}),
+          ...(s.peakHeatingAt !== undefined ? { peakHeatingAt: s.peakHeatingAt } : {}),
           ...(s.unavailable !== undefined ? { unavailable: s.unavailable } : {}),
         })),
         writebackRequested: wantsWriteback,

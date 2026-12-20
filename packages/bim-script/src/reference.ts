@@ -124,7 +124,7 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.exportEpJson",
-    summary: "Queue a downloadable EnergyPlus 26.1 `.epjson` file export via `EXPORT_TARGET_POINT` (`target: \"epjson\"`) for the whole model or a single level.",
+    summary: "Queue a downloadable EnergyPlus 26.1 `.epjson` file export via `EXPORT_TARGET_POINT` (`target: \"epjson\"`) for the whole model or a single level. Set `indoorRelativeHumidity` to the same dehumidification fraction used for compilation and simulation (default 0.5).",
     topics: ["thermal", "energyplus", "epjson", "export", "download", "hvac", "simulation"],
     signature: "exportEpJson(ctx: ScriptContext, spec?: ExportEpJsonSpec): ScriptExportRequest",
     example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    thermal.exportEpJson(ctx, { fileName: "building-model.epjson" });\n  },\n});\n`,
@@ -3643,6 +3643,7 @@ export interface ScriptRenderRequest {
   readonly maxPx?: number;
 }
 export interface ScriptExportRequest {
+  readonly indoorRelativeHumidity?: number;
   readonly target: string;
   readonly scope:
     | { readonly kind: "model" }
@@ -5694,6 +5695,7 @@ export interface CompileEpJsonResult {
   readonly buildingNorthAxisDeg: number;
 }
 export interface ExportEpJsonSpec {
+  readonly indoorRelativeHumidity?: number;
   readonly level?: string;
   readonly label?: string;
   readonly fileName?: string;

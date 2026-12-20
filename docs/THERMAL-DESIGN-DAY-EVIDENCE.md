@@ -62,8 +62,8 @@ loads of the same run (`result.spaces`, and the summary a script gets from
   latent cooling rates, its outdoor-air rates and flow, and its supply-air
   heating rate at every timestep. The cooling values are read together at the
   timestep with the largest coil total, the heating value at its own peak.
-  Each system holds its room at the indoor design humidity (50 % unless the
-  run sets `indoorRelativeHumidity`), so the latent rate is a load. This is
+  Each system dehumidifies to the indoor design limit (50 % unless the
+  run sets `indoorRelativeHumidity`). It never adds moisture. This is
   the same kind of load the design-day calculation and a space's saved load
   record hold.
 - `"zone"`: the room's own sensible load from the sizing tables. A run with
@@ -81,3 +81,15 @@ result (Voz) when the ventilation calculation has one, else the space-use
 people and area rates. `thermal.compileEpJson` reports the flow and its source
 per zone in `summary.designOutdoorAir`; the design-day calculation reads the
 same figure. Run `npm run example -- energyplus-coil-loads` to see both.
+
+The native coil result gives the local timestep ends in `peakCoolingAt` and
+`peakHeatingAt`. Cooling and heating can peak on different design days.
+Totals add the individual space peaks, which may occur at different times.
+Supply airflow comes from the zone sizing tables and may peak separately.
+The ideal coil rates exclude the sizing factors applied to user design loads.
+
+Use the same humidity fraction for `thermal.compileEpJson`,
+`thermal.exportEpJson` and `thermal.runEnergyPlus`. For example, 0.45 gives a
+45 % dehumidification setpoint. A missing timestep value, an unexpected
+reporting unit or a design day the model does not recognize prevents the
+affected coil result from replacing a saved load.

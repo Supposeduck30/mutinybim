@@ -22,6 +22,7 @@ import { convert, to } from "@permitzip/bim-units";
 import {
   AnalyticalDesignDaySolver,
   IDEAL_LOADS_REPORT_VARIABLES,
+  THERMAL_EPJSON_EXPORT_TARGET,
   buildThermalLoadWritebackCommands,
   compileModelToEpJson,
   idealLoadsSystemName,
@@ -31,6 +32,7 @@ import {
   resolveSpaceDesignOutdoorAir,
   sumThermalSpaceLoads,
   thermalLoadPointId,
+  thermalWritebackRefusal,
   validateEpJsonDocument,
   type EpJsonCompileResult,
   type ThermalSolveResult,
@@ -185,6 +187,12 @@ describe("what a design-day ideal-loads document asks EnergyPlus to report", () 
     const drier = compileModelToEpJson(model, { indoorRelativeHumidity: 0.45 });
     expect((drier.epJson as Objects)["Schedule:Constant"]!.IndoorDesignRh_Dehumidify).toMatchObject({ hourly_value: 45 });
     expect(drier.digest).not.toBe(compiled.digest);
+    const input = { model, project: { id: "office", name: "Office" }, scope: { kind: "model" }, timeStamp: "2026-01-01T00:00:00Z" } as const;
+    const file = THERMAL_EPJSON_EXPORT_TARGET.write({ ...input, options: { indoorRelativeHumidity: 0.45 } });
+    expect(new TextDecoder().decode(file.bytes)).toBe(drier.jsonText);
+    for (const rh of [45, "0.45"]) {
+      expect(() => THERMAL_EPJSON_EXPORT_TARGET.write({ ...input, options: { indoorRelativeHumidity: rh } })).toThrow(/fraction between 0 and 1/);
+    }
     expect(() => compileModelToEpJson(model, { indoorRelativeHumidity: 50 })).toThrow(/fraction between 0 and 1/);
   });
 
@@ -229,7 +237,8 @@ describe("reading a native run: nothing is filled in", () => {
     const { zoneName, spaceId } = office();
     const csv = sizingCsv([{ zoneName, coolW: 669.14, heatW: 980.33, flow: 0.049, oa: 0.021 }]);
     const parsed = parseEnergyPlusSummaryOutput(compiled, undefined, csv, coilEso([{ zoneName, summer: OFFICE_SUMMER, winter: WINTER_OFF }]));
-    expect(parsed.warnings).toEqual([]);
+    expect(parsed.warnings).toHaveLength(1);
+    expect(parsed.warnings[0]).toMatch(/Totals cover only the reported spaces/);
     const space = parsed.spaces[0]!;
     // Sensible, latent and outdoor air all come from the one timestep with the largest coil total (822.5 + 1372.4).
     expect(space).toMatchObject({
@@ -240,9 +249,36 @@ describe("reading a native run: nothing is filled in", () => {
       peakHeatingConditionId: compiled.designDayNameToConditionId.get(winterDay),
     });
     expect(space.unavailable).toBeUndefined();
+    const missingAir = { ...space, outdoorAirM3PerS: null };
+    expect(thermalWritebackRefusal(missingAir)).toMatch(/outdoor air/);
+    expect(planThermalLoadWriteback(model, solveResult([missingAir])).commands).toEqual([]);
+    expect(space).toMatchObject({ peakCoolingAt: "07/21 13:15", peakHeatingAt: "01/21 23:15" });
     // The latent load is solved, not a share of the sensible one, and the coil load is more than the room's.
     expect(space.coolingLatentW! / space.coolingSensibleW).toBeGreaterThan(1);
     expect(space.heatingTotalW).toBeGreaterThan(980.33);
+  });
+
+  it("refuses incomplete peaks, unexpected units and unknown design days without changing the saved load", () => {
+    const { zoneName, spaceId } = office();
+    const csv = sizingCsv([{ zoneName, coolW: 669.14, heatW: 980.33, flow: 0.049, oa: 0.021 }]);
+    const source = coilEso([{ zoneName, summer: OFFICE_SUMMER, winter: WINTER_OFF }]);
+    // Lose just the outdoor air in the true 13:15 peak. Neither zero nor a smaller complete timestep is a valid substitute.
+    for (const broken of [
+      source.replace("101,1372.4", "101,"),
+      source.replace("103,1233\n104,0.0214", "103,1233\n104,"),
+      source.replace("103,1233\n104,0.0214", "103,1233"),
+      source.replace("103,1233\n104,0.0214", "103,1233\n104,0"),
+      source.replace("[m3/s]", "[L/s]"),
+      source.replace("[W]", "[kW]"),
+      source.replace("!TimeStep", "!Hourly"),
+      source.replace(summerDay.toUpperCase(), "UNRELATED DAY"),
+    ]) {
+      expect(broken).not.toBe(source);
+      const parsed = parseEnergyPlusSummaryOutput(compiled, undefined, csv, broken);
+      expect(parsed.spaces[0]).toMatchObject({ spaceId, loadBasis: "zone", coolingSensibleW: 669.14, coolingTotalW: null });
+      expect(parsed.warnings.join(" ")).toMatch(/incomplete|zero outdoor air|expected \[|does not match/);
+      expect(planThermalLoadWriteback(model, solveResult(parsed.spaces)).commands).toEqual([]);
+    }
   });
 
   it("marks only the zones EnergyPlus reported coil rates for, and says the sums are mixed", () => {
