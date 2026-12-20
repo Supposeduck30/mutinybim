@@ -6,6 +6,7 @@
 import { valueOrThrow } from "@permitzip/bim-object-store/result";
 import { createLocalWebStorage } from "./web-storage";
 import { createApp } from "./app";
+import { prepareStarterTemplates } from "./models";
 import { configuredReviews } from "./review-provider";
 import { parseStorage, readConfig, senderDomain } from "./config";
 
@@ -75,6 +76,11 @@ async function stop(signal: string): Promise<void> {
 process.on("SIGINT", () => void stop("SIGINT"));
 process.on("SIGTERM", () => void stop("SIGTERM"));
 
+// Build the sample starter before listening: the first model made from it is
+// then a copy, not a full Showcase build that would hold up every other request.
+// Starter cards never need it (they read the outline the seed declares).
+const starterTemplatesMs = prepareStarterTemplates();
+
 app
   .listen()
   .then(() => {
@@ -87,8 +93,11 @@ app
       trustProxy: Boolean(config.trustProxy),
       quote: config.quote ? config.quote.provider : "off",
       signup: config.signupOpen ? "open" : "closed",
-      scripts: config.scripts?.mode ?? "sealed",
+      scripts: (config.scripts?.mode ?? "sealed") !== "sealed" || !config.scriptMachine ? config.scripts?.mode ?? "sealed"
+        : "issue" in config.scriptMachine ? "refused: the script machine isn't set up" : `sealed, on the script machine at ${new URL(config.scriptMachine.url).host}${config.scriptMachine.fallback === "local" ? ", else this machine" : ""}`,
       mail: config.mail ? { kind: config.mail.kind, from: senderDomain(config.mail) } : "off",
+      renders: !config.render ? "this machine" : "issue" in config.render ? "refused: the render machine isn't set up" : `render machine at ${new URL(config.render.url).host}${config.render.fallback === "local" ? ", else this machine" : ""}`,
+      starterTemplatesMs,
     });
   })
   .catch((err: unknown) => {

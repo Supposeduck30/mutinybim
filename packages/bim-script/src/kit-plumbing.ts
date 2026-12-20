@@ -573,13 +573,20 @@ export interface IndirectWasteReviewSpec {
   readonly receptor?: string;
   /** Clear rectangle centred on the part insertion point, in its local axes. Rim above the part datum. */
   readonly opening?: { readonly width: Measure; readonly depth: Measure; readonly rimOffset: Measure };
+  /** Bare outlet OD for this review only. Omit for listed sizes. */
+  readonly outsideDiameter?: Measure;
   readonly minimumGap?: Measure;
   readonly maximumGap?: Measure;
 }
 export type IndirectWasteReview = {
   readonly segment: string; readonly end: "start" | "end"; readonly receptor: string | null;
-} & ({ readonly status: "unverified"; readonly reason: string } | {
+} & ({
+  readonly status: "unverified"; readonly reason: string;
+  /** Elevation difference only for a vertical downward outlet without a listed OD. No edge or limit check. */
+  readonly gap?: Measure;
+} | {
   readonly status: "measured" | "review"; readonly reasons: readonly string[];
+  readonly outsideDiameter: Measure; readonly diameterSource: "catalog" | "supplied";
   readonly gap: Measure; readonly edgeMargin: Measure; readonly offsetX: Measure; readonly offsetY: Measure;
 });
 
@@ -1316,7 +1323,7 @@ function levelElevationMm(model: ModelState, levelId: string): number {
 // ------------------------------------------------------------------ public API
 
 export const plumbing = {
-  /** Compare the bare pipe's end face with an explicit opening. Projection alone cannot prove capture. */
+  /** Compare a bare indirect waste or condensate outlet with an explicit opening. Projection alone cannot prove capture. */
   reviewIndirectWaste(ctx: ScriptContext, spec: IndirectWasteReviewSpec): IndirectWasteReview {
     return ctx.read<IndirectWasteReview>("plumbing.review_indirect_waste", spec);
   },
