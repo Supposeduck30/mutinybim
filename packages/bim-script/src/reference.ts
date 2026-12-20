@@ -1652,12 +1652,16 @@ export interface BranchCreateSpec { readonly name: string; readonly from?: strin
 export interface BranchCheckoutSpec { readonly target: string }
 export interface ScriptPullAnchor { kind: "element" | "sheet" | "view" | "revision"; id: string; revision: number }
 export interface ScriptPullPerson { id: string; name: string }
-export interface ScriptPullCommentView { purpose?: "request_review" | "finding"; recipients?: ScriptPullPerson[]; id: string; author: ScriptPullPerson; agent?: ScriptPullPerson; body: string; createdAt: string }
+export interface ScriptPullCommentView { reactions?: { kind: "thumbs_up" | "heart" | "celebrate" | "eyes"; person: ScriptPullPerson }[]; purpose?: "request_review" | "finding"; recipients?: ScriptPullPerson[]; id: string; author: ScriptPullPerson; agent?: ScriptPullPerson; body: string; createdAt: string }
 export interface ScriptPullRequest {
   id: string; number: number; version: number; title: string; body: string;
   status: "draft" | "open" | "closed" | "merged"; author: ScriptPullPerson; createdAt: string; updatedAt: string;
   branchId: string; branchName: string; targetId: string | null; targetName: string;
-  branchHead: number; mainHead: number; baseRevision: number; elementIds: string[]; blockers: string[]; canComment: boolean;
+  branchHead: number; mainHead: number; baseRevision: number;
+  submitted?: { branchHead: number; mainHead: number }; outdated?: boolean;
+  commits?: { revision: number; actorName: string; actorKind: "agent" | "human" | "system"; committedAt: string; summary: string; elementCount: number }[];
+  earlierCommits?: boolean;
+  elementIds: string[]; blockers: string[]; canComment: boolean;
   reviewers: (ScriptPullPerson & { state: "pending" | "approved" | "changes_requested" })[];
   checks: { revision: number; complete: boolean; total: number; words: string;
     counts: { error: number; warning: number; info: number };
