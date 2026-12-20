@@ -589,6 +589,8 @@ export interface PartInstance extends ModelElementBase, ClassifiedCore {
   readonly served?: Readonly<Record<string, ElementId>>;
   /** Served-from links this part is the source of, in the order they were made. */
   readonly feeds?: readonly ElementId[];
+  /** One straight run this hardware bears against. A contact declaration, never a network port or motion constraint. */
+  readonly supportedRunId?: ElementId;
   /** The slab or roof it stands on (spatial.ts). Authored. */
   readonly host?: PartHost;
   /** Curb or rail height between its host and its base, mm. Authored. */

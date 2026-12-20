@@ -3147,7 +3147,7 @@ export interface CopyRejoined {
   readonly copyId: string; readonly port: string; readonly sourceId: string; readonly wasLinkedTo: { readonly elementId: string; readonly port: string };
   readonly to: { readonly elementId: string; readonly port: string }; readonly by: "linkTo" | "coincident";
 }
-export interface CopyDetached { readonly copyId: string; readonly field: "host" | "planeId" | "spaceId"; readonly was: string }
+export interface CopyDetached { readonly copyId: string; readonly field: "host" | "planeId" | "spaceId" | "supportedRunId"; readonly was: string }
 export interface LevelCopyResult {
   readonly level: string; readonly levelName: string; readonly ids: Readonly<Record<string, string>>;
   readonly openEnds: readonly CopyOpenEnd[]; readonly rejoined: readonly CopyRejoined[]; readonly detached: readonly CopyDetached[];

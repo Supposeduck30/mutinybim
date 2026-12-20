@@ -11,6 +11,7 @@ import {
   hostVoidsOf,
   ringPoint,
   runOuterSize,
+  tradeSizeEnvelope,
   mountedGeometry,
   mountedPositions,
   mountPoint,
@@ -515,6 +516,14 @@ function classSolidConvexesOutsideWall(parts: readonly ClassSolidPart[], w: Wall
   return out;
 }
 
+/** Use the active pack's standard OD for a physical contact check. Neither
+ * a nominal trade width nor an upper bound establishes a bearing surface. */
+export function clashSize(size: RunSize, insulation: Parameters<typeof runOuterSize>[1]): RunSize {
+  const envelope = tradeSizeEnvelope(size);
+  if (envelope?.basis === "standard") return { shape: "round", diameter: envelope.diameterMm };
+  return runOuterSize(size, insulation);
+}
+
 /**
  * The box an opening's void cuts through its host wall: the wall's thickness
  * over the opening's extent along it, from its sill to its head. A plain
@@ -551,7 +560,7 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
   switch (el.kind) {
     case "run_segment": {
       const z = levelElevation(elements, el.levelId);
-      const outer = runOuterSize(el.size, el.insulation);
+      const outer = clashSize(el.size, el.insulation);
       if (el.flex) {
         // The bend may leave the end-to-end box. Only sample the swept faces
         // once the broad phase finds a candidate, using the same frames as 3D.
@@ -587,7 +596,7 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
     case "run_fitting": {
       const z = levelElevation(elements, el.levelId);
       const center = { x: el.position.x, y: el.position.y, z: el.position.z + z };
-      const ports = el.ports.map((port) => ({ at: { x: port.position.x, y: port.position.y, z: port.position.z + z }, size: runOuterSize(port.size, el.insulation) }));
+      const ports = el.ports.map((port) => ({ at: { x: port.position.x, y: port.position.y, z: port.position.z + z }, size: clashSize(port.size, el.insulation) }));
       if (ports.length === 0) return null;
       let box: Aabb | null = null;
       for (const port of ports) {

@@ -205,6 +205,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`set_requirement_state`](#set_requirement_state) | kernel |
 | [`set_routing_zone_rules`](#set_routing_zone_rules) | kernel |
 | [`set_run_insulation`](#set_run_insulation) | add-on |
+| [`set_run_support`](#set_run_support) | kernel |
 | [`set_sheet_properties`](#set_sheet_properties) | kernel |
 | [`set_site_crs`](#set_site_crs) | kernel |
 | [`set_site_location`](#set_site_location) | kernel |
@@ -1783,6 +1784,11 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - elementId: string
 - insulation: { kind: "wrap"|"liner"; thicknessMm: number; material?: string; rValue?: number; surface?: "faced"|"spray_coated" } | null
 - scope: "piece"|"run"|"system"
+
+## set_run_support
+
+- partId: string
+- segmentId: string | null
 
 ## set_sheet_properties
 

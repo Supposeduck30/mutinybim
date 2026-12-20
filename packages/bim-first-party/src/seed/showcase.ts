@@ -3937,6 +3937,15 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-mech-roof", sheetId: "sheet-m201", viewId: "view-mech-roof", center: { x: 245, y: 305 } },
     { type: "place_viewport", viewportId: "vp-diag-air", sheetId: "sheet-m201", viewId: "view-diag-air", center: { x: 620, y: 305 } },
 
+    {
+      type: "create_text_note", itemId: "note-m201-roof-seat", ownerId: "sheet-m201",
+      at: { x: 60, y: 63 }, width: 280, textSize: 3,
+      paragraphs: [
+        { runs: [{ text: "ROOF SUPPORT   /   RTU-1", bold: true }] },
+        { runs: [{ text: "Run linked-roof-seats to check RTU-1 on the east deck. On a linked slope, verify the local roof height at the unit." }] },
+      ],
+    },
+
     // ---- Typical Unit Load Template + Synced Load Points (#656) ----
     {
       type: "save_catalog_entry",
@@ -5641,6 +5650,35 @@ function buildShowcase(modelId: string): ModelState {
       elevationMm: Math.round(8 * FT), points: [pt(FT, 4.2 * FT), pt(FT, 7.1 * FT)],
     },
     { type: "edit_service_link", linkId: "fdr-hp1", realizedBy: ["hp1-raceway-s1"] },
+    // E-104. Only this span bears on the channel. No ports or flow are added.
+    {
+      type: "place_part", partId: "hp1-saddle", typeId: "showcase-saddle-type", levelId: "L1", mark: "RS-1",
+      position: pt(FT, 5.65 * FT), offsetMm: Math.round(8 * FT), partType: {
+        familyName: "Raceway support", typeName: "Channel and keeper", category: "generic",
+        typeParams: [], typeValues: {}, instanceParams: [], connectors: [], tagFields: ["mark"],
+        source: { kind: "builtin", libraryVersion: "showcase-1" },
+        symbol: [{ kind: "rect", center: [0, 0], size: [220, 41] }],
+        geometry: [
+          { kind: "box", center: [0, 0, -39], size: [220, 41, 4] },
+          { kind: "box", center: [0, 19, -55], size: [220, 3, 30] },
+          { kind: "box", center: [0, -19, -55], size: [220, 3, 30] },
+          { kind: "box", center: [0, 0, 39], size: [103, 20, 4] },
+          { kind: "cylinder", axis: "z", center: [-44, 0, 0], radius: 4, height: 98 },
+          { kind: "cylinder", axis: "z", center: [44, 0, 0], radius: 4, height: 98 },
+        ],
+      },
+    },
+    { type: "set_run_support", partId: "hp1-saddle", segmentId: "hp1-raceway-s1" },
+    {
+      type: "create_3d_view", viewId: "view-hp1-contact", name: "RS-1 · HP-1 feeder support",
+      lookFrom: "south_east", projection: "orthographic", cropView: true, showCropBox: false,
+      cropBox: { center: { x: FT, y: 5.65 * FT, z: 8 * FT }, halfSize: { x: 132, y: 145, z: 92 }, rotationDeg: 0 },
+    },
+    { type: "place_viewport", viewportId: "vp-hp1-contact", viewId: "view-hp1-contact", sheetId: "sheet-e104", center: { x: 694, y: 230 }, scale: 4 },
+    { type: "create_text_note", itemId: "note-hp1-contact", ownerId: "sheet-e104", at: { x: 635, y: 305 }, width: 119, paragraphs: [
+      { runs: [{ text: "RS-1    /    CONTACT STUDY", bold: true }] },
+      { runs: [{ text: "Channel and keeper at the HP-1 span. Verify anchorage separately." }] },
+    ] },
   ]);
 
   const showcaseFireFlow = computeIsoFireFlow({ areaFt2: 18_000, constructionType: "IIB", sprinklerReductionPct: 50 });
@@ -7709,6 +7747,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseFootingBodies());
   m = runCmds(m, showcaseFootingBodiesSheet(m));
   // G-909: a sloping bar clears the sleeper and the pipe clears the L. Check the two inner faces separately.
+  // TR-1, a transition between two rectangles of different proportions, has four flat sides.
   m = runCmds(m, showcasePartsOnSide());
   m = runCmds(m, showcasePartsOnSideSheet(m));
   // G-910: a stair railing and a balcony railing as an IFC railing of several solids comes in, each piece exact.
