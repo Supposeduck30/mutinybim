@@ -64,6 +64,7 @@ export { SCHEDULE_COLUMN_MAX_MM, SCHEDULE_COLUMN_MIN_MM, clampScheduleColumnWidt
 export * from "./layout/sheet-layout";
 export * from "./layout/one-line";
 export * from "./drawing/views";
+export { liftTextOverColour, overlayLabelWriter } from "./drawing/text-over-colour";
 export * from "./drawing/sheet-proof";
 export { STANDARD_SHEET_CAP_RATIO, usesCourier } from "./drawing/printed-text";
 export * from "./drawing/title-block-definition";
@@ -261,6 +262,7 @@ export * from "./library/rows-point";
 export { layoutRowFor } from "./diagrams/evaluate";
 export * from "./routing/insert-part";
 export * from "./registry/class-plan-graphics-point";
+export * from "./elements/section-parameter-point";
 export * from "./connections/run-faces";
 export * from "./elements/create-feature";
 export * from "./datums/rows";

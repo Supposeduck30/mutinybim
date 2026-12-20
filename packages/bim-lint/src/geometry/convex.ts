@@ -191,6 +191,26 @@ export function prismConvex(outline: ReadonlyArray<{ readonly x: number; readonl
 
 export function boxConvex(b: Aabb): Convex {
   const { min, max } = b;
+  // Opposite edges of an axis-aligned box repeat the same three directions.
+  // Use the first occurrences in loft order, including its normalization.
+  const x = max.x - min.x, y = max.y - min.y, z = max.z - min.z;
+  // Leave degenerate dimensions and overflowing face products to the general loft.
+  if (x > 0 && y > 0 && z > 0 && Number.isFinite(x * y + x * z + y * z)) {
+    const ring = (h: number) => [
+      p3(min.x, min.y, h), p3(max.x, min.y, h), p3(max.x, max.y, h), p3(min.x, max.y, h),
+    ];
+    const points = [...ring(min.z), ...ring(max.z)];
+    const dx = sub(points[1]!, points[0]!);
+    const dy = sub(points[2]!, points[1]!);
+    const dz = sub(points[4]!, points[0]!);
+    const cap = unit(cross(dx, sub(points[2]!, points[0]!)));
+    const front = unit(cross(dx, dz));
+    const side = unit(cross(dy, dz));
+    const ex = unit(dx), ez = unit(dz), ey = unit(dy);
+    if (cap && front && side && ex && ez && ey) {
+      return { points, topology: "loft", normals: [cap, front, side], edges: [ex, ez, ey] };
+    }
+  }
   return prismConvex(
     [
       { x: min.x, y: min.y },

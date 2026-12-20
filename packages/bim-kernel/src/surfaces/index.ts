@@ -12,6 +12,7 @@ export {
   linkedPlanFrame,
   resolveLinkedWallHost,
   type LinkedExtractOptions,
+  type LinkedFootprintSource,
   type LinkedOpening,
   type LinkedOpeningExtractOptions,
   type LinkedOpeningKind,

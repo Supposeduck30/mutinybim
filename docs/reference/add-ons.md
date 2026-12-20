@@ -139,7 +139,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Network couplings | 3 |
 | Outdoor-air readers | 1 |
 | Pack reads | 3 |
-| Parameter sets | 2 |
+| Parameter sets | 3 |
 | Pressure targets | 1 |
 | Route constraints | 3 |
 | Schematic role glyphs | 32 |
@@ -218,6 +218,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Parameter sets | 1 |
 | Parametric detail components | 13 |
 | Plan graphics by class | 7 |
+| Section parameters | 1 |
 | Services | 1 |
 | Space uses | 1 |
 | Space-use rate values | 4 |

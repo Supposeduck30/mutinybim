@@ -50,7 +50,7 @@ import { activeClassRegistry, buildClassIndex } from "@permitzip/bim-kernel/regi
 import { serviceById } from "@permitzip/bim-kernel/services";
 import { derivedZonePlacements, derivedZoneRule, derivedZonesOfHost, resolveDerivedZone } from "@permitzip/bim-kernel/spaces";
 import { asElementId, type BimElement, type ModelState } from "@permitzip/bim-kernel/types";
-import { FOOTING_UNSUPPORTED_RULE, LIVE_LOAD_RATE_KEY, LOAD_KEYS, STRUCTURAL_CLASSES, STRUCTURAL_PACK, STRUCT_CLASSES, footingUnsupportedAll, liveLoadRate, structuralLoadPath, type CaseLoads } from "../src";
+import { FOOTING_UNSUPPORTED_RULE, LIVE_LOAD_RATE_KEY, LOAD_KEYS, STRUCTURAL_CLASSES, STRUCTURAL_PACK, STRUCT_CLASSES, STRUCT_PARAMETER_SET, footingUnsupportedAll, liveLoadRate, structuralLoadPath, type CaseLoads } from "../src";
 import { FT, twoBayFrame } from "./two-bay-frame";
 
 const SET = PackSet.create([...FIRST_PARTY_PACKS, STRUCTURAL_PACK]);
@@ -134,6 +134,21 @@ describe("c5x the Structural pack goes through the contract", () => {
     expect(section?.choices).toContain("W16X26");
     expect(packFieldRegistry(SET).field("struct.roof_deck", "struct.occupancy")?.label).toBe("Live load use");
     expect(packFieldRegistry(OTHERS).field("struct.beam", "struct.section")).toBeUndefined();
+  });
+
+  it("registers typed member design settings with explicit applicability, units and boundary choices", () => {
+    const byKey = Object.fromEntries(STRUCT_PARAMETER_SET.parameters.map((parameter) => [parameter.key, parameter]));
+    expect(byKey["struct.section_behavior"]).toMatchObject({ valueType: "choice", choices: ["Non-composite", "Composite"] });
+    expect(byKey["struct.boundary_condition"]).toMatchObject({ valueType: "choice", choices: ["Fixed–Fixed", "Pinned–Pinned", "Fixed–Pinned", "Pinned–Fixed", "Cantilever"] });
+    expect(byKey["struct.top_flange_continuously_restrained"]).toMatchObject({ valueType: "boolean", classes: ["struct.beam_steel"] });
+    expect(byKey["struct.bottom_flange_continuously_restrained"]).toMatchObject({ valueType: "boolean", classes: ["struct.beam_steel"] });
+    expect(byKey["struct.unbraced_length"]).toMatchObject({ valueType: "quantity", kind: "length", unit: "mm", classes: ["struct.beam_steel"] });
+    expect(byKey["struct.moment_gradient_factor"]).toMatchObject({ valueType: "quantity", kind: "dimensionless", unit: "1", classes: ["struct.beam_steel"] });
+    expect(byKey["struct.serviceability.relative_deflection_limit"]).toMatchObject({ valueType: "quantity", kind: "dimensionless", unit: "1", classes: ["struct.beam_steel", "struct.beam_precast"] });
+    expect(byKey["struct.serviceability.absolute_deflection_limit"]).toMatchObject({ valueType: "quantity", kind: "length", unit: "mm", classes: ["struct.beam_steel", "struct.beam_precast"] });
+    expect(byKey["struct.elastic_modulus"]).toBeDefined(); // backward-compatible legacy field, not newly surfaced in the settings panel
+    expect(byKey["struct.design_method"]).toBeUndefined();
+    expect(byKey["struct.design_code"]).toBeUndefined();
   });
 
   it("the kernel's class index puts each frame element in its pack class (what the IFC exporter and schedules read)", () => {
