@@ -4850,6 +4850,22 @@ export default defineScript({
     topics: ["mechanical", "hvac", "ventilation", "ashrae 62.1", "multi-zone", "ev", "vot", "outdoor air", "critical zone", "recirculation", "exhaust required", "note g", "art room", "science lab", "locker room"],
   },
   {
+    name: "mechanical.ductAcoustics",
+    summary: "What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss. Name drawn ducts and elbows by `elementId` and their clear size, liner, length and air speed are read. With `sources` (the manufacturer's sound power and where it is from, never a default) and a `room` it gives the room level, NC and dBA, checked against `target`. Unknowns are null with reasons in `issues`. A missing manufacturer value can hide a gain, so it withholds the bound too. A short boot is withheld: an elbow that changes size, or has less lined duct beside it than its own width, needs a tested insertion loss (a `data` piece). An engineering estimate from UFC 3-450-01, not a measurement, a rating or an STC. Not covered: noise the air makes, duct breakout, RC.",
+    signature: "ductAcoustics(ctx: ScriptContext, spec: DuctAcousticsSpec): DuctAcousticsResult",
+    example: kitExampleSource("lined-return-elbow-sound"),
+    topics: ["mechanical", "hvac", "acoustics", "duct noise", "background noise", "sound attenuation", "insertion loss", "sound power", "octave band", "lined duct", "duct liner", "lined elbow", "return elbow", "sound boot", "silencer", "end reflection", "noise criteria", "NC", "dBA"],
+    searchPhrases: ["duct noise calculation", "how much sound does a lined elbow take off", "room NC from fan sound power"],
+  },
+  {
+    name: "mechanical.roomCrosstalk",
+    summary: "How much sound passes from one room to another by a return opening, its duct and the ceiling plenum: the level difference per octave band and its mean over 500 to 4000 Hz. Takes the level in the source room with where it is from, the path pieces of `mechanical.ductAcoustics`, and the receiving room; add `partition` with its transmission loss per band to count the wall. It never reports an STC, which rates a partition, and a ceiling's CAC is recorded, not combined. Unknown bands are withheld in words. An engineering estimate, not a measurement or a rating.",
+    signature: "roomCrosstalk(ctx: ScriptContext, spec: RoomCrosstalkSpec): RoomCrosstalkResult",
+    example: kitExampleSource("lined-return-elbow-sound"),
+    topics: ["mechanical", "acoustics", "crosstalk", "cross talk", "speech privacy", "transfer duct", "return air plenum", "ceiling plenum", "room to room", "sound transmission", "STC", "CAC", "lined elbow", "transfer grille"],
+    searchPhrases: ["speech between rooms through the ceiling plenum", "transfer duct sound"],
+  },
+  {
     name: "mechanical.designDayLoads",
     summary: "Computes ASHRAE design-day cooling (sensible, latent, total Btu/h & tons), heating (Btu/h), and supply airflow (CFM) per space from 3D space boundaries and site design days. Solar gains use true bearings. Pass `{ apply: true }` to persist calculated `load_point` records (`basis: \"calc\"`) onto each space.",
     signature: "designDayLoads(ctx: ScriptContext, spec?: DesignDayLoadsSpec): DesignDayLoadsResult",
