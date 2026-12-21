@@ -1,0 +1,287 @@
+// SPDX-License-Identifier: Apache-2.0
+
+import type { ElementId } from "@permitzip/bim-kernel";
+import { convert } from "@permitzip/bim-units";
+import { coolingCapacityAt, type CoolingCapacityTables, type CoolingMode } from "../epjson/cooling-capacity-table";
+import { BTUH_TO_W } from "../epjson/hvac-product-data";
+import {
+  HVAC_COOLING_COIL_VARIABLES,
+  HVAC_FAN_VARIABLE,
+  HVAC_HEATING_VARIABLE,
+  HVAC_NODE_VARIABLES,
+  HVAC_REHEAT_VARIABLES,
+  HVAC_STAGE_VARIABLES,
+  HVAC_ZONE_VARIABLES,
+  type HvacReportSystem,
+  type HvacStateName,
+} from "../epjson/hvac-report";
+import { readEsoSeries, type EsoSeries } from "./eso-series";
+
+/**
+ * A packaged unit's coil-side results from a design-day run: the coil load
+ * EnergyPlus solved at its peak, the published capacity at those entering
+ * conditions, the air state at each node and the hours a zone missed its
+ * setpoint. Every number is one EnergyPlus reported or the published table
+ * gives; anything else is `null` with a reason in `unavailable`.
+ */
+
+export interface HvacAirState {
+  readonly dryBulbC: number;
+  readonly wetBulbC: number;
+  readonly humidityRatio: number;
+  /** Standard-density airflow. */
+  readonly airflowM3PerS: number;
+}
+
+export interface HvacCoilCapacity {
+  readonly stage: number;
+  readonly grossTotalW: number;
+  readonly grossSensibleW: number;
+  readonly grossLatentW: number;
+}
+
+export interface HvacCoolingResult {
+  readonly designDay: string;
+  readonly at: string;
+  /** Gross loads on the cooling coil at the timestep with the largest total. The fan's heat is in them. */
+  readonly coilTotalW: number;
+  readonly coilSensibleW: number;
+  readonly coilLatentW: number;
+  readonly runtimeFraction: number;
+  /** Highest stage running, and its share of the timestep against the stage below. Null for a coil without stages. */
+  readonly stage: number | null;
+  readonly stageFraction: number | null;
+  readonly fanW: number;
+  readonly compressorW: number;
+  readonly outdoorDryBulbC: number | null;
+  /** The top stage's published capacity at its airflow and the entering conditions above. */
+  readonly available: HvacCoilCapacity | null;
+  /** Coil total over available total. Above 1 the unit is short. */
+  readonly loadFraction: number | null;
+  readonly states: Readonly<Partial<Record<HvacStateName, HvacAirState>>>;
+}
+
+/** How the reheat coil ran over the simulated design days, from EnergyPlus's mode and mode ratio. */
+export interface HvacDehumidificationResult {
+  readonly setpointRhPct: number;
+  /** Compressor hours in each mode. */
+  readonly hours: Readonly<Partial<Record<CoolingMode, number>>>;
+  /** At the unit's cooling peak: the mode blended with normal cooling, and its share. */
+  readonly atPeak: { readonly mode: CoolingMode; readonly share: number } | null;
+  /** Largest heat the reheat coil put back into the air. */
+  readonly peakReheatW: number;
+}
+
+export interface HvacHeatingResult {
+  readonly designDay: string;
+  readonly at: string;
+  /** Heating coil plus supplemental heat. */
+  readonly coilW: number;
+  readonly supplementalW: number | null;
+  readonly states: Readonly<Partial<Record<HvacStateName, HvacAirState>>>;
+}
+
+export interface HvacZoneResult {
+  readonly zoneName: string;
+  /** Hours over the simulated design days outside the setpoint by more than EnergyPlus's 0.2 °C tolerance. */
+  readonly coolingUnmetHours: number | null;
+  readonly heatingUnmetHours: number | null;
+  /** At the unit's cooling peak. */
+  readonly dryBulbC: number | null;
+  readonly relativeHumidityPct: number | null;
+  /** Highest humidity while the cooling coil ran. Null when it never ran. */
+  readonly maxRelativeHumidityPct: number | null;
+}
+
+export interface HvacSystemResult {
+  readonly equipmentId: ElementId;
+  readonly equipmentMark: string;
+  readonly airLoopName: string;
+  readonly cooling: HvacCoolingResult | null;
+  readonly heating: HvacHeatingResult | null;
+  /** Null for a unit with no dehumidification mode in the simulation. */
+  readonly dehumidification: HvacDehumidificationResult | null;
+  readonly zones: readonly HvacZoneResult[];
+  /** One entry per value that is `null` or absent, and why. */
+  readonly unavailable: readonly { readonly field: string; readonly reason: string }[];
+}
+
+const r = (v: number, digits: number): number => {
+  const f = 10 ** digits;
+  const out = Math.round(v * f) / f;
+  return Object.is(out, -0) ? 0 : out;
+};
+const F = (c: number): number => convert(c, "degC", "degF");
+const W = (btuh: number): number => r(btuh * BTUH_TO_W, 1);
+
+function availableCapacity(tables: CoolingCapacityTables, entering: HvacAirState, outdoorDryBulbC: number): HvacCoilCapacity | string {
+  const top = tables.stages[tables.stages.length - 1]!;
+  const got = coolingCapacityAt(top, { airflowCfm: top.airflowCfm, edbF: F(entering.dryBulbC), ewbF: F(entering.wetBulbC), odbF: F(outdoorDryBulbC) });
+  return got.ok ? { stage: top.stage, grossTotalW: W(got.grossTotalBtuh), grossSensibleW: W(got.grossSensibleBtuh), grossLatentW: W(got.grossLatentBtuh) } : got.reason;
+}
+
+function readSystem(system: HvacReportSystem, eso: EsoSeries): HvacSystemResult {
+  const unavailable: { field: string; reason: string }[] = [];
+  const series = (field: string, key: string, variable: string): Float64Array | null => {
+    const got = eso.get(key, variable);
+    if ("values" in got) return got.values;
+    unavailable.push({ field, reason: got.problem });
+    return null;
+  };
+  const nodes = new Map<HvacStateName, Record<keyof HvacAirState, Float64Array>>();
+  for (const [name, node] of Object.entries(system.nodes) as [HvacStateName, string][]) {
+    const got = Object.entries(HVAC_NODE_VARIABLES).map(([k, v]) => [k, series(`states.${name}.${k}`, node, v)] as const);
+    if (got.every(([, v]) => v !== null)) nodes.set(name, Object.fromEntries(got) as Record<keyof HvacAirState, Float64Array>);
+  }
+  const statesAt = (i: number): Partial<Record<HvacStateName, HvacAirState>> =>
+    Object.fromEntries(
+      [...nodes].map(([name, s]) => [name, { dryBulbC: r(s.dryBulbC[i]!, 2), wetBulbC: r(s.wetBulbC[i]!, 2), humidityRatio: r(s.humidityRatio[i]!, 6), airflowM3PerS: r(s.airflowM3PerS[i]!, 5) }]),
+    );
+  const peakOf = (values: Float64Array): number => {
+    let best = -1;
+    for (let i = 0; i < values.length; i++) if (values[i]! > (best < 0 ? 0 : values[best]!)) best = i;
+    return best;
+  };
+
+  const coil = Object.fromEntries(
+    Object.entries(HVAC_COOLING_COIL_VARIABLES).map(([k, v]) => [k, series(`cooling.${k}`, system.coolingCoilName, v)]),
+  ) as Record<keyof typeof HVAC_COOLING_COIL_VARIABLES, Float64Array | null>;
+  const fan = series("cooling.fanW", system.fanName, HVAC_FAN_VARIABLE);
+  let cooling: HvacCoolingResult | null = null;
+  let peak = -1;
+  if (coil.totalW && coil.sensibleW && coil.latentW && coil.runtimeFraction && coil.electricW && fan) {
+    peak = peakOf(coil.totalW);
+    if (peak < 0) unavailable.push({ field: "cooling", reason: "The cooling coil never ran on the simulated design days." });
+    else {
+      const states = statesAt(peak);
+      const condenser = system.condenserNode ? series("cooling.outdoorDryBulbC", system.condenserNode, HVAC_NODE_VARIABLES.dryBulbC) : null;
+      const outdoorDryBulbC = condenser ? r(condenser[peak]!, 2) : (states.outdoorAir?.dryBulbC ?? null);
+      if (outdoorDryBulbC === null && !system.condenserNode) unavailable.push({ field: "cooling.outdoorDryBulbC", reason: "The unit has no outdoor-air or condenser node to read." });
+      let available: HvacCoilCapacity | null = null;
+      const capacity = !system.coolingTables
+        ? "The part type has no published capacity table (PartBuilder.coolingCapacityTables), so there is no real capacity to compare with."
+        : !states.coilEntering || outdoorDryBulbC === null
+          ? "The coil entering or outdoor condition was not reported."
+          : availableCapacity(system.coolingTables, states.coilEntering, outdoorDryBulbC);
+      if (typeof capacity === "string") unavailable.push({ field: "cooling.available", reason: capacity });
+      else available = capacity;
+      let stage: number | null = null;
+      let stageFraction: number | null = null;
+      const stages = system.simulatedStages;
+      if (stages?.length === 1) {
+        stage = stages[0]!;
+        stageFraction = r(coil.runtimeFraction[peak]!, 4);
+      } else if (stages) {
+        const [level, cycling, speed] = (["level", "cycling", "speed"] as const).map((k) => series(`cooling.stage.${k}`, system.unitarySystemName, HVAC_STAGE_VARIABLES[k]));
+        if (level && cycling && speed) {
+          stage = level[peak]!;
+          stageFraction = r(stage > 1 ? speed[peak]! : cycling[peak]!, 4);
+        }
+      }
+      cooling = {
+        designDay: eso.timesteps[peak]!.environment,
+        at: eso.timesteps[peak]!.at,
+        coilTotalW: r(coil.totalW[peak]!, 1),
+        coilSensibleW: r(coil.sensibleW[peak]!, 1),
+        coilLatentW: r(coil.latentW[peak]!, 1),
+        runtimeFraction: r(coil.runtimeFraction[peak]!, 4),
+        stage,
+        stageFraction,
+        fanW: r(fan[peak]!, 1),
+        compressorW: r(coil.electricW[peak]!, 1),
+        outdoorDryBulbC,
+        available,
+        loadFraction: available ? r(coil.totalW[peak]! / available.grossTotalW, 4) : null,
+        states,
+      };
+    }
+  }
+
+  let dehumidification: HvacDehumidificationResult | null = null;
+  if (system.dehumidification) {
+    const { modes, setpointRhPct } = system.dehumidification;
+    const [mode, ratio, recovered] = (["mode", "ratio", "recoveredW"] as const).map((k) => series(`dehumidification.${k}`, system.coolingCoilName, HVAC_REHEAT_VARIABLES[k]));
+    const total = coil.totalW;
+    if (mode && ratio && recovered && coil.runtimeFraction && total) {
+      // Alternative 1 is subcooling when the unit has it; a unit with one mode gives it as both alternatives.
+      const named = (v: number): CoolingMode => (v < 2 ? "cooling" : v < 3 ? modes[0]! : modes[modes.length - 1]!);
+      const hours: Partial<Record<CoolingMode, number>> = Object.fromEntries((["cooling", ...modes] as const).map((m) => [m, 0]));
+      let peakReheatW = 0;
+      coil.runtimeFraction.forEach((run, i) => {
+        // EnergyPlus 26.1 keeps this coil's last runtime after it stops: only a timestep with cooling counts.
+        if (run <= 0 || total[i]! <= 0) return;
+        const h = run * eso.timesteps[i]!.hours;
+        const m = named(mode[i]!);
+        const share = m === "cooling" ? 0 : ratio[i]!;
+        hours.cooling! += h * (1 - share);
+        if (m !== "cooling") hours[m]! += h * share;
+        if (m !== "cooling") peakReheatW = Math.max(peakReheatW, recovered[i]!);
+      });
+      const at = peak >= 0 ? named(mode[peak]!) : null;
+      dehumidification = {
+        setpointRhPct,
+        hours: Object.fromEntries(Object.entries(hours).map(([m, h]) => [m, r(h, 2)])),
+        atPeak: at === null ? null : { mode: at, share: at === "cooling" ? 1 : r(ratio[peak]!, 4) },
+        peakReheatW: r(peakReheatW, 1),
+      };
+    }
+  }
+
+  let heating: HvacHeatingResult | null = null;
+  if (!system.heatingCoilName) unavailable.push({ field: "heating", reason: "The unit has no heating coil." });
+  else {
+    const main = series("heating.coilW", system.heatingCoilName, HVAC_HEATING_VARIABLE);
+    const supp = system.supplementalHeatingCoilName ? series("heating.supplementalW", system.supplementalHeatingCoilName, HVAC_HEATING_VARIABLE) : undefined;
+    if (main && supp !== null) {
+      const total = supp ? main.map((v, i) => v + supp[i]!) : main;
+      const i = peakOf(total);
+      if (i < 0) unavailable.push({ field: "heating", reason: "The heating coil never ran on the simulated design days." });
+      else heating = { designDay: eso.timesteps[i]!.environment, at: eso.timesteps[i]!.at, coilW: r(total[i]!, 1), supplementalW: supp ? r(supp[i]!, 1) : null, states: statesAt(i) };
+    }
+  }
+
+  const maxWhileCooling = (zoneName: string): number | null => {
+    const got = eso.get(zoneName, HVAC_ZONE_VARIABLES.relativeHumidityPct);
+    if (!("values" in got) || !coil.totalW) return null;
+    const during = [...got.values].filter((_, i) => coil.totalW![i]! > 0);
+    return during.length > 0 ? r(Math.max(...during), 2) : null;
+  };
+  const zones = system.zoneNames.map((zoneName): HvacZoneResult => {
+    const sum = (field: string, variable: string): number | null => {
+      const v = series(`zones.${zoneName}.${field}`, zoneName, variable);
+      return v ? r(v.reduce((a, b) => a + b, 0), 2) : null;
+    };
+    const at = (field: string, variable: string): number | null => {
+      const v = series(`zones.${zoneName}.${field}`, zoneName, variable);
+      return v && peak >= 0 ? r(v[peak]!, 2) : null;
+    };
+    return {
+      zoneName,
+      coolingUnmetHours: sum("coolingUnmetHours", HVAC_ZONE_VARIABLES.coolingUnmet),
+      heatingUnmetHours: sum("heatingUnmetHours", HVAC_ZONE_VARIABLES.heatingUnmet),
+      dryBulbC: at("dryBulbC", HVAC_ZONE_VARIABLES.dryBulbC),
+      relativeHumidityPct: at("relativeHumidityPct", HVAC_ZONE_VARIABLES.relativeHumidityPct),
+      maxRelativeHumidityPct: maxWhileCooling(zoneName),
+    };
+  });
+  return { equipmentId: system.equipmentId, equipmentMark: system.equipmentMark, airLoopName: system.airLoopName, cooling, heating, dehumidification, zones, unavailable };
+}
+
+/** Coil-side results for every reported unit. With no usable output file, each unit says so and holds no numbers. */
+export function readHvacSystemResults(systems: readonly HvacReportSystem[], esoText: string | undefined): readonly HvacSystemResult[] {
+  if (systems.length === 0) return [];
+  const eso = esoText && esoText.trim() ? readEsoSeries(esoText) : { problem: "The EnergyPlus worker returned no time series (eplusout.eso). Update the thermal worker, or raise its time-series size limit." };
+  if ("problem" in eso) {
+    return systems.map((s) => ({
+      equipmentId: s.equipmentId,
+      equipmentMark: s.equipmentMark,
+      airLoopName: s.airLoopName,
+      cooling: null,
+      heating: null,
+      dehumidification: null,
+      zones: s.zoneNames.map((zoneName) => ({ zoneName, coolingUnmetHours: null, heatingUnmetHours: null, dryBulbC: null, relativeHumidityPct: null, maxRelativeHumidityPct: null })),
+      unavailable: [{ field: "all", reason: eso.problem }],
+    }));
+  }
+  return systems.map((s) => readSystem(s, eso));
+}

@@ -1478,6 +1478,13 @@ export default defineScript({
     topics: ["hvac ratings", "product data", "heating type", "heat pump", "electric resistance", "PTAC", "PTHP", "VPAK", "SEER2", "EER2", "HSPF2", "cooling capacity", "airflow", "hard-sized", "energy model", "heating type unknown"],
   },
   {
+    name: "PartBuilder.coolingCapacityTables",
+    summary: "Put a packaged unit's published cooling capacity on its type: `{ basis: \"gross\" | \"net\", source, stages }`, one stage per compressor stage, lowest first, each `{ airflowCfm, rows, indoorFanW?, subcooling?, hotGasReheat? }`. A row is `{ airflowCfm, ewbF, edbF, odbF, totalBtuh, sensibleBtuh, compressorKw? }` (entering wet bulb, entering dry bulb, outdoor temperature). Every combination of the values listed is required: a missing or impossible cell is refused, never filled in. A net table needs `indoorFanW`, the fan heat it has deducted. `subcooling` and `hotGasReheat` are `{ rows }` published for the unit's reheat coil, evaporator and reheat together; their sensible may be zero or negative, and each placed unit then takes a `dehumidification_setpoint_rh_pct` value (room humidity that calls for them; no default). `mechanical.selectUnit` reads the tables; `thermal.compileEpJson` runs the coil from them as `Coil:Cooling:DX` and gives the fit's error against every published row in `summary.hvacTopology.equipment[].coolingTable`, with `limits`: what the simulation leaves out. Type in the submitted unit's own numbers.",
+    signature: "coolingCapacityTables(spec: CoolingCapacityTableSpec): PartBuilder",
+    example: kitExampleSource("rtu-real-performance"),
+    topics: ["capacity table", "expanded performance data", "expanded ratings", "submittal", "product data", "rooftop unit", "RTU", "cooling capacity", "sensible capacity", "entering wet bulb", "two-stage", "hot gas reheat", "HGRH", "subcooling", "dehumidification", "net capacity", "gross capacity", "EnergyPlus", "Coil:Cooling:DX", "performance curve"],
+  },
+  {
     name: "PartBuilder.airPressureDrop",
     summary: "Put a part's air pressure drop on its type, for the duct pressure report: `{ inWc, atCfm? }` (inches of water at the airflow it is rated at; leave `atCfm` out when the drop is already at the design airflow) or `{ lossCoefficient }` (C on the velocity pressure at the part's fan-side duct connector). Declares the type parameters `pressure_drop` (in. w.g.), `pressure_drop_airflow` (CFM) or `loss_coefficient`. Use it on a damper, sound attenuator, filter, coil or modeled fitting the air passes through, and on the diffuser, grille, register or louver a path ends on. `mechanical.airBalance(ctx, { system })` and the air schematic's required ESP then count it on every placement: the drop scaled by (airflow / rated airflow)², or C x velocity pressure. The value is the manufacturer's published figure or the engineer's own; nothing is built in. One placement can carry its own value with `mechanical.setPressureDrop`.",
     signature: "airPressureDrop(spec: AirPressureDrop): PartBuilder",
@@ -4827,6 +4834,13 @@ export default defineScript({
     signature: "psychrometrics(ctx: ScriptContext, spec: PsychrometricsSpec): PsychrometricsResult",
     example: route(`    const peakOa = mechanical.psychrometrics(ctx, { op: "state", dryBulb: units.of("temperature", 95, "degF"), wetBulb: units.of("temperature", 76, "degF") });\n    ctx.report("Peak OA", peakOa.values);`, '{ levels: true, calc: ["mech.psychrometric_state"] }'),
     topics: ["mechanical", "hvac", "psychrometrics", "enthalpy", "wet bulb", "dew point", "humidity", "coil", "erv", "doas", "mixing"],
+  },
+  {
+    name: "mechanical.selectUnit",
+    summary: "Checks a unit's published capacity (`PartBuilder.coolingCapacityTables`) against a design load at the air its coil will really see, and gives `verdict`: `pass`, `fail` or `not_verified` (a condition outside the published table is never a pass). Solves the outdoor, room, return (with `plenumHeat`), mixed, coil entering, coil leaving and supply `states`; `checks` holds total, sensible, latent and heating with required, available and margin (negative is the shortfall). `roomLoad` is the room's own load: no outdoor air, plenum or fan heat. When the unit removes too little moisture, `balance` gives the humidity the room settles at. With subcooling or hot gas reheat tables, `dehumidification` gives each mode's share of the hour at `room.humiditySetpointPct`, the air leaving it, whether both setpoints hold, and `roomDrift`: how much warmer the room gets if humidity is held first. `outdoor` and `heating.outdoorDryBulb` default to the site's design conditions. Needs licensed review.",
+    signature: "selectUnit(ctx: ScriptContext, spec: UnitSelectionSpec): UnitSelectionReport",
+    example: kitExampleSource("rtu-real-performance"),
+    topics: ["equipment selection", "unit selection", "rooftop unit", "RTU", "capacity check", "undersized unit", "shortfall", "psychrometrics", "mixed air", "coil leaving air", "supply air temperature", "latent load", "sensible heat ratio", "humidity setpoint", "hot gas reheat", "HGRH", "subcooling", "dehumidification", "room humidity", "heating rise"],
   },
   {
     name: "mechanical.ventilationMultiZone",

@@ -132,6 +132,7 @@ describe("the catalogue", () => {
       "mech.psychrometric_state",
       "mech.space_heating_load",
       "mech.thermal_design_day_loads",
+      "mech.unit_selection",
       "mech.ventilation_multi_zone",
       "mech.ventilation_outdoor_air",
       "nec.conductor_ampacity",
