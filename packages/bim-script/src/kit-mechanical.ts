@@ -123,6 +123,12 @@ function asRecord(v: unknown): Record<string, unknown> | null {
   return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
 
+/** `mech.unit_selection` returns null when it could not read the unit. */
+function isSelectionDetail(v: unknown): v is Omit<UnitSelectionReport, "ok"> {
+  const d = asRecord(v);
+  return d !== null && typeof d.verdict === "string" && typeof d.summary === "string" && Array.isArray(d.checks) && Array.isArray(d.states) && Array.isArray(d.issues);
+}
+
 // ------------------------------------------------------------------ types
 
 type SetSystemDesignCmd = Extract<Command, { type: "set_system_design" }>;
@@ -1769,10 +1775,11 @@ export const mechanical = {
     const h = spec.heating;
     let heating: Record<string, number> | undefined;
     if (h) {
-      const winter = h.outdoorDryBulb ? undefined : site("heating_dry_bulb", "winter");
-      if (!h.outdoorDryBulb && !winter) throw new ScriptRunError("Give heating.outdoorDryBulb, or put a heating design condition on the site (building.setSiteLocation).");
+      const winterC = h.outdoorDryBulb ? undefined : site("heating_dry_bulb", "winter")?.dryBulbC;
+      const outdoorF = h.outdoorDryBulb ? degF(h.outdoorDryBulb, "heating.outdoorDryBulb") : winterC === undefined ? undefined : convert(winterC, "degC", "degF");
+      if (outdoorF === undefined) throw new ScriptRunError("Give heating.outdoorDryBulb, or put a heating design condition on the site (building.setSiteLocation).");
       heating = {
-        outdoor_db_f: h.outdoorDryBulb ? degF(h.outdoorDryBulb, "heating.outdoorDryBulb") : convert(winter!.dryBulbC, "degC", "degF"),
+        outdoor_db_f: outdoorF,
         room_db_f: degF(h.roomDryBulb, "heating.roomDryBulb"),
         room_loss_btuh: amount(h.roomLoss, "thermal_power", "heating.roomLoss"),
         capacity_btuh: amount(h.capacity, "thermal_power", "heating.capacity"),
@@ -1800,12 +1807,12 @@ export const mechanical = {
         ...(heating ? { heating } : {}),
       },
     });
-    const detail = res.ok ? asRecord(res.run.detail) : null;
-    if (!detail) {
+    const detail = res.ok ? res.run.detail : null;
+    if (!isSelectionDetail(detail)) {
       const summary = res.ok ? (res.run.issues[0]?.message ?? "The selection check returned nothing.") : res.reason;
       return { ok: false, verdict: "not_verified", summary, source: null, checks: [], states: [], stages: [], balance: null, dehumidification: null, heating: null, issues: [summary] };
     }
-    return { ok: true, ...(detail as unknown as Omit<UnitSelectionReport, "ok">) };
+    return { ok: true, ...detail };
   },
 
   /**

@@ -61,10 +61,12 @@ import {
   DEHUMIDIFICATION_SETPOINT_PARAM,
   fitCoolingStage,
   readCoolingCapacityTables,
+  topCoolingStage,
   type CoilFitStage,
   type CoolingCapacityTables,
   type DehumidificationMode,
 } from "./cooling-capacity-table";
+import { known } from "./known";
 import type { HvacReportSystem } from "./hvac-report";
 import { measureIn } from "@permitzip/bim-units";
 
@@ -1605,7 +1607,7 @@ export function compileHvacTopologyToEpJson(
     if (stated && !(typeof own === "number" && own > 0 && own < 100)) return `${DEHUMIDIFICATION_SETPOINT_PARAM} must be a relative humidity between 0 and 100 %`;
     const setpointRhPct = stated ? (own as number) : scope.indoorRelativeHumidity !== undefined ? scope.indoorRelativeHumidity * 100 : null;
     const names = modes.map((m) => COOLING_MODE_LABELS[m]).join(" and ");
-    const top = stages[stages.length - 1]!.stage;
+    const top = Math.max(...stages.map((s) => s.stage));
     const atTop = fits.filter((f) => f.stage === top);
     const missing =
       setpointRhPct === null
@@ -1825,7 +1827,8 @@ export function compileHvacTopologyToEpJson(
     }
     // EnergyPlus's reheat coil converges at one stage only.
     const simulatedStages = dehumidification?.simulated ? stageFits.slice(-1) : stageFits;
-    const table = read.tables && stageFits.length > 0 ? { tables: read.tables, top: stageFits[stageFits.length - 1]! } : undefined;
+    const topFit = stageFits[stageFits.length - 1];
+    const table = read.tables && topFit ? { tables: read.tables, top: topFit } : undefined;
     const oaFlow = data.outdoorAirM3s ?? (foldedData?.airflowM3s ? { value: foldedData.airflowM3s.value, from: `${folded!.part.mark || folded!.part.id} ${foldedData.airflowM3s.from}` } : undefined);
     const sizing = dxSizing(rp, {
       heatPump,
@@ -2018,20 +2021,20 @@ export function compileHvacTopologyToEpJson(
         return name;
       };
       const speedNames = simulatedStages.map(speedOf);
-      const alternatives: string[] = [];
+      let alternatives: { readonly alternative_operating_mode_1: string; readonly alternative_operating_mode_2: string } | undefined;
       if (dehumidification?.simulated) {
         const compiled = Object.fromEntries(
           dehumidification.modes.map((mode) => {
-            const fit = (modeFits as CoilFitStage[]).find((f) => f.mode === mode && f.stage === table.top.stage)!;
+            const fit = known((modeFits as CoilFitStage[]).find((f) => f.mode === mode && f.stage === table.top.stage), `the ${COOLING_MODE_LABELS[mode]} fit`);
             return [mode, operatingMode(`${coolCoilName}_${mode === "subcooling" ? "Subcooling" : "HotGasReheat"}`, [speedOf(fit)])];
           }),
         );
         // EnergyPlus's reheat coil wants both modes. A unit with one gives it twice, and the coil then blends normal cooling with that one.
-        const first = compiled.subcooling ?? compiled.hot_gas_reheat!;
-        alternatives.push(first, compiled.hot_gas_reheat ?? first);
+        const first = known(compiled.subcooling ?? compiled.hot_gas_reheat, "a dehumidification mode");
+        alternatives = { alternative_operating_mode_1: first, alternative_operating_mode_2: compiled.hot_gas_reheat ?? first };
         const schedule = `${usName}_DehumidifySetpoint`;
         putObj(objects, "ScheduleTypeLimits", "RelativeHumidity", { lower_limit_value: 0, upper_limit_value: 100, numeric_type: "Continuous", unit_type: "Percent" });
-        putObj(objects, "Schedule:Constant", schedule, { schedule_type_limits_name: "RelativeHumidity", hourly_value: roundN(dehumidification.setpointRhPct!, 2) });
+        putObj(objects, "Schedule:Constant", schedule, { schedule_type_limits_name: "RelativeHumidity", hourly_value: roundN(known(dehumidification.setpointRhPct, "the humidity setpoint"), 2) });
         putObj(objects, "Schedule:Constant", `${usName}_NoHumidify`, { schedule_type_limits_name: "RelativeHumidity", hourly_value: 0 });
         putObj(objects, "ZoneControl:Humidistat", `Humidistat_${control.zone.zoneName}`, {
           zone_name: control.zone.zoneName,
@@ -2041,7 +2044,7 @@ export function compileHvacTopologyToEpJson(
       }
       putObj(objects, "Coil:Cooling:DX:CurveFit:Performance", `${coolCoilName}_Performance`, {
         base_operating_mode: operatingMode(`${coolCoilName}_Mode`, speedNames),
-        ...(alternatives.length > 0 ? { alternative_operating_mode_1: alternatives[0]!, alternative_operating_mode_2: alternatives[1]! } : {}),
+        ...alternatives,
         capacity_control_method: "Discrete",
       });
       const condenserIn = `${coolCoilName}_CondenserInNode`;
@@ -2059,7 +2062,7 @@ export function compileHvacTopologyToEpJson(
         number_of_speeds_for_heating: 1,
         number_of_speeds_for_cooling: ratios.length,
         single_mode_operation: "No",
-        no_load_supply_air_flow_rate_ratio: ratios[0]!,
+        no_load_supply_air_flow_rate_ratio: Math.min(...ratios),
         flow_ratios: ratios.map((r) => ({ heating_speed_supply_air_flow_ratio: 1, cooling_speed_supply_air_flow_ratio: r })),
       });
     } else {
@@ -2373,7 +2376,7 @@ export function compileHvacTopologyToEpJson(
         ? {
             coolingTable: {
               source: table.tables.source,
-              basis: table.tables.stages[0]!.basis,
+              basis: topCoolingStage(table.tables).basis,
               stages: [...stageFits, ...(modeFits as CoilFitStage[])].map(({ curves: _curves, ...fit }) => fit),
               ...(dehumidification ? { dehumidification } : {}),
             },
@@ -2400,7 +2403,7 @@ export function compileHvacTopologyToEpJson(
         supplyAir: supplyOutletNode,
       },
       ...(table ? { condenserNode: `${coolCoilName}_CondenserInNode`, coolingTables: table.tables, simulatedStages: simulatedStages.map((f) => f.stage) } : {}),
-      ...(dehumidification?.simulated ? { dehumidification: { setpointRhPct: dehumidification.setpointRhPct!, modes: dehumidification.modes } } : {}),
+      ...(dehumidification?.simulated ? { dehumidification: { setpointRhPct: known(dehumidification.setpointRhPct, "the humidity setpoint"), modes: dehumidification.modes } } : {}),
     });
     if (folded) {
       recordMapped(folded, "doas", zoneNames, "served", {

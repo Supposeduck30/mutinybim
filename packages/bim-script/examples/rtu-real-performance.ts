@@ -155,9 +155,9 @@ export default defineScript({
     ctx.report("Dehumidification", selection.dehumidification);
 
     // 5. The same tables in EnergyPlus.
-    const { summary } = thermal.compileEpJson(ctx, { hvacMode: "auto" });
+    const { summary, warnings } = thermal.compileEpJson(ctx, { hvacMode: "auto" });
     const row = summary.hvacTopology?.equipment.find((e) => e.equipmentId === unit.id);
-    if (!row?.coolingTable) throw new Error(`RTU-1 did not compile from its capacity tables: ${JSON.stringify(row ?? summary.warnings)}`);
+    if (!row?.coolingTable) throw new Error(`RTU-1 did not compile from its capacity tables: ${JSON.stringify(row ?? warnings)}`);
     ctx.report("EnergyPlus coil", { stages: row.coolingTable.stages.map((s) => ({ stage: s.stage, mode: s.mode, residual: s.residual })), dehumidification: row.coolingTable.dehumidification });
     // Runs on a host with an EnergyPlus worker. The result's hvacSystems holds coil loads, states, mode hours and unmet hours.
     thermal.runEnergyPlus(ctx, { label: "RTU-1 on its design days", hvacMode: "auto", writeback: false });

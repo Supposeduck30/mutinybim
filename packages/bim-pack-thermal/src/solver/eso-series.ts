@@ -50,17 +50,17 @@ export function readEsoSeries(text: string): EsoSeries | { readonly problem: str
   const byName = new Map<string, number>();
   for (let i = 0; i < dictionaryEnd; i++) {
     // "<code>,1,<object>,<variable> [<unit>] !TimeStep"
-    const m = /^(\d+),1,([^,]*),(.*?) \[[^\]]*\] *!TimeStep\b/i.exec(lines[i]!);
+    const m = /^(\d+),1,([^,]*),(.*?) \[[^\]]*\] *!TimeStep\b/i.exec(lines[i] ?? "");
     if (!m || Number(m[1]) < FIRST_VARIABLE_CODE) continue;
     codes.set(Number(m[1]), { values: [], bad: false });
-    byName.set(seriesKey(m[2]!, m[3]!), Number(m[1]));
+    byName.set(seriesKey(m[2] ?? "", m[3] ?? ""), Number(m[1]));
   }
   const timesteps: EsoTimestep[] = [];
   let environment = "";
   let open = false;
   let whole = false;
   for (let i = dictionaryEnd + 1; i < lines.length; i++) {
-    const line = lines[i]!;
+    const line = lines[i] ?? "";
     if (line === DATA_END) {
       whole = true;
       break;

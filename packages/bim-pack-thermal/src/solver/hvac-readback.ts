@@ -2,8 +2,9 @@
 
 import type { ElementId } from "@permitzip/bim-kernel";
 import { convert } from "@permitzip/bim-units";
-import { coolingCapacityAt, type CoolingCapacityTables, type CoolingMode } from "../epjson/cooling-capacity-table";
+import { coolingCapacityAt, topCoolingStage, type CoolingCapacityTables, type CoolingMode } from "../epjson/cooling-capacity-table";
 import { BTUH_TO_W } from "../epjson/hvac-product-data";
+import { known } from "../epjson/known";
 import {
   HVAC_COOLING_COIL_VARIABLES,
   HVAC_FAN_VARIABLE,
@@ -106,6 +107,8 @@ export interface HvacSystemResult {
   readonly unavailable: readonly { readonly field: string; readonly reason: string }[];
 }
 
+/** A series holds one value per timestep (`readEsoSeries`). */
+const sample = (series: Float64Array, i: number): number => known(series[i], "a reported timestep");
 const r = (v: number, digits: number): number => {
   const f = 10 ** digits;
   const out = Math.round(v * f) / f;
@@ -115,13 +118,14 @@ const F = (c: number): number => convert(c, "degC", "degF");
 const W = (btuh: number): number => r(btuh * BTUH_TO_W, 1);
 
 function availableCapacity(tables: CoolingCapacityTables, entering: HvacAirState, outdoorDryBulbC: number): HvacCoilCapacity | string {
-  const top = tables.stages[tables.stages.length - 1]!;
+  const top = topCoolingStage(tables);
   const got = coolingCapacityAt(top, { airflowCfm: top.airflowCfm, edbF: F(entering.dryBulbC), ewbF: F(entering.wetBulbC), odbF: F(outdoorDryBulbC) });
   return got.ok ? { stage: top.stage, grossTotalW: W(got.grossTotalBtuh), grossSensibleW: W(got.grossSensibleBtuh), grossLatentW: W(got.grossLatentBtuh) } : got.reason;
 }
 
 function readSystem(system: HvacReportSystem, eso: EsoSeries): HvacSystemResult {
   const unavailable: { field: string; reason: string }[] = [];
+  const step = (i: number) => known(eso.timesteps[i], "a reported timestep");
   const series = (field: string, key: string, variable: string): Float64Array | null => {
     const got = eso.get(key, variable);
     if ("values" in got) return got.values;
@@ -135,11 +139,11 @@ function readSystem(system: HvacReportSystem, eso: EsoSeries): HvacSystemResult 
   }
   const statesAt = (i: number): Partial<Record<HvacStateName, HvacAirState>> =>
     Object.fromEntries(
-      [...nodes].map(([name, s]) => [name, { dryBulbC: r(s.dryBulbC[i]!, 2), wetBulbC: r(s.wetBulbC[i]!, 2), humidityRatio: r(s.humidityRatio[i]!, 6), airflowM3PerS: r(s.airflowM3PerS[i]!, 5) }]),
+      [...nodes].map(([name, s]) => [name, { dryBulbC: r(sample(s.dryBulbC, i), 2), wetBulbC: r(sample(s.wetBulbC, i), 2), humidityRatio: r(sample(s.humidityRatio, i), 6), airflowM3PerS: r(sample(s.airflowM3PerS, i), 5) }]),
     );
   const peakOf = (values: Float64Array): number => {
     let best = -1;
-    for (let i = 0; i < values.length; i++) if (values[i]! > (best < 0 ? 0 : values[best]!)) best = i;
+    for (let i = 0; i < values.length; i++) if (sample(values, i) > (best < 0 ? 0 : sample(values, best))) best = i;
     return best;
   };
 
@@ -155,7 +159,7 @@ function readSystem(system: HvacReportSystem, eso: EsoSeries): HvacSystemResult 
     else {
       const states = statesAt(peak);
       const condenser = system.condenserNode ? series("cooling.outdoorDryBulbC", system.condenserNode, HVAC_NODE_VARIABLES.dryBulbC) : null;
-      const outdoorDryBulbC = condenser ? r(condenser[peak]!, 2) : (states.outdoorAir?.dryBulbC ?? null);
+      const outdoorDryBulbC = condenser ? r(sample(condenser, peak), 2) : (states.outdoorAir?.dryBulbC ?? null);
       if (outdoorDryBulbC === null && !system.condenserNode) unavailable.push({ field: "cooling.outdoorDryBulbC", reason: "The unit has no outdoor-air or condenser node to read." });
       let available: HvacCoilCapacity | null = null;
       const capacity = !system.coolingTables
@@ -169,29 +173,29 @@ function readSystem(system: HvacReportSystem, eso: EsoSeries): HvacSystemResult 
       let stageFraction: number | null = null;
       const stages = system.simulatedStages;
       if (stages?.length === 1) {
-        stage = stages[0]!;
-        stageFraction = r(coil.runtimeFraction[peak]!, 4);
+        stage = stages[0] ?? null;
+        stageFraction = r(sample(coil.runtimeFraction, peak), 4);
       } else if (stages) {
         const [level, cycling, speed] = (["level", "cycling", "speed"] as const).map((k) => series(`cooling.stage.${k}`, system.unitarySystemName, HVAC_STAGE_VARIABLES[k]));
         if (level && cycling && speed) {
-          stage = level[peak]!;
-          stageFraction = r(stage > 1 ? speed[peak]! : cycling[peak]!, 4);
+          stage = sample(level, peak);
+          stageFraction = r(stage > 1 ? sample(speed, peak) : sample(cycling, peak), 4);
         }
       }
       cooling = {
-        designDay: eso.timesteps[peak]!.environment,
-        at: eso.timesteps[peak]!.at,
-        coilTotalW: r(coil.totalW[peak]!, 1),
-        coilSensibleW: r(coil.sensibleW[peak]!, 1),
-        coilLatentW: r(coil.latentW[peak]!, 1),
-        runtimeFraction: r(coil.runtimeFraction[peak]!, 4),
+        designDay: step(peak).environment,
+        at: step(peak).at,
+        coilTotalW: r(sample(coil.totalW, peak), 1),
+        coilSensibleW: r(sample(coil.sensibleW, peak), 1),
+        coilLatentW: r(sample(coil.latentW, peak), 1),
+        runtimeFraction: r(sample(coil.runtimeFraction, peak), 4),
         stage,
         stageFraction,
-        fanW: r(fan[peak]!, 1),
-        compressorW: r(coil.electricW[peak]!, 1),
+        fanW: r(sample(fan, peak), 1),
+        compressorW: r(sample(coil.electricW, peak), 1),
         outdoorDryBulbC,
         available,
-        loadFraction: available ? r(coil.totalW[peak]! / available.grossTotalW, 4) : null,
+        loadFraction: available ? r(sample(coil.totalW, peak) / available.grossTotalW, 4) : null,
         states,
       };
     }
@@ -204,24 +208,25 @@ function readSystem(system: HvacReportSystem, eso: EsoSeries): HvacSystemResult 
     const total = coil.totalW;
     if (mode && ratio && recovered && coil.runtimeFraction && total) {
       // Alternative 1 is subcooling when the unit has it; a unit with one mode gives it as both alternatives.
-      const named = (v: number): CoolingMode => (v < 2 ? "cooling" : v < 3 ? modes[0]! : modes[modes.length - 1]!);
+      const named = (v: number): CoolingMode => (v < 2 ? "cooling" : known(v < 3 ? modes[0] : modes[modes.length - 1], "the dehumidification mode"));
       const hours: Partial<Record<CoolingMode, number>> = Object.fromEntries((["cooling", ...modes] as const).map((m) => [m, 0]));
       let peakReheatW = 0;
       coil.runtimeFraction.forEach((run, i) => {
         // EnergyPlus 26.1 keeps this coil's last runtime after it stops: only a timestep with cooling counts.
-        if (run <= 0 || total[i]! <= 0) return;
-        const h = run * eso.timesteps[i]!.hours;
-        const m = named(mode[i]!);
-        const share = m === "cooling" ? 0 : ratio[i]!;
-        hours.cooling! += h * (1 - share);
-        if (m !== "cooling") hours[m]! += h * share;
-        if (m !== "cooling") peakReheatW = Math.max(peakReheatW, recovered[i]!);
+        if (run <= 0 || sample(total, i) <= 0) return;
+        const h = run * step(i).hours;
+        const m = named(sample(mode, i));
+        const share = m === "cooling" ? 0 : sample(ratio, i);
+        hours.cooling = (hours.cooling ?? 0) + h * (1 - share);
+        if (m === "cooling") return;
+        hours[m] = (hours[m] ?? 0) + h * share;
+        peakReheatW = Math.max(peakReheatW, sample(recovered, i));
       });
-      const at = peak >= 0 ? named(mode[peak]!) : null;
+      const at = peak >= 0 ? named(sample(mode, peak)) : null;
       dehumidification = {
         setpointRhPct,
         hours: Object.fromEntries(Object.entries(hours).map(([m, h]) => [m, r(h, 2)])),
-        atPeak: at === null ? null : { mode: at, share: at === "cooling" ? 1 : r(ratio[peak]!, 4) },
+        atPeak: at === null ? null : { mode: at, share: at === "cooling" ? 1 : r(sample(ratio, peak), 4) },
         peakReheatW: r(peakReheatW, 1),
       };
     }
@@ -233,17 +238,18 @@ function readSystem(system: HvacReportSystem, eso: EsoSeries): HvacSystemResult 
     const main = series("heating.coilW", system.heatingCoilName, HVAC_HEATING_VARIABLE);
     const supp = system.supplementalHeatingCoilName ? series("heating.supplementalW", system.supplementalHeatingCoilName, HVAC_HEATING_VARIABLE) : undefined;
     if (main && supp !== null) {
-      const total = supp ? main.map((v, i) => v + supp[i]!) : main;
+      const total = supp ? main.map((v, i) => v + sample(supp, i)) : main;
       const i = peakOf(total);
       if (i < 0) unavailable.push({ field: "heating", reason: "The heating coil never ran on the simulated design days." });
-      else heating = { designDay: eso.timesteps[i]!.environment, at: eso.timesteps[i]!.at, coilW: r(total[i]!, 1), supplementalW: supp ? r(supp[i]!, 1) : null, states: statesAt(i) };
+      else heating = { designDay: step(i).environment, at: step(i).at, coilW: r(sample(total, i), 1), supplementalW: supp ? r(sample(supp, i), 1) : null, states: statesAt(i) };
     }
   }
 
   const maxWhileCooling = (zoneName: string): number | null => {
     const got = eso.get(zoneName, HVAC_ZONE_VARIABLES.relativeHumidityPct);
     if (!("values" in got) || !coil.totalW) return null;
-    const during = [...got.values].filter((_, i) => coil.totalW![i]! > 0);
+    const total = coil.totalW;
+    const during = [...got.values].filter((_, i) => sample(total, i) > 0);
     return during.length > 0 ? r(Math.max(...during), 2) : null;
   };
   const zones = system.zoneNames.map((zoneName): HvacZoneResult => {
@@ -253,7 +259,7 @@ function readSystem(system: HvacReportSystem, eso: EsoSeries): HvacSystemResult 
     };
     const at = (field: string, variable: string): number | null => {
       const v = series(`zones.${zoneName}.${field}`, zoneName, variable);
-      return v && peak >= 0 ? r(v[peak]!, 2) : null;
+      return v && peak >= 0 ? r(sample(v, peak), 2) : null;
     };
     return {
       zoneName,

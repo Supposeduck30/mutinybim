@@ -2,7 +2,7 @@
 
 import { defineCalc, methodCite, round, type CalcIssue, type CalcStep, type CalcValue, type Citation } from "@permitzip/bim-calc";
 import { elementsOfKind, siteBarometricPressurePa, siteOf, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
-import { readCoolingCapacityTables } from "@permitzip/bim-pack-thermal";
+import { readCoolingCapacityTables, topCoolingStage } from "@permitzip/bim-pack-thermal";
 import { convert } from "@permitzip/bim-units";
 import { z } from "zod";
 import { selectUnit, type SelectionCheck, type UnitSelectionResult } from "./unit-selection";
@@ -50,8 +50,9 @@ function findUnitType(model: ModelState, ref: string): { readonly def: PartTypeD
   const own = model.elements[ref];
   if (own?.kind === "part_type") return { def: own.definition, values: {}, label: own.definition.typeName, elementId: own.id };
   const marked = own?.kind === "part" ? [own] : elementsOfKind(model.elements, "part").filter((p) => p.mark === ref);
-  if (marked.length !== 1) return marked.length === 0 ? `No unit or part type "${ref}" in the model.` : `${marked.length} parts are marked "${ref}". Give the unit's id.`;
-  const part = marked[0]!;
+  const [part, ...others] = marked;
+  if (!part) return `No unit or part type "${ref}" in the model.`;
+  if (others.length > 0) return `${marked.length} parts are marked "${ref}". Give the unit's id.`;
   const type = model.elements[part.typeId];
   if (type?.kind !== "part_type") return `"${ref}" has no part type in the model.`;
   return { def: type.definition, values: part.values, label: part.mark || part.id, elementId: part.id };
@@ -77,7 +78,7 @@ export const unitSelectionCalc = defineCalc({
     if (typeof unit === "string") return refuse(unit);
     const { tables, issues: tableIssues } = readCoolingCapacityTables(unit);
     if (!tables) return refuse(tableIssues[0] ? `${unit.label}: ${tableIssues[0]}` : `${unit.label} has no published cooling capacity table. Add it to the part type with PartBuilder.coolingCapacityTables.`);
-    const top = tables.stages[tables.stages.length - 1]!;
+    const top = topCoolingStage(tables);
     let result: UnitSelectionResult;
     try {
       result = selectUnit({
@@ -139,12 +140,12 @@ export const unitSelectionCalc = defineCalc({
       ...result.states.map((s) => ({ label: s.label, detail: `${s.airflowCfm.toLocaleString("en-US")} cfm, ${round(s.dryBulbF, 1)} °F db, ${round(s.wetBulbF, 1)} °F wb, ${round(s.relativeHumidityPct, 0)}% RH`, cite: [PSYCH_CITE] })),
       ...result.stages.map((s) => ({
         label: `Stage ${s.stage} at ${s.airflowCfm.toLocaleString("en-US")} cfm`,
-        detail: s.availableTotalBtuh === null ? (s.reason ?? "not verified") : `available ${mbh(s.availableTotalBtuh)} total, ${mbh(s.availableSensibleBtuh!)} sensible; needed ${mbh(s.requiredTotalBtuh!)} total, ${mbh(s.requiredSensibleBtuh!)} sensible`,
+        detail: s.availableTotalBtuh === null ? (s.reason ?? "not verified") : `available ${mbh(s.availableTotalBtuh)} total, ${mbh(s.availableSensibleBtuh)} sensible; needed ${mbh(s.requiredTotalBtuh)} total, ${mbh(s.requiredSensibleBtuh)} sensible`,
         cite: CITES,
       })),
       ...(dry?.modes ?? []).map((m) => ({
-        label: `${m.label[0]!.toUpperCase()}${m.label.slice(1)}, room at ${round(dry!.setpointPct, 0)}% RH`,
-        detail: m.totalBtuh === null ? (m.reason ?? "not verified") : `${mbh(m.totalBtuh)} total, ${mbh(m.sensibleBtuh!)} sensible, ${mbh(m.latentBtuh!)} latent${m.leaving ? `; air leaves at ${round(m.leaving.dryBulbF, 1)} °F db, ${round(m.leaving.wetBulbF, 1)} °F wb` : ""}`,
+        label: `${m.label.charAt(0).toUpperCase()}${m.label.slice(1)}, room at ${round(dry?.setpointPct ?? 0, 0)}% RH`,
+        detail: m.totalBtuh === null ? (m.reason ?? "not verified") : `${mbh(m.totalBtuh)} total, ${mbh(m.sensibleBtuh)} sensible, ${mbh(m.latentBtuh)} latent${m.leaving ? `; air leaves at ${round(m.leaving.dryBulbF, 1)} °F db, ${round(m.leaving.wetBulbF, 1)} °F wb` : ""}`,
         cite: CITES,
       })),
       { label: "Room humidity", detail: result.balance.note, cite: CITES },
@@ -154,7 +155,7 @@ export const unitSelectionCalc = defineCalc({
     const issues: CalcIssue[] = [
       ...result.checks.filter((c) => c.status !== "pass").map((c) => ({
         severity: severity(c),
-        message: c.status === "fail" ? `${c.label} is short by ${mbh(-c.marginBtuh!)}${c.note ? `: ${c.note}` : ""}.` : `${c.label} is not verified: ${c.note ?? "the published table does not cover this condition"}.`,
+        message: c.status === "fail" ? `${c.label} is short by ${mbh(-(c.marginBtuh ?? 0))}${c.note ? `: ${c.note}` : ""}.` : `${c.label} is not verified: ${c.note ?? "the published table does not cover this condition"}.`,
         cite: CITES,
         ...(unit.elementId ? { elementIds: [unit.elementId] } : {}),
       })),
@@ -164,7 +165,8 @@ export const unitSelectionCalc = defineCalc({
   },
 });
 
-function mbh(btuh: number): string {
+function mbh(btuh: number | null): string {
+  if (btuh === null) return "not known";
   return `${round(btuh / 1000, 1).toFixed(1)} MBH`;
 }
 

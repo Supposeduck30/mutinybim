@@ -10,6 +10,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { convert } from "@permitzip/bim-units";
 import { BTUH_TO_W } from "./hvac-product-data";
+import { known } from "./known";
 
 /**
  * A manufacturer's expanded cooling performance table on a part type, by
@@ -160,10 +161,13 @@ export function buildCoolingCapacityTables(
     const stage = i + 1;
     const say = (m: string): void => void issues.push(`stage ${stage}: ${m}`);
     if (!pos(st.airflowCfm)) say("airflowCfm is the supply airflow while this stage runs, a positive number of cfm.");
-    if (i > 0 && st.airflowCfm < spec.stages[i - 1]!.airflowCfm) say("runs at less airflow than the stage below it; list stages lowest first.");
+    const below = spec.stages[i - 1];
+    if (below && st.airflowCfm < below.airflowCfm) say("runs at less airflow than the stage below it; list stages lowest first.");
     addTable(stage, "cooling", st);
     for (const [mode, own] of [["subcooling", st.subcooling], ["hot_gas_reheat", st.hotGasReheat]] as const) {
-      if (own) addTable(stage, mode, { rows: own.rows, ...(own.indoorFanW ?? st.indoorFanW) !== undefined ? { indoorFanW: (own.indoorFanW ?? st.indoorFanW)! } : {} });
+      if (!own) continue;
+      const indoorFanW = own.indoorFanW ?? st.indoorFanW;
+      addTable(stage, mode, { rows: own.rows, ...(indoorFanW !== undefined ? { indoorFanW } : {}) });
     }
   });
 
@@ -185,7 +189,9 @@ export function buildCoolingCapacityTables(
     if (withPower > 0 && withPower < st.rows.length) say(`compressorKw is on ${withPower} of ${st.rows.length} rows; give it on every row or none.`);
     if (issues.length > before) return;
 
-    const axes = AXES.map((a) => ({ variable: a.variable, unit: a.unit, values: ascending(st.rows.map((r) => r[a.key])), interpolation: "linear" as const, extrapolation: "clamp" as const }));
+    const listed = (a: (typeof AXES)[number]): number[] => ascending(st.rows.map((r) => r[a.key]));
+    const [flows, wetBulbs, dryBulbs, outdoors] = [listed(AXES[0]), listed(AXES[1]), listed(AXES[2]), listed(AXES[3])];
+    const axes = AXES.map((a) => ({ variable: a.variable, unit: a.unit, values: listed(a), interpolation: "linear" as const, extrapolation: "clamp" as const }));
     const cell = (c: CoolingConditions): string => `${c.airflowCfm}|${c.ewbF}|${c.edbF}|${c.odbF}`;
     const byCell = new Map<string, CoolingCapacityRow>();
     for (const r of st.rows) {
@@ -194,14 +200,13 @@ export function buildCoolingCapacityTables(
     }
     const ordered: CoolingCapacityRow[] = [];
     const missing: string[] = [];
-    for (const airflowCfm of axes[0]!.values) for (const ewbF of axes[1]!.values) for (const edbF of axes[2]!.values) for (const odbF of axes[3]!.values) {
+    for (const airflowCfm of flows) for (const ewbF of wetBulbs) for (const edbF of dryBulbs) for (const odbF of outdoors) {
       const r = byCell.get(cell({ airflowCfm, ewbF, edbF, odbF }));
       if (r) ordered.push(r);
       else missing.push(`${airflowCfm} cfm, ${ewbF} °F wb, ${edbF} °F db, ${odbF} °F outdoors`);
     }
     if (missing.length > 0) say(`the table is missing ${missing.length} of ${missing.length + ordered.length} combinations (${missing.slice(0, 3).join("; ")}${missing.length > 3 ? "; …" : ""}). Give every combination of the airflows and temperatures listed; a missing cell is not filled in.`);
 
-    const flows = axes[0]!.values;
     if (spec.basis === "net") {
       const fanAt = (cfm: number): number | undefined => (typeof st.indoorFanW === "number" ? st.indoorFanW : st.indoorFanW?.[cfm]);
       const bad = flows.filter((f) => !pos(fanAt(f)));
@@ -209,7 +214,7 @@ export function buildCoolingCapacityTables(
       else {
         curves[key("fan_power")] = {
           kind: "table_lookup", independentVar: "airflow", independentUnit: "cfm", dependentVar: "deducted_indoor_fan_power", dependentUnit: "W", interpolation: "linear", extrapolation: "clamp",
-          points: flows.map((x) => ({ x, y: fanAt(x)! })),
+          points: flows.map((x) => ({ x, y: known(fanAt(x), "the fan power") })),
         };
       }
     } else if (st.indoorFanW !== undefined) say("indoorFanW belongs to a net table; a gross table has no fan heat deducted.");
@@ -218,7 +223,7 @@ export function buildCoolingCapacityTables(
     const nd = (dependentVar: string, dependentUnit: string, pick: (r: CoolingCapacityRow) => number): PerformanceCurve => ({ kind: "table_lookup_nd", axes, dependentVar, dependentUnit, values: ordered.map(pick) });
     curves[key("total_capacity")] = nd(`${spec.basis}_total_cooling_capacity`, "Btu/h", (r) => r.totalBtuh);
     curves[key("sensible_capacity")] = nd(`${spec.basis}_sensible_cooling_capacity`, "Btu/h", (r) => r.sensibleBtuh);
-    if (withPower > 0) curves[key("compressor_power")] = nd("compressor_and_outdoor_fan_power", "kW", (r) => r.compressorKw!);
+    if (withPower > 0) curves[key("compressor_power")] = nd("compressor_and_outdoor_fan_power", "kW", (r) => known(r.compressorKw, "compressor power"));
   }
   return { curves, stageAirflowCfm: spec.stages.map((s) => s.airflowCfm), issues };
 }
@@ -244,7 +249,7 @@ export function readCoolingCapacityTables(input: {
         if (required) issues.push(`${key} is missing.`);
         return undefined;
       }
-      if (typeof c === "string" || c.kind !== "table_lookup_nd" || c.axes.length !== 4 || AXES.some((a, k) => c.axes[k]!.variable !== a.variable || c.axes[k]!.unit !== a.unit)) {
+      if (typeof c === "string" || c.kind !== "table_lookup_nd" || c.axes.length !== 4 || AXES.some((a, k) => c.axes[k]?.variable !== a.variable || c.axes[k]?.unit !== a.unit)) {
         issues.push(`${key} must be a table over airflow (cfm), entering wet bulb, entering dry bulb and outdoor dry bulb (degF).`);
         return undefined;
       }
@@ -266,7 +271,7 @@ export function readCoolingCapacityTables(input: {
     if (!total || !sensible) return undefined;
     const grid = JSON.stringify(total.axes.map((a) => a.values));
     if ([sensible, power].some((c) => c && JSON.stringify(c.axes.map((a) => a.values)) !== grid)) return say("total, sensible and power tables must share one grid.");
-    if (sensible.values.some((v, k) => v > total.values[k]!)) return say("sensible capacity is more than total somewhere in the table.");
+    if (sensible.values.some((v, k) => v > (total.values[k] ?? 0))) return say("sensible capacity is more than total somewhere in the table.");
     const basis = total.dependentVar === "gross_total_cooling_capacity" ? "gross" : total.dependentVar === "net_total_cooling_capacity" ? "net" : null;
     if (!basis || sensible.dependentVar !== `${basis}_sensible_cooling_capacity`) return say("the tables must both say gross or both say net.");
     const fan = curves[coolingCapacityCurveKey(stage, "fan_power", mode)];
@@ -289,23 +294,32 @@ export function readCoolingCapacityTables(input: {
   return { tables: { source: typeof source === "string" && source ? source : "source not stated", stages }, issues };
 }
 
+/** The lowest and highest published value on one axis. */
+function published(table: CoolingModeTable, axis: number): { readonly lo: number; readonly hi: number } {
+  const values = known(table.total.axes[axis], "a table axis").values;
+  return { lo: Math.min(...values), hi: Math.max(...values) };
+}
+
+/** The highest cooling stage: the unit's full capacity. */
+export function topCoolingStage(tables: CoolingCapacityTables): CoolingCapacityStage {
+  return known(tables.stages[tables.stages.length - 1], "a cooling stage");
+}
+
 /** Gross total and sensible capacity at one condition, interpolated between published points; refused outside them. */
 export function coolingCapacityAt(stage: CoolingModeTable, at: CoolingConditions): CoolingCapacityReading {
   const outside: string[] = [];
   AXES.forEach((a, k) => {
     const v = at[a.key];
-    const grid = stage.total.axes[k]!.values;
-    const lo = grid[0]!;
-    const hi = grid[grid.length - 1]!;
+    const { lo, hi } = published(stage, k);
     // Allow the last digit of a converted temperature or airflow.
     const slack = 1e-6 * Math.max(1, Math.abs(hi));
     if (!Number.isFinite(v) || v < lo - slack || v > hi + slack) outside.push(`${a.label} ${n1(v)}${a.suffix} is outside the published ${lo === hi ? n1(lo) : `${n1(lo)} to ${n1(hi)}`}${a.suffix}`);
   });
   if (outside.length > 0) return { ok: false, reason: `stage ${stage.stage}${stage.mode === "cooling" ? "" : ` ${COOLING_MODE_LABELS[stage.mode]}`}: ${outside.join("; ")}` };
   const coords = AXES.map((a) => at[a.key]);
-  const total = evaluatePerformanceCurve(stage.total, coords)!;
-  const sensible = evaluatePerformanceCurve(stage.sensible, coords)!;
-  const fanBtuh = stage.fan ? evaluatePerformanceCurve(stage.fan, at.airflowCfm)! / BTUH_TO_W : 0;
+  const total = known(evaluatePerformanceCurve(stage.total, coords), "total capacity");
+  const sensible = known(evaluatePerformanceCurve(stage.sensible, coords), "sensible capacity");
+  const fanBtuh = stage.fan ? known(evaluatePerformanceCurve(stage.fan, at.airflowCfm), "the deducted fan power") / BTUH_TO_W : 0;
   const power = stage.power ? evaluatePerformanceCurve(stage.power, coords) : null;
   return { ok: true, grossTotalBtuh: total + fanBtuh, grossSensibleBtuh: sensible + fanBtuh, grossLatentBtuh: total - sensible, compressorKw: power };
 }
@@ -364,8 +378,8 @@ const toC = (f: number): number => convert(f, "degF", "degC");
 export function fitCoolingStage(stage: CoolingModeTable): CoilFitStage | string {
   // The curves hold their edge value outside the table, so one normalised at the nearest published condition is still 1 at the rating point.
   const nearest = (axis: number, v: number): number => {
-    const values = stage.total.axes[axis]!.values;
-    return Math.min(values[values.length - 1]!, Math.max(values[0]!, v));
+    const { lo, hi } = published(stage, axis);
+    return Math.min(hi, Math.max(lo, v));
   };
   const ewbF = nearest(1, DX_RATING_POINT.ewbF);
   const edbF = nearest(2, DX_RATING_POINT.edbF);
@@ -408,10 +422,11 @@ export function fitCoolingStage(stage: CoolingModeTable): CoilFitStage | string 
   const shrF = table1("shr_ratio", (v) => ratio ? Math.max(0, shr({ airflowCfm: v })) / refShr : 1);
   const eir = (c: Partial<CoolingConditions>): number => {
     const r = got(c);
-    return (r.compressorKw! * 1000) / (r.grossTotalBtuh * BTUH_TO_W);
+    return (known(r.compressorKw, "compressor power") * 1000) / (r.grossTotalBtuh * BTUH_TO_W);
   };
   const refCop = ref.compressorKw !== null ? 1 / eir({}) : null;
 
+  const curve = (c: PerformanceCurve, x: number | readonly number[]): number => known(evaluatePerformanceCurve(c, x), "a fitted curve value");
   let n = 0;
   let below = 0;
   let tMax = 0;
@@ -423,10 +438,10 @@ export function fitCoolingStage(stage: CoolingModeTable): CoilFitStage | string 
   for (const f of flows) for (const w of wbs) for (const d of dbs) for (const o of ods) {
     const c = { airflowCfm: f, ewbF: w, edbF: d, odbF: o };
     // Published points are the grid itself, in its row-major order: read them, don't interpolate.
-    const fan = stage.fan ? evaluatePerformanceCurve(stage.fan, f)! / BTUH_TO_W : 0;
-    const pub = { grossTotalBtuh: stage.total.values[n]! + fan, grossSensibleBtuh: stage.sensible.values[n]! + fan };
-    const total = ref.grossTotalBtuh * evaluatePerformanceCurve(capT, [toC(w), toC(o)])! * evaluatePerformanceCurve(capF, f / cfm)!;
-    const sensible = total * Math.min(1, ratedShr * evaluatePerformanceCurve(shrT, [toC(w), toC(d)])! * evaluatePerformanceCurve(shrF, f / cfm)!);
+    const fan = stage.fan ? known(evaluatePerformanceCurve(stage.fan, f), "the deducted fan power") / BTUH_TO_W : 0;
+    const pub = { grossTotalBtuh: known(stage.total.values[n], "a published total") + fan, grossSensibleBtuh: known(stage.sensible.values[n], "a published sensible") + fan };
+    const total = ref.grossTotalBtuh * curve(capT, [toC(w), toC(o)]) * curve(capF, f / cfm);
+    const sensible = total * Math.min(1, ratedShr * curve(shrT, [toC(w), toC(d)]) * curve(shrF, f / cfm));
     const te = (Math.abs(total - pub.grossTotalBtuh) / pub.grossTotalBtuh) * 100;
     const se = (Math.abs(sensible - pub.grossSensibleBtuh) / (stage.mode === "cooling" ? pub.grossSensibleBtuh : pub.grossTotalBtuh)) * 100;
     if (pub.grossSensibleBtuh < 0) below += 1;

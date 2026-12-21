@@ -1217,7 +1217,7 @@ describe("@permitzip/bim-pack-thermal HVAC systems from product data", () => {
   });
 
   describe("published cooling capacity tables", () => {
-    const setup = (id: string, opts: { reheat?: boolean; over?: Record<string, unknown>; values?: Record<string, unknown>; indoorRelativeHumidity?: number } = {}) => {
+    const setup = (id: string, opts: { reheat?: boolean; over?: Record<string, unknown>; values?: Record<string, number>; indoorRelativeHumidity?: number } = {}) => {
       const base = freshShowcase(id);
       const { zones: found, levelId } = zoneInputsFromShowcase(base, 2);
       const zones = found.map((z, i) => ({ ...z, floorAreaM2: 40 + i }));

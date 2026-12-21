@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { COOLING_MODE_LABELS, DEHUMIDIFICATION_MODES, coolingCapacityAt, type CoolingCapacityTables, type CoolingMode, type CoolingModeTable } from "@permitzip/bim-pack-thermal";
+import { COOLING_MODE_LABELS, DEHUMIDIFICATION_MODES, coolingCapacityAt, topCoolingStage, type CoolingCapacityTables, type CoolingMode, type CoolingModeTable } from "@permitzip/bim-pack-thermal";
 import { convert } from "@permitzip/bim-units";
 import { mixAir, psychrometricState, type PsychrometricState } from "./engine";
 
@@ -326,7 +326,7 @@ function assertInput(input: UnitSelectionInput): void {
 export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
   assertInput(input);
   const c = input.cooling;
-  const top = input.tables.stages[input.tables.stages.length - 1]!;
+  const top = topCoolingStage(input.tables);
   // Fan laws would lower the fan's heat at a lower stage's airflow; its power is only stated at full airflow, so scale it by airflow.
   const fanAt = (cfm: number): number => (c.fanW * cfm) / top.airflowCfm;
   const issues: string[] = [];
@@ -346,8 +346,8 @@ export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
       pass,
     };
   });
-  const full = stages[stages.length - 1]!;
-  if (!full.pass) throw new RangeError(`The load can't be carried: ${full.reason}.`);
+  const full = stages.find((s) => s.stage === top.stage);
+  if (!full?.pass) throw new RangeError(`The load can't be carried: ${full?.reason ?? "the unit has no cooling stage"}.`);
   const { pass } = full;
   if (input.barometricPressurePa < 97_700) issues.push("The site is above about 1,000 ft. Published capacities are at sea level: apply the manufacturer's altitude correction to the table first.");
 
@@ -416,7 +416,10 @@ export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
     else if (called && shares) {
       balanceRh = setpoint;
       roomDrift = { dryBulbF: toF(c.roomDryBulbC), driftF: 0 };
-      const running = allModes.flatMap((t) => ((shares[t.mode] ?? 0) > 5e-4 ? [`${COOLING_MODE_LABELS[t.mode]} ${pct(shares[t.mode]!)}`] : []));
+      const running = allModes.flatMap((t) => {
+        const share = shares[t.mode] ?? 0;
+        return share > 5e-4 ? [`${COOLING_MODE_LABELS[t.mode]} ${pct(share)}`] : [];
+      });
       note = `Holds ${pct(setpoint)} RH and the thermostat: ${running.join(", ")} of the hour.`;
       balanceNote = note;
     } else if (called) {
@@ -445,7 +448,11 @@ export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
       note = `The hour is too short to hold ${pct(setpoint)} RH and the thermostat. Thermostat first, ${settled === null ? "the humidity settles outside the published tables" : `the room settles at ${pct(settled)} RH`}. Humidistat first, ${drift ? `the room drifts ${Math.abs(drift.driftF).toFixed(1)} °F ${drift.driftF > 0 ? "warmer" : "cooler"}` : tooWet ? "no mode takes out enough moisture even running the whole hour" : "the room drifts outside the published tables"}.`;
       balanceNote = note;
     }
-    const shown = shares ?? (called && balanceRh !== null ? ((b) => (b ? (driestShares(b.caps, b.pass.needSensible)?.shares ?? null) : null))(solve(allModes, balanceRh)) : called || !canHoldThermostat ? null : { cooling: runtime! });
+    let shown: Partial<Record<CoolingMode, number>> | null = shares;
+    if (!shares && called && balanceRh !== null) {
+      const settledAt = solve(allModes, balanceRh);
+      shown = settledAt ? (driestShares(settledAt.caps, settledAt.pass.needSensible)?.shares ?? null) : null;
+    } else if (!shares && !called && canHoldThermostat && runtime !== null) shown = { cooling: runtime };
     const atSetpoint = solvePass(input, top.airflowCfm, c.fanW, setpoint);
     dehumidification = {
       setpointPct: Number((setpoint * 100).toFixed(4)),
@@ -474,10 +481,12 @@ export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
   if (latentShort) {
     const by = dehumidification?.called && dehumidification.holdsBoth ? " with the reheat coil" : "";
     const settles = balanceRh !== null ? `the room settles at ${Number((balanceRh * 100).toFixed(1))}% RH instead of ${(c.roomRelativeHumidity * 100).toFixed(0)}%${by}` : balanceNote;
-    const accepted = balanceRh !== null && c.maxRoomRelativeHumidity !== undefined && balanceRh <= c.maxRoomRelativeHumidity + 1e-9;
-    latent = { ...latent, status: accepted ? "pass" : "fail", note: accepted ? `${settles}, within the ${(c.maxRoomRelativeHumidity! * 100).toFixed(0)}% accepted` : settles };
+    const limit = c.maxRoomRelativeHumidity;
+    const accepted = balanceRh !== null && limit !== undefined && balanceRh <= limit + 1e-9;
+    const note = accepted ? `${settles}, within the ${(limit * 100).toFixed(0)}% accepted` : settles;
+    latent = { ...latent, status: accepted ? "pass" : "fail", note };
     // The total is short only by moisture the design accepts leaving in the room.
-    if (accepted && total.status === "fail") total = { ...total, status: "pass", note: latent.note! };
+    if (accepted && total.status === "fail") total = { ...total, status: "pass", note };
   }
   const checks: SelectionCheck[] = [
     total,
@@ -527,10 +536,10 @@ export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
   const verdict: SelectionStatus = failed.length > 0 ? "fail" : unknown.length > 0 ? "not_verified" : "pass";
   const summary =
     verdict === "pass"
-      ? `Passes: ${checks.map((k) => (k.marginBtuh! >= 0 ? `${k.label.toLowerCase()} +${btuh(k.marginBtuh!)}` : `${k.label.toLowerCase()}: ${k.note ?? ""}`)).join("; ")}.`
+      ? `Passes: ${checks.map((k) => (k.marginBtuh !== null && k.marginBtuh >= 0 ? `${k.label.toLowerCase()} +${btuh(k.marginBtuh)}` : `${k.label.toLowerCase()}: ${k.note ?? ""}`)).join("; ")}.`
       : verdict === "fail"
-        ? `Fails: ${failed.map((k) => `${k.label.toLowerCase()} is short by ${btuh(-k.marginBtuh!)}${k.id === "cooling_latent" && k.note ? ` (${k.note})` : ""}`).join("; ")}.`
-        : `Not verified: ${unknown[0]!.note ?? full.reason ?? "the published table does not cover this condition"}.`;
+        ? `Fails: ${failed.map((k) => `${k.label.toLowerCase()} is short by ${btuh(-(k.marginBtuh ?? 0))}${k.id === "cooling_latent" && k.note ? ` (${k.note})` : ""}`).join("; ")}.`
+        : `Not verified: ${unknown[0]?.note ?? full.reason ?? "the published table does not cover this condition"}.`;
   return {
     verdict,
     summary,
