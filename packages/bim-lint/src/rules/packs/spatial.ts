@@ -277,6 +277,9 @@ export const clearanceRules: readonly RuleDef[] = [
     scope: "element",
     kinds: ["part", "opening"],
     available: (ctx) => {
+      // The scoped checks below already skip owners without zones. Only the availability
+      // report and explicit checks need to search the whole model for the first zone.
+      if (ctx.comparingEdit) return null;
       for (const el of elementsOfKind(ctx.model.elements, "part_type", "part")) {
         if ((el.kind === "part_type" && (el.definition.clearances?.length || el.definition.positions?.length)) || (el.kind === "part" && el.clearances)) return null;
       }

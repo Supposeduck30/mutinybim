@@ -22,6 +22,26 @@ function slab(m: Model, id: string, outline: ReadonlyArray<readonly [number, num
 const hits = (m: Model) => engineFor(m.head).check({ config: config() }).filter((f) => f.rule === rule);
 
 describe("duplicate-footprint", () => {
+  it("checks either edited member while leaving unrelated pairs for the full report", () => {
+    const m = new Model();
+    for (const [id, x] of [["a", 0], ["b", 20], ["c", 1200], ["d", 1220]] as const) {
+      m.placeDiffuser(id, { x, y: 0 });
+    }
+    const engine = engineFor(m.head);
+    const options = { config: config(), onlyRules: [rule] };
+    const full = engine.check(options);
+    expect(full.map(f => f.elementIds)).toEqual([["a", "b"], ["c", "d"]]);
+    for (const id of ["a", "b"]) {
+      const scope = engine.scopeFor([id], engine.boxesIn(m.head, [id]), [], 10 * FT);
+      expect(engine.run(scope, options)).toEqual(full);
+      const edit = { ...scope, pairsFrom: [id] };
+      expect(engine.run(edit, options)).toEqual([full[0]]);
+      const strict = { ...options, config: config({ rule_overrides: { [rule]: { severity: "error" } } }) };
+      expect(engine.run(edit, strict)).toEqual(engine.check(strict));
+      expect(engine.run(edit, strict)).toEqual(full.map(f => ({ ...f, severity: "error", severityFrom: "warning", setBy: ["session"] })));
+    }
+  });
+
   it("keeps the same-phase pairs but excludes replacements built after demolition", () => {
     const m = new Model();
     m.placeDiffuser("old", { x: 0, y: 0 });

@@ -92,6 +92,8 @@ export interface AvailabilityContext {
   /** Linked inputs in scope for this run. Empty when include_linked is false. */
   readonly linked: readonly LinkedModelIndex[];
   readonly hasNativeCeilings: boolean;
+  /** Comparing an edit before and after, without listing rule availability. */
+  readonly comparingEdit?: boolean;
 }
 
 /** Built-in kernel element kind or add-on-owned kind (`pack.kind`). */

@@ -647,6 +647,8 @@ function footprintOf(ctx: RuleContext, el: BimElement, box: BodyRecord["box"]): 
 }
 
 function duplicateFootprints(ctx: RuleContext, el: BimElement): void {
+  // Either member can report the pair. Keep standing errors in the edit's open_errors count.
+  if (ctx.pairsFrom !== null && !ctx.pairsFrom.has(el.id) && ctx.config.rule_overrides?.["duplicate-footprint"]?.severity !== "error") return;
   const group = duplicateGroup(ctx, el);
   const body = ctx.body(el.id);
   if (group === null || !body) return;
