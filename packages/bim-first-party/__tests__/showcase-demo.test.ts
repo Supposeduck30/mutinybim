@@ -1229,6 +1229,7 @@ describe("createShowcaseDemoModel", () => {
       "S-523",
       "S-524",
       "S-525",
+      "S-526",
       "S-601",
       "S-603",
       "S-604",
@@ -1513,6 +1514,11 @@ describe("createShowcaseDemoModel", () => {
         for (const token of expected[sh.number]!) expect(text).toContain(token);
         expect(scene.textBlocks?.length).toBeGreaterThan(100);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "S-526") {
+        // The original and the placed copy must both print the footing callout.
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(printed.match(/#5 BARS EACH WAY, BOTTOM/g)).toHaveLength(2);
+        expect(printed).toContain("SAVING A DETAIL FOR REUSE");
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);
       }
