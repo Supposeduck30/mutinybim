@@ -109,6 +109,13 @@ function readUnit(system: HvacReportSystem & { readonly sections: UnitSimulation
     return mode < 2 || ratio <= 0 ? null : { mode: known(mode < 3 ? drying[0] : drying[drying.length - 1], "the dehumidification mode"), share: ratio };
   };
 
+  /** Watts from the unit's heating coils. */
+  const heatAt = (i: number): number | string => {
+    const [main, extra] = [heating ? at(heating, i) : 0, supplemental ? at(supplemental, i) : 0];
+    return typeof main === "string" ? main : typeof extra === "string" ? extra : main + extra;
+  };
+  const outdoorAt = (i: number): number | string => (system.nodes.outdoorAir ? at(eso.get(system.nodes.outdoorAir, HVAC_NODE_VARIABLES.airflowM3PerS), i) : 0);
+
   /** The timestep that stands for a mode, or why there is none. */
   const pick = (mode: UnitAirMode): number | string => {
     let best = -1;
@@ -116,21 +123,25 @@ function readUnit(system: HvacReportSystem & { readonly sections: UnitSimulation
     const offer = (i: number, major: number, minor = 0): void => {
       if (major > bestRank[0] || (major === bestRank[0] && minor > bestRank[1])) [best, bestRank] = [i, [major, minor]];
     };
+    const minimumOutdoor = mode === "economizer" ? eso.timesteps.reduce((least, _, i) => {
+      const flow = outdoorAt(i);
+      return typeof flow === "number" && flow > 0 ? Math.min(least, flow) : least;
+    }, Infinity) : 0;
     for (let i = 0; i < eso.timesteps.length; i++) {
       const w = at(total, i);
       if (typeof w === "string") return w;
       if (mode === "heating") {
         if (!heating) return "The simulated unit has no heating coil.";
-        const [main, extra] = [at(heating, i), supplemental ? at(supplemental, i) : 0];
-        if (typeof main === "string") return main;
-        if (typeof extra === "string") return extra;
-        if (main + extra > 0) offer(i, main + extra);
+        const heat = heatAt(i);
+        if (typeof heat === "string") return heat;
+        if (heat > 0) offer(i, heat);
       } else if (mode === "economizer") {
-        const [open, outdoor] = [economizer ? at(economizer, i) : 0, system.nodes.outdoorAir ? at(eso.get(system.nodes.outdoorAir, HVAC_NODE_VARIABLES.airflowM3PerS), i) : 0];
+        const [open, outdoor, heat] = [economizer ? at(economizer, i) : 0, outdoorAt(i), heatAt(i)];
         if (typeof open === "string") return open;
         if (typeof outdoor === "string") return outdoor;
-        // The damper open through the whole timestep, with the compressor off.
-        if (open >= 1 && w <= 0) offer(i, outdoor);
+        if (typeof heat === "string") return heat;
+        // EnergyPlus also calls the economizer on at the minimum damper position and while a heating coil runs. Neither is free cooling.
+        if (open >= 1 && w <= 0 && heat <= 0 && outdoor > minimumOutdoor * 1.01) offer(i, outdoor);
       } else if (w > 0) {
         const dry = dryingAt(i);
         if (typeof dry === "string") return dry;

@@ -60,7 +60,7 @@ function notesOf(model: ModelState, unit: UnitAirStatesResult): readonly string[
  * object list. Put them last in the batch. A model edited since the run is
  * refused by the command, not saved as current.
  */
-export function unitAirStatesCommands(model: ModelState, result: ThermalSolveResult, run: { readonly ranAt: string }): readonly Command[] {
+export function unitAirStatesCommands(model: ModelState, result: Pick<ThermalSolveResult, "status" | "engineVersion" | "watchedElementIds" | "unitAirStates">, run: { readonly ranAt: string }): readonly Command[] {
   const units = result.status === "succeeded" ? (result.unitAirStates ?? []) : [];
   if (units.length === 0) return [];
   const watch = thermalResultWatch(model, result.watchedElementIds);

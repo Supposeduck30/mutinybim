@@ -229,6 +229,7 @@ import { showcaseDesignDayLoads } from "./showcase-design-day-loads";
 import { showcaseLoadReportSheet } from "./showcase-load-report";
 import { showcaseHeatingDutyNote } from "./showcase-heating-duty";
 import { showcaseHvacZonesSheet } from "./showcase-hvac-zones";
+import { showcaseUnitEnergy } from "./showcase-unit-energy";
 import { showcaseUnitSchematicSheet, showcaseUnitSchematicView, UNIT_SCHEMATIC_UNIT } from "./showcase-unit-schematic";
 import { showcaseUnitSelectionSheet } from "./showcase-unit-selection";
 import { showcaseReturnPlenum, showcaseReturnPlenumSheet } from "./showcase-return-plenum";
@@ -9147,8 +9148,6 @@ function buildShowcase(modelId: string): ModelState {
   // M-310: the M-308 unit placed on no duct system, and its airside schematic with the air states solved from the load it keeps.
   m = runCmds(m, showcaseUnitSchematicView());
   m = runCmds(m, showcaseUnitSchematicSheet(m));
-  // M-305: the zone each HVAC unit goes to in the energy export, and every unit it can't map, from the finished model.
-  m = runCmds(m, showcaseHvacZonesSheet(m));
   // M-310: the building's load calculation report as live tables (mechanical.placeLoadReport).
   m = runCmds(m, showcaseLoadReportSheet());
   // Read the finished campus so all placed fixtures participate, including later studies.
@@ -9233,7 +9232,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseControlPointSheet(m));
   // M-305: the zone each HVAC unit goes to in the energy export, and every unit it can't map, from the finished model.
   m = runCmds(m, showcaseHvacZonesSheet(m));
-  return m;
+  // BA-105: RTU-1's recorded EnergyPlus run. Last, so it is the run of the finished campus.
+  return runCmds(m, showcaseUnitEnergy(m));
 }
 
 /** The Showcase presentation flythrough: shots framed by the saved realistic views, captions, title cards and a soundtrack. */

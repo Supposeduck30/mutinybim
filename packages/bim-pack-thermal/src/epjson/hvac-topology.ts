@@ -69,7 +69,6 @@ import {
 import { known } from "./known";
 import type { HvacReportSystem } from "./hvac-report";
 import { unitSimulationMap, type EpJsonObjects } from "./unit-parts";
-import { sectionEconomizer, sectionFanPosition } from "./unit-sections";
 import { createReturnPathWriter, type CompiledReturnPlenum, type ReturnPlenumInput, type ReturnZone } from "./return-plenum";
 import { measureIn } from "@permitzip/bim-units";
 import { sectionEconomizer, sectionFanPosition, unitSections } from "./unit-sections";
@@ -1881,6 +1880,9 @@ export function compileHvacTopologyToEpJson(
     const sectionCapability = sectionEconomizer(sections);
     const economizer = hasOa && (sectionCapability ?? data.economizer?.value === true);
     const economizerFrom = sectionCapability ? "outdoor air section" : (data.economizer?.from ?? "");
+    if (hasOa && sectionCapability === undefined && !data.economizer && sections.outdoorDamper?.params?.control === "modulating") {
+      warnings.push(`${rp.part.mark || rp.part.id}: the outdoor air damper modulates, but the part doesn't say whether it is an economizer, so the simulation has no free cooling. Set economizer to true or false on the damper section "${sections.outdoorDamper.id}".`);
+    }
     /** The part's section order places the fan; a part without sections keeps it before the coil. */
     const drawThrough = sectionFanPosition(sections) === "draw_through";
     const continuousFan = hasOa;

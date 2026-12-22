@@ -45,13 +45,14 @@ export const HVAC_RATING_PARAMS = {
   eer: "eer",
   cop47: "cop47",
   afue: "afue",
+  economizer: "economizer",
 } as const;
 
 /** A part parameter definition, the shape `PartTypeDefinition.typeParams` stores. */
 export interface HvacRatingParamDef {
   readonly name: string;
   readonly label: string;
-  readonly kind: "number" | "choice";
+  readonly kind: "number" | "choice" | "boolean";
   readonly unit?: "btuh" | "kw" | "cfm" | "percent" | "none";
   readonly min?: number;
   readonly max?: number;
@@ -72,6 +73,7 @@ export const HVAC_RATING_PARAM_DEFS: readonly HvacRatingParamDef[] = [
   { name: HVAC_RATING_PARAMS.eer, label: "EER (AHRI 310/380)", kind: "number", unit: "none", min: 0, max: 40 },
   { name: HVAC_RATING_PARAMS.cop47, label: "Heating COP at 47 °F", kind: "number", unit: "none", min: 0, max: 10 },
   { name: HVAC_RATING_PARAMS.afue, label: "AFUE / thermal efficiency", kind: "number", unit: "percent", min: 0, max: 100 },
+  { name: HVAC_RATING_PARAMS.economizer, label: "Air-side economizer", kind: "boolean" },
 ];
 
 /** How to set the heating type on a part type, quoted in every refusal. */
@@ -110,7 +112,7 @@ export interface HvacProductData {
   readonly heatingCop?: Sourced<number>;
   /** Burner efficiency as a fraction. */
   readonly burnerEfficiency?: Sourced<number>;
-  /** The data names an air-side economizer. */
+  /** Whether the data says the unit has an air-side economizer. Absent: it doesn't say. */
   readonly economizer?: Sourced<boolean>;
 }
 
@@ -149,21 +151,26 @@ function textOf(v: unknown): string {
 /**
  * Older catalogues put installed accessories in arbitrary text fields. Read
  * those fields independently so a quote or a provision never proves operation.
- * A clear denial wins across conflicting descriptions. Section data has priority.
+ * A clear denial wins across conflicting descriptions and reads as false; no
+ * statement is undefined. Section data has priority.
  */
-function productEconomizer(def: PartTypeDefinition): Sourced<boolean> | undefined {
+function productEconomizer({ def, values }: HvacProductDataInput): Sourced<boolean> | undefined {
+  const stated = paramValue(def, values as never, HVAC_RATING_PARAMS.economizer) ?? values[HVAC_RATING_PARAMS.economizer];
+  if (typeof stated === "boolean") return { value: stated, from: "economizer parameter" };
+  const denied = (key: string): Sourced<boolean> => ({ value: false, from: key === "description" ? "product description" : key });
   let evidence: string | undefined;
   for (const [key, raw] of [["description", def.description] as const, ...Object.entries(def.typeValues)]) {
     const field = key.replace(/[_-]+/g, " ").toLowerCase();
     if (/\b(?:price|pricing|cost|quote|option|bypass|clearance|access|water[ ]?side)\b/.test(field)) continue;
     const value = textOf(raw).replace(/[_-]+/g, " ");
     if (/^(?:has |air side )?economi[sz]er$/.test(field)) {
-      if (raw === false || /^(?:false|no|off|disabled|not installed|none)$/.test(value.trim())) return undefined;
+      if (raw === false || /^(?:false|no|off|disabled|not installed|none)$/.test(value.trim())) return denied(key);
       if (raw === true || /^(?:true|yes|on|enabled|installed|included)$/.test(value.trim())) evidence = key;
     }
-    for (const phrase of value.split(/[.;\n]/)) {
+    // A comma starts the next feature ("R-454B, economizer and controls"), unless what follows qualifies this one ("economizer, not installed").
+    for (const phrase of value.split(/[.;\n]|,(?!\s*(?:no(?:t|ne)?|disabled|removed|excluded|omitted|optional|off|by others|tbd|future)\s*(?:$|[.;,\n]|installed|included|furnished|provided))/)) {
       if (!/\beconomi[sz]er\b/.test(phrase)) continue;
-      if (/\b(?:no|not|without|never|none|absent|disabled|off|excluded|removed|bypass(?:ed)?|omit(?:ted)?|w\/o)\b/.test(phrase)) return undefined;
+      if (/\b(?:no|not|without|never|none|absent|disabled|off|excluded|removed|bypass(?:ed)?|omit(?:ted)?|w\/o)\b/.test(phrase)) return denied(key);
       if (/[$€£?]|\b(?:price|pricing|cost|quote|available|option(?:al)?|provision|ready|access|clearance|water *side|tbd|future|verify|allowance|capable)\b/.test(phrase)) continue;
       if (/(?:^\s*|\b(?:with|and|includes?|factory|installed|standard|integrated|fitted|supplied|outdoor air|air side|enthalpy|dry bulb)\s+|\bw\/\s*)(?:an?\s+)?economi[sz]er\b|\beconomi[sz]er\s+(?:installed|enabled|included|standard)\b/.test(phrase)) {
         evidence = key === "description" ? "product description" : key;
@@ -262,7 +269,7 @@ export function readHvacProductData(input: HvacProductDataInput): HvacProductDat
       : heatingCapacityW && heatingInputW && heatingType?.value === "gas"
         ? { value: heatingCapacityW.value / heatingInputW.value, from: `${heatingCapacityW.from} / ${heatingInputW.from}` }
         : undefined;
-  const economizer = productEconomizer(input.def);
+  const economizer = productEconomizer(input);
   return {
     ...(heatingType ? { heatingType } : {}),
     ...(coolingCapacityW ? { coolingCapacityW } : {}),

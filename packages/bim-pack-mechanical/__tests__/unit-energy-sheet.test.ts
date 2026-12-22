@@ -15,6 +15,7 @@ const core = { version: 1, authoredRev: {} };
 const definition = {
   familyName: "Unit", typeName: "Made up", category: "mechanical_equipment", geometry: [], symbol: [], tagFields: [], typeParams: [], instanceParams: [], connectors: [],
   sections: [{ id: "mixing_box", name: "Mixing box", role: "mixing_box" }, { id: "cooling_coil", name: "DX coil", role: "cooling_coil" }, { id: "supply_fan", name: "Supply fan", role: "supply_fan" }],
+  sectionLinks: [["mixing_box", "cooling_coil"], ["cooling_coil", "supply_fan"]].map(([a, b], i) => ({ id: `l${i}`, from: { kind: "section", sectionId: a }, to: { kind: "section", sectionId: b }, kind: "flow" })),
   typeValues: { supply_airflow_cfm: 2000 },
 } as unknown as PartTypeDefinition;
 const elements = [
@@ -60,13 +61,13 @@ const printed = (m: ModelState): string[] => {
 };
 
 describe("the state point sheet", () => {
-  it("prints the run's numbers in airstream order with their source", () => {
+  it("prints the run's numbers in airstream order, numbered as on the unit's other drawings, with their source", () => {
     const got = report(saved());
     expect(got.status).toBe("current");
     expect(got.run).toMatch(/EnergyPlus 26\.1\.0/);
     const [cooling] = got.groups;
     expect(cooling).toMatchObject({ source: "EnergyPlus run" });
-    expect(cooling!.rows.map((r) => r.label)).toEqual(["Mixing box", "DX coil"]);
+    expect(cooling!.rows.map((r) => r.label)).toEqual(["1  Mixed air", "2  Leaving cooling coil"]);
     expect(cooling!.rows[0]!.cells!.slice(0, 2)).toEqual(["2,000", "77.0"]);
     expect(cooling!.rows[1]!.cells![5]).toBe("30.7"); // 9 kW
     expect(got.parts.map((p) => p.section)).toEqual(["DX coil", "Supply fan", "Whole unit"]);

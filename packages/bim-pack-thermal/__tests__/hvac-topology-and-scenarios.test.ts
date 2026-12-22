@@ -1241,13 +1241,23 @@ describe("@permitzip/bim-pack-thermal HVAC systems from product data", () => {
 
     it("rejects commercial, optional, unrelated and negative text including conflicting fields", () => {
       for (const text of [
-        "Economizer price $400", "Economizer available as an option", "Optional factory economizer",
-        "No economizer", "Unit without economizer", "Economizer not installed", "Economizer bypass",
-        "Bypassed factory economizer", "Economizer disabled", "Economizer access clearance", "Water-side economizer",
-      ]) expect(declared({ custom_package: text })).toBeUndefined();
+        "Economizer price $400", "Economizer available as an option", "Optional factory economizer", "Economizer, optional",
+        "Economizer access clearance", "Water-side economizer", "Check economizer trim",
+      ]) expect([text, declared({ custom_package: text })]).toEqual([text, undefined]);
       expect(declared({ price: "Factory economizer" })).toBeUndefined();
-      expect(declared({ economizer: false }, "Unit with economizer")).toBeUndefined();
-      expect(declared({ controls: "Economizer disabled" }, "Unit with economizer")).toBeUndefined();
+      for (const text of [
+        "No economizer", "Unit without economizer", "Economizer not installed", "Economizer bypass", "Bypassed factory economizer",
+        "Economizer disabled", "Gas heat, economizer, not installed", "Gas heat, no economizer",
+      ]) expect([text, declared({ custom_package: text })]).toEqual([text, false]);
+      expect(declared({ economizer: false }, "Unit with economizer")).toBe(false);
+      expect(declared({ controls: "Economizer disabled" }, "Unit with economizer")).toBe(false);
+    });
+
+    it("reads an economizer in a list of features, whatever the list says about the other features", () => {
+      for (const text of [
+        "Medium staged gas heat, R-454B, economizer and controls. Require a project selection for humidity control.",
+        "Two-stage unit; economizer, hail guards", "Cooling only, no gas heat, economizer, no powered outlet",
+      ]) expect([text, declared({}, text)]).toEqual([text, true]);
     });
   });
 
@@ -1256,7 +1266,7 @@ describe("@permitzip/bim-pack-thermal HVAC systems from product data", () => {
     const flowLinks = (ids: readonly string[]): PartTypeDefinition["sectionLinks"] =>
       ids.slice(1).map((id, i) => ({ id: `l${i}`, from: { kind: "section" as const, sectionId: ids[i]! }, to: { kind: "section" as const, sectionId: id }, kind: "flow" as const }));
     /** The unit's sections in airflow order. Their names say nothing about what they do. */
-    const unit = (order: readonly string[], heating: Record<string, number | string>, damperControl?: string, description?: string): EpObjects => {
+    const compiled = (order: readonly string[], heating: Record<string, number | string | boolean>, damperControl?: string, description?: string) => {
       const base = freshShowcase("hvac-unitary-sections");
       const { zones, levelId } = zoneInputsFromShowcase(base, 2);
       const sections = order.map((role, i) => ({ id: `s_${role}`, name: `Section ${i + 1}`, role, order: i, ...(role === "damper" && damperControl ? { params: { control: damperControl } } : {}) }));
@@ -1265,8 +1275,9 @@ describe("@permitzip/bim-pack-thermal HVAC systems from product data", () => {
         typeValues: { cooling_capacity_btuh: 60000, supply_airflow_cfm: 2000, outdoor_cfm: 400, eer2: 11, ...heating, ...(description ? { description } : {}) },
       });
       const model = withAddedElements(withoutExistingHvac(base), [type, makePart("eq-rtu-1", "pt-rtu", levelId, "RTU-1", { x: 0, y: 0 }), makeZone("zone-rtu", "RTU-1 zones", zones.map((z) => z.spaceId), "eq-rtu-1")]);
-      return compileHvacTopologyToEpJson(model, zones).objects as EpObjects;
+      return compileHvacTopologyToEpJson(model, zones);
     };
+    const unit = (...args: Parameters<typeof compiled>): EpObjects => compiled(...args).objects as EpObjects;
     const blowThrough = ["intake", "damper", "mixing_box", "filter", "fan", "cooling_coil", "heating_coil"];
     const drawThrough = ["intake", "damper", "mixing_box", "filter", "cooling_coil", "heating_coil", "fan"];
 
@@ -1334,6 +1345,16 @@ describe("@permitzip/bim-pack-thermal HVAC systems from product data", () => {
       expect(controller.economizer_control_type).toBe("DifferentialDryBulb");
       expect(controller.maximum_outdoor_air_flow_rate).toBeCloseTo(0.94389, 4); // Up to 2,000 cfm
       expect(one(unit(order, heating, "fixed"), "Controller:OutdoorAir")[1].economizer_control_type).toBe("NoEconomizer");
+    });
+
+    it("names a unit whose damper modulates without saying whether it is an economizer, and only that one", () => {
+      const warned = (over: Record<string, string | boolean>, damper: string, description?: string): readonly string[] =>
+        compiled(blowThrough, { heating_type: "none", ...over }, damper, description).warnings.filter((w) => /economizer/.test(w));
+      expect(warned({}, "modulating")).toEqual([expect.stringMatching(/^RTU-1: .*no free cooling.*"s_damper"/)]);
+      expect(warned({}, "modulating", "Economizer optional")).toHaveLength(1);
+      for (const quiet of [warned({ economizer: true }, "modulating"), warned({ economizer: false }, "modulating"), warned({}, "modulating", "Rooftop unit with economizer"), warned({}, "modulating", "No economizer"), warned({}, "fixed")]) expect(quiet).toEqual([]);
+      const control = (economizer: boolean) => one(unit(blowThrough, { heating_type: "none", economizer }, "modulating", "Rooftop unit with economizer"), "Controller:OutdoorAir")[1].economizer_control_type;
+      expect([control(true), control(false)]).toEqual(["DifferentialDryBulb", "NoEconomizer"]);
     });
 
     it("follows the damper over the description, and the description when the damper doesn't say", () => {
