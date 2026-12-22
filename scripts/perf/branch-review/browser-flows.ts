@@ -58,10 +58,10 @@ async function main(): Promise<void> {
         throw error;
       }
       const wallMs = performance.now() - t;
-      // Then let drawing and background work settle: no long task for one second, at most 40 seconds.
+      // Then let drawing and background work settle: at most 15 seconds, because the 3D view draws all the time.
       const settle = performance.now();
       let task = (await metrics()).TaskDuration;
-      while (performance.now() - settle < 40_000) {
+      while (performance.now() - settle < 15_000) {
         await page.waitForTimeout(1000);
         const now = (await metrics()).TaskDuration;
         if (now - task < 0.15) break;
