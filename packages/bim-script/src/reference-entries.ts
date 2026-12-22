@@ -1596,7 +1596,7 @@ export default defineScript({
   {
     name: "building.walls",
     summary:
-      'Walls along the points, one per leg; `closed` joins the last point to the first. A fixed `height`, or a `top`: `{ level, offset }` (up to a level; `topLevel` / `topOffset` say the same), "structure above" (the underside of the slab or deck over it), "ceiling", "roof" (sloped under a pitched roof), or `{ to, offset }`. To attach the wall to a particular slab, use `top: { to: "structure above", elementId: slabId, offset }`. The height then follows it. `base`: "slab below" (the top of the floor under it) or `{ offset }` off the level. Returns the chain (element(1) is the first wall).',
+      'Walls along the points, one per leg; `closed` joins the last point to the first. A fixed `height`, or a `top`: `{ level, offset }` (up to a level; `topLevel` / `topOffset` say the same), "structure above" (the underside of the slab or deck over it), "ceiling", "roof" (sloped under a pitched roof), or `{ to, offset }`. To attach the wall to a particular slab, use `top: { to: "structure above", elementId: slabId, offset }`. The height then follows it. `base`: "slab below" (the top of the floor under it) or `{ offset }` off the level. `label` is the mark (`values.mark`) of every wall it draws, which tags and schedules print. Returns the chain (element(1) is the first wall).',
     signature: "walls(ctx: ScriptContext, spec: ChainSpec): ChainHandle",
     example: layout(
       `${WALLS}\n    // Exterior walls on Level 1 that run up to Level 2 and follow it if its elevation changes.\n    building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(30) }, { x: units.ft(30), y: units.ft(30) }], thickness: units.in(8), topLevel: "L2" });\n    // A floor on Level 2, partitions run to its underside, and one 6 in under Level 2 standing on the slab below.\n    building.floor(ctx, { level: "L2", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], thickness: units.in(8) });\n    building.walls(ctx, { level: "L1", points: [{ x: units.ft(10), y: units.ft(0) }, { x: units.ft(10), y: units.ft(20) }], thickness: units.in(5), top: "structure above" });\n    building.walls(ctx, { level: "L1", points: [{ x: units.ft(20), y: units.ft(0) }, { x: units.ft(20), y: units.ft(20) }], thickness: units.in(5), top: { level: "L2", offset: units.in(-6) }, base: "slab below" });`,
@@ -1605,10 +1605,10 @@ export default defineScript({
   },
   {
     name: "building.wall",
-    summary: "One wall from `from` to `to`; returns its id. `height`, `top` and `base` as for building.walls: a partition run to the ceiling, an exterior wall up to the structure above.",
+    summary: "One wall from `from` to `to`; returns its id. `height`, `top` and `base` as for building.walls: a partition run to the ceiling, an exterior wall up to the structure above. `label` is its mark (`values.mark`), which tags and schedules print; a different mark in `values` is refused. See the wall-marks example.",
     signature: "wall(ctx: ScriptContext, spec: WallSpec): string",
     example: layout(`    building.floor(ctx, { level: "L2", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], thickness: units.in(8) });\n    building.wall(ctx, { level: "L1", from: { x: units.ft(5), y: units.ft(2) }, to: { x: units.ft(5), y: units.ft(18) }, thickness: units.in(5), top: { to: "structure above", offset: units.in(-1) } });`),
-    topics: ["wall", "partition", "one wall", "top", "structure above", "ceiling", "roof"],
+    topics: ["wall", "partition", "one wall", "wall label", "wall mark", "name a wall", "top", "structure above", "ceiling", "roof"],
   },
   {
     name: "building.setWallTop",
@@ -2272,7 +2272,7 @@ export default defineScript({
   },
   {
     name: "building.space",
-    summary: "A space (room) with its number, name, optional `use` (catalog id like `\"office_space\"` / `\"conference_meeting\"` or explicit `PinnedSpaceUse`), and explicit `occupants` override on a level; returns its id. Loads, schedules and `{occupants}` space tags read spaces.",
+    summary: "A space (room) with its number, name, optional `use` (catalog id like `\"office_space\"` / `\"conference_meeting\"` or explicit `PinnedSpaceUse`), and explicit `occupants` override on a level; returns its id. `outline` is one closed ring: a space can't hold an inner hole, and an option it doesn't know (`holes`) is refused. Loads, schedules and `{occupants}` space tags read spaces.",
     signature: "space(ctx: ScriptContext, spec: { level: string; number: string; name: string; outline?: PlanPoint[]; ceilingHeight?: Measure; occupants?: number; use?: SpaceUseInput; id?: string }): string",
     example: layout(`    building.space(ctx, { level: "L1", number: "101", name: "Conference", use: "conference_meeting", outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(18), y: units.ft(0) }, { x: units.ft(18), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], ceilingHeight: units.ft(9) });`),
     topics: ["room", "space", "number", "occupancy", "occupants", "space use"],

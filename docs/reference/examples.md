@@ -9451,6 +9451,53 @@ export default defineScript({
 });
 ```
 
+## Walls named as they are drawn
+
+Four walls round a 9 m by 6 m room, each given its mark with label: two in one building.walls run, one building.wall and one building.curtainWall. A plan tags every wall by its mark and a wall schedule lists the marks, both on sheet A-111.
+
+Run it: `npm run example -- wall-marks`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-marks.ts`](../../packages/bim-script/examples/wall-marks.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Name walls as they are drawn, then print the names.
+ *
+ * `label` on `building.wall`, `building.walls` and `building.curtainWall` is
+ * the wall's mark (`values.mark`). Plan tags and schedules read it. Every wall
+ * of one `building.walls` run gets the same mark.
+ *
+ * Run it on a new model: `npm run example -- wall-marks`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.m(x), y: units.m(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.m(0) });
+    const size = { level, thickness: units.mm(200), height: units.m(3) };
+
+    building.walls(ctx, { ...size, points: [at(0, 0), at(9, 0), at(9, 6)], label: "GW-1" });
+    building.wall(ctx, { ...size, from: at(9, 6), to: at(0, 6), label: "GW-2" });
+    building.curtainWall(ctx, { ...size, from: at(0, 6), to: at(0, 0), label: "CW-1" });
+
+    const plan = documents.planView(ctx, { level, name: "Level 1 - Wall marks", scale: 50 });
+    const tags = documents.autoTag(ctx, { view: plan, categories: ["wall"] });
+    const schedule = documents.schedule(ctx, { name: "Wall schedule", classes: ["arch.wall"], columns: ["mark", "type", "length"] });
+
+    const sheet = documents.sheet(ctx, { number: "A-111", name: "Wall marks" });
+    documents.place(ctx, sheet, plan, { x: units.mm(250), y: units.mm(280) });
+    documents.place(ctx, sheet, schedule, { x: units.mm(600), y: units.mm(280) });
+
+    ctx.report("Walls tagged by mark", tags.tagged);
+    ctx.label("Four walls, each tagged and scheduled by its own mark");
+  },
+});
+```
+
 ## Change a wall's type
 
 Draws two 4 7/8 in partitions and retypes one to the 8 in CMU with building.setType: it takes the CMU's name and its 7 5/8 in (194 mm) thickness. Reports both walls.

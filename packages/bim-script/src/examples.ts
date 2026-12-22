@@ -666,6 +666,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["walls", "room from walls", "wall gap", "repair preview", "architecture"],
   },
   {
+    name: "wall-marks",
+    title: "Walls named as they are drawn",
+    builds: "Four walls round a 9 m by 6 m room, each given its mark with label: two in one building.walls run, one building.wall and one building.curtainWall. A plan tags every wall by its mark and a wall schedule lists the marks, both on sheet A-111.",
+    topics: ["wall", "wall label", "wall mark", "name a wall", "tag walls", "wall tags", "wall schedule", "autoTag"],
+  },
+  {
     name: "wall-type-swap",
     title: "Change a wall's type",
     builds: "Draws two 4 7/8 in partitions and retypes one to the 8 in CMU with building.setType: it takes the CMU's name and its 7 5/8 in (194 mm) thickness. Reports both walls.",

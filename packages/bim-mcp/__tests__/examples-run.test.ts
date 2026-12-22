@@ -1727,6 +1727,16 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(JSON.stringify(entry)).not.toContain("project-materials-assemblies");
   }, 120_000);
 
+  it("wall-marks keeps each wall's label as its mark, and the plan tags print it", async () => {
+    const { model, report } = await run("wall-marks");
+    expect(ofKind(model, "wall").map((w) => fieldText(model.elements, w.id, "mark")).sort()).toEqual(["CW-1", "GW-1", "GW-1", "GW-2"]);
+    expect(report?.find((r) => r.label === "Walls tagged by mark")?.value).toBe(4);
+    const plan = ofKind(model, "view").find((v) => field<string>(v, "name") === "Level 1 - Wall marks");
+    if (!plan) throw new Error("The wall plan is missing");
+    const printed = buildViewScene(model, plan.id).scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
+    expect(printed).toEqual(expect.arrayContaining(["GW-1", "GW-2", "CW-1"]));
+  });
+
   it("wall-type-swap retypes a partition to the 8 in CMU and the saved wall is 194 mm thick", async () => {
     const { model, report } = await run("wall-type-swap");
     expect(report).toEqual([{ label: "Wall type swap", value: {

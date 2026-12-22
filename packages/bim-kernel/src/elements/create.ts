@@ -127,7 +127,7 @@ const common = {
   /** Text holds 400 characters, or the longer `maxLength` an add-on kind's create face declares for that value. */
   values: drawValuesSchema.optional(),
   size: sizeSchema.optional(),
-  /** A name or label (a grid's "A", a beam's section name, a component's type name). Absent: a grid takes the next label. */
+  /** A name or label (a grid's "A", a wall's mark, a beam's section name, a component's type name). Absent: a grid takes the next label. */
   label: z.string().trim().min(1).max(120).optional(),
   /** Component category when `kind: "component"`. */
   category: z.string().trim().min(1).max(60).optional(),
@@ -463,6 +463,18 @@ function checkedFloorSlope(slope: { readonly directionDeg: number; readonly rise
   return { directionDeg: ((directionDeg % 360) + 360) % 360, rise: Math.abs(slope.rise) };
 }
 
+/**
+ * A drawn wall's values, with its label as its mark: the name tags and schedules read
+ * (`elementMarkText`). Its `wallType` names the type, so a label never goes there. Refused when
+ * the values already hold a different mark, so neither name is dropped.
+ */
+function wallValues(input: Common, eid: ElementId): Common["values"] {
+  if (input.label === undefined) return input.values;
+  const mark = input.values?.["mark"];
+  if (mark !== undefined && String(mark).trim() !== "" && mark !== input.label) refuse("invalid_value", `The wall's label is "${input.label}" and its mark is "${String(mark)}". A wall keeps its label as its mark, so give one of them, or the same text for both`, [eid]);
+  return { ...input.values, mark: input.label };
+}
+
 /** One drawn record, built and written. `start`/`end` for line kinds, the placement otherwise. */
 function draw(d: Draft, id: string, level: Level, input: Common, placement: DrawPlacement): BimElement {
   const eid = fresh(d, id);
@@ -470,10 +482,11 @@ function draw(d: Draft, id: string, level: Level, input: Common, placement: Draw
   const type = typeFor(d, input.typeId, input.kind);
   if (input.classId !== undefined) checkClassId(input.classId, input.kind);
   const base = { id: eid, version: 0, authoredRev: {} };
+  const values = input.kind === "wall" ? wallValues(input, eid) : input.values;
   const core = {
     ...(input.classId !== undefined ? { classId: input.classId } : {}),
     ...(type ? { typeId: type.id } : {}),
-    ...(input.values && Object.keys(input.values).length > 0 ? { values: input.values as Readonly<Record<string, ParamValue>> } : {}),
+    ...(values && Object.keys(values).length > 0 ? { values: values as Readonly<Record<string, ParamValue>> } : {}),
   };
   // A type's drawn size (whether a custom element_type or a starter) fills what the command leaves out.
   const size = { ...elementTypeSize(type), ...input.size };

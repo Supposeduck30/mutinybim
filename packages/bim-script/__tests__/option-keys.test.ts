@@ -34,6 +34,27 @@ describe("shared assertKnownOptions across script-kit authoring helpers", () => 
   });
 });
 
+describe("spaces refuse options they don't read", () => {
+  const outline = [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(10), y: units.ft(0) }, { x: units.ft(10), y: units.ft(10) }];
+  const spec = { level: "L1", number: "101", name: "Studio", outline };
+
+  it("names the unknown option on building.space and stages nothing", () => {
+    const edit = jest.fn();
+    const ctx = { ...dummyCtx, edit } as unknown as ScriptContext;
+    const space = (extra: Record<string, unknown>) => () => building.space(ctx, { ...spec, ...extra } as unknown as Parameters<typeof building.space>[1]);
+    expect(space({ holes: [outline] })).toThrow(/Unknown space option "holes"/);
+    expect(space({ ocupants: 4 })).toThrow(/Unknown space option "ocupants" \(did you mean "occupants"\?\)/);
+    expect(edit).not.toHaveBeenCalled();
+  });
+
+  it("names the unknown option on building.editSpace and stages nothing", () => {
+    const edit = jest.fn();
+    const ctx = { ...dummyCtx, edit } as unknown as ScriptContext;
+    expect(() => building.editSpace(ctx, "s1", { holes: [outline] } as unknown as Parameters<typeof building.editSpace>[2])).toThrow(/Unknown editSpace option "holes"/);
+    expect(edit).not.toHaveBeenCalled();
+  });
+});
+
 describe("unknown options name the closest real one", () => {
   const door = (spec: Record<string, unknown>) => () => building.door(dummyCtx, spec as unknown as Parameters<typeof building.door>[1]);
 
