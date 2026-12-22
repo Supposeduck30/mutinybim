@@ -33,12 +33,23 @@ describe("people, lights and equipment on a cooling design day", () => {
     expect(names.get("People_Zone_218_sp-218")).toBe("InternalGains_DesignDay");
   });
 
-  it("write the unit's hours for the cooling day, none for the heating day and full for the rest", () => {
-    expect(gainScheduleData(room()).map((d) => d.field)).toEqual([
+  it("write the room's hours for every day of a weather file's year, and none for the heating design day", () => {
+    const day = [{ untilHour: 7, untilMinute: 30, value: 0 }, { untilHour: 18, value: 1 }, { untilHour: 24, value: 0.25 }];
+    const week = room({ rules: [
+      { dayTypes: ["weekday", "summer_design_day"], periods: day },
+      { dayTypes: ["saturday"], periods: [{ untilHour: 12, value: 0.5 }, { untilHour: 24, value: 0 }] },
+      { dayTypes: ["all_other_days"], periods: [{ untilHour: 24, value: 0 }] },
+    ] });
+    const open = ["Until: 07:30", 0, "Until: 18:00", 1, "Until: 24:00", 0.25];
+    expect(gainScheduleData(week).map((d) => d.field)).toEqual([
       "Through: 12/31", "For: WinterDesignDay", "Until: 24:00", 0,
-      "For: SummerDesignDay", "Until: 07:30", 0, "Until: 18:00", 1, "Until: 24:00", 0.25,
-      "For: AllOtherDays", "Until: 24:00", 1,
+      "For: SummerDesignDay", ...open, "For: Weekdays", ...open,
+      "For: Saturday", "Until: 12:00", 0.5, "Until: 24:00", 0,
+      ...["Sunday", "Holidays", "AllOtherDays"].flatMap((d) => [`For: ${d}`, "Until: 24:00", 0]),
     ]);
+    // A day the schedule says nothing about stays at full, as does a room without a schedule.
+    expect(gainScheduleData(room()).map((d) => d.field).slice(-3)).toEqual(["For: AllOtherDays", "Until: 24:00", 1]);
+    expect(gainScheduleData().map((d) => d.field)).toEqual(["Through: 12/31", "For: WinterDesignDay", "Until: 24:00", 0, "For: AllOtherDays", "Until: 24:00", 1]);
     const seasons = gainScheduleData(room({ rules: [
       { throughMonth: 5, throughDay: 31, dayTypes: ["all_days"], periods: [{ untilHour: 24, value: 0.5 }] },
       { dayTypes: ["all_days"], periods: [{ untilHour: 24, value: 1 }] },

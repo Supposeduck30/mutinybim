@@ -2,10 +2,10 @@
 /**
  * Give rooms their own hours in the cooling load.
  *
- * On a cooling design day, a room's people, lights and equipment follow the
- * operating schedule of the unit its thermal zone names. A room that runs all
- * night, such as a server room, needs to say so: `"always_on"`. A room can
- * also follow an operating schedule of its own.
+ * On a cooling design day and in a weather-file run, a room's people, lights and
+ * equipment follow the operating schedule of the unit its thermal zone names. A
+ * room that runs all night, such as a server room, needs to say so:
+ * `"always_on"`. A room can also follow an operating schedule of its own.
  *
  * On Showcase this keeps the print room's equipment on all night, gives the
  * conference room an evening schedule, and reads the hours back from the

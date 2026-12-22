@@ -551,8 +551,8 @@ export const thermal = {
     return { spaceId, levelId };
   },
   /**
-   * Sets when rooms' people, lights and equipment run on a cooling design day.
-   * Rooms without a setting follow the operating schedule of the unit their
+   * Sets when rooms' people, lights and equipment run on a cooling design day
+   * and in a weather-file run. Rooms without a setting follow the operating schedule of the unit their
    * zone names. Use `"always_on"` for a server room. Make a schedule with
    * `thermal.upsertSchedule`.
    */
