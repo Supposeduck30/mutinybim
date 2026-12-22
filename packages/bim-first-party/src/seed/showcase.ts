@@ -197,6 +197,7 @@ import { DOUBLE_TEE_TROUGH_GROUP, showcaseDoubleTeeTroughs } from "./showcase-do
 import { STRUCTURAL_FRAME_PARTS_SYSTEMS, showcaseStructuralFrameParts } from "./showcase-structural-frame-parts";
 import { showcaseWallHeadGap } from "./showcase-wall-head-gap";
 import { showcaseBuildingCodeGarage, showcaseBuildingCodeSheet } from "./showcase-building-code";
+import { showcaseGivenStair, showcaseGivenStairSheet } from "./showcase-stair-given-sizes";
 import { showcaseDeckLoop, showcaseDeckLoopSheet } from "./showcase-deck-loop";
 import { showcaseMediterraneanFacade, showcaseMediterraneanFacadeSheet } from "./showcase-mediterranean-facade";
 import { showcaseWaterFeatures, showcaseWaterFeaturesSheet } from "./showcase-water-features";
@@ -8121,6 +8122,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseWallHeadGap());
   m = runCmds(m, showcaseBuildingCodeGarage());
   m = runCmds(m, showcaseBuildingCodeSheet(m));
+  // A-1081: an existing stair, 9 + 15 risers with 10 in. treads, drawn as measured; the checks report its treads.
+  m = runCmds(m, showcaseGivenStair());
+  m = runCmds(m, showcaseGivenStairSheet(m));
   m = runCmds(m, showcaseDeckLoop());
   m = runCmds(m, showcaseDeckLoopSheet());
   // A-1110: a cornice, a sill course and a ridge cap swept along paths, on a clay barrel tile roof.

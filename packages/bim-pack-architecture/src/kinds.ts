@@ -28,6 +28,27 @@ export const MAX_RISER_MM = 178;
 const DEFAULT_ROOF_THICKNESS_MM = 250;
 const DEFAULT_STAIR_WIDTH_MM = 1100;
 
+/**
+ * The tread depth a stair was given, mm. A stair that holds one is drawn exactly at its given sizes: this tread on
+ * every flight, and a given landing depth as given. One without it (saved before, or drawn with no size named) keeps
+ * the default 280 to 330 mm treads and a landing at least as deep as it is wide. Code minimums are for the stair checks.
+ */
+export const STAIR_TREAD_KEY = "architecture.tread_depth_mm";
+/** Read when a stair is made: the run it is drawn on is its given size, so the tread is worked out from it and kept. */
+export const STAIR_TREAD_FROM_RUN_KEY = "architecture.tread_from_run";
+/** Default tread of a stair given none, mm (11 in). */
+const DEFAULT_TREAD_MM = 280;
+/** Deepest tread an L or a U takes from its run by default, mm. */
+const MAX_DEFAULT_TREAD_MM = 330;
+/** A straight flight only clicked has treads shallower than this stretched to `DEFAULT_TREAD_MM`, mm. */
+const STRETCHED_UNDER_MM = 240;
+/** Shallowest tread taken, mm: under it the number is a slip (inches typed as mm), not a stair. */
+const MIN_GIVEN_TREAD_MM = 100;
+/** A drawn run says a tread depth only when it lands here (6 to 24 in). Outside it, the run is just a direction. */
+const RUN_TREAD_MM = { min: 150, max: 610 } as const;
+/** A move whose run is this close to the saved one keeps the stair's tread, mm. */
+const SAME_RUN_MM = 1;
+
 export type RoofForm = "flat" | "shed" | "gable" | "hip";
 
 export interface RoofSlope {
@@ -73,8 +94,10 @@ export interface StairRecord {
   readonly form?: StairForm;
   /** Turn direction at the landing when climbing (`left` = CCW, `right` = CW). Default: `right`. */
   readonly turn?: StairTurn;
-  /** Clear landing depth along the run direction (IBC min = stair width, >= 1120 mm). */
+  /** Landing depth along the run. Without `treadMm` it is drawn at least as deep as the stair is wide. */
   readonly landingDepthMm?: number;
+  /** Tread depth given (`STAIR_TREAD_KEY`). Present: every given size is drawn exactly. */
+  readonly treadMm?: number;
   /** Open stairwell gap between parallel switchback flights (U-shape), mm. Default: 150 mm. */
   readonly wellGapMm?: number;
 }
@@ -157,6 +180,7 @@ export function asStair(el: BimElement): StairRecord | null {
   const turn = rawTurn && STAIR_TURN_SET.has(rawTurn) ? (rawTurn as StairTurn) : undefined;
   const landingDepthMm = num(vals?.["architecture.landing_depth_mm"]) ?? num(r.landingDepthMm);
   const wellGapMm = num(vals?.["architecture.well_gap_mm"]) ?? num(r.wellGapMm);
+  const treadMm = num(vals?.[STAIR_TREAD_KEY]);
   return {
     id: el.id,
     kind: STAIR_KIND,
@@ -172,7 +196,29 @@ export function asStair(el: BimElement): StairRecord | null {
     ...(turn ? { turn } : {}),
     ...(landingDepthMm !== null && landingDepthMm > 0 ? { landingDepthMm } : {}),
     ...(wellGapMm !== null && wellGapMm >= 0 ? { wellGapMm } : {}),
+    ...(treadMm !== null && treadMm > 0 ? { treadMm } : {}),
   };
+}
+
+const formOf = (s: StairRecord): StairForm => s.form ?? "straight";
+/** One flight with no landing. */
+const isSingleFlight = (s: StairRecord): boolean => formOf(s) === "straight" && !(s.landingDepthMm && s.landingDepthMm > 0);
+
+/** A landing depth given that is less than the stair is wide: only a stair with a tread of its own is drawn with one. */
+const isShallowLanding = (s: StairRecord): boolean => s.landingDepthMm !== undefined && s.landingDepthMm < s.widthMm;
+
+/** Risers and treads of the two flights: Flight 1 as asked (each flight keeps at least 2 risers), else equal halves. */
+function flightSplit(s: StairRecord, risers: number): { readonly r1: number; readonly r2: number; readonly t1: number; readonly t2: number } {
+  const defaultR1 = Math.max(2, Math.ceil(risers / 2));
+  const r1 = s.flight1Risers !== undefined && risers >= 4 ? Math.min(risers - 2, Math.max(2, Math.round(s.flight1Risers))) : defaultR1;
+  const r2 = Math.max(2, risers - r1);
+  return { r1, r2, t1: Math.max(1, r1 - 1), t2: Math.max(1, r2 - 1) };
+}
+
+/** The landing between two flights: as given on a stair drawn at its given sizes, else at least the stair's width. */
+function landingDepthOf(s: StairRecord): number {
+  if (s.treadMm !== undefined && s.landingDepthMm) return s.landingDepthMm;
+  return Math.max(s.landingDepthMm ?? Math.max(s.widthMm, 1120), s.widthMm);
 }
 
 function elevationOf(elements: Elements, levelId: string): number | null {
@@ -204,10 +250,11 @@ export function stairGeometry(s: StairRecord, elements: Elements): StairGeometry
   const z1 = topLevelId ? elevationOf(elements, topLevelId) : null;
   if (!topLevelId || z0 === null || z1 === null || z1 <= z0) return null;
   const heightMm = z1 - z0;
-  const runMm = Math.hypot(s.end.x - s.start.x, s.end.y - s.start.y);
   const risers = s.risers ?? Math.max(2, Math.ceil(heightMm / MAX_RISER_MM));
   const treads = risers - 1;
-  return { heightMm, runMm, risers, riserMm: heightMm / risers, treads, treadMm: runMm / treads, topLevelId };
+  // A given tread sets a single flight's run, also after its riser count changes.
+  const runMm = s.treadMm !== undefined && isSingleFlight(s) ? treads * s.treadMm : Math.hypot(s.end.x - s.start.x, s.end.y - s.start.y);
+  return { heightMm, runMm, risers, riserMm: heightMm / risers, treads, treadMm: s.treadMm ?? runMm / treads, topLevelId };
 }
 
 /**
@@ -215,7 +262,7 @@ export function stairGeometry(s: StairRecord, elements: Elements): StairGeometry
  * path for a straight, 90° L-shape, or 180° U-shape switchback stair.
  */
 export function stairLayout(s: StairRecord, g: StairGeometry, z0: number): StairLayout {
-  const form: StairForm = s.form ?? "straight";
+  const form = formOf(s);
   const w = s.widthMm;
   const halfW = w / 2;
   const waistMm = 215;
@@ -230,10 +277,11 @@ export function stairLayout(s: StairRecord, g: StairGeometry, z0: number): Stair
   const z1 = z0 + g.heightMm;
 
   // 1. Classic single-flight straight stair (100% identical to legacy geometry for IFC round-trips)
-  if (form === "straight" && !(s.landingDepthMm && s.landingDepthMm > 0)) {
+  if (isSingleFlight(s)) {
+    const end = s.treadMm !== undefined ? add(s.start, u, g.runMm) : s.end;
     const flight: StairFlightLayout = {
       start: s.start,
-      end: s.end,
+      end,
       u,
       n: nL,
       widthMm: w,
@@ -245,22 +293,17 @@ export function stairLayout(s: StairRecord, g: StairGeometry, z0: number): Stair
       riserMm: g.riserMm,
       treadMm: g.treadMm,
     };
-    return { form, flights: [flight], landings: [], walkPath: [s.start, s.end] };
+    return { form, flights: [flight], landings: [], walkPath: [s.start, end] };
   }
 
-  // Two-flight split: explicit flight1Risers when given (clamped to >= 2 risers per flight), else equal halves
-  const defaultR1 = Math.max(2, Math.ceil(g.risers / 2));
-  const r1 = s.flight1Risers !== undefined && g.risers >= 4 ? Math.min(g.risers - 2, Math.max(2, Math.round(s.flight1Risers))) : defaultR1;
-  const r2 = Math.max(2, g.risers - r1);
-  const t1 = Math.max(1, r1 - 1);
-  const t2 = Math.max(1, r2 - 1);
+  const { r1, r2, t1, t2 } = flightSplit(s, g.risers);
   const riserMm = g.heightMm / (r1 + r2);
   const zMid = z0 + r1 * riserMm;
-  const landingD = Math.max(s.landingDepthMm ?? Math.max(w, 1120), w);
+  const landingD = landingDepthOf(s);
 
   // 2. Straight stair with mid-flight rest landing
   if (form === "straight") {
-    const treadMm = Math.max(280, (Math.max(dist, (t1 + t2) * 280 + landingD) - landingD) / (t1 + t2));
+    const treadMm = s.treadMm ?? Math.max(DEFAULT_TREAD_MM, (Math.max(dist, (t1 + t2) * DEFAULT_TREAD_MM + landingD) - landingD) / (t1 + t2));
     const run1 = t1 * treadMm;
     const run2 = t2 * treadMm;
     const f1End = add(s.start, u, run1);
@@ -281,8 +324,8 @@ export function stairLayout(s: StairRecord, g: StairGeometry, z0: number): Stair
     };
   }
 
-  // Shared tread depth for L-shape & U-shape flights (IBC 280 mm minimum, respects Flight 1 span when larger)
-  const treadMm = Math.max(280, Math.min(330, dist > 1 ? dist / t1 : 280));
+  // One tread depth for both flights: the one given, else the default from Flight 1's span, held to 280 to 330 mm
+  const treadMm = s.treadMm ?? Math.max(DEFAULT_TREAD_MM, Math.min(MAX_DEFAULT_TREAD_MM, dist > 1 ? dist / t1 : DEFAULT_TREAD_MM));
   const run1 = t1 * treadMm;
   const run2 = t2 * treadMm;
   const f1End = add(s.start, u, run1);
@@ -345,6 +388,7 @@ function stairDisplaySupplement(el: BimElement, ctx: KindSolidContext): KindSoli
   const values = typeof raw.values === "object" && raw.values !== null ? raw.values as Record<string, unknown> : undefined;
   const specified = (key: string, legacy: string): unknown => values?.[key] ?? raw[legacy];
   const supported = (v: unknown, choices: ReadonlySet<string>) => v === undefined || typeof v === "string" && choices.has(v.toLowerCase());
+  const positive = (v: unknown) => v === undefined || typeof v === "number" && Number.isFinite(v) && v > 0;
   const nonnegative = (v: unknown) => v === undefined || typeof v === "number" && Number.isFinite(v) && v >= 0;
   const count = (v: unknown) => v === undefined || typeof v === "number" && Number.isInteger(v) && v >= 2 && v <= 10000;
   // The viewer historically drew a default rail from legacy values. Only a
@@ -352,7 +396,7 @@ function stairDisplaySupplement(el: BimElement, ctx: KindSolidContext): KindSoli
   if (ctx.whole && (!supported(specified("architecture.stair_form","form"), STAIR_FORM_SET) ||
     !supported(specified("architecture.stair_turn","turn"), STAIR_TURN_SET) ||
     !nonnegative(specified("architecture.landing_depth_mm","landingDepthMm")) ||
-    !nonnegative(specified("architecture.well_gap_mm","wellGapMm")) ||
+    !nonnegative(specified("architecture.well_gap_mm","wellGapMm")) || !positive(values?.[STAIR_TREAD_KEY]) ||
     !count(specified("architecture.risers","risers")) || !count(specified("architecture.flight1_risers","flight1Risers")))) return null;
   const stair = asStair(el);
   if (!stair) return null;
@@ -904,13 +948,66 @@ function arrivalSlabProblem(target: unknown, elements: Elements): string | null 
   return null;
 }
 
+/** A length in both units for a refusal: "254 mm (10 in.)". */
+const lengthWords = (mm: number): string => `${Math.round(mm)} mm (${Math.round((mm / 25.4) * 8) / 8} in.)`;
+const SAY_TREAD = `give the tread depth (${STAIR_TREAD_KEY}, or tread in building.stair), and the run then only sets the direction`;
+
+function treadProblem(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  const mm = num(value);
+  return mm !== null && mm >= MIN_GIVEN_TREAD_MM ? null : `${STAIR_TREAD_KEY} must be a tread depth of at least ${MIN_GIVEN_TREAD_MM} mm`;
+}
+
+/** The second flight of an L leaves its landing sideways, so the landing holds the whole width of that flight. */
+function landingProblem(s: StairRecord): string | null {
+  if (formOf(s) !== "l_shape" || !isShallowLanding(s)) return null;
+  return `The landing of an L-shaped stair has to be at least as deep as the stair is wide, because the second flight leaves it sideways: ${lengthWords(s.landingDepthMm ?? 0)} is less than ${lengthWords(s.widthMm)}`;
+}
+
+/**
+ * A stair at the sizes it was given, or why it can't be drawn at them; nothing is stretched. With a tread given, the
+ * run gives the direction and its end is set where the flight ends. Without one, the run is the given size: Flight 1
+ * of an L or a U, the whole run of a straight stair with its landing, and the tread is what it leaves each step.
+ */
+function atGivenSizes(s: StairRecord, geom: StairGeometry): StairRecord | { readonly refused: string } {
+  const problem = landingProblem(s);
+  if (problem) return { refused: problem };
+  const straight = formOf(s) === "straight";
+  const single = isSingleFlight(s);
+  const { t1, t2 } = flightSplit(s, geom.risers);
+  const treads = single ? geom.treads : straight ? t1 + t2 : t1;
+  const landing = straight && !single ? landingDepthOf({ ...s, treadMm: DEFAULT_TREAD_MM }) : 0;
+  const dx = s.end.x - s.start.x;
+  const dy = s.end.y - s.start.y;
+  const drawn = Math.hypot(dx, dy);
+  if (s.treadMm !== undefined) {
+    const k = drawn > 0 ? (treads * s.treadMm + landing) / drawn : 0;
+    // To 0.1 mm, as the kernel keeps every drawn point.
+    const at = (v: number): number => Math.round(v * 10) / 10;
+    return { ...s, end: { x: at(s.start.x + dx * k), y: at(s.start.y + dy * k) } };
+  }
+  if (drawn <= landing) return { refused: `The stair's run, ${lengthWords(drawn)}, leaves no room for its flights beside a landing ${lengthWords(landing)} deep; draw a longer run, or ${SAY_TREAD}` };
+  const treadMm = (drawn - landing) / treads;
+  // A straight flight may be as shallow as it is drawn; an L or a U asks when the run is too long to be its first flight.
+  if (treadMm < RUN_TREAD_MM.min || (!straight && treadMm > RUN_TREAD_MM.max)) {
+    return { refused: `The run drawn, ${lengthWords(drawn)}, makes ${treads} treads ${lengthWords(treadMm)} deep, which isn't a stair; draw ${straight ? "the whole run" : "the first flight's run"}, or ${SAY_TREAD}` };
+  }
+  return { ...s, treadMm: Math.round(treadMm * 1e4) / 1e4 };
+}
+
+/** Whether the defaults already draw a stair at the tread its run gives and its landing: it needs no tread of its own. */
+function defaultsDraw(s: StairRecord, treadMm: number): boolean {
+  const least = isSingleFlight(s) ? STRETCHED_UNDER_MM : DEFAULT_TREAD_MM;
+  return treadMm > least - 0.01 && (formOf(s) === "straight" || treadMm < MAX_DEFAULT_TREAD_MM + 0.01) && !isShallowLanding(s);
+}
+
 /**
  * A stair's run checked by the rules every stair meets, new or moved, with the risers it has (a count it was given or
- * imported with, else the fewest the height allows): it rises to a level, Flight 2 keeps at least 2 risers, and a
- * straight single flight with treads under 240 mm is stretched to 280 mm treads (IBC / IRC; L/U stairs size each flight
- * in `stairLayout`).
+ * imported with, else the fewest the height allows): it rises to a level and Flight 2 keeps at least 2 risers. A stair
+ * `given` its sizes is drawn at them (`atGivenSizes`). One only clicked, with no size named, has a straight single
+ * flight with treads under 240 mm stretched to 280 mm treads (IBC / IRC; L/U stairs size each flight in `stairLayout`).
  */
-function checkedStairRun(s: StairRecord, elements: Elements, trackRead?: TrackKindRead): StairRecord | { readonly refused: string } {
+function checkedStairRun(s: StairRecord, given: boolean, elements: Elements, trackRead?: TrackKindRead): StairRecord | { readonly refused: string } {
   const geom = stairGeometry(s, elements);
   if (!geom) return { refused: "A stair rises to the level above, and this level has none; add a level above or pick the level it rises to" };
   // The resolved rise sets the tread count, including when no top was named.
@@ -918,11 +1015,21 @@ function checkedStairRun(s: StairRecord, elements: Elements, trackRead?: TrackKi
   if (s.flight1Risers !== undefined && s.flight1Risers > geom.risers - 2) {
     return { refused: `architecture.flight1_risers (${s.flight1Risers}) must leave at least 2 risers for Flight 2 (total risers: ${geom.risers})` };
   }
-  if ((!s.form || s.form === "straight") && !(s.landingDepthMm && s.landingDepthMm > 0) && geom.runMm > 0 && geom.treadMm < 240) {
-    const k = (geom.treads * 280) / geom.runMm;
+  if (given) return atGivenSizes(s, geom);
+  if (isSingleFlight(s) && geom.runMm > 0 && geom.treadMm < STRETCHED_UNDER_MM) {
+    const k = (geom.treads * DEFAULT_TREAD_MM) / geom.runMm;
     return { ...s, end: { x: Math.round(s.start.x + (s.end.x - s.start.x) * k), y: Math.round(s.start.y + (s.end.y - s.start.y) * k) } };
   }
   return s;
+}
+
+/** Why an edit to a saved stair's sizes would be drawn as something else, or null. */
+function sizeEditProblem(next: StairRecord, incoming: Readonly<Record<string, unknown>>): string | null {
+  const touches = (...keys: readonly string[]): boolean => keys.some((k) => incoming[k] !== undefined);
+  const landing = "architecture.landing_depth_mm";
+  if (next.treadMm !== undefined) return touches(STAIR_TREAD_KEY, landing, "architecture.stair_form") ? landingProblem(next) : null;
+  if (!touches(STAIR_TREAD_KEY, landing) || !isShallowLanding(next)) return null;
+  return `This stair has no tread depth of its own, so its landing is drawn at least as deep as the stair is wide, ${lengthWords(next.widthMm)}, not ${lengthWords(next.landingDepthMm ?? 0)}. Set ${STAIR_TREAD_KEY} with it to draw the stair at its given sizes`;
 }
 
 export const STAIR_KIND_ROW: ElementKindItem = {
@@ -963,8 +1070,10 @@ export const STAIR_KIND_ROW: ElementKindItem = {
       if (STAIR_FLIGHT1_SHADOW_KEYS.has(k)) return `Use "architecture.flight1_risers" (not "${k}") on a stair to set Flight 1's riser count`;
       if (STAIR_WIDTH_SHADOW_KEYS.has(k)) return `${k} is a geometry field on a stair, not a stored value — set_element_values will not resize it; recreate the stair with the new width`;
     }
-    const problem = arrivalSlabProblem(incoming["architecture.arrival_slab"], elements);
+    const problem = arrivalSlabProblem(incoming["architecture.arrival_slab"], elements) ?? treadProblem(incoming[STAIR_TREAD_KEY]);
     if (problem) return problem;
+    // Never stored: `make` turns it into the tread the run gives.
+    if (incoming[STAIR_TREAD_FROM_RUN_KEY] != null) return `${STAIR_TREAD_FROM_RUN_KEY} is read only when a stair is made. To change the tread, set ${STAIR_TREAD_KEY}`;
     const inRisers = incoming["architecture.risers"];
     if (inRisers !== undefined && inRisers !== null && (typeof inRisers !== "number" || !Number.isFinite(inRisers) || !Number.isInteger(inRisers) || inRisers < 2)) {
       return "architecture.risers must be a whole number of at least 2";
@@ -981,6 +1090,8 @@ export const STAIR_KIND_ROW: ElementKindItem = {
     }
     const next = asStair({ ...el, values: merged } as unknown as BimElement);
     if (!next) return null;
+    const sizes = sizeEditProblem(next, incoming);
+    if (sizes) return sizes;
     if (
       next.flight1Risers !== undefined &&
       (inFlight1 !== undefined || inRisers !== undefined || incoming["architecture.stair_form"] !== undefined || incoming["architecture.landing_depth_mm"] !== undefined)
@@ -1001,7 +1112,7 @@ export const STAIR_KIND_ROW: ElementKindItem = {
       if (input.placement.kind !== "line") return { refused: "A stair is drawn as a run: click its foot, then its top" };
       const arrival = input.values?.["architecture.arrival_slab"];
       if (typeof arrival === "string") trackRead?.(arrival);
-      const problem = arrivalSlabProblem(arrival, elements);
+      const problem = arrivalSlabProblem(arrival, elements) ?? treadProblem(input.values?.[STAIR_TREAD_KEY]);
       if (problem) return { refused: problem };
       const top = typeof input.values?.["architecture.top_level"] === "string" ? String(input.values["architecture.top_level"]) : undefined;
       const rawRisersVal = input.values?.["architecture.risers"];
@@ -1024,6 +1135,7 @@ export const STAIR_KIND_ROW: ElementKindItem = {
       if (flight1Risers !== null && !twoFlight) {
         return { refused: "architecture.flight1_risers applies to two-flight stairs (l_shape, u_shape, or straight with a landing)" };
       }
+      const treadMm = num(input.values?.[STAIR_TREAD_KEY]);
       const rawStair: StairRecord = {
         id: input.id,
         kind: STAIR_KIND,
@@ -1038,22 +1150,35 @@ export const STAIR_KIND_ROW: ElementKindItem = {
         ...(turn ? { turn } : {}),
         ...(landingDepthMm !== null && landingDepthMm > 0 ? { landingDepthMm } : {}),
         ...(wellGapMm !== null && wellGapMm >= 0 ? { wellGapMm } : {}),
+        ...(treadMm !== null ? { treadMm } : {}),
       };
-      const stair = checkedStairRun(rawStair, elements, trackRead);
-      if ("refused" in stair) return stair;
+      // Naming a tread, saying the run is the size, or a landing the defaults would deepen asks for the stair as given.
+      const given = treadMm !== null || input.values?.[STAIR_TREAD_FROM_RUN_KEY] === true || isShallowLanding(rawStair);
+      const checked = checkedStairRun(rawStair, given, elements, trackRead);
+      if ("refused" in checked) return checked;
+      // The tread is kept once, in the values, where it can be read, scheduled and changed.
+      const { treadMm: tread, ...stair } = checked;
+      const { [STAIR_TREAD_FROM_RUN_KEY]: _fromRun, ...asked } = input.values ?? {};
+      const values = { ...asked, ...(tread !== undefined && (treadMm !== null || !defaultsDraw(stair, tread)) ? { [STAIR_TREAD_KEY]: tread } : {}) };
       const lvl = elements[input.levelId];
       const levelName = lvl?.kind === "level" ? lvl.name : input.levelId;
-      return { ...stair, ...(input.values ? { values: input.values } : {}), partition: { level: levelName, zone: "*", discipline: "architecture" }, version: 0, authoredRev: {} } as unknown as BimElement;
+      return { ...stair, ...(Object.keys(values).length > 0 ? { values } : {}), partition: { level: levelName, zone: "*", discipline: "architecture" }, version: 0, authoredRev: {} } as unknown as BimElement;
     },
     // A same-level move: the saved stair, whatever it keeps (risers, landing, form, an import's own fields), on a new run,
-    // checked by the same rules as a new stair. Only its foot and top change.
+    // checked by the same rules as a new stair. Only its foot and top change; a stair drawn at its given sizes also
+    // takes a new tread when it is given a run of another length.
     relocate(saved, placement, elements, trackRead) {
       if (placement.kind !== "line") return { refused: "A stair moves as a run: give its foot, then its top" };
       const s = asStair(saved);
       if (!s) return { refused: "This stair's record is missing its run or width, so it can't be moved; draw it again" };
-      const stair = checkedStairRun({ ...s, start: placement.start, end: placement.end }, elements, trackRead);
+      const { treadMm, ...rest } = s;
+      const run = (a: Vec2, b: Vec2): number => Math.hypot(b.x - a.x, b.y - a.y);
+      const sameRun = Math.abs(run(placement.start, placement.end) - run(s.start, s.end)) <= SAME_RUN_MM;
+      const moved: StairRecord = { ...rest, start: placement.start, end: placement.end, ...(treadMm !== undefined && sameRun ? { treadMm } : {}) };
+      const stair = checkedStairRun(moved, treadMm !== undefined, elements, trackRead);
       if ("refused" in stair) return stair;
-      return { ...saved, start: stair.start, end: stair.end } as unknown as BimElement;
+      const kept = (saved as BimElement & { readonly values?: Readonly<Record<string, unknown>> }).values;
+      return { ...saved, start: stair.start, end: stair.end, ...(stair.treadMm !== undefined ? { values: { ...kept, [STAIR_TREAD_KEY]: stair.treadMm } } : {}) } as unknown as BimElement;
     },
   },
   planGraphics(el, ctx) {

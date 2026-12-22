@@ -1658,6 +1658,20 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(slab?.kind === "slab" && slab.placement?.kind === "area" && slab.placement.holes?.[0]?.[1]?.x).toBe(4760);
   }, 120_000);
 
+  it("stair-given-sizes draws 9 + 15 risers at the sizes measured and reports the treads", async () => {
+    const { model, report } = await run("stair-given-sizes");
+    // Flight 1's 8 treads of 10 in. set the run, whatever length `to` gave the direction.
+    const saved = model.elements["existing-stair"] as unknown as { start: { x: number }; end: { x: number } };
+    expect(saved.end.x - saved.start.x).toBeCloseTo(8 * 254, 1);
+    expect(saved).toMatchObject({
+      widthMm: 1219.2, landingDepthMm: 1219.2, wellGapMm: 101.6, risers: 24, flight1Risers: 9,
+      values: { "architecture.tread_depth_mm": 254 },
+    });
+    expect(report?.find((r) => r.label === "Under today's code")?.value).toEqual([
+      "Stair flight 1: treads 10 in. are under 11 in.", "Stair flight 2: treads 10 in. are under 11 in.",
+    ]);
+  }, 120_000);
+
   it("project-materials-assemblies saves project materials and assemblies, assigns them, and reports R/U against its declared targets", async () => {
     const { model, report } = await run("project-materials-assemblies");
     const assemblies = report?.find((r) => r.label === "Assemblies")?.value as { wall: { rImperial: number; missing: string[] }; roof: { rImperial: number; missing: string[] }; checks: Record<string, { meets: boolean }> };

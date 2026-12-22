@@ -1,4 +1,5 @@
 import type { PackParameterSet } from "@permitzip/bim-pack/runtime";
+import { STAIR_TREAD_KEY } from "./kinds";
 
 /** Room bounding is the kernel's own parameter (`room_bounding`, beside the bounding point): a wall type sets it under that key. */
 export { ROOM_BOUNDING_INSTANCE_KEY as ROOM_BOUNDING_KEY } from "@permitzip/bim-pack/runtime";
@@ -88,6 +89,7 @@ export const ARCHITECTURE_PARAMETER_SET: PackParameterSet = {
     { key: "architecture.roof_form", label: "Roof form", classes: ["arch.roof"], valueType: "choice", choices: ROOF_FORMS, group: "Identity", description: "Flat, single-slope shed, pitched gable, or four-slope hip roof.", ifc: { pset: OWN_PSET, property: "RoofForm" } },
     { key: "architecture.stair_form", label: "Stair form", classes: ["arch.stair"], valueType: "choice", choices: STAIR_FORMS, group: "Identity", description: "Straight run, 90° L-shape quarter-turn with landing, or 180° U-shape switchback with mid-landing.", ifc: { pset: OWN_PSET, property: "StairForm" } },
     { key: "architecture.stair_turn", label: "Stair turn direction", classes: ["arch.stair"], valueType: "choice", choices: STAIR_TURNS, group: "Identity", description: "Turn direction at the mid-landing when climbing (left or right).", ifc: { pset: OWN_PSET, property: "StairTurn" } },
+    { key: STAIR_TREAD_KEY, label: "Tread depth", classes: ["arch.stair"], valueType: "quantity", kind: "length", unit: "mm", group: "Dimensions", description: "Tread depth given for every flight. A stair with one is drawn exactly at its given sizes, its landing depth too, and the stair checks report what falls short of the code; blank: default treads.", ifc: { pset: OWN_PSET, property: "TreadDepth" } },
     { key: "architecture.railing_style", label: "Railing style", classes: ["arch.railing"], valueType: "choice", choices: [...RAILING_STYLES], group: "Identity", description: "Guardrail infill assembly: tempered glass panel, vertical pickets, horizontal tensioned cables, horizontal bars, or solid knee-wall guard.", ifc: { pset: OWN_PSET, property: "RailingStyle" } },
     { key: "architecture.railing_height_mm", label: "Guard height", classes: ["arch.railing"], valueType: "quantity", kind: "length", unit: "mm", group: "Dimensions", description: "Top rail height above finished floor (IBC 1015.3 commercial minimum: 42\" / 1067 mm; residential / handrail: 36\" / 914 mm).", ifc: { pset: "Pset_RailingCommon", property: "Height" } },
     { key: "architecture.post_spacing_mm", label: "Post spacing", classes: ["arch.railing"], valueType: "quantity", kind: "length", unit: "mm", group: "Dimensions", description: "Maximum on-center spacing between structural railing posts (default 5'-0\" / 1524 mm).", ifc: { pset: OWN_PSET, property: "PostSpacing" } },

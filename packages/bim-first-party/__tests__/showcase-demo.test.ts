@@ -733,7 +733,7 @@ describe("createShowcaseDemoModel", () => {
     // Three building roofs plus the P-001 vent detail, M-212 wing, A-202 partition,
     // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable and the M-307 stand-in roof.
     expect(count("architecture.roof")).toBe(10);
-    expect(count("architecture.stair")).toBe(1);
+    expect(count("architecture.stair")).toBe(2); // Stair 1, plus A-1081's existing stair
     expect(count("part")).toBeGreaterThanOrEqual(70);
     expect(count("run_segment")).toBeGreaterThanOrEqual(45);
     expect(count("service_link")).toBeGreaterThanOrEqual(12);
@@ -1084,6 +1084,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1076",
       "A-1077",
       "A-1080",
+      "A-1081",
       "A-109",
       "A-1090",
       "A-1093",
@@ -1394,6 +1395,11 @@ describe("createShowcaseDemoModel", () => {
         // One small parking deck in plan beside the printed building-code results.
         expect(scene.primitives.length).toBeGreaterThan(20);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("IBC 2021 GEOMETRY CHECK");
+      } else if (sh.number === "A-1081") {
+        // One small stair in plan with its dimensions, beside the note that states its flights: a sparse sheet.
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const size of ["6'-8\"", "11'-8\"", "4'-0\"", "8'-4\""]) expect(text.replace(/&quot;/g, "\"")).toContain(size);
       } else if (sh.number === "A-501") {
         // A small sample pavilion in plan and in a realistic 3D view beside the assemblies' printed R and U.
         expect(scene.primitives.length).toBeGreaterThan(40);

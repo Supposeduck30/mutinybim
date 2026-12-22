@@ -170,7 +170,13 @@ export function extractStairs3D(model: ModelState): readonly ResolvedStair3D[] {
     const z1 = topLvl ? topLvl.elevationMm : z0 + 3658; // 12' fallback if top level missing
     const heightMm = Math.max(300, z1 - z0);
 
-    const w = Math.max(914, raw.widthMm ?? raw.size?.widthMm ?? 1118);
+    const vals = raw.values;
+    // A stair that holds its given tread depth is drawn exactly at its given sizes (`STAIR_TREAD_KEY` in the
+    // architecture add-on's `kinds.ts`); without one, the default treads and landing below stand.
+    const rawTread = vals?.["architecture.tread_depth_mm"];
+    const treadGiven = typeof rawTread === "number" && rawTread > 0 ? rawTread : undefined;
+    const statedWidth = raw.widthMm ?? raw.size?.widthMm ?? 1118;
+    const w = treadGiven !== undefined ? statedWidth : Math.max(914, statedWidth);
     const halfW = w * 0.5;
     const dx = end.x - start.x;
     const dy = end.y - start.y;
@@ -180,7 +186,6 @@ export function extractStairs3D(model: ModelState): readonly ResolvedStair3D[] {
     const u: Vec2 = { x: dx / dist, y: dy / dist };
     const nL: Vec2 = { x: -u.y, y: u.x };
 
-    const vals = raw.values;
     const rawForm = String(vals?.["architecture.stair_form"] ?? raw.form ?? "straight").toLowerCase();
     const form: "straight" | "l_shape" | "u_shape" =
       rawForm === "u_shape" ? "u_shape" : rawForm === "l_shape" ? "l_shape" : "straight";
@@ -203,8 +208,9 @@ export function extractStairs3D(model: ModelState): readonly ResolvedStair3D[] {
     const landings: ResolvedStairLanding[] = [];
 
     if (form === "straight" && !landingDepthParam) {
+      const run = treadGiven !== undefined ? treads * treadGiven : dist;
       flights.push(
-        makeFlight(0, start, end, u, nL, w, dist, z0, z1, risers, treads, heightMm / risers, dist / treads),
+        makeFlight(0, start, treadGiven !== undefined ? add2(start, u, run) : end, u, nL, w, run, z0, z1, risers, treads, heightMm / risers, treadGiven ?? dist / treads),
       );
     } else {
       const defaultR1 = Math.max(2, Math.ceil(risers / 2));
@@ -214,10 +220,10 @@ export function extractStairs3D(model: ModelState): readonly ResolvedStair3D[] {
       const t2 = Math.max(1, r2 - 1);
       const riserMm = heightMm / (r1 + r2);
       const zMid = z0 + r1 * riserMm;
-      const landingD = Math.max(landingDepthParam ?? Math.max(w, 1120), w);
+      const landingD = treadGiven !== undefined && landingDepthParam ? landingDepthParam : Math.max(landingDepthParam ?? Math.max(w, 1120), w);
 
       if (form === "straight") {
-        const treadMm = Math.max(280, (Math.max(dist, (t1 + t2) * 280 + landingD) - landingD) / (t1 + t2));
+        const treadMm = treadGiven ?? Math.max(280, (Math.max(dist, (t1 + t2) * 280 + landingD) - landingD) / (t1 + t2));
         const run1 = t1 * treadMm;
         const run2 = t2 * treadMm;
         const f1End = add2(start, u, run1);
@@ -233,7 +239,7 @@ export function extractStairs3D(model: ModelState): readonly ResolvedStair3D[] {
         );
         landings.push(makeLanding(0, [cA, cB, cC, cD], zMid));
       } else {
-        const treadMm = Math.max(280, Math.min(330, dist > 1 ? dist / t1 : 280));
+        const treadMm = treadGiven ?? Math.max(280, Math.min(330, dist > 1 ? dist / t1 : 280));
         const run1 = t1 * treadMm;
         const run2 = t2 * treadMm;
         const f1End = add2(start, u, run1);
