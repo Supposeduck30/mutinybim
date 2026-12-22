@@ -7557,6 +7557,7 @@ function buildShowcase(modelId: string): ModelState {
     paragraphs: [
       { runs: [{ text: "CHECK A GENERATOR AGAINST ITS SHEETS", bold: true }] },
       { runs: [{ text: "Run sheet-values, then remove its ASSUMED comment and check again to see the typed 28 mm margin flagged." }] },
+      { runs: [{ text: "Preview sheet-citations. Check that the sheet number changes in the sample part while note 03 stays the same." }] },
       { runs: [{ text: "Add M-999 to the @sheet-values line and check again to see an unread sheet flagged." }] },
     ],
   }]);

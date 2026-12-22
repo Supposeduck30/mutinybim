@@ -423,6 +423,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["door", "pocket door", "cased opening", "trim", "passage", "no leaf", "sliding", "schedule"],
   },
   {
+    name: "sheet-citations",
+    title: "Coordinate citations on sheet renumber",
+    fixture: "showcase",
+    builds: "Previews a sheet renumber and the corresponding note citation in a sample part.",
+    topics: ["documents.setSheet", "renumber", "citations"],
+  },
+  {
     name: "sheet-values",
     title: "Check sheet values in a generator",
     builds: "Read the G-025 cover on Showcase and report an assumed margin. Remove the ASSUMED comment to see the warning.",

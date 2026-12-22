@@ -5,7 +5,7 @@
  * discipline, browser group, and sort order with null.
  */
 import { ALIGNMENT_GUIDES_FEATURE, DEFAULT_SETTINGS, planCommit, snapSheetDelta, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
-import { defineScript, documents, runScript, sliceModel } from "../src";
+import { defineScript, documents, parts, units, runScript, sliceModel } from "../src";
 
 const peerReads = () => true;
 
@@ -94,4 +94,26 @@ it("reads header positions on the working sheet and stops snapping when guides a
   await expect(run([])).rejects.toThrow("Update the model server");
   const out = await run([ALIGNMENT_GUIDES_FEATURE]);
   expect(out.kind).toBe("edits");
+});
+
+it("coordinates explicit part citations in the same preview and leaves unrelated text intact", async () => {
+  const model: ModelState = { modelId: "citations", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  const script = defineScript({
+    kind: "layout", reads: { all: true }, parameters: {},
+    run(ctx) {
+      const id = documents.sheet(ctx, { number: "M.102", name: "Notes" });
+      ctx.edit({ type: "create_level", levelId: "demo", name: "Demo", elevationMm: 0 });
+      const sample = parts.part("Sample", { type: "Reference", category: "duct_accessory" });
+      sample.box({ length: units.in(12), width: units.in(6), height: units.in(10) });
+      sample.instanceParam("basis", { kind: "text", label: "Basis" });
+      sample.instanceParam("code", { kind: "text", label: "Code" });
+      ctx.edit({ type: "place_part", partId: "sample", typeId: "frame", partType: sample.build(), levelId: "demo",
+        position: { x: 0, y: 0 }, values: { basis: "See m.102 note 03. Sheet M.102, sheet M.102A. See MX102 note 1.", code: "M.102" } });
+      documents.setSheet(ctx, id, { number: "M-201" });
+    },
+  });
+  const out = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], []), values: {}, scriptHash: "citation" });
+  if (out.kind !== "edits") throw new Error("Expected edits");
+  const saved = out.batches.reduce(commit, model);
+  expect(saved.elements.sample).toMatchObject({ values: { basis: "See M-201 note 03. Sheet M-201, sheet M.102A. See MX102 note 1.", code: "M.102" } });
 });
