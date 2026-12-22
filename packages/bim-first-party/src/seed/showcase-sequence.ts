@@ -2,7 +2,7 @@
 import { CREATE_CONTROL_POINTS, CREATE_SEQUENCE_STEPS, rtuDrawingCommands, starterPointsOf, starterSequenceOf, type ControlPointInput } from "@permitzip/bim-pack-mechanical";
 import { unitAirPath } from "@permitzip/bim-pack-thermal";
 import { signal } from "./showcase-coordination";
-import { asElementId, parseCommand, type Command, type ModelState, type PartSection, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { asElementId, builtinPartType, parseCommand, type Command, type ModelState, type PartSection, type PartTypeDefinition } from "@permitzip/bim-kernel";
 
 /**
  * Sequences of operation, one record per step, for two units that differ:
@@ -12,7 +12,8 @@ import { asElementId, parseCommand, type Command, type ModelState, type PartSect
  * and every number in the text is read from the unit or a control point.
  *
  * RTU-81 is made up. It sits on Building B over room 218, with its supply
- * ducted to four outlets and two return grilles open to the plenum. It is in a
+ * ducted to four outlets and two return grilles open to the plenum. EF-81 draws
+ * from one grille in the same room. It is in a
  * hidden group and shown only on its own sheets, so the campus's drawings and
  * schedules keep the equipment they were drawn with.
  */
@@ -25,18 +26,20 @@ const SUPPLY_SYSTEM = "ba201-sa";
 /** Four supply outlets down the room and two return grilles between the lights, in feet from the unit. */
 const OUTLETS = [2, 7, 12, 17].map((y, i) => ({ id: `ba201-sd-${i + 1}`, y, cfm: 400 }));
 const GRILLES = [[-6, 4], [7, 11]].map(([x = 0, y = 0], i) => ({ id: `ba201-rg-${i + 1}`, x, y, cfm: 650 }));
+/** One exhaust grille straight below the fan, with a duct up through the roof. */
+const EXHAUST = { grille: "ba201-eg-1", system: "ba201-ea", x: 9.5, y: 16, cfm: 300, neckIn: 10 } as const;
 /** The building's schematics leave this equipment out. */
-export const SEQUENCE_PART_IDS: readonly string[] = [SEQUENCE_UNIT, FAN, ROOM_SENSOR, SUPPLY_SYSTEM, ...[...OUTLETS, ...GRILLES].map((t) => t.id)];
+export const SEQUENCE_PART_IDS: readonly string[] = [SEQUENCE_UNIT, FAN, ROOM_SENSOR, SUPPLY_SYSTEM, EXHAUST.grille, EXHAUST.system, ...[...OUTLETS, ...GRILLES].map((t) => t.id)];
 
 const FT = 304.8;
 const IN = 25.4;
-const TYPES = { unit: "showcase.ba201.rooftop-unit", fan: "showcase.ba201.exhaust-fan" } as const;
+const TYPES = { unit: "showcase.ba201.rooftop-unit", fan: "showcase.ba201.exhaust-fan", exhaustGrille: "showcase.ba201.exhaust-grille" } as const;
 
 const section = (id: string, name: string, role: PartSection["role"], params?: PartSection["params"]) => ({ id, name, role, ...(params ? { params } : {}) });
 const cfm = (name: string, label: string) => ({ name, label, kind: "number" as const, unit: "cfm" as const });
 type Connector = PartTypeDefinition["connectors"][number];
-const duct = (id: string, label: string, systemKind: string, x: number, flowDirection: "in" | "out"): Connector => ({
-  id, label, domain: "duct", systemKind, position: [Math.round(x * IN), 0, 0], direction: [0, 0, -1], shape: "rect", width: 16 * IN, height: 12 * IN, flowDirection,
+const below = (id: string, label: string, systemKind: string, x: number, flowDirection: "in" | "out") => ({
+  id, label, domain: "duct" as const, systemKind, position: [Math.round(x * IN), 0, 0] as const, direction: [0, 0, -1] as const, flowDirection,
 });
 
 function definition(typeName: string, familyName: string, size: readonly [number, number, number], params: Readonly<Record<string, readonly [string, number]>>, sections: readonly Omit<PartSection, "order">[], connectors: PartTypeDefinition["connectors"]): PartTypeDefinition {
@@ -69,7 +72,7 @@ const AIR_LINKS = airPath.sectionLinks.flatMap((l) =>
 /** What the product data says about sections the air path only names. */
 const DATA: Readonly<Record<string, PartSection["params"]>> = { cooling_coil: { cooling_tons: 4 }, heating_section: { stages: 2 }, supply_fan: { supply_cfm: 1600 } };
 const RECT = { width: 24 * IN, height: 8 * IN };
-const port = (id: string, label: string, systemKind: string, x: number, flowDirection: "in" | "out"): Connector => ({ ...duct(id, label, systemKind, x, flowDirection), ...RECT, widthAxis: [1, 0, 0] });
+const port = (id: string, label: string, systemKind: string, x: number, flowDirection: "in" | "out"): Connector => ({ ...below(id, label, systemKind, x, flowDirection), shape: "rect", ...RECT, widthAxis: [1, 0, 0] });
 
 const ROOFTOP_UNIT: PartTypeDefinition = {
   ...definition("Electric heat, hot gas reheat", "Rooftop unit", [96, 60, 42], {
@@ -88,6 +91,13 @@ const ROOFTOP_UNIT: PartTypeDefinition = {
   ].map((s, order) => ({ ...s, order })),
 };
 
+/** The library's exhaust grille with a neck for this airflow: about 550 fpm. */
+function exhaustGrille(): PartTypeDefinition {
+  const library = builtinPartType("builtin:exhaust-grille-12@1")?.definition;
+  if (!library) throw new Error("Showcase sequence: the library exhaust grille is missing");
+  return { ...library, typeName: `16x16, ${EXHAUST.neckIn}" neck`, typeValues: { ...library.typeValues, face_size: 16 * IN, neck_diameter: EXHAUST.neckIn * IN } };
+}
+
 /** The unit's centre, over the south end of room 218. */
 const at = (xFt: number, yFt: number) => ({ x: Math.round(67_056 + xFt * FT), y: Math.round(8_500 + yFt * FT) });
 /** The campus's 9'-6" ceiling line, which the terminals sit in. */
@@ -95,20 +105,26 @@ const CEILING = Math.round(9.5 * FT);
 /** Centre of the 8" deep supply main: its top is at the campus's 11'-4" limit for ducts. */
 const MAIN = 3352;
 
-/** RTU-81 on the roof, its exhaust fan, and the roof openings for the unit's two ports. */
+/** Height of the roof curbs, from the structural deck. */
+const CURB = Math.round(14 * IN);
+
+/** RTU-81 and its exhaust fan on the roof, with an opening for each of their three ports. */
 export function showcaseSequenceEquipment(model: ModelState): readonly Command[] {
   const deck = model.elements["deck-dh-roof"];
   if (deck?.kind !== "slab" || deck.placement?.kind !== "area") throw new Error("Showcase sequence: Building B's roof deck is missing");
-  const opening = (xFt: number) => ([[-13, -5], [13, -5], [13, 5], [-13, 5]] as const).map(([x, y]) => at(xFt + x / 12, y / 12));
+  const opening = (xFt: number, yFt: number, w: number, d: number) => ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([x, y]) => at(xFt + (x * w) / 24, yFt + (y * d) / 24));
   const outline = deck.placement.outline.map((v) => ({ ...v }));
-  const place = (partId: string, typeId: string, x: number, y: number, offsetMm: number, mark: string): Command => ({ type: "place_part", partId, typeId, levelId: "L2", position: at(x, y), offsetMm, mark });
+  // The structural deck is cut. The roofing over it is its own element, and a roof can't take an opening yet.
+  const holes = [...(deck.placement.holes ?? []).map((h) => [...h]), opening(-2, 0, 26, 10), opening(2, 0, 26, 10), opening(EXHAUST.x, EXHAUST.y, 12, 12)];
+  const place = (partId: string, typeId: string, x: number, y: number, mark: string): Command => ({ type: "place_part", partId, typeId, levelId: "L2", position: at(x, y), offsetMm: CURB, mark });
   const grille = (id: string, typeId: string, x: number, y: number, airflow: number): Command => ({ type: "place_part", partId: id, typeId, levelId: "L1", position: at(x, y), offsetMm: CEILING, mark: "", values: { airflow, room: "NOC 218" } });
   return [
     {
       type: "save_part_types", label: "Rooftop unit and exhaust fan (BA-201 demo)",
       types: [
         { typeId: TYPES.unit, definition: ROOFTOP_UNIT },
-        { typeId: TYPES.fan, definition: definition("Roof", "Exhaust fan", [24, 24, 24], { exhaust_cfm: ["Exhaust airflow", 300] }, [section("fan", "Fan", "fan")], [duct("inlet", "Exhaust", "exhaust_air", 0, "in")]) },
+        { typeId: TYPES.fan, definition: definition("Roof", "Exhaust fan", [24, 24, 24], { exhaust_cfm: ["Exhaust airflow", EXHAUST.cfm] }, [section("fan", "Fan", "fan")], [{ ...below("inlet", "Exhaust", "exhaust_air", 0, "in"), shape: "round", diameter: EXHAUST.neckIn * IN }]) },
+        { typeId: TYPES.exhaustGrille, definition: exhaustGrille() },
         {
           typeId: "showcase.ba201.room-sensor",
           definition: {
@@ -119,10 +135,12 @@ export function showcaseSequenceEquipment(model: ModelState): readonly Command[]
         },
       ],
     },
-    { type: "set_element_placement", elementId: deck.id, placement: { ...deck.placement, outline, holes: [...(deck.placement.holes ?? []).map((h) => [...h]), opening(-2), opening(2)] } },
-    place(SEQUENCE_UNIT, TYPES.unit, 0, 0, Math.round(14 * IN), "RTU-81"),
-    place(FAN, TYPES.fan, 8, 16, Math.round(14 * IN), "EF-81"),
+    { type: "set_element_placement", elementId: deck.id, placement: { ...deck.placement, outline, holes } },
+    place(SEQUENCE_UNIT, TYPES.unit, 0, 0, "RTU-81"),
+    place(FAN, TYPES.fan, EXHAUST.x, EXHAUST.y, "EF-81"),
+    { type: "set_part_host", ids: [SEQUENCE_UNIT, FAN], host: { kind: "slab", elementId: deck.id }, curbMm: CURB },
     ...OUTLETS.map((o) => grille(o.id, "showcase:design-diffuser-10@1", 2, o.y, o.cfm)),
+    grille(EXHAUST.grille, TYPES.exhaustGrille, EXHAUST.x, EXHAUST.y, EXHAUST.cfm),
     ...GRILLES.map((g) => grille(g.id, "builtin:return-grille-24@1", g.x, g.y, g.cfm)),
     { type: "set_parameters", id: SEQUENCE_UNIT, scope: "instance", connectorDispositions: { return: { status: "open_as_designed", reason: "Open to the ceiling plenum over room 218" } } },
     // Its back is on the face of the room's west wall.
@@ -150,9 +168,16 @@ function supplyDrops(model: ModelState): readonly Command[] {
   }));
 }
 
+/** Straight up from the grille, through the roof, to the fan. */
+const exhaustDuct = (): readonly Command[] => [{
+  type: "route_run", domain: "duct", levelId: "L1", system: { id: EXHAUST.system, kind: "exhaust_air", name: "EF-81 exhaust" }, insulation: null,
+  idPrefix: "ba201-exhaust", size: { shape: "round", diameter: EXHAUST.neckIn * IN }, elevationMm: MAIN,
+  from: { kind: "part", partId: EXHAUST.grille, connectorId: "neck" }, points: [], to: { kind: "part", partId: FAN, connectorId: "inlet" },
+}];
+
 /** Everything drawn for the unit is hidden outside its sheets. */
 function hidden(model: ModelState): readonly Command[] {
-  const ids = Object.keys(model.elements).filter((id) => id.startsWith("ba201-") && id !== SUPPLY_SYSTEM).map(asElementId);
+  const ids = Object.keys(model.elements).filter((id) => id.startsWith("ba201-") && id !== SUPPLY_SYSTEM && id !== EXHAUST.system).map(asElementId);
   return [
     { type: "create_group", groupId: SEQUENCE_GROUP, name: "BA-201 Rooftop unit with a plenum return", description: "RTU-81, its exhaust fan, supply duct and grilles over room 218; shown only on BA-201 to BA-205.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId: SEQUENCE_GROUP },
@@ -265,7 +290,7 @@ function steps(model: ModelState, unitId: string): readonly Command[] {
 
 /** Each stage reads the model the one before it left. Run last, on the finished campus. */
 export const SEQUENCE_STAGES: readonly ((model: ModelState) => readonly Command[])[] = [
-  showcaseSequenceEquipment, supplyMain, supplyDrops, hidden,
+  showcaseSequenceEquipment, supplyMain, supplyDrops, exhaustDuct, hidden,
   ...[RTU_1, RTU_81].flatMap((p) => [(m: ModelState) => devicePoints(m, p), (m: ModelState) => settingPoints(m, p), (m: ModelState) => steps(m, p.unitId)]),
   () => rtuDrawingCommands(SEQUENCE_UNIT, "RTU-81", 201),
 ];
