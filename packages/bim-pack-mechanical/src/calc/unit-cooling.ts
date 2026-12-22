@@ -83,8 +83,8 @@ function airPath(def: PartTypeDefinition, inlet: string, outlet: string) {
   let step = links.filter((l) => l.from.kind === "connector" && l.from.connectorId === inlet);
   const stream = step[0]?.stream;
   while (step.length === 1) {
-    const link = step[0]!;
-    if (link.kind === "bypass") return null;
+    const [link] = step;
+    if (!link || link.kind === "bypass") return null;
     const to = link.to;
     if (to.kind === "connector") return to.connectorId === outlet ? { stream, path } : null;
     const section = def.sections?.find((s) => s.id === to.sectionId);
@@ -301,7 +301,7 @@ export function evaluateUnitCoolingLoad(elements: Elements, input: UnitCoolingIn
   if ("reason" in air) return { load: null, reason: air.reason, roomPeak };
   const { supplyCfm, outdoorAirCfm, recovery } = air;
   const days = new Map(siteOf({ elements }).designConditions?.map((d) => [d.id, d]));
-  for (const h of hourlyRooms[0]!.coolingHours) {
+  for (const h of hourlyRooms[0]?.coolingHours ?? []) {
     const d = days.get(h.conditionId);
     if (!d || d.season !== "summer" || ![d.wetBulbC, d.dewPointC, d.enthalpyKJPerKg, d.relativeHumidity].some(Number.isFinite)) {
       return { load: null, reason: "Specify outdoor temperature and humidity for every cooling design day.", roomPeak };
