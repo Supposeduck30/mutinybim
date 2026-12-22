@@ -23,7 +23,7 @@ export interface UnitDescription {
   readonly heat: { readonly sectionId: string; readonly medium: string } | null;
   readonly reheat: { readonly sectionId: string; readonly medium: string } | null;
   readonly fan: { readonly sectionId: string; readonly position: "blow_through" | "draw_through" | null } | null;
-  /** True: the outdoor damper modulates. Null: the unit lists no outdoor damper, or the damper doesn't say. */
+  /** True: the outdoor damper is an economizer. A damper that modulates only for minimum outdoor air is not. Null: the unit doesn't say. */
   readonly economizer: boolean | null;
   readonly relief: "barometric" | "powered" | null;
   readonly airflow: { readonly supply: UnitAirflow; readonly outdoor: UnitAirflow; readonly return: UnitAirflow; readonly relief: UnitAirflow };
@@ -80,7 +80,7 @@ export function unitDescription(elements: ModelState["elements"], unitId: string
     heat: kindOf(withRole("heating_coil")),
     reheat: kindOf(withRole("reheat")),
     fan: fan ? { sectionId: fan.id, position: coil ? (sections.indexOf(fan) < sections.indexOf(coil) ? "blow_through" : "draw_through") : null } : null,
-    economizer: control === "modulating" ? true : control === "fixed" ? false : null,
+    economizer: damper?.params?.["economizer"] === true || withRole("economizer") ? true : control === "fixed" ? false : null,
     relief: withRole("powered_exhaust") ? "powered" : withRole("relief") ? "barometric" : null,
     airflow: { supply, outdoor, return: ret, relief },
     returnPath: returnOpensToPlenum(part, def) ? "plenum" : returnPort && part.links?.[returnPort.id] ? "ducted" : "unknown",
