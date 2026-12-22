@@ -297,7 +297,7 @@ import { showcaseStructural3dDisciplineCommands } from "./showcase-structural-3d
  *   + 10'-0" L2 conference/loft, board-formed concrete & 2-hr CMU MEP core, dark-bronze
  *   storefront glazing, cedar upper studio, oak U-stair, cut-out quartz dual vanities,
  *   cut-out oak kitchenette counter, and legged studio worktables.
- * - Mechanical: Carrier 48FCDM07 6-ton RTU on east flat parapet roof with vertical curb
+ * - Mechanical: Carrier 48FCDA06 5-ton RTU on east flat parapet roof with vertical curb
  *   supply/return drops into 10'-8" plenum trunks (zero ceiling clash), real `connect_into`
  *   takeoff taps + curved 8" flex ducts into Titus TMS diffusers, project roof exhaust
  *   fan with vertical shaft riser to stacked restrooms, Equipment + Air Device schedules,
@@ -1712,7 +1712,7 @@ function buildShowcase(modelId: string): ModelState {
   ]);
 
   // =========================================================================
-  // 4. MECHANICAL — Carrier 48FCDM07 RTU + Project exhaust EF-1 + Vertical Plenum Drops
+  // 4. MECHANICAL — Carrier 48FCDA06 RTU + Project exhaust EF-1 + Vertical Plenum Drops
   //                 + Real `connect_into` Takeoff Taps & Curved 8" FLEX DUCTS!
   // =========================================================================
   const SA_SYS = { id: "sys-sa", kind: "supply_air" as const, name: "Supply Air" };
@@ -1722,7 +1722,7 @@ function buildShowcase(modelId: string): ModelState {
   const CEILING_Z = Math.round(9.5 * FT);
 
   m = runCmds(m, [
-    // Packaged RTU-1 on East flat parapet roof (L2 = 12'-0", hosted on deck-roof-east; 607 lb base weight from Carrier 48FCDM07 cut sheet) + IMC 306.5 compliant indoor inline EF-1 (Project inline) discharging up through passive spun-aluminum roof gravity hood GV-1 seated flush on sloped roof!
+    // Packaged RTU-1 on East flat parapet roof (L2 = 12'-0", hosted on deck-roof-east; 556 lb base weight from Carrier 48FCDA06 cut sheet) + IMC 306.5 compliant indoor inline EF-1 (Project inline) discharging up through passive spun-aluminum roof gravity hood GV-1 seated flush on sloped roof!
     { type: "place_part", partId: "rtu-1", typeId: SHOWCASE_RTU.id, levelId: "L2", position: pt(48.5 * FT, 16.0 * FT), offsetMm: 0, host: { kind: "slab", elementId: "deck-roof-east" }, mark: "RTU-1", values: { circuit: "HP-1-1,3,5", serves: "Studio & Reception", room: "East Roof", "electrical.disconnect_required": true, "electrical.local_disconnect": "required", "electrical.disconnect_note": "NEC 440.14 — served via wall-mounted SD-RTU-1 within sight on east parapet" } },
     { type: "place_part", partId: "ef-1", typeId: SHOWCASE_INLINE_FAN.id, levelId: "L2", position: pt(13.0 * FT, 23.5 * FT), offsetMm: Math.round(12.2 * FT), host: { kind: "slab", elementId: "deck-roof-west" }, mark: "EF-1", values: { circuit: "LP-1-7", serves: "Restrooms 102 & 202", room: "Restroom 202 Ceiling Plenum (Indoor)" } },
     { type: "place_part", partId: "gv-1", typeId: SHOWCASE_GRAVITY_HOOD.id, levelId: "ROOF", position: pt(13.0 * FT, 23.5 * FT), offsetMm: Math.round(4.4 * FT), mark: "GV-1", values: { serves: "EF-1 Exhaust Discharge", room: "Upper Roof" } },
@@ -3078,8 +3078,8 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_service_link", linkId: "fdr-lp1", sourceId: "t-1", electrical: { ratingA: 225, feederType: "F225", conductors: { sets: 1, phaseSize: "4/0", neutralSize: "4/0", groundSize: "4", material: "cu" } }, description: "Secondary Feeder to Panel LP-1 (208Y/120V)", members: [{ elementId: "lp-1" }] },
 
     // Panel HP-1 (480Y/277V) Branch Circuits — EVERY heavy MEP & lighting load circuited (RTU-1 routed via local rooftop NEMA 3R disconnect SD-RTU-1 per NEC 440.14)!
-    { type: "create_service_link", linkId: "ckt-hp-rtu", sourceId: "hp-1", positions: [1, 3, 5], electrical: { ratingA: 20 }, description: "RTU-1 via Local Disconnect SD-RTU-1", members: [{ elementId: "disc-rtu-1" }] },
-    { type: "create_service_link", linkId: "ckt-disc-rtu1", sourceId: "disc-rtu-1", electrical: { ratingA: 20 }, description: "RTU-1 (Carrier 48FCDM07 6-Ton Packaged Unit)", members: [{ elementId: "rtu-1" }] },
+    { type: "create_service_link", linkId: "ckt-hp-rtu", sourceId: "hp-1", positions: [1, 3, 5], electrical: { ratingA: 15 }, description: "RTU-1 via Local Disconnect SD-RTU-1", members: [{ elementId: "disc-rtu-1" }] },
+    { type: "create_service_link", linkId: "ckt-disc-rtu1", sourceId: "disc-rtu-1", electrical: { ratingA: 15 }, description: "RTU-1 (Carrier 48FCDA06 5-Ton Packaged Unit)", members: [{ elementId: "rtu-1" }] },
     { type: "create_service_link", linkId: "ckt-hp-wh", sourceId: "hp-1", positions: [2, 4, 6], electrical: { ratingA: 30 }, description: "WH-1 (A.O. Smith DRE-52 18 kW Electric Water Heater)", members: [{ elementId: "wh-1", connector: "power" }] },
     { type: "create_service_link", linkId: "ckt-hp-ltg1", sourceId: "hp-1", positions: [7], electrical: { ratingA: 20 }, description: "L1 Reception & Studio 277V Lighting + Emergency", members: [{ elementId: "lt-1", connector: "power" }, { elementId: "lt-2", connector: "power" }, { elementId: "lt-3", connector: "power" }, { elementId: "lt-16", connector: "power" }, { elementId: "lt-17", connector: "power" }, { elementId: "lt-13", connector: "power" }, { elementId: "lt-14", connector: "power" }, { elementId: "lt-15", connector: "power" }, { elementId: "lt-18", connector: "power" }, { elementId: "lt-19", connector: "power" }, { elementId: "lt-20", connector: "power" }, { elementId: "lt-kit-1", connector: "power" }, { elementId: "lt-kit-2", connector: "power" }, { elementId: "lt-isl-1", connector: "power" }, { elementId: "lt-4", connector: "power" }, { elementId: "lt-5", connector: "power" }, { elementId: "lt-21", connector: "power" }, { elementId: "lt-22", connector: "power" }, { elementId: "lt-6", connector: "power" }, { elementId: "lt-7", connector: "power" }, { elementId: "lt-23", connector: "power" }, { elementId: "lt-24", connector: "power" }, { elementId: "lt-8", connector: "power" }, { elementId: "exit-1" }, { elementId: "exit-2" }] },
     { type: "create_service_link", linkId: "ckt-hp-ltg2", sourceId: "hp-1", positions: [9], electrical: { ratingA: 20 }, description: "L1 MEP Room & Restroom 277V Lighting", members: [{ elementId: "lt-9", connector: "power" }, { elementId: "lt-10", connector: "power" }, { elementId: "lt-9b", connector: "power" }, { elementId: "lt-11", connector: "power" }, { elementId: "lt-11b", connector: "power" }, { elementId: "lt-12b", connector: "power" }, { elementId: "lt-12", connector: "power" }] },
@@ -7566,7 +7566,7 @@ function buildShowcase(modelId: string): ModelState {
           { id: "intake", name: "OA / Return Mixing", role: "intake", order: 0, connectorIds: ["return"] },
           { id: "heat_recovery", name: "Enthalpy Recovery Wheel", role: "heat_recovery", order: 1, params: { recovery_type: "wheel", sensible_effectiveness: 0.72, latent_effectiveness: 0.65 } },
           { id: "filter", name: "MERV-13 Filter Bank", role: "filter", order: 2, params: { merv: 13, cleanPdInWc: 0.35 } },
-          { id: "cooling_coil", name: "DX Cooling Coil", role: "cooling_coil", order: 3, params: { medium: "dx", cooling_tons: 6 } },
+          { id: "cooling_coil", name: "DX Cooling Coil", role: "cooling_coil", order: 3, params: { medium: "dx", cooling_tons: 5 } },
           { id: "heating_coil", name: "Gas Heating Section", role: "heating_coil", order: 4, params: { medium: "gas", heating_mbh: 54 } },
           {
             id: "supply_fan",
@@ -7574,7 +7574,7 @@ function buildShowcase(modelId: string): ModelState {
             role: "fan",
             order: 5,
             connectorIds: ["supply"],
-            params: { supply_cfm: 2250, esp_in_wc: 1.0, fan_pressure_rise_pa: 249.1 },
+            params: { supply_cfm: 2000, esp_in_wc: 1.0, fan_pressure_rise_pa: 249.1 },
             curves: {
               power_fraction: {
                 kind: "cubic",

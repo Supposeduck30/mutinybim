@@ -1817,7 +1817,7 @@ describe("createShowcaseDemoModel", () => {
       }
       if (sh.number === "M-501") {
         const plain = svg.replace(/\u00a0/g, " ");
-        expect(plain).toContain("CARRIER 48FCDM07");
+        expect(plain).toContain("CARRIER 48FCDA06");
         expect(plain).toContain("INSULATED ROOF CURB");
         expect(plain).toContain("HOODED WALL CAP");
       }
@@ -2214,10 +2214,10 @@ describe("createShowcaseDemoModel", () => {
       expect(s301Svg).toContain("TOTAL DEFL.");
       expect(s301Svg).toContain("TOTAL L/Δ");
       expect(s301Svg).toContain("L/1032");
-      // G2-B4 takes the 607 lb gas-heat RTU's share of roof equipment load.
-      // The 6.706 m span and 7.767 mm total deflection round to L/863.
-      expect(Math.round(g2b4!.span / g2b4!.maxDeflection!)).toBe(863);
-      expect(s301Svg).toContain("L/863");
+      // G2-B4 takes the 556 lb gas-heat RTU's share of roof equipment load.
+      // The 6.706 m span and 7.703 mm total deflection round to L/871.
+      expect(Math.round(g2b4!.span / g2b4!.maxDeflection!)).toBe(871);
+      expect(s301Svg).toContain("L/871");
       expect(s301Svg).toContain("L/754");
       expect(s301Svg.replace(/\u00a0/g, " ")).toContain("STRUCTURAL DEFLECTION &amp; LOAD PATH BASIS");
       // The load path read (#79) is shown here: the basis note names the script that reads these numbers.

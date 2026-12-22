@@ -1082,7 +1082,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "room-airflow",
     title: "Room airflow from room loads",
     fixture: "showcase",
-    builds: "Changes nothing. Works each room's supply airflow from its own load, with the outdoor air's load left on the coil, at the assumed 55 °F supply air and at the unit's own (60 °F by default) with mechanical.designDayLoads supplyDeltaTF, says whether cooling, heating or outdoor air set it, and runs the ASHRAE 62.1 multiple-zone check with each set of airflows. Ends with each unit's load at its own peak hour beside its rated capacity. On Showcase it works the rooms of sheet M-301.",
+    builds: "Changes nothing. Works each room's supply airflow from its own load, with the outdoor air's load left on the coil, at the assumed 55 °F supply air and at the unit's own (60 °F by default) with mechanical.designDayLoads supplyDeltaTF, says whether cooling, heating or outdoor air set it, and runs the ASHRAE 62.1 multiple-zone check with each set of airflows. Reports each unit’s preliminary peak or explains missing data. On Showcase it shows the simultaneous room peak for M-301 and flags an unverified outdoor air path.",
     topics: ["room airflow", "supply airflow", "cfm", "supply air temperature", "supplyDeltaTF", "sensible load", "room load", "coil load", "packaged unit", "ASHRAE 62.1", "multi-zone", "mechanical.designDayLoads", "unit peak hour", "rated capacity", "M-301"],
   },
   {

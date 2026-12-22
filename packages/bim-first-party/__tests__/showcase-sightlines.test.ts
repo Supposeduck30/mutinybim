@@ -50,12 +50,11 @@ describe("Showcase A-1090: line-of-sight study", () => {
     expect(sheetProof(changed.model, sheetId).findings).toEqual([]);
     const svg = sceneToSvg(buildSheetSceneFor(changed.model, sheetId, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
     expect(svg).toContain("Wall, 4 572 mm");
-    // RTU-1 is 1,051 mm tall on a 356 mm curb: from the sidewalk its top is 725 mm under the sightline.
-    expect(svg).toContain("screened 725 mm");
-    expect(svg).toContain("exposed 402 mm");
+    expect(svg).toContain("screened 928 mm");
+    expect(svg).toContain("exposed 199 mm");
     expect(svg).toContain("EYE 1 676 mm ABOVE GRADE");
     expect(svg).toContain("TOP OF WALL 4 572 mm ABOVE GRADE");
-    expect(svg).toContain("TOP 402 mm ABOVE THE SIGHTLINE");
+    expect(svg).toContain("TOP 199 mm ABOVE THE SIGHTLINE");
     expect(svg).not.toContain("15'-0");
   });
 });

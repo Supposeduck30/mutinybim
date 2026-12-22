@@ -23,7 +23,7 @@ export { SHOWCASE_LOUNGE_SOFA, SHOWCASE_LOUNGE_ARMCHAIR, SHOWCASE_COFFEE_TABLE, 
  * - Local `y = 0` is the rear mounting wall face; the fixture projects into `+Y`.
  * - `rotationDeg = 0` faces North (+Y); `90` faces West (-X); `180` faces South (-Y); `270` faces East (+X).
  *
- * References and project allowances are distinguished in the type records (Carrier 48FCDM07,
+ * References and project allowances are distinguished in the type records (Carrier 48FCDA06,
  * Project exhaust, Titus TMS-3-8-24X24, A.O. Smith DRE-52, Kohler K-4350 Wellcomme,
  * Kohler K-2210 Caxton, Elkay LR2522 Lustertone, Lithonia 2GTL4 / LDN6 / WDGE2).
  */
@@ -59,24 +59,22 @@ const halfCircleLeft = (r: number, steps = 20): Array<[number, number]> =>
   });
 
 // =============================================================================
-// 1. Carrier 48FCDM07 — 6-Ton Packaged Rooftop Unit (RTU-1)
-//    Cut sheet: 74-3/8" L × 46-5/8" W × 41-3/8" H (1889 × 1184 × 1051 mm)
-//    14" (356 mm) roof curb; bottom supply & return drops; 607 lb base weight
-//    Sized for its rooms' peak hour on M-301: 70,000 Btu/h net at the AHRI rating point
+// 1. Carrier 48FCDA06 — 5-Ton Packaged Rooftop Unit (RTU-1)
+//    Cut sheet: 74-3/8" L × 46-5/8" W × 33-3/8" H (1889 × 1184 × 848 mm)
+//    14" (356 mm) roof curb; bottom supply & return drops; 556 lb base weight
 // =============================================================================
 export const SHOWCASE_RTU: { readonly id: string; readonly definition: PartTypeDefinition } = {
   id: "showcase:rtu-carrier-50fc06@1",
   definition: {
     familyName: "Rooftop unit, packaged DX",
-    typeName: "Carrier 48FCDM07 (6 Ton, 2250 CFM, 480V/3Ø)",
+    typeName: "Carrier 48FCDA06 (5 Ton, 2000 CFM, 480V/3Ø)",
     category: "mechanical_equipment",
-    description: "6-ton two-stage gas/electric with low gas heat and economizer. 460 V equipment on 480 V project service. Curb, transitions, airflow and circuit load are project allowances. Verify final accessories and clearances.",
+    description: "5-ton gas/electric with low gas heat and economizer. 460 V equipment on 480 V project service. Curb, transitions, airflow and circuit load are project allowances. Verify final accessories and clearances.",
     typeParams: [
       txt("manufacturer", "Manufacturer"),
       txt("model", "Model"),
       txt("material_id", "Material"),
       num("cooling_tons", "Cooling capacity (tons)", "none"),
-      num("cooling_capacity_btuh", "Rated cooling capacity (AHRI, net)", "btuh"),
       num("heating_mbh", "Heating capacity (MBH)", "none"),
       num("input_mbh", "Gas input (MBH)", "none"),
       num("supply_cfm", "Supply airflow", "cfm"),
@@ -93,23 +91,22 @@ export const SHOWCASE_RTU: { readonly id: string; readonly definition: PartTypeD
     ],
     typeValues: {
       manufacturer: "Carrier",
-      model: "48FCDM07",
+      model: "48FCDA06",
       "material_id": "architecture.galvanized_steel",
-      cooling_tons: 6,
-      cooling_capacity_btuh: 70_000,
+      cooling_tons: 5,
       heating_mbh: 54,
       input_mbh: 67,
-      supply_cfm: 2250,
+      supply_cfm: 2000,
       outdoor_cfm: 400,
       hp: 2,
       voltage: 480,
-      mca: 14,
-      mocp: 20,
-      operating_weight: 607,
+      mca: 13,
+      mocp: 15,
+      operating_weight: 556,
       curb_size: "74 x 47 in",
       service_clearance: 36 * IN,
       sequence_of_operation: "Occupied 68F/74F w/ economizer, CO2 DCV & night setback",
-      cut_sheet: "[Carrier 48FCDM07](https://brandportal.carrier.com/asset/1b93ce80-5078-457f-a16f-11afbb1d7e9e/48-50FC-4-7-07PD.pdf)",
+      cut_sheet: "[Carrier 48FCDA06](https://brandportal.carrier.com/asset/1b93ce80-5078-457f-a16f-11afbb1d7e9e/48-50FC-4-7-07PD.pdf)",
     },
     instanceParams: [txt("circuit", "Circuit"), txt("serves", "Serves"), txt("room", "Location")],
     connectors: [
@@ -126,7 +123,7 @@ export const SHOWCASE_RTU: { readonly id: string; readonly definition: PartTypeD
         height: 10 * IN,
         endType: "mechanical.flanged",
         flowDirection: "out",
-        flow: 2250,
+        flow: 2000,
       },
       {
         id: "return",
@@ -141,7 +138,7 @@ export const SHOWCASE_RTU: { readonly id: string; readonly definition: PartTypeD
         height: 12 * IN,
         endType: "mechanical.flanged",
         flowDirection: "in",
-        flow: 2250,
+        flow: 2000,
       },
       {
         id: "g",
@@ -168,18 +165,18 @@ export const SHOWCASE_RTU: { readonly id: string; readonly definition: PartTypeD
         shape: "none",
         voltage: 480,
         poles: 3,
-        flow: 10000,
+        flow: 8200,
       },
     ],
     geometry: [
       // 14" (356 mm) insulated roof mounting curb
       { kind: "box", center: [0, 0, 178], size: [1790, 1085, 356] },
-      // Main powder-coated equipment cabinet (74-3/8" × 46-5/8" × 41-3/8")
-      { kind: "box", center: [0, 0, 356 + 525.5], size: [1889, 1184, 1051] },
+      // Main powder-coated equipment cabinet (74-3/8" × 46-5/8" × 33-3/8")
+      { kind: "box", center: [0, 0, 356 + 424], size: [1889, 1184, 848] },
       // Crisp top drip-edge roof cap overhang
-      { kind: "box", center: [0, 0, 356 + 1051 + 18], size: [1930, 1224, 36] },
+      { kind: "box", center: [0, 0, 356 + 848 + 18], size: [1930, 1224, 36] },
       // Raised top condenser fan discharge shroud (26" Ø × 6" H)
-      { kind: "cylinder", center: [440, 0, 356 + 1087 + 75], radius: 330, height: 150, axis: "z" },
+      { kind: "cylinder", center: [440, 0, 356 + 884 + 75], radius: 330, height: 150, axis: "z" },
       // Outdoor air economizer intake hood on west end
       { kind: "box", center: [-1035, 0, 356 + 340], size: [190, 780, 480] },
       // Electrical disconnect / control vestibule on east-south corner

@@ -5764,17 +5764,31 @@ export interface UnitPeakLoad {
   readonly fanHeatBtuh: number;
   readonly sensibleBtuh: number;
   readonly latentBtuh: number;
-  /** What to compare with the unit's capacity. */
+  /** Estimated gross coil load, including supply fan heat. */
   readonly totalBtuh: number;
-  /** Each room's own peak added up. The rooms peak at different hours, so the unit never sees this load. */
+  /** Sum of each room’s individual peak. These may occur at different hours. */
   readonly sumOfRoomPeaksBtuh: number;
   readonly supplyCfm: number;
   readonly outdoorAirCfm: number;
-  /** The unit's net rating plus its fan heat, or its nominal tons; null when it gives neither. */
+  /** Published net or nominal rating for reference. Verify capacity at actual design conditions. */
   readonly ratedBtuh: number | null;
   readonly ratedFrom: "net_rating" | "nominal_tons" | null;
   /** True when the unit gives no fan figures and 600 Pa at 62% efficiency is assumed. */
   readonly fanAssumed: boolean;
+}
+export interface IncompleteUnitLoad {
+  readonly unitId: string;
+  readonly mark: string;
+  readonly spaceIds: readonly string[];
+  readonly reason: string;
+  /** Simultaneous room demand, excluding outdoor air and fan heat, when all served rooms are known. */
+  readonly roomPeak: {
+    readonly conditionId: string;
+    readonly hour: number;
+    readonly sensibleBtuh: number;
+    readonly latentBtuh: number;
+    readonly totalBtuh: number;
+  } | null;
 }
 export interface DesignDayLoadsResult {
   readonly ok: boolean;
@@ -5791,8 +5805,10 @@ export interface DesignDayLoadsResult {
   readonly ft2PerTon: number | null;
   readonly appliedLoadPoints: number;
   readonly spaces: readonly Record<string, unknown>[];
-  /** Each unit's load at its own peak hour, for units whose rooms were all worked. Size equipment with this, not with the totals. */
+  /** Preliminary estimates at each unit's peak hour. */
   readonly units: readonly UnitPeakLoad[];
+  /** Units that could not be evaluated, with a reason for each. */
+  readonly incompleteUnits: readonly IncompleteUnitLoad[];
   readonly issues: readonly { readonly severity: string; readonly message: string }[];
   readonly detail: unknown;
   readonly raw: CalcRun;

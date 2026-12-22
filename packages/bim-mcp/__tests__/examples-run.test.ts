@@ -739,12 +739,14 @@ describe("examples: every showcase script runs through the core tools", () => {
     const { assumed, selected } = system?.value as Record<"assumed" | "selected", { supplyCfm: number; ev: number; outdoorAirIntakeCfm: number }>;
     expect(selected.supplyCfm).toBeGreaterThan(assumed.supplyCfm);
     expect(assumed.ev).toBeGreaterThan(0.5);
-    // RTU-1 at its own peak hour: less than its rooms' peaks added up, and within its rating.
-    expect(unit?.label).toBe("RTU-1 at its own peak hour");
-    const peak = unit?.value as Record<"roomsBtuh" | "outdoorAirBtuh" | "fanHeatBtuh" | "totalBtuh" | "ratedBtuh" | "sumOfRoomPeaksBtuh", number>;
-    expect(Math.abs(peak.roomsBtuh + peak.outdoorAirBtuh + peak.fanHeatBtuh - peak.totalBtuh)).toBeLessThanOrEqual(2);
-    expect(peak.totalBtuh).toBeLessThan(peak.sumOfRoomPeaksBtuh);
-    expect(peak.totalBtuh).toBeLessThan(peak.ratedBtuh);
+    // The return connector alone does not establish an outdoor air path through the coil.
+    expect(unit?.label).toBe("RTU-1 equipment check incomplete");
+    expect(unit?.value).toMatchObject({ reason: expect.stringMatching(/outdoor air/i), roomPeak: { conditionId: expect.any(String), hour: expect.any(Number) } });
+    const peak = (unit?.value as { roomPeak: { totalBtuh: number; sensibleBtuh: number; latentBtuh: number } }).roomPeak;
+    expect(peak.totalBtuh).toBeGreaterThan(0);
+    expect(peak.totalBtuh).toBeCloseTo(peak.sensibleBtuh + peak.latentBtuh, -1);
+    expect(unit?.value).not.toHaveProperty("ratedBtuh");
+    expect(unit?.value).not.toHaveProperty("totalBtuh");
     expect(result.model.elements).toEqual(start.elements);
   }, 120_000);
 
