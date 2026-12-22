@@ -141,9 +141,13 @@ function railOf(elements: Elements, index: ControlsIndex, nodeId: string, points
   const boxes = [...composed.sectionBoxes].sort((a, b) => a.center.x - b.center.x);
   const controls = boxes.find((b) => b.role === "controls");
   const centre = (composed.bounds.min.x + composed.bounds.max.x) / 2;
+  // A reading no section takes stands where its air is, as on the unit's flow sheet.
+  const inStream = boxes.filter((b) => b.role !== "controls" && b.role !== "sensor");
+  const standsAt = (purpose: string) =>
+    purpose.startsWith("supply.") ? inStream.at(-1) : purpose.startsWith("outdoor.") ? inStream.find((b) => b.role === "intake") : undefined;
   const groups = new Map<string, { order: number; anchor: number; controllerId: string | null; tags: ResolvedControlPoint[] }>();
   for (const r of points) {
-    const box = boxes.find((b) => b.sectionId === r.section?.id) ?? controls;
+    const box = boxes.find((b) => b.sectionId === r.section?.id) ?? (r.point.sectionId ? undefined : standsAt(r.point.purpose)) ?? controls;
     const controllerId = r.controller && netIds.has(r.controller.id) ? r.controller.id : null;
     const key = `${box?.sectionId ?? ""}\n${controllerId ?? ""}`;
     const group = groups.get(key) ?? { order: box ? boxes.indexOf(box) : 0, anchor: box ? leaderX(composed, box.min.x, box.max.x) : leaderX(composed, composed.bounds.min.x, composed.bounds.max.x), controllerId, tags: [] };

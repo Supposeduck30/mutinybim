@@ -16,7 +16,7 @@ const SPAN = { from: 4, to: 496 } as const;
 /** A tag stands this far off the duct above and below it, measured to the near edge of its box. */
 const OFF = { over: 19, under: 10, upper: 6 } as const;
 /** Tags beside the leg: one row each, box then terminal. */
-const BESIDE = { pitch: 2 * CIRCLE + 1, gap: 9, first: 122, last: 165, width: TAG.width + 3 + 2 * CIRCLE } as const;
+const BESIDE = { pitch: 2 * CIRCLE + 4, gap: 9, first: 122, last: 165, width: TAG.width + 3 + 2 * CIRCLE } as const;
 
 type Interval = readonly [number, number];
 interface Tag { readonly point: UnitPoint; readonly at: UnitPictureSection }
