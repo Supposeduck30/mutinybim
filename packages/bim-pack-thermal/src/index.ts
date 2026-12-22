@@ -7,6 +7,7 @@ export * from "./epjson/hvac-topology";
 export * from "./epjson/hvac-product-data";
 export * from "./epjson/cooling-capacity-table";
 export * from "./epjson/unit-air-path";
+export * from "./epjson/unit-state-points";
 export * from "./epjson/unit-selection-basis";
 export * from "./epjson/weather-catalog";
 export * from "./epjson/annual-and-scenarios";

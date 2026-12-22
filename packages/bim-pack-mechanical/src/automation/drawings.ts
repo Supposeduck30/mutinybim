@@ -9,6 +9,7 @@ import { drawAir } from "./drawing-air";
 import { drawModes, drawObjects, drawTests } from "./drawing-program";
 import { RTU_DRAWING_KINDS } from "./drawing-set";
 import { reviewRtu } from "./review";
+import { unitDescription } from "../units/unit-description";
 
 // Generated ids stay stable across a later sheet renumbering.
 const sheetKey = (n: string) => "sheet-" + n.toLowerCase().replace("-", "");
@@ -24,7 +25,7 @@ export const RTU_GRAPHS: DiagramGraphDef[] = RTU_DRAWING_KINDS.map(kind => ({
   kind, ui: {
     schematicHints: false,
     drawingSetInstructions: "Open Building Automation to change equipment assignments and review the linked set. The drawings update with the model.",
-    emptyMessage: "Select a gas/DX rooftop unit under Building Automation to generate controls drawings.",
+    emptyMessage: "Select a rooftop unit under Building Automation to generate controls drawings.",
   },
   build(elements, hints) {
     const id = hints.roots?.[0];
@@ -58,16 +59,18 @@ export const RTU_LAYOUTS: DiagramLayoutRow[] = RTU_DRAWING_KINDS.map((kind, i) =
     layoutGraph({ elements, roots, hints }) {
       const id = roots[0]?.id;
       const report = id && reviewRtu(elements,id);
-      if (!id || !report) return { refused: "Select a supply unit." };
+      const ctx = id ? controlContext(elements, id) : null;
+      const unit = id ? unitDescription(elements, id) : null;
+      if (!id || !report || !ctx || !unit) return { refused: "Select a supply unit." };
       const pages = hints.sheetNumbers?.map(n => {
         const sheet = elements[sheetKey(n)];
         return sheet?.kind === "sheet" ? sheet.deleted ? "REMOVED" : sheet.number : n;
       }) ?? [];
-      const r: DrawingReview = { ...report, pages };
+      const r: DrawingReview = { ...report, pages, def: ctx.unit.def, unit, values: ctx.unit.part.values };
       const p = new Drawing(id);
       p.line(0,0,770,0,"heavy");
       p.text(0,12,r.mark + "    /    " + plate.label.toUpperCase(),7,"left",425,true);
-      p.text(435,12,"BUILDING AUTOMATION    /    GAS + DX    /    DESIGN REVIEW",4.1,"left",268,true);
+      p.text(435,12,"BUILDING AUTOMATION    /    DESIGN REVIEW",4.1,"left",268,true);
       p.text(770,12,pages[i] || String(i+1),6.2,"right",60,true);
       p.line(0,24,770,24,"heavy");
       plate.draw(p,r);

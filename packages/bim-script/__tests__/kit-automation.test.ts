@@ -101,15 +101,15 @@ describe("Building automation in the script kit", () => {
     }
   });
 
-  it("refuses the gas and DX drawing set after a change to a different heating system", async () => {
+  it("refuses the drawing set for a unit that lists no DX cooling coil", async () => {
     const part = model.elements["rtu-1"];
     const type = part?.kind === "part" && model.elements[part.typeId];
     if (!type || type.kind !== "part_type") throw new Error("Missing Showcase RTU-1 type.");
-    const sections = type.definition.sections?.filter(section => section.role !== "heating_coil") ?? [];
+    const sections = type.definition.sections?.filter(section => section.role !== "cooling_coil") ?? [];
     const altered: ModelState = { ...model, elements: {
       ...model.elements, [type.id]: { ...type, definition: { ...type.definition, sections } },
     } };
-    await expect(run(altered, drawings)).rejects.toThrow(/DX cooling and gas heating/);
+    await expect(run(altered, drawings)).rejects.toThrow(/lists a DX cooling coil/);
   });
 
   it("returns guidance on a blank model and a read-only controls report on Showcase", async () => {

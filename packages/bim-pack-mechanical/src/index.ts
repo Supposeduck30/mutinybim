@@ -74,6 +74,7 @@ export { CONTROL_POINTS_LIST } from "./schedules/control-points";
 export { MECHANICAL_DESIGN_LIMIT_DEFAULTS, DUCT_CEILING_CLEARANCE_LIMIT_ID } from "./design-limits";
 // Round 15 M15: Connect › To duct, Size ducts on a whole air system, equipment and air device schedules.
 export * from "./connect/terminals";
+export * from "./units/unit-description";
 export * from "./routing/size-system";
 export * from "./schedules/templates";
 export * from "./fields/vendor";

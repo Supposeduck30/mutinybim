@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Drawing, DrawingReview } from "./drawing-paper";
+import { drawUnitPicture, type UnitPicture, type UnitPictureSection } from "./drawing-unit";
 import { limits } from "./policies";
 
 function cfm(value: number | null) {
-  return value === null || value < -0.01 ? "CHECK" : Math.max(0, Math.round(value)).toLocaleString("en-US");
+  return value === null || value < -0.01 ? "MISSING" : Math.max(0, Math.round(value)).toLocaleString("en-US");
 }
 
 /** A field tag and its proposed physical terminal. Never substitute the BACnet instance. */
@@ -30,11 +31,6 @@ function fan(p: Drawing, x: number, y: number) {
   }
 }
 
-function damper(p: Drawing, x: number, y: number) {
-  p.line(x, y - 16, x, y + 16, "medium");
-  for (const d of [-12, -4, 4, 12]) p.line(x - 6, y + d + 2.5, x + 6, y + d - 2.5, "heavy");
-}
-
 function station(p: Drawing, x: number, y: number, left: boolean) {
   const d = left ? -5 : 5;
   p.box(x - 6, y - 16, 12, 32, "medium");
@@ -59,114 +55,60 @@ function pressureTaps(p: Drawing, x: number, y: number, span: number, end: numbe
   }
 }
 
-function filter(p: Drawing, x: number, y: number) {
-  p.box(x - 7, y - 16, 14, 32, "medium");
-  // Clip both sets of hatch lines to the filter cartridge.
-  for (let offset = -30; offset < 14; offset += 5) {
-    const a = Math.max(0, -offset);
-    const b = Math.min(32, 14 - offset);
-    for (const d of [-1, 1]) p.line(x - 7 + offset + a, y + d * (a - 16), x - 7 + offset + b, y + d * (b - 16), "thin");
-  }
-}
-
-function coil(p: Drawing, x: number, y: number, cooling: boolean) {
-  p.box(x - 11, y - 16, 22, 32, "medium");
-  p.line(x - 11, y + 16, x + 11, y - 16, "medium");
-  p.text(x - 4, y - 8, cooling ? "DX" : "GAS", 3.8, "center", 12, true);
-  p.text(x + 5, y + 9, cooling ? "-" : "+", 4.5, "center", 7, true);
-}
-
 function stream(p: Drawing, x: number, y: number, tag: string, flow: number | null) {
   p.text(x, y - 4, tag, 4.8, "center", 34, true);
   p.text(x, y + 6, cfm(flow), 4.6, "center", 34);
 }
 
-/** Design air balance at the occupied minimum, separate from the flow station readings. */
-function mixedAir(p: Drawing, r: DrawingReview) {
-  const { ratedCfm: sa, returnCfm: ra, outdoorCfm: oa, connectedCfm, grilles } = r.airflow;
-  const ea = r.integration.exhaustCfm;
-  const recirc = sa !== null && oa !== null && sa >= oa ? sa - oa : null;
-  const relief = oa !== null && ea !== null ? oa - ea : null;
-  const balanced = sa !== null && connectedCfm !== null && Math.abs(sa - connectedCfm) <= 0.01 &&
-    relief !== null && relief >= 0 && ra !== null && recirc !== null && Math.abs(ra - recirc - relief) <= 0.01;
-  p.heading(0, 34, 500, "01   PACKAGED ROOFTOP UNIT   /   MIXED AIR", "OCCUPIED MINIMUM   /   CFM");
-  // One open throat between return and supply. A closed rectangle would interrupt recirculation.
-  p.poly([[4, 96], [20, 80], [496, 80], [480, 96], [496, 112], [181, 112], [181, 185],
-    [480, 185], [496, 201], [480, 217], [4, 217], [20, 201], [4, 185], [143, 185],
-    [143, 112], [20, 112], [4, 96]], "heavy");
-  stream(p, 39, 96, "RELIEF", balanced ? relief : null);
-  station(p, 68, 96, true);
-  p.line(68, 80, 68, 74, "thin");
-  point(p, r, 68, 69, "RELIEF-CFM", "", true);
-  damper(p, 105, 96);
-  p.arrow(140, 96, 118, 96);
-  p.text(105, 54, "RELIEF-SP   /   DESIGN CHECK", 4, "left", 132, true);
-  p.text(105, 66, balanced ? "Verify flow and building pressure." : "Check supply, return, OA and EA.", 4, "left", 132);
-  p.text(376, 54, "CONNECTED RETURN   /   BEFORE RELIEF", 4.1, "center", 230, true);
-  const levels = new Map<string, number>();
-  for (const g of grilles) levels.set(g.levelId, (levels.get(g.levelId) ?? 0) + (g.cfm ?? 0));
-  const branches = [...levels].sort(([a], [b]) => a.localeCompare(b)).map(([id, flow]) => id + "   " + cfm(flow)).join("     +     ");
-  const summary = branches.length > 52 ? levels.size + " levels   /   " + cfm(ra) : branches;
-  p.text(376, 66, ra !== null ? summary + "   CFM" : "Trace return grilles", 4.3, "center", 230);
-  stream(p, 454, 96, "RA", ra);
-  for (const x of [228, 313, 398]) p.arrow(x, 96, x - 31, 96);
-  p.arrow(162, 102, 162, 132);
-  p.line(143, 146, 197, 146, "medium");
-  for (const x of [148, 157, 166, 175]) p.line(x - 3, 140, x + 3, 152, "heavy");
-  p.box(197, 141, 12, 10, "medium");
-  p.text(203, 146, "M", 4.2, "center", 10, true);
-  p.text(237, 146, "RECIRCULATION", 3.9, "center", 49, true);
-  p.text(225, 161, cfm(recirc) + " CFM TO MIXER", 4.2, "center", 72);
-  p.arrow(162, 159, 162, 199);
+/** The unit from its own sections and links (`drawUnitPicture`), then the point tags at their sections. */
+function unit(p: Drawing, r: DrawingReview) {
+  p.heading(0, 34, 500, "01   " + r.mark + "   /   UNIT AIR PATH", "MINIMUM OA   /   CFM");
+  const picture = drawUnitPicture(p, { def: r.def, unit: r.unit, values: r.values, returnCfm: r.airflow.returnCfm, outlets: { cfm: r.airflow.connectedCfm, count: r.airflow.outlets.length } });
+  if (!picture) return;
+  unitPoints(p, r, picture);
+}
 
-  stream(p, 39, 201, "OA", oa);
-  probe(p, 39, 190, 166);
-  point(p, r, 39, 161, "OAT", "INTAKE TEMP", true);
-  station(p, 68, 201, false);
-  p.line(68, 217, 68, 227, "thin");
-  point(p, r, 68, 232, "OA-CFM", "MEASURED OA");
-  damper(p, 105, 201);
-  p.line(105, 185, 105, 166, "thin");
-  point(p, r, 105, 161, "OA-CMD", "OA REQUEST", true);
-  p.arrow(122, 201, 156, 201);
-  p.arrow(168, 201, 201, 201);
-  p.text(162, 211, "MIX", 3.7, "center", 30, true);
-  filter(p, 224, 201);
-  p.text(224, 179, "FILTER", 3.7, "center", 35, true);
-  pressureTaps(p, 224, 207, 17, 227, "left");
-  point(p, r, 224, 232, "FILTER", "FILTER SWITCH");
-  p.arrow(242, 201, 261, 201);
-  coil(p, 280, 201, true);
-  p.line(280, 185, 280, 166, "thin");
-  point(p, r, 280, 161, "DH-CMD", "DRY REQUEST", true);
-  p.line(280, 217, 280, 222, "thin");
-  p.poly([[268, 227], [268, 222], [312, 222], [312, 227]], "thin");
-  point(p, r, 268, 232, "DX1-CMD", "DX 1");
-  point(p, r, 312, 232, "DX2-CMD", "DX 2");
-  p.arrow(299, 201, 318, 201);
-  coil(p, 337, 201, false);
-  p.line(337, 185, 337, 166, "thin");
-  point(p, r, 337, 161, "HTG-CMD", "HEAT REQUEST", true);
-  p.arrow(354, 201, 373, 201);
-  fan(p, 394, 201);
-  p.line(394, 214, 394, 227, "thin");
-  point(p, r, 394, 232, "SF-CMD", "FAN REQUEST");
-  if (r.integration.fanProof === "differential-pressure") {
-    pressureTaps(p, 394, 192, 21, 166, "right");
-    point(p, r, 394, 161, "SF-STS", "FAN DP SWITCH", true);
-  } else if (r.integration.fanProof === "airflow-switch") {
-    probe(p, 415, 192, 166);
-    point(p, r, 415, 161, "SF-STS", "AIRFLOW SWITCH", true);
-  } else {
-    point(p, r, 394, 161, "SF-STS", "PROOF OPEN", true);
+/** Each point beside the section it reads or commands. One whose section the unit doesn't have is left to the points sheet. */
+function unitPoints(p: Drawing, r: DrawingReview, picture: UnitPicture) {
+  const at = (role: string) => [...picture.sections.values()].find(s => s.role === role);
+  const intake = at("intake"), damper = picture.sections.get("oa_damper"), filter = at("filter"), coil = at("cooling_coil"), heat = at("heating_coil"), reheat = at("reheat"), fanAt = at("fan"), relief = at("relief") ?? at("powered_exhaust");
+  const above = (s: UnitPictureSection | undefined, tag: string, label: string, dx = 0) => {
+    if (!s) return;
+    p.line(s.x + dx, s.top, s.x + dx, s.top - 19, "thin");
+    point(p, r, s.x + dx, s.top - 24, tag, label, true);
+  };
+  const below = (s: UnitPictureSection | undefined, tag: string, label: string, dx = 0) => {
+    if (!s) return;
+    p.line(s.x + dx, s.bottom, s.x + dx, s.bottom + 10, "thin");
+    point(p, r, s.x + dx, s.bottom + 15, tag, label);
+  };
+  above(intake, "OAT", "INTAKE TEMP");
+  below(intake, "OA-CFM", "MEASURED OA");
+  below(damper, "OA-CMD", "OA REQUEST");
+  if (filter) {
+    pressureTaps(p, filter.x, filter.bottom - 10, 14, filter.bottom + 10, "left");
+    point(p, r, filter.x, filter.bottom + 15, "FILTER", "FILTER SWITCH");
   }
-  p.arrow(416, 201, 437, 201);
-  stream(p, 458, 201, "SA", sa);
-  probe(p, 438, 208, 227);
-  point(p, r, 438, 232, "SAT", "SUPPLY TEMP");
-  p.text(150, 233, "CONNECTED SUPPLY", 3.9, "center", 87, true);
-  p.text(150, 247, cfm(connectedCfm) + " CFM", 4.4, "center", 87);
-  p.text(150, 260, r.airflow.outlets.length + " OUTLETS", 3.8, "center", 87);
+  below(coil, "DX1-CMD", "DX 1");
+  above(coil, "DX2-CMD", "DX 2");
+  below(reheat, "DH-CMD", "DRY REQUEST");
+  above(heat, "HTG-CMD", "HEAT REQUEST");
+  below(fanAt, "SF-CMD", "FAN REQUEST");
+  if (fanAt && r.integration.fanProof === "differential-pressure") {
+    pressureTaps(p, fanAt.x, fanAt.top + 7, 16, fanAt.top - 19, "right");
+    point(p, r, fanAt.x, fanAt.top - 24, "SF-STS", "FAN DP SWITCH", true);
+  } else if (fanAt && r.integration.fanProof === "airflow-switch") {
+    probe(p, fanAt.x + 16, fanAt.top + 7, fanAt.top - 19);
+    point(p, r, fanAt.x + 16, fanAt.top - 24, "SF-STS", "AIRFLOW SWITCH", true);
+  } else above(fanAt, "SF-STS", "PROOF OPEN");
+  if (relief) {
+    // Closer to the duct than the rest: the heading is just above.
+    p.line(relief.x, relief.top, relief.x, relief.top - 6, "thin");
+    point(p, r, relief.x, relief.top - 11, "RELIEF-CFM", "", true);
+  }
+  const last = picture.supplyEnd;
+  probe(p, last.x, last.y + 7, last.y + 26);
+  point(p, r, last.x, last.y + 31, "SAT", "SUPPLY TEMP");
 }
 
 function zoneAndExhaust(p: Drawing, r: DrawingReview) {
@@ -232,7 +174,7 @@ function ventilation(p: Drawing, r: DrawingReview) {
   const notes = [
     "A trip or lost fan proof withdraws normal requests immediately. Fault annunciation uses a separate timer.",
     "With valid inputs, free cooling takes priority over CO2 boost and minimum ventilation. Verify actual OA, relief and exhaust together at each target.",
-    "Gas and DX sections are schematic. Verify component order, station clearances, tap locations and damper failure positions with the unit supplier.",
+    "The unit is drawn from its type's sections. Verify component order, station clearances, tap locations and damper failure positions with the unit supplier.",
   ];
   notes.forEach((note, i) => {
     const y = 389 + i * 20;
@@ -296,10 +238,10 @@ function legend(p: Drawing, r: DrawingReview) {
   });
 }
 
-/** Single-zone gas/DX template, drawn at paper scale in millimetres. */
+/** One unit, its zone and its controls, drawn at paper scale in millimetres. */
 export function drawAir(p: Drawing, r: DrawingReview): void {
   p.line(510, 30, 510, 276, "thin");
-  mixedAir(p, r);
+  unit(p, r);
   zoneAndExhaust(p, r);
   p.line(0, 276, 770, 276, "heavy");
   p.line(485, 282, 485, 441, "thin");

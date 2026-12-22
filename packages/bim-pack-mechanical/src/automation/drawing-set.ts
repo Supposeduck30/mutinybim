@@ -22,11 +22,10 @@ const group = "Building Automation";
 const center = { x: 407, y: 305 };
 type DrawingStep = Extract<Command, { type: "create_view" | "create_sheet" | "place_viewport" }>;
 
-/** This sequence and coil diagram describe a packaged gas-heat, DX-cooling unit. */
+/** A unit whose type lists a DX cooling coil. The sheets draw whatever heat, reheat and relief it lists. */
 export function supportsRtuDrawings(def: PartTypeDefinition): boolean {
   const sections = def.sections ?? [];
-  return sections.some(section => section.role === "cooling_coil" && section.params?.medium === "dx") &&
-    sections.some(section => section.role === "heating_coil" && section.params?.medium === "gas");
+  return sections.some(section => section.role === "cooling_coil" && section.params?.medium === "dx");
 }
 
 function drawingSheets(mark: string, start: number) {
@@ -80,7 +79,7 @@ function plan(elements: ModelState["elements"], spec: unknown): DrawingPlan | Pa
   const context = controlContext(elements, equipmentId);
   if (!context) return { refused: "Select a live unit with a supply outlet." };
   if (!supportsRtuDrawings(context.unit.def)) {
-    return { refused: "Select a rooftop unit with DX cooling and gas heating sections." };
+    return { refused: "Select a rooftop unit whose type lists a DX cooling coil." };
   }
   const unit = context.unit.part;
   const mark = unit.mark?.trim() || unit.id;

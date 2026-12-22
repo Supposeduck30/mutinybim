@@ -22,7 +22,7 @@ export function AutomationDrawings({ elements, equipmentId, canCreate, onCommand
   const titles = ['Control flow', 'Sequence', 'Alarms and tests', 'BACnet and trends']
   return (
     <Card className="gap-2 p-3">
-      <h3 className="font-medium">Gas and DX rooftop drawings</h3>
+      <h3 className="font-medium">Rooftop unit drawings</h3>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Label htmlFor={id} className="text-xs">Start at BA</Label>
         <Input id={id} className="h-7 w-24 text-xs" type="number" min={1} step={1} value={start}

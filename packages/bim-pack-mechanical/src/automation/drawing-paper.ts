@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import { emForCapHeight, layoutNote, textWidth, type OneLineItem } from "@permitzip/bim-kernel";
+import { emForCapHeight, layoutNote, textWidth, type OneLineItem, type PartInstance, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import type { UnitDescription } from "../units/unit-description";
 import type { reviewRtu } from "./review";
 
-export type DrawingReview = NonNullable<ReturnType<typeof reviewRtu>> & { pages: string[] };
+export type DrawingReview = NonNullable<ReturnType<typeof reviewRtu>> & { pages: string[]; def: PartTypeDefinition; unit: UnitDescription; values: PartInstance["values"] };
 type Weight = "thin" | "medium" | "heavy";
 // The 36 x 24 border reserves a separate title strip. Allow 8 mm on
 // every edge for the native viewport frame, even when titles are hidden.
@@ -13,7 +14,17 @@ const width = (value: string, size: number, bold: boolean) => textWidth(bold ? "
 /** Layout coordinates, measured down from the drawing's upper left. Diagram items use Y up. */
 export class Drawing {
   readonly items: OneLineItem[] = [];
-  constructor(private readonly nodeId: string) {}
+  constructor(readonly nodeId: string) {}
+
+  /** Sheet millimetres (Y up) for a point on this drawing, for items another layout makes. */
+  paper(x: number, y: number) { return point(x, y); }
+  /** This drawing's coordinates for a sheet point. */
+  from(at: { readonly x: number; readonly y: number }) { return { x: at.x / moduleMm, y: 520 - at.y / moduleMm }; }
+  readonly mm = moduleMm;
+  numbered(x: number, y: number, n: number) {
+    this.items.push({ shape: "circle", center: point(x, y), radiusMm: 4.4, weight: "medium", nodeId: this.nodeId, fill: "mask" });
+    this.text(x, y, String(n), 4.4, "center", 9, true);
+  }
 
   line(x: number, y: number, x2: number, y2: number, weight: Weight = "thin", dashed = false) {
     this.items.push({ shape: "line", points: [point(x,y), point(x2,y2)], weight, dashed, nodeId: this.nodeId });
