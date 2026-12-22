@@ -11,9 +11,9 @@ export function sheetCitationUpdates(model: ModelState, sheetId: string, number:
   // A suffix, decimal or detail path may identify a different drawing.
   const citation = new RegExp(`(\\bsheet\\s+)${literal}(?=$|[\\s,;:)]|[.!?](?=\\s|$))|(\\bsee\\s+)${literal}(?=\\s+notes?\\b)`, "gi");
   for (const part of Object.values(model.elements)) {
-    if (part.kind !== "part" || part.deleted) continue;
+    if (part.kind !== "part") continue;
     const type = model.elements[part.typeId];
-    if (type?.kind !== "part_type" || type.deleted) continue;
+    if (type?.kind !== "part_type") continue;
     const values: Record<string, string> = {};
     for (const param of type.definition.instanceParams) {
       if (param.kind !== "text" || param.formula) continue;
