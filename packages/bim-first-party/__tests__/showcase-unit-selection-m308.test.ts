@@ -31,10 +31,13 @@ describe("Showcase M-308 unit selection from published capacity", () => {
     expect(run(50, "hot_gas_reheat")).toBeGreaterThan(run(55, "hot_gas_reheat"));
     expect([60, 55, 50].map((p) => at.get(p)?.dehumidification?.holdsBoth)).toEqual([true, true, false]);
     expect(at.get(50)?.dehumidification?.roomDrift?.driftF).toBeGreaterThan(0);
+    expect(at.get(50)?.verdict).toBe("fail");
+    expect(at.get(55)?.verdict).toBe("pass");
+    expect(at.get(55)?.checks.every((c) => c.marginBtuh !== null && c.marginBtuh >= 0)).toBe(true);
   });
 
   it("prints the states, the checks and each setpoint's result", () => {
-    for (const text of ["COIL ENTERING", "SUBCOOLING RUNS", "HOT GAS REHEAT RUNS", "SYNTHETIC TABLE SYN-RTU-5R", "NEEDS LICENSED REVIEW", "mechanical.selectUnit"]) expect(sheet.toLowerCase()).toContain(text.toLowerCase());
+    for (const text of ["COIL ENTERING", "Reference only: 60,000 Btu/h", "61,829 Btu/h", "Latent at 55% RH", "Design moisture shortfall", "SUBCOOLING RUNS", "HOT GAS REHEAT RUNS", "SYNTHETIC TABLE SYN-RTU-5R", "NEEDS LICENSED REVIEW", "mechanical.selectUnit"]) expect(sheet.toLowerCase()).toContain(text.toLowerCase());
   });
 
   it("fits the sheet", () => {

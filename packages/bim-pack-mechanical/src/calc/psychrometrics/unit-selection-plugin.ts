@@ -2,7 +2,7 @@
 
 import { defineCalc, methodCite, round, type CalcIssue, type CalcStep, type CalcValue, type Citation } from "@permitzip/bim-calc";
 import { elementsOfKind, siteBarometricPressurePa, siteOf, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
-import { readCoolingCapacityTables, topCoolingStage } from "@permitzip/bim-pack-thermal";
+import { coolingCapacityAt, DX_RATING_POINT, readCoolingCapacityTables, topCoolingStage } from "@permitzip/bim-pack-thermal";
 import { convert } from "@permitzip/bim-units";
 import { z } from "zod";
 import { selectUnit, type SelectionCheck, type UnitSelectionResult } from "./unit-selection";
@@ -66,7 +66,7 @@ export const unitSelectionCalc = defineCalc({
   domain: "mechanical",
   title: "Packaged unit selection check",
   summary:
-    "Checks a cooling unit's published capacity tables against a room's design load at real entering conditions: outdoor, return (with plenum heat), mixed, coil and supply states, gross total and sensible capacity at those conditions by stage, the humidity the room settles at, subcooling and hot gas reheat run shares with the room temperature drift, and heating rise and margin. Passes or fails with the shortfall; a condition outside the published table is not verified. Needs licensed review.",
+    "Screens a packaged cooling unit against a stated mixed-air scenario and a published performance table. Checks total, sensible and latent loads at the stated fan duty, heating, humidity control and reheat. Ratings are shown separately. Fan heat at another airflow, missing performance data and unverified altitude corrections remain unknown. Verify outdoor air routing separately. Needs licensed review.",
   codeFamily: null,
   needsModel: true,
   input: unitSelectionInput,
@@ -124,9 +124,10 @@ export const unitSelectionCalc = defineCalc({
       row("available_btuh", "available (gross)", c.availableBtuh);
       row("margin_btuh", "margin", c.marginBtuh);
     }
-    if (result.balance.runtimeFraction !== null) values.push({ key: "runtime_fraction", label: "Top stage runtime at design", value: round(result.balance.runtimeFraction, 3), unit: "1", cite: CITES });
+    if (result.balance.runtimeFraction !== null) values.push({ key: "runtime_fraction", label: "Top stage runtime for the reported control mode", value: round(result.balance.runtimeFraction, 3), unit: "1", cite: CITES });
     if (result.balance.roomRelativeHumidityPct !== null) values.push({ key: "room_rh_pct", label: "Room humidity the unit settles at", value: round(result.balance.roomRelativeHumidityPct, 1), unit: "%", cite: CITES });
     const dry = result.dehumidification;
+    const modeRh = dry?.called && !dry.holdsBoth ? result.balance.roomRelativeHumidityPct : dry?.setpointPct;
     if (dry) {
       for (const m of dry.modes) if (m.runShare !== null) values.push({ key: `${m.mode}_run_share`, label: `Runs in ${m.label}`, value: round(m.runShare, 3), unit: "1", cite: CITES });
       if (dry.roomDrift) values.push({ key: "room_drift_f", label: "Room temperature drift, humidistat first", value: round(dry.roomDrift.driftF, 1), unit: "delta_degF", cite: CITES });
@@ -135,7 +136,12 @@ export const unitSelectionCalc = defineCalc({
       values.push({ key: "heating_rise_f", label: "Heating air temperature rise", value: round(result.heating.riseF, 1), unit: "delta_degF", cite: CITES });
       values.push({ key: "heating_leaving_f", label: "Heating leaving air", value: round(result.heating.leavingDryBulbF, 1), unit: "degF", cite: CITES });
     }
+    const rating = coolingCapacityAt(top, { ...DX_RATING_POINT, airflowCfm: top.airflowCfm });
     const steps: CalcStep[] = [
+      { label: "Mixed-air scenario", detail: `Assumes outdoor air enters the return mix. Verify the route and ${args.fan_w} W project fan duty separately.`, cite: [PSYCH_CITE] },
+      { label: "Reference point only", detail: rating.ok
+        ? `${mbh(rating.grossTotalBtuh)} gross at ${DX_RATING_POINT.edbF} °F db / ${DX_RATING_POINT.ewbF} °F wb indoors, ${DX_RATING_POINT.odbF} °F outdoors and ${top.airflowCfm} cfm. Selection uses the stated conditions below.`
+        : rating.reason, cite: [NET_CITE] },
       { label: "Published capacity", detail: `${tables.source}: ${tables.stages.length} stage(s), ${top.basis} basis${top.basis === "net" ? ", the deducted fan heat added back" : ""}.`, cite: [NET_CITE] },
       ...result.states.map((s) => ({ label: s.label, detail: `${s.airflowCfm.toLocaleString("en-US")} cfm, ${round(s.dryBulbF, 1)} °F db, ${round(s.wetBulbF, 1)} °F wb, ${round(s.relativeHumidityPct, 0)}% RH`, cite: [PSYCH_CITE] })),
       ...result.stages.map((s) => ({
@@ -144,10 +150,12 @@ export const unitSelectionCalc = defineCalc({
         cite: CITES,
       })),
       ...(dry?.modes ?? []).map((m) => ({
-        label: `${m.label.charAt(0).toUpperCase()}${m.label.slice(1)}, room at ${round(dry?.setpointPct ?? 0, 0)}% RH`,
+        label: `${m.label.charAt(0).toUpperCase()}${m.label.slice(1)}${modeRh == null ? "" : `, room at ${round(modeRh, 1)}% RH`}`,
         detail: m.totalBtuh === null ? (m.reason ?? "not verified") : `${mbh(m.totalBtuh)} total, ${mbh(m.sensibleBtuh)} sensible, ${mbh(m.latentBtuh)} latent${m.leaving ? `; air leaves at ${round(m.leaving.dryBulbF, 1)} °F db, ${round(m.leaving.wetBulbF, 1)} °F wb` : ""}`,
         cite: CITES,
       })),
+      ...result.checks.flatMap((c) => c.status === "pass" && c.note && c.id === "cooling_latent"
+        ? [{ label: "Moisture balance", detail: c.note, cite: CITES }] : []),
       { label: "Room humidity", detail: result.balance.note, cite: CITES },
       { label: "Review", detail: "Needs licensed review: a licensed mechanical engineer checks the loads, the table and this result before use.", cite: [] },
     ];

@@ -162,6 +162,18 @@ describe("coil-side results of a real-HVAC run", () => {
     const got = read(eso({ ...STEPS, ...plenum }), withPlenum);
     expect(got.returnPlenums).toEqual([{ spaceId: "sp-p", zoneName: "ZP", roomZoneNames: ["Z1", "Z2"], airDryBulbC: 26.3, roomsDryBulbC: 24.35, leavingDryBulbC: 26.2, heatPickupW: expect.closeTo(1895.5, 0) }]);
 
+    // The compiled plenum has only room returns and one outlet. A missing,
+    // reversed or unbalanced flow must not become a heat gain or a credit.
+    for (const [inlet, outlet, humidity] of [[0.25, 0, 0.01], [0.25, 2, 0.01], [-0.25, 0.5, 0.01], [0.25, 1, -0.01]] as const) {
+      const invalid = read(eso({ ...STEPS, ...plenum,
+        "R2|System Node Mass Flow Rate": flat(inlet), "POUT|System Node Mass Flow Rate": flat(outlet), "POUT|System Node Humidity Ratio": flat(humidity),
+      }), withPlenum);
+      expect(invalid.returnPlenums[0]?.heatPickupW).toBeNull();
+      expect(invalid.unavailable.some((u) => u.field === "returnPlenums.ZP.heatPickupW")).toBe(true);
+    }
+    const cooler = read(eso({ ...STEPS, ...plenum, "POUT|System Node Temperature": flat(23.35) }), withPlenum);
+    expect(cooler.returnPlenums[0]?.heatPickupW).toBeCloseTo(-1024.6, 1);
+
     const { "R2|System Node Mass Flow Rate": _gone, ...missing } = plenum;
     const unknown = read(eso({ ...STEPS, ...missing }), withPlenum);
     expect(unknown.returnPlenums[0]).toMatchObject({ roomsDryBulbC: null, heatPickupW: null, leavingDryBulbC: 26.2 });

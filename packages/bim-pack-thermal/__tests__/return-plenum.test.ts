@@ -6,9 +6,9 @@
  * rooms side by side with a plenum space over them; the runs of the real
  * program are in bim-mcp's energyplus-smoke test.
  */
-import { SPACE_ROLE_KEY, asElementId, type BimElement, type ElementId, type ModelState, type Space } from "@permitzip/bim-kernel";
+import { extractModelAnalyticalBoundaries, SPACE_ROLE_KEY, asElementId, type BimElement, type ElementId, type ModelState, type Space } from "@permitzip/bim-kernel";
 import { RETURN_AIR_PATH_PARAM, SPACE_THERMAL_PARAM, compileModelToEpJson, resolveSpaceInternalLoads } from "../src";
-import { createReturnPathWriter, type ReturnPlenumInput } from "../src/epjson/return-plenum";
+import { createReturnPathWriter, plenumGeometry, type ReturnPlenumInput } from "../src/epjson/return-plenum";
 
 const core = { version: 1, authoredRev: {} };
 const id = (s: string): ElementId => asElementId(s);
@@ -82,6 +82,13 @@ describe("a return plenum in the energy model", () => {
     expect(compileModelToEpJson(overA).boundaries.totals.exteriorWallGrossAreaM2).toBeCloseTo(81 + 15.3, 6);
   });
 
+  it("does not turn a ceiling gap into a return path", () => {
+    const mismatch = model(...storey.filter((e) => e.id !== "A"), room("A", "L1", 0, 6, 2400), room("P", "CLG", 0, 10, 900, PLENUM));
+    const geometry = plenumGeometry(mismatch, extractModelAnalyticalBoundaries(mismatch));
+    expect(geometry.roomsUnder.get(id("P"))).toEqual([id("B")]);
+    expect(geometry.warnings.join()).toMatch(/A Room.*returns straight/);
+  });
+
   it("says when the ceiling heights don't meet, part of it is over no room, or no room is under it", () => {
     const warnings = (m: ModelState): string => compileModelToEpJson(m).warnings.join("\n");
     const [l1, clg, , b] = storey as [BimElement, BimElement, BimElement, BimElement];
@@ -143,6 +150,16 @@ describe("the return path", () => {
     expect(writer.write("U2", "U2_Out", [zone("B")])).toEqual([]);
     expect(warnings).toEqual([expect.stringContaining("Return plenum P already returns air to U1")]);
     expect(put["AirLoopHVAC:ZoneMixer|U2_ZoneMixer"]?.nodes).toEqual([{ inlet_node_name: "B_Return" }]);
+  });
+
+  it("does not assign an ambiguous room to whichever plenum was listed first", () => {
+    const other = { ...plenum, plenumSpaceId: id("Q"), zoneName: "ZQ", label: "Q", roomSpaceIds: [id("A")] };
+    for (const order of [[plenum, other], [other, plenum]]) {
+      const warnings: string[] = [];
+      const writer = createReturnPathWriter(underRoof, order, () => {}, (message) => warnings.push(message));
+      expect(writer.write("U1", "U1_Out", [zone("A"), zone("B")]).map((p) => p.rooms.map((r) => r.zoneName))).toEqual([["ZB"]]);
+      expect(warnings.join()).toMatch(/ZA.*more than one plenum/);
+    }
   });
 
   it("leaves a dedicated outdoor air unit's path in duct", () => {

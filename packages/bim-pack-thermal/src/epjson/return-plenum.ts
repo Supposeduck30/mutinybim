@@ -11,7 +11,7 @@ import {
   type SpaceAnalyticalBoundaries,
   type Vec3,
 } from "@permitzip/bim-kernel";
-import { RETURN_AIR_PATH_PARAM } from "../internal-loads";
+import { RETURN_AIR_PATH_PARAM, sharedReturnReview } from "../internal-loads";
 
 /**
  * A ceiling return plenum: a space with the role `"plenum"`, drawn on a level at
@@ -52,7 +52,7 @@ export interface ReturnPlenumInput {
 export interface PlenumGeometry {
   /** The model's boundaries with each plenum's sides rewritten, and the totals to match. */
   readonly boundaries: ModelAnalyticalBoundaries;
-  /** The rooms under each plenum space. */
+  /** Rooms whose ceiling meets the plenum floor, before ducted-return overrides. */
   readonly roomsUnder: ReadonlyMap<ElementId, readonly ElementId[]>;
   readonly warnings: readonly string[];
 }
@@ -112,11 +112,12 @@ export function plenumGeometry(model: ModelState, boundaries: ModelAnalyticalBou
   const warnings: string[] = [];
   const floors = new Map<ElementId, AnalyticalSurface[]>([...isPlenum].map((id) => [id, []]));
   const tops = new Map<ElementId, AnalyticalSurface[]>([...isPlenum].map((id) => [id, []]));
-  const baseOf = new Map(spaces.map((s) => [s.spaceId, s.verticalBounds.baseElevationMm]));
+  const byId = new Map(spaces.map((s) => [s.spaceId, s]));
 
   const withCeilings = spaces.map((room) => {
     if (isPlenum.has(room.spaceId)) return room;
     let undrawn = false;
+    const adjacent = new Set<ElementId>();
     const surfaces = room.surfaces.map((s) => {
       if (s.category === "floor_interior" && s.adjacency.kind === "surface") tops.get(s.adjacency.adjacentSpaceId)?.push(mirrored(s, s.adjacency.adjacentSpaceId, room.spaceId));
       if (s.category !== "ceiling" || s.adjacency.kind !== "surface") return s;
@@ -126,16 +127,20 @@ export function plenumGeometry(model: ModelState, boundaries: ModelAnalyticalBou
       const ceiling = ceilingOnly(s, model);
       undrawn ||= ceiling.sourceElementId === undefined && ceiling.uValue === undefined;
       floor.push(mirrored(ceiling, above, room.spaceId));
-      const rooms = roomsUnder.get(above);
-      if (rooms && !rooms.includes(room.spaceId)) rooms.push(room.spaceId);
+      adjacent.add(above);
       return ceiling;
     });
-    const above = [...roomsUnder].find(([, ids]) => ids.includes(room.spaceId))?.[0];
-    if (above === undefined) return room;
+    if (adjacent.size === 0) return room;
     if (undrawn) warnings.push(`No ceiling is drawn between ${label(room)} and the return plenum above it: the default interior ceiling is used.`);
-    const gap = (baseOf.get(above) ?? 0) - room.verticalBounds.topElevationMm;
-    if (Math.abs(gap) > SAME_CEILING_MM) {
-      warnings.push(`The ceiling of ${label(room)} is ${lengthText(Math.abs(gap), unitSystemOf(model))} ${gap > 0 ? "below" : "above"} the floor of the return plenum over it. Set the room's ceiling height to the plenum's level.`);
+    for (const above of adjacent) {
+      const plenum = byId.get(above);
+      if (!plenum) continue;
+      const gap = plenum.verticalBounds.baseElevationMm - room.verticalBounds.topElevationMm;
+      if (Math.abs(gap) > SAME_CEILING_MM) {
+        warnings.push(`The ceiling of ${label(room)} is ${lengthText(Math.abs(gap), unitSystemOf(model))} ${gap > 0 ? "below" : "above"} the floor of the return plenum over it. Its air returns straight to the unit in a ducted model. Check the ceiling height and return path.`);
+      } else {
+        roomsUnder.get(above)?.push(room.spaceId);
+      }
     }
     return { ...room, surfaces };
   });
@@ -159,7 +164,9 @@ export function plenumGeometry(model: ModelState, boundaries: ModelAnalyticalBou
       warnings.push(`Return plenum ${label(plenum)} is only partly under the rooms of the level above. Draw one plenum under them and one under the rest, so each has its own top.`);
     }
     const splitTop = top.length > 0 && !underRoof;
-    const below = spaces.filter((s) => roomsUnder.get(plenum.spaceId)?.includes(s.spaceId)).flatMap((s) => s.surfaces.filter((f) => f.category === "exterior_wall" || f.category === "interior_wall" || f.category === "air_wall"));
+    const below = [...new Set(floor.map((s) => s.adjacency.kind === "surface" ? s.adjacency.adjacentSpaceId : undefined))]
+      .flatMap((id) => id ? byId.get(id)?.surfaces ?? [] : [])
+      .filter((f) => f.category === "exterior_wall" || f.category === "interior_wall" || f.category === "air_wall");
     let unmatched = 0;
     const others = plenum.surfaces
       .filter((s) => s.category !== "floor_interior" && s.category !== "floor_exterior" && s.category !== "floor_ground" && !(splitTop && s.category === "ceiling"))
@@ -212,16 +219,26 @@ export function createReturnPathWriter(
   warn: (message: string) => void,
 ): { readonly write: (loopName: string, outletNode: string, zones: readonly ReturnZone[], ductedOnly?: boolean) => readonly CompiledReturnPlenum[] } {
   const loopOf = new Map<ElementId, string>();
+  // A room returns through at most one plenum. Never choose one by file order.
+  const overRoom = new Map<ElementId, ReturnPlenumInput | null>();
+  for (const p of plenums) {
+    for (const id of new Set(p.roomSpaceIds)) overRoom.set(id, overRoom.has(id) ? null : p);
+  }
   const isDucted = (spaceId: ElementId): boolean => {
     const el = model.elements[spaceId];
     return el?.kind === "space" && (el as Space).values?.[RETURN_AIR_PATH_PARAM] === "ducted";
   };
   return {
     write(loopName, outletNode, zones, ductedOnly = false) {
+      if (!ductedOnly) {
+        const review = sharedReturnReview(model.elements, zones.map((z) => z.spaceId));
+        if (review) warn(`${loopName}: ${review}`);
+      }
       const direct: string[] = [];
       const through = new Map<ReturnPlenumInput, ReturnZone[]>();
       for (const zone of zones) {
-        const plenum = ductedOnly || isDucted(zone.spaceId) ? undefined : plenums.find((p) => p.roomSpaceIds.includes(zone.spaceId));
+        const plenum = ductedOnly || isDucted(zone.spaceId) ? undefined : overRoom.get(zone.spaceId);
+        if (plenum === null) warn(`${zone.zoneName} is under more than one plenum. Its air returns straight to ${loopName} until a single return path is established.`);
         const owner = plenum ? loopOf.get(plenum.plenumSpaceId) : undefined;
         if (!plenum || (owner !== undefined && owner !== loopName)) {
           if (plenum) warn(`Return plenum ${plenum.label} already returns air to ${owner}. EnergyPlus gives a plenum one air loop, so ${zone.zoneName} returns straight to ${loopName}. Draw a plenum space for each unit.`);
@@ -229,7 +246,9 @@ export function createReturnPathWriter(
           continue;
         }
         loopOf.set(plenum.plenumSpaceId, loopName);
-        through.set(plenum, [...(through.get(plenum) ?? []), zone]);
+        const group = through.get(plenum);
+        if (group) group.push(zone);
+        else through.set(plenum, [zone]);
       }
       const compiled = [...through].map(([plenum, rooms]): CompiledReturnPlenum => {
         const name = `${loopName}_${plenum.zoneName}_ReturnPlenum`;
