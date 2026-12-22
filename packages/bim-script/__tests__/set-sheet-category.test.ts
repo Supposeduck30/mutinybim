@@ -5,6 +5,7 @@
  * discipline, browser group, and sort order with null.
  */
 import { ALIGNMENT_GUIDES_FEATURE, DEFAULT_SETTINGS, planCommit, snapSheetDelta, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { serverProtocol } from "@permitzip/bim-sync";
 import { defineScript, documents, parts, units, runScript, sliceModel } from "../src";
 
 const peerReads = () => true;
@@ -112,7 +113,7 @@ it("coordinates explicit part citations in the same preview and leaves unrelated
       documents.setSheet(ctx, id, { number: "M-201" });
     },
   });
-  const out = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], []), values: {}, scriptHash: "citation" });
+  const out = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], serverProtocol().features), values: {}, scriptHash: "citation" });
   if (out.kind !== "edits") throw new Error("Expected edits");
   const saved = out.batches.reduce(commit, model);
   expect(saved.elements.sample).toMatchObject({ values: { basis: "See M-201 note 03. Sheet M-201, sheet M.102A. See MX102 note 1.", code: "M.102" } });
