@@ -7,7 +7,11 @@
  *
  * A kit file that adds a function adds its entry here in the same change.
  */
+import { CALC_CODE_OF_RECORD_DISCIPLINES, supportedCodeOfRecordEditions } from "@permitzip/bim-calc";
 import { kitExampleSource } from "./example-source";
+
+/** The code editions calculations have tables for, from bim-calc's own lists: "electrical: NFPA 70 (NEC) 2020 or NFPA 70 (NEC) 2023; …". */
+const CALC_CODE_EDITION_WORDS = CALC_CODE_OF_RECORD_DISCIPLINES.map((d) => `${d}: ${supportedCodeOfRecordEditions(d).map((o) => o.label).join(" or ")}`).join("; ");
 
 /** Whole queries that request a kit namespace. Opt in explicitly because a
  * namespace name can also be a trade term (for example, "check valve"). */
@@ -3709,7 +3713,7 @@ export default defineScript({
   },
   {
     name: "ctx.decisions.record",
-    summary: "Records an engineering determination in the model's Provenance Storybook and returns its deterministic id. An input may name an opaque project asset, exact SHA-256 digest and one 1-based PDF page with an optional normalized top-left region, an image region, or worksheet A1 range. Unchecked OCR goes on a draft only. A host must still authorize access to the actual bytes. Under `strictProvenance`, recorded determinations protect their governed subject from unapproved edits.",
+    summary: `Records an engineering determination in the model's Provenance Storybook and returns its deterministic id. An input may name an opaque project asset, exact SHA-256 digest and one 1-based PDF page with an optional normalized top-left region, an image region, or worksheet A1 range. Unchecked OCR goes on a draft only. A host must still authorize access to the actual bytes. Under \`strictProvenance\`, recorded determinations protect their governed subject from unapproved edits. To record the project's code of record for a discipline, use the model key \`code_of_record.<discipline>\` with value "<instrument> <edition>", \`edition\`, and \`instrument\` and \`edition\` inputs, as the Codes of Record form saves it. Calculations have tables for ${CALC_CODE_EDITION_WORDS}. Record one of these in exactly those words and ctx.calc resolves it with no edition named. Other codes may be recorded. Unsupported codes stop automatic table selection. IPC and IFGC values come from Virginia’s adoption. Verify local amendments (see code-of-record-edition).`,
     signature: "decisions.record(input: RecordDecisionInput): string",
     example: layout(`    const detId = ctx.decisions.record({ subject: { kind: "model" }, key: "design_basis.note", value: "IPC 2021", reasoning: "Project code basis", publicNote: "Sized per IPC 2021", decidedBy: "PE" });\n    ctx.report("detId", detId);`),
     topics: ["record determination", "provenance", "storybook", "decision", "design basis"],
@@ -4957,10 +4961,10 @@ export default defineScript({
   },
   {
     name: "mechanical.designDayLoads",
-    summary: "Computes ASHRAE design-day cooling (sensible, latent, total Btu/h & tons), heating (Btu/h), and supply airflow (CFM) per space from 3D space boundaries and site design days. Loads are at the coil, with outdoor air. Each room's airflow comes from its own load without outdoor air (`roomCoolingSensibleBtuh`, `roomHeatingBtuh`), at least the outdoor air minimum, and `airflowGovernedBy` says which set it. The airflow assumes a supply air difference: set `supplyDeltaTF` (default 20) and `heatingSupplyDeltaTF` (default 34) to the unit's real supply air. Solar gains use true bearings. Example `room-airflow`. Pass `{ apply: true }` to persist calculated `load_point` records (`basis: \"calc\"`) onto each space.",
+    summary: "Computes ASHRAE design-day cooling (sensible, latent, total Btu/h & tons), heating (Btu/h), and supply airflow (CFM) per space from 3D space boundaries and site design days. Loads are at the coil, with outdoor air. Each room's airflow comes from its own load without outdoor air (`roomCoolingSensibleBtuh`, `roomHeatingBtuh`), at least the outdoor air minimum, and `airflowGovernedBy` says which set it. `units` estimates gross cooling at each unit’s peak hour, including outdoor air and fan heat. Net or nominal ratings alone cannot verify equipment selection. `incompleteUnits` explains missing inputs and gives a simultaneous room peak when available. The airflow assumes a supply air difference: set `supplyDeltaTF` (default 20) and `heatingSupplyDeltaTF` (default 34) to the unit's real supply air. Solar gains use true bearings. Example `room-airflow`. Pass `{ apply: true }` to persist calculated `load_point` records (`basis: \"calc\"`) onto each space.",
     signature: "designDayLoads(ctx: ScriptContext, spec?: DesignDayLoadsSpec): DesignDayLoadsResult",
-    example: route(`    const loads = mechanical.designDayLoads(ctx);\n    ctx.report("Design-day loads", { tons: loads.coolingTons, heatBtuh: loads.heatingTotalBtuh, cfm: loads.supplyCfm, supplyAirBelowRoomF: loads.supplyDeltaTF });`, '{ levels: true, kinds: ["site", "space", "zone", "wall", "opening", "slab", "architecture.roof", "load_point"], calc: ["mech.thermal_design_day_loads"] }'),
-    topics: ["mechanical", "hvac", "thermal", "loads", "cooling", "heating", "design day", "energyplus", "tonnage", "load_point", "cfm", "supply airflow", "room airflow", "supply air temperature", "solar gains", "true bearings"],
+    example: route(`    const loads = mechanical.designDayLoads(ctx);\n    ctx.report("Design-day loads", { tons: loads.coolingTons, heatBtuh: loads.heatingTotalBtuh, cfm: loads.supplyCfm, supplyAirBelowRoomF: loads.supplyDeltaTF, units: loads.units.map((u) => ({ mark: u.mark, hour: u.hour, grossBtuh: u.totalBtuh, ratingBasis: u.ratedFrom })), incompleteUnits: loads.incompleteUnits });`, '{ levels: true, kinds: ["site", "space", "zone", "wall", "opening", "slab", "architecture.roof", "load_point", "part", "part_type"], calc: ["mech.thermal_design_day_loads"] }'),
+    topics: ["mechanical", "hvac", "thermal", "loads", "cooling", "heating", "design day", "energyplus", "tonnage", "load_point", "cfm", "supply airflow", "room airflow", "supply air temperature", "unit peak hour", "block load", "rated capacity", "rooftop unit", "is the unit big enough", "equipment check", "solar gains", "true bearings"],
   },
   {
     name: "mechanical.thermalDesignDayBasis",
