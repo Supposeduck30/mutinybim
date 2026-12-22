@@ -10,7 +10,7 @@ export const damperPlaceholderRule: RuleDef = {
   run(ctx, part) {
     if (part.kind !== "part") return;
     const type = ctx.model.elements[part.typeId];
-    if (type?.kind !== "part_type" || type.deleted || !isDamperPlaceholder(ctx.model, part, type.definition)) return;
+    if (type?.kind !== "part_type" || !isDamperPlaceholder(ctx.model, part, type.definition)) return;
     ctx.emit({
       rule: "duct-damper-placeholder", severity: "warning", elementIds: [part.id], dependencyIds: [part.typeId],
       at: { level: ctx.levelNameOf(part), x_ft: feet(part.position.x), y_ft: feet(part.position.y), z_ft: feet(part.offsetMm) },

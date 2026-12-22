@@ -50,7 +50,7 @@ export function isDamperPlaceholder(model: ModelState, part: PartInstance, def: 
   if (!cited && (part.host?.kind !== "wall_face" || (kind && !/\b(?:frame|placeholder)\b/i.test(label)))) return false;
   if (!kind && !/\b(?:damper|fsd|fd|sd)\b/i.test(label)) return false;
   const run = part.supportedRunId && model.elements[part.supportedRunId];
-  return !(run && !run.deleted && run.kind === "run_segment" && run.domain === "duct");
+  return !(run && run.kind === "run_segment" && run.domain === "duct");
 }
 
 function damperAt(model: ModelState, hit: RouteConstraintHit, kinds: readonly string[], span?: RouteSpan, matches?: CrossingPartMatch): boolean {
