@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import { emForCapHeight, layoutNote, textWidth, type OneLineItem } from "@permitzip/bim-kernel";
 import type { reviewRtu } from "./review";
+import type { SequenceProgram } from "../sequence/program";
 
-export type DrawingReview = NonNullable<ReturnType<typeof reviewRtu>> & { pages: string[] };
+export type DrawingReview = NonNullable<ReturnType<typeof reviewRtu>> & { pages: string[]; program: SequenceProgram | null };
 type Weight = "thin" | "medium" | "heavy";
 // The 36 x 24 border reserves a separate title strip. Allow 8 mm on
 // every edge for the native viewport frame, even when titles are hidden.

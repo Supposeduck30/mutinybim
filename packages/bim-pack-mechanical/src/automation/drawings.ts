@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  oneLineItemsExtent, type DiagramGraphDef, type DiagramLayoutRow,
+  asElementId, oneLineItemsExtent, type DiagramGraphDef, type DiagramLayoutRow,
 } from "@permitzip/bim-kernel";
 import { traceAirflow } from "./airflow";
 import { controlContext, recordId } from "./controls";
@@ -9,6 +9,7 @@ import { drawAir } from "./drawing-air";
 import { drawModes, drawObjects, drawTests } from "./drawing-program";
 import { RTU_DRAWING_KINDS } from "./drawing-set";
 import { reviewRtu } from "./review";
+import { sequenceProgramOf } from "../sequence/program";
 
 // Generated ids stay stable across a later sheet renumbering.
 const sheetKey = (n: string) => "sheet-" + n.toLowerCase().replace("-", "");
@@ -45,6 +46,7 @@ export const RTU_GRAPHS: DiagramGraphDef[] = RTU_DRAWING_KINDS.map(kind => ({
     }
     for (const z of ctx.zones) reads.add(z.id);
     for (const space of ctx.spaces) if (elements[space]) reads.add(space);
+    if (kind === "mechanical.rtu_modes" || kind === "mechanical.rtu_tests") for (const read of sequenceProgramOf(elements, part.id)?.reads ?? []) reads.add(asElementId(read));
     return { roots: [{ id: part.id, elementId: part.id, kind, labelKind: "equipment", name: part.mark || part.id,
       lines: [], levelId: part.levelId, service: "automation", children: [] }], warnings: [], reads: [...reads].sort() };
   },
@@ -63,7 +65,7 @@ export const RTU_LAYOUTS: DiagramLayoutRow[] = RTU_DRAWING_KINDS.map((kind, i) =
         const sheet = elements[sheetKey(n)];
         return sheet?.kind === "sheet" ? sheet.deleted ? "REMOVED" : sheet.number : n;
       }) ?? [];
-      const r: DrawingReview = { ...report, pages };
+      const r: DrawingReview = { ...report, pages, program: sequenceProgramOf(elements, id) };
       const p = new Drawing(id);
       p.line(0,0,770,0,"heavy");
       p.text(0,12,r.mark + "    /    " + plate.label.toUpperCase(),7,"left",425,true);
