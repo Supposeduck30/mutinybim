@@ -166,6 +166,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    thermal.runEnergyPlus(ctx, { label: "Zero infiltration trial", infiltrationAch: 0, hvacMode: "auto", annual: true, writeback: false });\n  },\n});\n`,
   },
   {
+    name: "thermal.unitAirStates",
+    summary: "Read the saved EnergyPlus result of one packaged unit. `values` has the air leaving each section (dry bulb, wet bulb, humidity ratio, relative humidity, airflow), coil total and sensible, and fan power, by section id and mode: cooling, subcooling, hot_gas_reheat, economizer, heating. Units are SI. A value or mode the run did not give is `null` with its `reason`, never zero. `parts` names the EnergyPlus object behind each section, read from the exported document. `status` is `current`, `out_of_date` (an input changed after the run) or `not_simulated`. Save one with `thermal.runEnergyPlus(ctx, { hvacMode: \"auto\", writeback: true })`. The part type needs its sections (`parts.unitAirPath`). The same record fills the state point sheet.",
+    topics: ["thermal", "energyplus", "state points", "air states", "rooftop unit", "packaged unit", "coil", "reheat", "economizer", "fan power", "out of date", "saved result", "simulation result"],
+    searchPhrases: ["state point table", "leaving air temperature by mode", "which energyplus object is the coil", "is the simulation out of date", "dehumidification with reheat results"],
+    signature: "unitAirStates(ctx: ScriptContext, unit: string | { id: string }): UnitAirStatesSummary",
+    example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    const unit = ctx.model.parts().find((p) => p.mark === "RTU-1");\n    if (!unit) throw new Error("Place RTU-1 first.");\n    const { status, run, values } = thermal.unitAirStates(ctx, unit.id);\n    ctx.report("RTU-1 air states", { status, run, cooling: values.filter((v) => v.mode === "cooling") });\n  },\n});\n`,
+  },
+  {
     name: "thermal.verifyEquipmentCutSheet",
     summary: "Synchronously verify every `PerformanceCurve` authored on a `part_type` and its composable `sections` (structural validity, physical bounds, monotonicity, and optional manufacturer cut-sheet operating points).",
     topics: ["thermal", "energyplus", "cut sheet", "verify", "curve", "performance curve", "chiller", "fan", "coil", "monotonic", "part_type", "sections"],
@@ -3111,7 +3119,7 @@ export interface RegisteredSystemKind { readonly id: string; readonly label: str
 /** A linked reference-model element involved in a coordination finding (read-only). */
 export interface LinkedRef { readonly modelId: string; readonly globalId: string; readonly name: string; readonly ifcClass: string }
 /** A coordination finding: the rule, the elements, where, and what to do. */
-export interface Finding { readonly id: string; readonly rule: string; readonly severity: string; readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[]; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number }; readonly message: string }
+export interface Finding { readonly id: string; readonly rule: string; readonly subject?: string; readonly fix?: { readonly tool: string; readonly hint: string }; readonly severity: string; readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[]; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number }; readonly message: string }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
 export interface Level extends BimElement { readonly kind: "level"; readonly name: string; readonly elevationMm: number; readonly buildingStory?: boolean }
 export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; linkedPoints?: { xMm: number; yMm: number }[]; undo?: number | true }
@@ -3393,6 +3401,9 @@ export interface ElementLayers {
     readonly materialId: string;
     /** The material's name; null when this model doesn't have it. */
     readonly material: string | null;
+    /** Its surface colour, \`#rrggbb\` (one an IFC import made has the file's), and opacity, 0 to 1. Null with \`material\`. */
+    readonly color: string | null;
+    readonly opacity: number | null;
     readonly thicknessMm: number;
     readonly function: string | null;
   }[];
@@ -4253,7 +4264,7 @@ export interface ClashCheckSpec {
   /** Parameters for this check only, by rule id (checks.rules lists them), e.g. { "architecture.door_clearance": { code_basis: "IBC 1010.1.5" } }. Unknown rules, parameters or bad values are refused. */
   readonly ruleParams?: Readonly<Record<string, Readonly<Record<string, number | string | boolean | readonly string[]>>>>;
 }
-/** checks.doorClearance: the landing's code basis and size, and which doors' findings to return. */
+/** checks.doorClearance: screen beams, services and components against door landings and swings. Include beam in reads.kinds for framing. */
 export interface DoorClearanceSpec {
   /** "IRC R311.3" (36 in. landing, exterior doors; default) or "IBC 1010.1.5" (44 in. under the 2021 code). "IBC 1010.1.5 Exception" (36 in.) is its exception for Groups R-3 and U and within individual R-2 units. Legacy "IBC 1010.1.6" also uses 44 in. */
   readonly codeBasis?: "IRC R311.3" | "IBC 1010.1.5" | "IBC 1010.1.5 Exception" | "IBC 1010.1.6";
@@ -7463,6 +7474,8 @@ export interface RenderingMaterialInfo {
   readonly emissive?: string; readonly emissiveIntensity?: number; readonly textures?: RenderingMaterialTextureMaps;
   readonly thermalConductivityWPerMK?: number; readonly densityKgPerM3?: number; readonly specificHeatJPerKgK?: number;
   readonly solarReflectance?: number; readonly thermalEmittance?: number;
+  /** true: the colour is only how it looks, not a measured surface (an IFC import's material). */
+  readonly displayColorOnly?: true;
   /** true for a material saved in this model (rendering.defineMaterial). */
   readonly project?: true;
 }
@@ -7489,6 +7502,8 @@ export interface RenderingProjectMaterialSpec {
   readonly rPerInch?: number;
   readonly densityKgPerM3?: number; readonly specificHeatJPerKgK?: number;
   readonly reflectance?: number; readonly solarReflectance?: number; readonly thermalEmittance?: number;
+  /** true: the colour is only how it looks, not a measured surface; light reads keep standard values. Leave it out to clear it. */
+  readonly displayColorOnly?: true;
   readonly clearcoat?: number; readonly clearcoatRoughness?: number;
   readonly planCutFill?: string | number; readonly planCutHatch?: string; readonly surfaceHatch?: string;
   readonly provenance?: RenderingAssetProvenance;

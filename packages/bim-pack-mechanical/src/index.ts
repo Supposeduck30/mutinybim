@@ -10,6 +10,7 @@ export * from "./pack";
 export * from "./automation/controls";
 export * from "./automation/review";
 export * from "./automation/drawing-set";
+export { unitEnergyReport, type UnitEnergyGroup, type UnitEnergyReport, type UnitEnergyRow } from "./automation/drawing-energy";
 export { rtuOperation, simulateRtu } from "./automation/sequence";
 export { MECHANICAL_LINKED_PLAN_DISPLAY } from "./linked-plan-display";
 export { MECHANICAL_LINKED_REFERENCE } from "./linked-reference";
@@ -85,6 +86,7 @@ export { sequenceRules } from "./sequence/lint";
 export { MECHANICAL_DESIGN_LIMIT_DEFAULTS, DUCT_CEILING_CLEARANCE_LIMIT_ID } from "./design-limits";
 // Round 15 M15: Connect › To duct, Size ducts on a whole air system, equipment and air device schedules.
 export * from "./connect/terminals";
+export * from "./units/unit-description";
 export * from "./routing/size-system";
 export * from "./schedules/templates";
 export * from "./fields/vendor";

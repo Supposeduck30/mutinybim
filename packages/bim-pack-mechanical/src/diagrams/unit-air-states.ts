@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { partLabelOf, type BimElement, type ComposedPartSchematic, type OneLineItem, type PartInstance, type PartTypeDefinition, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { unitStatePoints } from "@permitzip/bim-pack-thermal";
 import { convert } from "@permitzip/bim-units";
 import { selectionFromUnit } from "../calc/psychrometrics/unit-selection-plugin";
 import type { SelectionState } from "../calc/psychrometrics/unit-selection";
@@ -52,8 +53,8 @@ export function unitAirStates(elements: Readonly<Record<string, BimElement>>, pa
   if ("refused" in ran) return { title: "AIR STATES: NOT KNOWN", header: u.header, rows: [], notes: [ran.refused], airflow: null };
   const { result } = ran;
   const at = (point: SelectionState["point"]): SelectionState | undefined => result.states.find((s) => s.point === point);
-  let n = 0;
-  const rows: UnitAirStateRow[] = result.states.map((s) => ({ tag: s.point === "room" ? null : String((n += 1)), point: s.point, cells: cells(s.label, s) }));
+  const numberOf = statePointNumbers(def);
+  const rows: UnitAirStateRow[] = result.states.map((s) => ({ tag: numberOf(s.point), point: s.point, cells: cells(s.label, s) }));
   const dry = result.dehumidification;
   for (const m of dry?.modes ?? []) if (m.leaving) rows.push({ tag: null, point: "mode", cells: cells(`Leaving, ${m.label}`, m.leaving) });
 
@@ -90,6 +91,25 @@ export function unitAirStates(elements: Readonly<Record<string, BimElement>>, pa
     notes: notes.map(capital),
     airflow: outdoor !== undefined && ret !== undefined && supply !== undefined ? { outdoor: flow(outdoor), return: flow(ret), supply: flow(supply) } : null,
   };
+}
+
+/** The number each solved state has on every drawing of this unit (`unitStatePoints`). Null: outside the unit, or the same air as a point already numbered. */
+function statePointNumbers(def: PartTypeDefinition): (point: SelectionState["point"]) => string | null {
+  const points = unitStatePoints(def);
+  const roleOf = new Map((def.sections ?? []).map((s) => [s.id, s.role]));
+  const coil = points.findIndex((p) => roleOf.get(p.sectionId) === "cooling_coil");
+  const mixed = points.findIndex((p) => p.label === "Mixed air");
+  const last = points.length - 1;
+  const at: Record<SelectionState["point"], number> = {
+    outdoor: points.findIndex((p) => roleOf.get(p.sectionId) === "intake"),
+    room: -1,
+    return: points.findIndex((p) => p.label === "Return air"),
+    mixed,
+    coil_entering: coil - 1 === mixed ? -1 : coil - 1,
+    coil_leaving: coil,
+    supply: last === coil ? -1 : last,
+  };
+  return (point) => points[at[point]]?.number.toString() ?? null;
 }
 
 const noteRows = (notes: readonly string[]): string[] => notes.flatMap((n) => wrap(n, Math.floor(AIR_STATE_TABLE_MM / 1.7)));
@@ -138,8 +158,7 @@ export function airStateMarkItems(states: UnitAirStates, composed: ComposedPartS
   const coil = box("cooling_coil", "evaporator");
   const mixing = box("mixing_box");
   const inlet = box("intake");
-  // A return port says which row the return air comes in on.
-  const returnPort = [...composed.ports.values()].find((p) => p.side === "left");
+  const returnInlet = box("return");
   const next = (b: { readonly max: Vec2; readonly center: Vec2 }): number => sorted.find((o) => o.min.x >= b.max.x && Math.abs(o.center.y - b.center.y) < 0.5)?.min.x ?? composed.bounds.max.x;
   const before = (b: { readonly min: Vec2; readonly center: Vec2 }): number => [...sorted].reverse().find((o) => o.max.x <= b.min.x && Math.abs(o.center.y - b.center.y) < 0.5)?.max.x ?? composed.bounds.min.x;
   /** A numbered point on the airstream between two edges; under it, on a leader, where the gap is too narrow to hold it. */
@@ -157,10 +176,8 @@ export function airStateMarkItems(states: UnitAirStates, composed: ComposedPartS
   for (const { tag, point } of states.rows) {
     if (tag === null) continue;
     if (point === "outdoor" && inlet) mark(tag, left, inlet.min.x, inlet.center.y);
-    else if (point === "return" && returnPort) {
-      const first = sorted.find((b) => Math.abs(b.center.y - returnPort.point.y) < 0.5);
-      if (first && first !== inlet) mark(tag, left, first.min.x, first.center.y);
-    } else if (point === "mixed" && mixing) mark(tag, mixing.max.x, next(mixing), mixing.center.y);
+    else if (point === "return" && returnInlet) mark(tag, left, returnInlet.min.x, returnInlet.center.y);
+    else if (point === "mixed" && mixing) mark(tag, mixing.max.x, next(mixing), mixing.center.y);
     else if (point === "coil_entering" && coil) mark(tag, before(coil), coil.min.x, coil.center.y);
     else if (point === "coil_leaving" && coil) mark(tag, coil.max.x, next(coil), coil.center.y);
     else if (point === "supply" && last) mark(tag, last.max.x, composed.bounds.max.x, last.center.y);
@@ -175,7 +192,7 @@ export function airStateMarkItems(states: UnitAirStates, composed: ComposedPartS
       label(left - 4 - value.length * CHAR_MM, y + 1.4, value);
     }
     for (const p of composed.ports.values()) {
-      const value = p.side === "left" && opts.labelReturn ? `RA ${states.airflow.return}` : p.side === "right" && opts.labelSupply ? `SA ${states.airflow.supply}` : null;
+      const value = p.side === "left" && opts.labelReturn && returnInlet && Math.abs(p.point.y - returnInlet.center.y) < 0.5 ? `RA ${states.airflow.return}` : p.side === "right" && opts.labelSupply ? `SA ${states.airflow.supply}` : null;
       if (value) label(p.side === "left" ? p.point.x - 4 - value.length * CHAR_MM : p.point.x + 4.2, p.point.y - 1, value);
     }
   }

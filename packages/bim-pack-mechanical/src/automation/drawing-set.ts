@@ -9,6 +9,7 @@ import { controlContext, missingRtuReads } from "./controls";
 
 export const RTU_DRAWING_KINDS = [
   "mechanical.rtu_flow", "mechanical.rtu_modes", "mechanical.rtu_tests", "mechanical.rtu_objects",
+  "mechanical.rtu_energy",
 ] as const;
 
 const titles = {
@@ -16,17 +17,17 @@ const titles = {
   "mechanical.rtu_modes": "SEQUENCE OF OPERATION",
   "mechanical.rtu_tests": "ALARMS & COMMISSIONING",
   "mechanical.rtu_objects": "BACNET POINTS & TRENDS",
+  "mechanical.rtu_energy": "STATE POINTS & ENERGYPLUS PARTS",
 } as const;
 const discipline = "mechanical.automation";
 const group = "Building Automation";
 const center = { x: 407, y: 305 };
 type DrawingStep = Extract<Command, { type: "create_view" | "create_sheet" | "place_viewport" }>;
 
-/** This sequence and coil diagram describe a packaged gas-heat, DX-cooling unit. */
+/** A unit whose type lists a DX cooling coil. The sheets draw whatever heat, reheat and relief it lists. */
 export function supportsRtuDrawings(def: PartTypeDefinition): boolean {
   const sections = def.sections ?? [];
-  return sections.some(section => section.role === "cooling_coil" && section.params?.medium === "dx") &&
-    sections.some(section => section.role === "heating_coil" && section.params?.medium === "gas");
+  return sections.some(section => section.role === "cooling_coil" && section.params?.medium === "dx");
 }
 
 function drawingSheets(mark: string, start: number) {
@@ -80,7 +81,7 @@ function plan(elements: ModelState["elements"], spec: unknown): DrawingPlan | Pa
   const context = controlContext(elements, equipmentId);
   if (!context) return { refused: "Select a live unit with a supply outlet." };
   if (!supportsRtuDrawings(context.unit.def)) {
-    return { refused: "Select a rooftop unit with DX cooling and gas heating sections." };
+    return { refused: "Select a rooftop unit whose type lists a DX cooling coil." };
   }
   const unit = context.unit.part;
   const mark = unit.mark?.trim() || unit.id;
@@ -105,12 +106,12 @@ function plan(elements: ModelState["elements"], spec: unknown): DrawingPlan | Pa
         hints.sheetIndex !== index + 1 || hints.sheetCount !== sheets.length ||
         hints.sheetNumbers?.length !== sheets.length || !sheets.every((other, i) => hints.sheetNumbers?.[i] === other.number) ||
         vp?.kind !== "viewport" || !isLiveElement(vp) || vp.sheetId !== sheetId || vp.viewId !== viewId) {
-      return { refused: number + " conflicts with an existing sheet, view or viewport. Choose four unused consecutive BA numbers." };
+      return { refused: number + " conflicts with an existing sheet, view or viewport. Choose five unused consecutive BA numbers." };
     }
     existing++;
   }
   if (existing && existing !== sheets.length) {
-    return { refused: "Only part of this drawing set exists. Choose four unused consecutive BA numbers." };
+    return { refused: "Only part of this drawing set exists. Choose five unused consecutive BA numbers." };
   }
   return {
     commands: existing ? [] : rtuDrawingCommands(unit.id, mark, start),

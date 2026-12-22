@@ -19,6 +19,7 @@ import { verificationOf, type AgentScript } from "./approval";
 import { AGENT_RUN_META_KEY, type AgentRun } from "./provenance";
 import type { AgentRunState } from "./state";
 import { AGENT_TOOLS, type AgentTools, type ToolAnswer } from "./tools";
+import { DEFAULT_MAX_REPLANS, failureWords, planOf, remainingWork, replanInstruction, StallWatch, type AgentReplan } from "./replan";
 import { boundary, excerpt, DEFAULT_KEEP_BYTES, KeptAnswers, READ_INSTRUCTION, readGate, readKept, readRequestsIn, READS_USED_UP, type ReadRequest } from "./kept";
 
 /** The task classes a run routes by; give the router a route for each, or a "default". */
@@ -80,6 +81,8 @@ export interface AgentResult {
   readonly toolCalls: readonly { readonly step: number; readonly name: string; readonly ok: boolean; readonly status: string | null }[];
   readonly receipts: readonly Receipt[];
   readonly agentRun: AgentRun;
+  /** The revised plans the run asked for after it stalled, in order. */
+  readonly replans: readonly AgentReplan[];
 }
 
 export interface AgentOptions {
@@ -97,6 +100,8 @@ export interface AgentOptions {
   readonly maxOutputTokens?: number;
   /** Longest tool answer passed to the LLM, in characters (default 12,000). */
   readonly resultChars?: number;
+  /** Revised plans asked for after a stall, at most (default 2; 0: never). */
+  readonly maxReplans?: number;
   /**
    * Memory for the full text of clipped tool answers, in bytes (UTF-16, default 8 MiB). The LLM reads the hidden part
    * with a `read` reply instead of running the tool again; past the cap the oldest are dropped. 0 keeps nothing.
@@ -209,6 +214,22 @@ function valuesOf(args: Record<string, unknown>): AgentScript["values"] | undefi
   return out;
 }
 
+/** Why a tool answer did not move the task on (null: it did not fail). Findings count as a failing check. */
+function failureOf(name: string, answer: ToolAnswer): string | null {
+  const b = answer.body;
+  if (answer.isError) return failureWords(typeof b.message === "string" ? b.message : answer.text || JSON.stringify(b));
+  // MCP reports script findings and refusals as ordinary JSON answers.
+  if (typeof b.status === "string" && ["has_issues", "refused", "failed", "stopped", "invalid", "blocked", "stale_preview", "conflict"].includes(b.status)) {
+    return failureWords(b.status + ": " + (typeof b.message === "string" ? b.message : JSON.stringify(b.findings ?? b.checks ?? [])));
+  }
+  if (name === AGENT_TOOLS.check && Array.isArray(b.findings) && b.findings.length) {
+    const first: unknown = b.findings[0];
+    const words = isObject(first) && typeof first.message === "string" ? first.message : JSON.stringify(first);
+    return failureWords(`${b.findings.length} finding${b.findings.length === 1 ? "" : "s"}: ${words}`);
+  }
+  return null;
+}
+
 const statusOf = (a: ToolAnswer) => (typeof a.body.status === "string" ? a.body.status : null);
 
 function toolLine(name: string, answer: ToolAnswer): string {
@@ -252,10 +273,13 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
   let afterApply = false;
   let shortened = false;
   let preview: { args: Record<string, unknown>; script: AgentScript | null } | undefined;
+  const stalls = new StallWatch();
+  const replans: AgentReplan[] = [];
+  let replanAsked: { stalledOn: string; remaining: string[] } | undefined;
 
   const end = (status: AgentResult["status"], reason: AgentResult["reason"], message: string): AgentResult => {
     if (status !== "done") emit({ type: "stopped", step: steps, line: message });
-    return { status, reason, message, steps, applies, toolCalls, receipts: [...state.receipts], agentRun: state.agentRun() };
+    return { status, reason, message, steps, applies, toolCalls, receipts: [...state.receipts], agentRun: state.agentRun(), replans };
   };
 
   try {
@@ -373,9 +397,21 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
     if (reply.finish !== "length") cutOff = 0;
     afterApply = false;
     messages.push(reply.message);
+    // Reading details of a failure from memory does not answer a pending
+    // plan request. Wait for a complete reply before recording the plan.
+    const readsAsked = !reply.toolCalls.length && reply.finish !== "length" ? readRequestsIn(reply.text) : null;
+    if (replanAsked && !readsAsked && reply.finish !== "length") {
+      const plan = planOf(reply.text);
+      replans.push({ step: steps, ...replanAsked, plan });
+      replanAsked = undefined;
+      emit({ type: "text", step: steps, line: `revised plan: ${plan}` });
+      if (!reply.toolCalls.length) {
+        messages.push(user("Continue within the original task and its approval requirements."));
+        continue;
+      }
+    }
 
     if (!reply.toolCalls.length) {
-      const readsAsked = reply.finish === "length" ? null : readRequestsIn(reply.text);
       if (readsAsked) {
         // A read of kept answers: answered here, from memory. No tool runs.
         nudges = 0;
@@ -444,6 +480,11 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
         }
       }
       const status = statusOf(answer);
+      const failure = failureOf(tc.name, answer);
+      stalls.see(tc.name, failure, failure === null && (
+        (tc.name === AGENT_TOOLS.apply && status === "saved") || (tc.name === AGENT_TOOLS.check && status === "ok") ||
+        (tc.name === AGENT_TOOLS.run && status === "previewed")
+      ));
       toolCalls.push({ step: steps, name: tc.name, ok: !answer.isError, status });
       if (tc.name !== AGENT_TOOLS.apply) emit({ type: "tool", step: steps, tool: tc.name, line: toolLine(tc.name, answer) });
       const text = answer.text || JSON.stringify(answer.body);
@@ -454,6 +495,14 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
       results.push(part);
     }
     messages.push({ role: "tool", parts: results });
+    const stalledOn = stalls.endStep();
+    if (stalledOn !== null && replans.length < (options.maxReplans ?? DEFAULT_MAX_REPLANS)) {
+      // A previous apply may be declined or still running. It is never
+      // an instruction to resubmit the edit. Only a current preview is open.
+      const unapplied = preview ? ["the latest preview, with its apply_with.args unchanged"] : [];
+      replanAsked = { stalledOn, remaining: remainingWork(stalls.failures(), unapplied) };
+      messages.push(user(replanInstruction(stalledOn, replanAsked.remaining)));
+    }
   }
 
   function recordApply(step: number, args: Record<string, unknown>, answer: ToolAnswer, agentRun: AgentRun): AgentApply {

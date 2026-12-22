@@ -42,6 +42,8 @@ export interface SchematicRoleGlyphDef {
   readonly defaultWidthMm: number;
   readonly defaultHeightMm: number;
   render(section: PartSection, box: SchematicBox, ctx: SchematicGlyphContext): readonly OneLineItem[];
+  /** Its symbol inside one continuous casing (`composeCasingSchematic`), across a stream that runs `ctx.flow`. Absent: a named box. */
+  renderInCasing?(section: PartSection, box: SchematicBox, ctx: SchematicGlyphContext & { readonly flow: "horizontal" | "vertical" }): readonly OneLineItem[];
 }
 
 export const SCHEMATIC_ROLE_GLYPH_POINT = defineExtensionPoint<SchematicRoleGlyphDef>({

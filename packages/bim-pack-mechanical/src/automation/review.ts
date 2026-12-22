@@ -6,7 +6,6 @@ import { controlPoints, controlContext, controlsVersion, missingRtuReads } from 
 import { csvRows, rtuMap } from "./bacnet";
 import { rtuOperation, simulateRtu } from "./sequence";
 import { supportsRtuDrawings } from "./drawing-set";
-import { limits } from "./policies";
 import { supplyReview, traceAirflow } from "./airflow";
 
 const proofSchema = z.object({
@@ -37,7 +36,7 @@ function reviewContext(elements: ModelState["elements"], context: NonNullable<Re
   const networkTrace = traceAirflow(elements, unit.part, unit.def);
   const airflow = supplyReview(elements, unit.part, unit.def, networkTrace);
   const issues: string[] = [];
-  if (!supportsRtuDrawings(unit.def)) issues.push("This sequence requires a gas heating section and DX cooling coil.");
+  if (!supportsRtuDrawings(unit.def)) issues.push("List this unit's DX cooling coil in its sections.");
   if (!controller) issues.push("Connect exactly one DDC to the unit controls port.");
   else if (!active) issues.push("Configure this controller.");
   if (!confirmed || !active) issues.push("Confirm a linked sensor in a served space.");
@@ -49,9 +48,8 @@ function reviewContext(elements: ModelState["elements"], context: NonNullable<Re
     authority: "DDC requests / OEM outputs" as const,
   };
   if (!context.exhaust) issues.push("Assign an exhaust fan with design airflow and independent proof.");
-  else if (integration.exhaustCfm !== limits.exhaust || airflow.returnCfm == null || airflow.connectedCfm == null ||
-      Math.abs(airflow.connectedCfm - airflow.returnCfm - context.exhaust.cfm) > 0.01) {
-    issues.push("Reconcile supply, return and exhaust with the " + limits.exhaust + " CFM exhaust sequence.");
+  else if (airflow.returnCfm == null || airflow.connectedCfm == null || Math.abs(airflow.connectedCfm - airflow.returnCfm - context.exhaust.cfm) > 0.01) {
+    issues.push("Supply, less return and exhaust, is not zero. Reconcile the three airflows.");
   }
   const points = controlPoints(context);
   for (const p of points) {
@@ -71,7 +69,6 @@ function reviewContext(elements: ModelState["elements"], context: NonNullable<Re
   if (!humidity) issues.push("Confirm a zone humidity sensor for ZRH before enabling dehumidification.");
   const bacnet = rtuMap(label, controllerMark, network, active?.bacnet, points, operation.trends, humidity, !!context.exhaust);
   if (active && bacnet.deviceId === null) issues.push("Assign a BACnet device ID and verify the proposed object list.");
-  if (airflow.ratedCfm !== 2000 || airflow.outdoorCfm !== 400) issues.push("This example sequence assumes 2,000 CFM supply and 400 CFM outdoor air. Verify suitability.");
   if (airflow.differenceCfm == null || Math.abs(airflow.differenceCfm) > 0.01) issues.push("Reconcile connected supply airflow with the unit rating.");
   if (unit.def.connectors.some(c => c.systemKind === "return_air" && c.flowDirection === "in")) {
     if (airflow.returnCfm == null) issues.push("Trace the return grilles and verify their design airflow.");

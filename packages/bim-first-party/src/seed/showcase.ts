@@ -50,6 +50,7 @@ import {
   type Command,
   type DesignOptionBrief,
   type ModelState,
+  type PartSection,
   type PartTypeDefinition,
   type Revision,
   type RunSize,
@@ -117,6 +118,7 @@ import {
   solveStormHydraulics,
   stormProfileHydraulicSeries,
 } from "@permitzip/bim-pack-civil";
+import { unitAirPath } from "@permitzip/bim-pack-thermal";
 import { LIGHTING_FIXTURE_SCHEDULE, conduitInternalAreas, conduitOutsideDiameterMm, evaluateEgressPhotometrics, evaluateNormalPhotometrics } from "@permitzip/bim-pack-electrical";
 import { convert, measureIn, parseQuantity, PROFILE_METRIC_MM, to } from "@permitzip/bim-units";
 import { SCHOOL_LIGHTING_2020, SPACE_USE_RATE_TARGETS, spaceUseCatalog, spaceUseRateTargets, standardNoteParagraphs } from "@permitzip/bim-library";
@@ -7648,6 +7650,29 @@ function buildShowcase(modelId: string): ModelState {
   const wave3PartTypeSaves: Array<{ readonly typeId: string; readonly definition: PartTypeDefinition }> = [];
   const rtuTypeEl = m.elements[SHOWCASE_RTU.id];
   if (rtuTypeEl?.kind === "part_type") {
+    // One list of sections: the cutaway, BA-101 and the energy model all read it.
+    const rtuPath = unitAirPath({ fan: "draw_through", economizer: true, damperActuators: "linked", relief: "barometric", heat: "gas", coolingStages: 2, connectors: { supply: "supply", return: "return" } });
+    const rtuSectionData: Readonly<Record<string, Partial<PartSection>>> = {
+      filter: { params: { merv: 13, cleanPdInWc: 0.08 } },
+      cooling_coil: { params: { medium: "dx", stages: 2, cooling_tons: 6 } },
+      heating_section: { params: { medium: "gas", heating_mbh: 97.2, input_mbh: 120 } },
+      supply_fan: {
+        connectorIds: ["supply"],
+        params: { supply_cfm: 2000, esp_in_wc: 1.0, fan_pressure_rise_pa: 249.1 },
+        curves: {
+          power_fraction: {
+            kind: "cubic",
+            independentVar: "flow_fraction",
+            dependentVar: "power_fraction",
+            coefficients: [0.04, 0.16, 0.1, 0.7],
+            minX: 0.2,
+            maxX: 1.0,
+            minY: 0.05,
+            maxY: 1.1,
+          },
+        },
+      },
+    };
     wave3PartTypeSaves.push({
       typeId: SHOWCASE_RTU.id,
       definition: {
@@ -7657,44 +7682,8 @@ function buildShowcase(modelId: string): ModelState {
           flowDirection: "in", shape: "none", position: [-676, -500, 650], direction: [-1, 0, 0],
         }],
         scheduleKey: "occ_showcase_office",
-        sections: [
-          { id: "intake", name: "Outdoor / Return Intake", role: "intake", order: 0, connectorIds: ["return"] },
-          { id: "mixing_box", name: "Economizer and relief", role: "mixing_box", order: 1 },
-          { id: "filter", name: "MERV-13 Filter Bank", role: "filter", order: 2, params: { merv: 13, cleanPdInWc: 0.08 } },
-          { id: "cooling_coil", name: "DX Cooling Coil", role: "cooling_coil", order: 3, params: { medium: "dx", cooling_tons: 6 } },
-          { id: "heating_coil", name: "Gas Heating Section", role: "heating_coil", order: 4, params: { medium: "gas", heating_mbh: 97.2, input_mbh: 120 } },
-          {
-            id: "supply_fan",
-            name: "Supply Fan",
-            role: "fan",
-            order: 5,
-            connectorIds: ["supply"],
-            params: { supply_cfm: 2000, esp_in_wc: 1.0, fan_pressure_rise_pa: 249.1 },
-            curves: {
-              power_fraction: {
-                kind: "cubic",
-                independentVar: "flow_fraction",
-                dependentVar: "power_fraction",
-                coefficients: [0.04, 0.16, 0.1, 0.7],
-                minX: 0.2,
-                maxX: 1.0,
-                minY: 0.05,
-                maxY: 1.1,
-              },
-            },
-          },
-        ],
-        sectionLinks: [
-          { id: "rtu-l1", from: { kind: "connector", connectorId: "return" }, to: { kind: "section", sectionId: "intake" }, kind: "return" },
-          { id: "rtu-l2", from: { kind: "section", sectionId: "intake" }, to: { kind: "section", sectionId: "mixing_box" }, kind: "flow" },
-          { id: "rtu-l3", from: { kind: "section", sectionId: "mixing_box" }, to: { kind: "section", sectionId: "filter" }, kind: "flow" },
-          { id: "rtu-l4", from: { kind: "section", sectionId: "filter" }, to: { kind: "section", sectionId: "cooling_coil" }, kind: "flow" },
-          { id: "rtu-l5", from: { kind: "section", sectionId: "cooling_coil" }, to: { kind: "section", sectionId: "heating_coil" }, kind: "flow" },
-          { id: "rtu-l6", from: { kind: "section", sectionId: "heating_coil" }, to: { kind: "section", sectionId: "supply_fan" }, kind: "flow" },
-          { id: "rtu-l7", from: { kind: "section", sectionId: "supply_fan" }, to: { kind: "connector", connectorId: "supply" }, kind: "flow" },
-        ],
-        // Separate the four inlet labels at printed size.
-        schematic: { mode: "auto", heightMm: 32 },
+        ...rtuPath,
+        sections: rtuPath.sections.map((section) => ({ ...section, ...rtuSectionData[section.id] })),
       },
     });
   }

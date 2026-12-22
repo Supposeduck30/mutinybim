@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
-import { authorFromActor, authorWords, PROVIDER_ID, type AuthorRef } from "../authorship/author";
+import { authorFromActor, authorWords, PROVIDER_ID } from "../authorship/author";
 import { sha256HexOf } from "../authorship/canonical";
+import type { AuthorRef } from "../authorship/types";
 import { UNSIGNED_PROVIDER_ID } from "../authorship/unsigned";
 import { canonicalJson } from "../canonical";
 import { finish, guard, refuse, type ExecuteResult } from "../command-core";
@@ -288,7 +289,7 @@ export function executeSaveAnalysisResult(model: ModelState, c: SaveAnalysisResu
 
     const working = draftElements(model.elements);
     const prior = working[recordId];
-    if (prior && Reflect.get(prior, "kind") !== ANALYSIS_RESULT_KIND) refuse("already_exists", `${recordId} is already used by another element`, [recordId]);
+    if (prior && String(prior.kind) !== ANALYSIS_RESULT_KIND) refuse("already_exists", `${recordId} is already used by another element`, [recordId]);
     const record: AnalysisResultElement = { id: recordId, kind: ANALYSIS_RESULT_KIND, version: prior?.version ?? 0, authoredRev: prior?.authoredRev ?? {}, partition: GLOBAL_PARTITION, ...body };
     Object.assign(working, { [recordId]: record });
     return finish(reader, working, [recordId], [{ elementId: recordId, field: ANALYSIS_RESULT_KIND, value: text }], () => [], {

@@ -76,16 +76,18 @@ export function appendSchematicLinks(links: readonly SchematicLink[], options: {
   for (const { entry, index, control } of included) {
     if (control && (!partIds.has(entry.sourceId) || !partIds.has(entry.targetId))) continue;
     reads.add(entry.link.id);
-    const dupKey = `${entry.sourceId}#${entry.sourcePort}->${entry.targetId}#${entry.targetPort}:${entry.service}`;
+    // Drawn the way it runs. The link's own ends say what serves what.
+    const { from, to } = entry.flow;
+    const dupKey = `${from.id}#${from.port ?? ""}->${to.id}#${to.port ?? ""}:${entry.service}`;
     if (!control && routedKeySet.has(dupKey)) continue;
     const code = control ? "CTL" : serviceCode(entry.service);
     const label = entry.label ? (control ? entry.label : `${code} ${entry.label}`) : code;
     edges.push({
       id: `edge:link:${entry.link.id}:${index}`,
-      fromNodeId: entry.sourceId,
-      fromPortId: entry.sourcePort,
-      toNodeId: entry.targetId,
-      toPortId: entry.targetPort,
+      fromNodeId: from.id,
+      ...(from.port !== undefined ? { fromPortId: from.port } : {}),
+      toNodeId: to.id,
+      ...(to.port !== undefined ? { toPortId: to.port } : {}),
       service: entry.service,
       kind: entry.kind,
       label,

@@ -73,7 +73,7 @@ export function airBalanceOf(elements: Elements, unitId: string): AirBalance | n
     .sort((a, b) => a.mark.localeCompare(b.mark, "en-US", { numeric: true }));
   const notes: string[] = [];
   const reasonOf = (f: UnitFacts, a: Airflow) => {
-    if (a.reason) notes.push(`${f.mark}: ${a.reason}.`);
+    if (a.reason) notes.push(`${f.mark}: ${a.reason.replace(/\.$/, "")}.`);
     return a.cfm;
   };
   const supplies = new Map(all.map((f) => [f.unit.id as string, reasonOf(f, f.airflow.supply)]));

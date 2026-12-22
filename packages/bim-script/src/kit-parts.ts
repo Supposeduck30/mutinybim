@@ -1998,7 +1998,7 @@ export interface RegisteredSystemKind {
   readonly lineCode: string | null;
 }
 
-const UNIT_AIR_PATH_OPTIONS = knownOptionKeys<UnitAirPathSpec>({ fan: true, economizer: true, relief: true, filterMerv: true, reheat: true, heat: true, smokeDetectors: true, connectors: true });
+const UNIT_AIR_PATH_OPTIONS = knownOptionKeys<UnitAirPathSpec>({ fan: true, economizer: true, damperActuators: true, relief: true, filterMerv: true, coolingStages: true, reheat: true, heat: true, smokeDetectors: true, connectors: true });
 
 export const parts = {
   previewParameterDefinitions,

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-/** Preview a second set of the live RTU-1 sheets without disturbing Showcase BA-101 through BA-104. */
+/** Preview a second set of the live RTU-1 sheets without disturbing Showcase BA-101 through BA-105. */
 import { automation, defineScript, documents } from "@permitzip/bim-script";
 
 export default defineScript({

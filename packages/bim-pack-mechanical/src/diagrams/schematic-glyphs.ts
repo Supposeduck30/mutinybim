@@ -8,6 +8,7 @@ import type {
   SchematicRoleGlyphDef,
   Vec2,
 } from "@permitzip/bim-kernel";
+import { CASING_GLYPHS } from "./casing-glyphs";
 
 /**
  * Mechanical & hydronic schematic section glyphs contributed on
@@ -300,7 +301,7 @@ function renderTank(section: PartSection, box: SchematicBox, ctx: SchematicGlyph
   ];
 }
 
-export const MECHANICAL_SCHEMATIC_GLYPHS: readonly SchematicRoleGlyphDef[] = [
+const CUTAWAY_GLYPHS: readonly SchematicRoleGlyphDef[] = [
   // ------------------------------------------------------------------ Air-side sections
   {
     role: "intake",
@@ -975,6 +976,11 @@ export const MECHANICAL_SCHEMATIC_GLYPHS: readonly SchematicRoleGlyphDef[] = [
     },
   },
 ];
+
+export const MECHANICAL_SCHEMATIC_GLYPHS: readonly SchematicRoleGlyphDef[] = CUTAWAY_GLYPHS.map((g) => {
+  const renderInCasing = CASING_GLYPHS[g.role];
+  return renderInCasing ? { ...g, renderInCasing } : g;
+});
 
 export const MECHANICAL_SCHEMATIC_GLYPH_BY_ROLE: ReadonlyMap<string, SchematicRoleGlyphDef> = new Map(
   MECHANICAL_SCHEMATIC_GLYPHS.map((g) => [g.role, g] as const),
