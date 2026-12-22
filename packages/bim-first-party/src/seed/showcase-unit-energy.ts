@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { Command, ModelState } from "@permitzip/bim-kernel";
+import { asElementId, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { compileModelToEpJson, unitAirStatesCommands, type UnitAirStatesResult } from "@permitzip/bim-pack-thermal";
 import { RECORDED_UNIT_ENERGY } from "./showcase-unit-energy.recorded";
 
@@ -16,5 +16,6 @@ export const RECORDED_UNITS: readonly string[] = ["RTU-1"];
 export function showcaseUnitEnergy(model: ModelState): readonly Command[] {
   const { engineVersion, ranAt, units } = RECORDED_UNIT_ENERGY;
   const { watchedElementIds } = compileModelToEpJson(model, { hvacMode: "auto" });
-  return unitAirStatesCommands(model, { status: "succeeded", engineVersion, watchedElementIds, unitAirStates: units as readonly UnitAirStatesResult[] }, { ranAt });
+  const unitAirStates = units.map((u) => ({ ...u, equipmentId: asElementId(u.equipmentId) })) as readonly UnitAirStatesResult[];
+  return unitAirStatesCommands(model, { status: "succeeded", engineVersion, watchedElementIds, unitAirStates }, { ranAt });
 }
