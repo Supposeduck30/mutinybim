@@ -10576,6 +10576,37 @@ export default defineScript({
 });
 ```
 
+## Compare merge clashes with the target
+
+Reviews an incoming copy of CRAH-1 on G-711 and separates new, inherited and resolved hard clashes.
+
+Run it: `npm run example -- merge-clash-comparison --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/merge-clash-comparison.ts`](../../packages/bim-script/examples/merge-clash-comparison.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true, linked: true },
+  parameters: {},
+  run(ctx) {
+    // Model the single incoming addition from G-711 without saving it.
+    const id = ctx.id("review-crah");
+    const unit = ctx.model.get("dc-crah-1");
+    const report = checks.mergeBranches(ctx, {
+      base: {}, theirs: { [id]: { ...unit, id } }, changedOnTheirs: [id], changedOnOurs: [], compareClashes: true,
+    });
+    const delta = report.clashComparison;
+    if (delta) ctx.report("G-711 hard clashes", {
+      introduced: delta.native.introduced.map(f => f.elementIds),
+      inherited: delta.native.inherited.length, resolved: delta.native.resolved.length,
+      linked: delta.linked?.introduced.length ?? "No linked geometry supplied",
+    });
+  },
+});
+```
+
 ## Automated checks on a merge proposal
 
 Reports source branch checks and the base and target revisions when available. Rebase and refresh to include target changes. Lists branches proposed for review (each branch's `proposal` on branches.list) with the automated checks the host ran when it was proposed (clashes around the changed elements, validation issues naming them, Print Proof on the sheets it changed): counts by severity and the top findings. Step "propose" previews current branch checks in proposal.check_results before submission on hosted MutinyBIM. The target branch can require complete checks with no errors on the latest revision.
