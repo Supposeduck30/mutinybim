@@ -25,6 +25,7 @@ const at = (x: number, y: number) => ({ x: X0 + x * FT, y: Y0 + y * FT });
 const inch = (n: number) => qty("length", n, "in");
 
 export const OWN_SECTION_GROUP = "group-s528-own-sections";
+export const EXCLUDE_OWN_SECTIONS = { path: "group_id", op: "not_equals", value: OWN_SECTION_GROUP } as const;
 export const OWN_SECTION_SHEET = "sheet-s528";
 export const OWN_SECTION_PLAN_VIEW = "view-s528-plan";
 export const OWN_SECTION_FRAMING_VIEW = "view-s528-framing";

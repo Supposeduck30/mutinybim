@@ -17,7 +17,7 @@ const isPoint = (v: unknown): v is Vec2 =>
 export function areaPlacementMatchesOutline(outline: readonly Vec2[], placement: { readonly outline: readonly Vec2[] }): boolean {
   return Array.isArray(outline) && Array.isArray(placement.outline) && placement.outline.length === outline.length &&
     placement.outline.every((v, i) => {
-      const flat = outline[i];
+      const flat: unknown = outline[i];
       if (!isPoint(v) || !isPoint(flat)) return false;
       const point = roundVec(v);
       return point.x === flat.x && point.y === flat.y;

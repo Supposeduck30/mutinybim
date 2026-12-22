@@ -162,6 +162,13 @@ export interface FieldReadContext {
    * older callers read.
    */
   readonly unitSystem?: "imperial" | "metric";
+  /**
+   * The model's connector tolerance in millimetres. Field readers that
+   * resolve model connections should use this configured value. Optional for
+   * compatibility with older direct readers; consumers may apply the model
+   * default when it is absent.
+   */
+  readonly connectorToleranceMm?: number;
 }
 
 export type FieldReader = (element: BimElement, ctx: FieldReadContext) => FieldValue;

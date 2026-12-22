@@ -354,7 +354,7 @@ function ComputedFieldsSection({ model, element }: { readonly model: ModelState;
   const cls = elementClass(model.elements, element)
   if (!cls) return null
   const groups = new Map<string, [string, string][]>()
-  const ctx = { elements: model.elements }
+  const ctx = { elements: model.elements, connectorToleranceMm: model.settings.connectorToleranceMm }
   for (const f of fieldProviderRegistry().fieldsFor(cls)) {
     if (f.writer.kind !== 'none' || !f.read || !f.group || SKIP_COMPUTED_GROUPS.has(f.group)) continue
     const raw = f.read(element, ctx)

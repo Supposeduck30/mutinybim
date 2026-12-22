@@ -474,6 +474,42 @@ export default defineScript({
 });
 ```
 
+## Automatic grid head jogging and hand-placed heads
+
+Draws four synthetic grids 18 inches apart on a plan at 1/8 inch scale. The plan jogs their overlapping bubbles apart in the drawing only, and documents.gridHeads places the K head by hand so automatic layout leaves it alone. Grid positions, names and ids never change.
+
+Run it: `npm run example -- grid-heads`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/grid-heads.ts`](../../packages/bim-script/examples/grid-heads.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Grid heads: grids drawn close together get their bubbles jogged apart on the plan, automatically.
+// The grid lines never move. Only the drawing changes: a slanted leader runs from the end of each line
+// to its displaced bubble, and the same model at the same scale always prints the same jogs. A head can be
+// placed by hand (a sideways offset in paper millimetres, so it holds when the scale changes) and the
+// automatic layout then leaves it alone. Nothing here is a design value; the grids are synthetic.
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["grid", "view"] },
+  parameters: {},
+  notes: { publicNote: "Draw four closely spaced synthetic grids on a plan, let the plan jog the overlapping bubbles, then place one head by hand." },
+  run(ctx) {
+    const level = building.level(ctx, { id: "EXAMPLE-GRID-L1", name: "Grid heads example", elevation: units.ft(0) });
+    // Grids 18 inches apart: at 1/8" = 1'-0" their bubbles would sit on top of each other.
+    const names = ["I.3", "I.4", "J", "K"];
+    names.forEach((label, i) => {
+      building.grid(ctx, { level, label, from: { x: units.in(18 * i), y: units.ft(-6) }, to: { x: units.in(18 * i), y: units.ft(26) } });
+    });
+    const plan = documents.planView(ctx, { level, name: "Grid heads plan", scale: 96 });
+    // Move the K head further out by hand. The other three stay automatic and re-space around it.
+    documents.gridHeads(ctx, plan, { place: [{ grid: "K", end: "start", offset: units.mm(-18) }] });
+    ctx.report("Grid heads", { note: "I.3, I.4, J and K are 18 inches apart. The plan jogs their bubbles apart; K is placed by hand. The grid positions, names and dimensions are unchanged. Use documents.gridHeads with clear: 'all' to return every head to automatic jogging." });
+    ctx.label("Draw close grids, jog their heads and place one by hand");
+  },
+});
+```
+
 ## Slab types, legend and top of structural concrete notes
 
 Defines slab type S1 (thickness, bar size, spacing, direction, layer) as an element type, draws two S1 slabs at different elevations, and creates the one tag style that prints either the model-linked slab note or the type key. The legend reads the same type data; a slab concrete schedule can add the type column beside its quantities.
@@ -642,6 +678,53 @@ export default defineScript({
   run(ctx) {
     const criteria = structural.loadCriteria(ctx);
     ctx.report("Structural load criteria and recorded loading standard", criteria);
+  },
+});
+```
+
+## Check a rooftop unit weight with curb and net concrete fill
+
+Reads the Showcase RTU base weight. Reports a hold for unknown fill and a weight-only scenario with synthetic curb, accessories and uniform fill over net area.
+
+Run it: `npm run example -- structural-equipment-weight --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/structural-equipment-weight.ts`](../../packages/bim-script/examples/structural-equipment-weight.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Read the Showcase rooftop unit's base mass in lb. Curb, accessories and
+ * net concrete fill below are synthetic alternatives for a what-if study.
+ * Run: npm run example -- structural-equipment-weight --showcase
+ */
+import { defineScript, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["part", "part_type"] },
+  parameters: {},
+  run(ctx) {
+    const part = ctx.model.find("rtu-1");
+    const type = part?.kind === "part" && typeof part.typeId === "string" ? ctx.model.find(part.typeId) : null;
+    if (type?.kind !== "part_type" || type.id !== "showcase:rtu-carrier-50fc06@1") {
+      ctx.report("Equipment weight", "Open Showcase to read its synthetic RTU-1 base weight.");
+      return;
+    }
+    // Use the same effective value as the structural frame. Verify which
+    // extras it includes before adding any masses on a real project.
+    const base = structural.equipmentMass(ctx, "rtu-1");
+    const lb = (v: number) => units.of("mass", v, "lb");
+    const masses = { base, curb: lb(100), accessories: lb(68) };
+    const pending = structural.equipmentWeight({ ...masses, fill: null });
+    ctx.report("Unconfirmed fill", pending);
+    const result = structural.equipmentWeight({
+      ...masses,
+      fill: { netArea: units.of("area", 12, "ft2"), depth: units.in(3), density: units.of("density", 144, "lb/ft3") },
+    });
+    ctx.report("Synthetic fill scenario only. No reactions or capacity check.", {
+      status: result.status, missing: result.missing,
+      baseLb: base && units.in_(base, "lb"), curbLb: units.in_(masses.curb, "lb"), accessoriesLb: units.in_(masses.accessories, "lb"),
+      fillLb: result.fillMass && units.in_(result.fillMass, "lb"),
+      totalLbf: result.gravityForce && units.in_(result.gravityForce, "lbf"),
+    });
   },
 });
 ```
@@ -3367,6 +3450,94 @@ export default defineScript({
       verification: "Synthetic property-evidence fixture only; not engineering data.",
     });
     ctx.label("Explicit steel lookup-table example; fabricated data only");
+  },
+});
+```
+
+## Secondary beam reactions into a girder
+
+Draws an office deck, two secondary beams framing into a W-shape girder through explicit instance support ids, and columns on pad footings. Runs struct.gravity_load_path and reports each transferred dead/live reaction and the girder's end reactions. The gravity results are unfactored simple-span demands, not a design check.
+
+Run it: `npm run example -- secondary-beam-girder-load-path`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/secondary-beam-girder-load-path.ts`](../../packages/bim-script/examples/secondary-beam-girder-load-path.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A one-way office deck supported by two secondary beams that frame into a
+ * W-shape girder. The explicit end-support parameters make the mid-span
+ * girder connections unambiguous; the calc reads the existing Structural
+ * gravity network and reports reactions through the supporting columns.
+ *
+ * Run locally with `npm run example -- secondary-beam-girder-load-path`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const ORIGIN_FT = 500;
+const at = (x: number, y: number) => ({ x: ft(ORIGIN_FT + x), y: ft(ORIGIN_FT + y) });
+
+interface BeamResult {
+  readonly id: string;
+  readonly startReaction: { readonly dead: number; readonly live: number };
+  readonly endReaction: { readonly dead: number; readonly live: number };
+  readonly pointLoads: readonly { readonly sourceMemberId?: string; readonly from: string; readonly loadCase: string; readonly at: number; readonly load: number }[];
+}
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Show how two secondary beams transfer service loads through a girder to columns on a sample office deck." },
+  reads: { levels: true, kinds: ["beam", "column", "component", "slab"], calc: ["struct.gravity_load_path"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const top = ft(12);
+    const col = (mark: string, x: number, y: number) => {
+      building.footing(ctx, { level, at: at(x, y), width: ft(4), depth: ft(4), thickness: ft(1), mark: `F-${mark}` });
+      building.column(ctx, { level, at: at(x, y), width: ft(1), depth: ft(1), height: top, mark: `C-${mark}` });
+    };
+    col("G1", 0, 0);
+    col("G2", 30, 0);
+    col("B1", 10, 20);
+    col("B2", 20, 20);
+
+    const girder = building.beam(ctx, {
+      level, from: at(0, 0), to: at(30, 0), section: "W16X26", grade: "A992",
+      elasticModulus: units.of("stress", 29_000, "ksi"), baseOffset: top, mark: "G1",
+    });
+    const secondary = [
+      building.beam(ctx, { level, from: at(10, 0), to: at(10, 20), section: "W16X26", grade: "A992", elasticModulus: units.of("stress", 29_000, "ksi"), baseOffset: top, mark: "B1" }),
+      building.beam(ctx, { level, from: at(20, 0), to: at(20, 20), section: "W16X26", grade: "A992", elasticModulus: units.of("stress", 29_000, "ksi"), baseOffset: top, mark: "B2" }),
+    ];
+    for (const id of secondary) ctx.edit({ type: "set_element_values", elementIds: [id], values: { "struct.start_support": girder } });
+
+    building.floor(ctx, {
+      level,
+      points: [at(0, 0), at(30, 0), at(30, 20), at(0, 20)],
+      thickness: units.in(6),
+      classId: "struct.floor_deck",
+      spanDirectionDeg: 0,
+      occupancy: "office_space",
+      baseOffset: top,
+      mark: "D-1",
+    });
+
+    const answer = ctx.calc({ calc: "struct.gravity_load_path", inputs: {} });
+    if (!answer.ok) throw new Error(answer.reason);
+    const detail = answer.run.detail as { readonly beams: readonly BeamResult[] };
+    const beams = new Map(detail.beams.map((beam) => [beam.id, beam]));
+    const girderResult = beams.get(girder);
+    if (!girderResult) throw new Error("The Structural gravity load path did not analyze G1.");
+    const incoming = girderResult.pointLoads.filter((point) => point.sourceMemberId !== undefined && secondary.includes(point.sourceMemberId));
+    if (!secondary.every(id => ["dead", "live"].every(loadCase => incoming.some(p => p.sourceMemberId === id && p.loadCase === loadCase)))) throw new Error("The secondary reactions were not transferred to G1.");
+    ctx.report("Secondary beams framing into G1", {
+      basis: "Unfactored member self-weight and office live load. No deck or footing self-weight, load combinations or continuity.",
+      girder: {
+        startReactionN: girderResult.startReaction.dead + girderResult.startReaction.live,
+        endReactionN: girderResult.endReaction.dead + girderResult.endReaction.live,
+        incomingReactions: incoming.map((point) => ({ from: point.from, loadCase: point.loadCase, stationM: point.at, forceN: point.load })),
+      },
+    });
+    ctx.label(`G1 receives ${incoming.length} transferred reaction components from two secondary beams`);
   },
 });
 ```
