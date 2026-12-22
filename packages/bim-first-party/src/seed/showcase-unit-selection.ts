@@ -80,7 +80,7 @@ export function unitSelectionPartType(): PartTypeDefinition {
       { id: "ra", label: "Return", domain: "duct", systemKind: "return_air", position: [600, 0, 0], direction: [0, 0, -1], shape: "rect", width: 508, height: 406, flowDirection: "in" },
     ],
     // The cutaway the airside schematic on M-310 draws.
-    ...unitAirPath({ fan: "blow_through", economizer: true, relief: "barometric", filterMerv: 13, reheat: "hot_gas", heat: "electric", smokeDetectors: ["return", "supply"] }),
+    ...unitAirPath({ fan: "blow_through", economizer: true, damperActuators: "separate", relief: "barometric", filterMerv: 13, reheat: "hot_gas", heat: "electric", smokeDetectors: ["return", "supply"] }),
     typeParams: [
       { name: COOLING_TABLE_SOURCE_PARAM, label: "Cooling capacity source", kind: "text" },
       ...built.stageAirflowCfm.map((_, i) => airflow(i + 1)),

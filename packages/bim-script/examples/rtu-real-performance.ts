@@ -122,7 +122,7 @@ export default defineScript({
     const rtu = parts.part("Packaged rooftop unit", {
       type: "5 ton two-stage with reheat (synthetic)",
       category: "mechanical_equipment",
-      assembly: parts.unitAirPath({ fan: "blow_through", economizer: true, relief: "barometric", filterMerv: 13, reheat: "hot_gas", heat: "electric", smokeDetectors: ["supply", "return"] }),
+      assembly: parts.unitAirPath({ fan: "blow_through", economizer: true, damperActuators: "separate", relief: "barometric", filterMerv: 13, reheat: "hot_gas", heat: "electric", smokeDetectors: ["supply", "return"] }),
     });
     rtu.box({ length: inch(84), width: inch(48), height: inch(42) });
     rtu.connector("bottom", { id: "sa", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: inch(20), height: inch(14), offset: [inch(-24), inch(0)], flowDirection: "out" });
