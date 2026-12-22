@@ -23,6 +23,7 @@ import {
   type Zone,
 } from "@permitzip/bim-kernel";
 import { buildCoolingCapacityTables, compileModelToEpJson, validateEpJsonDocument } from "../src";
+import { readHvacProductData } from "../src/epjson/hvac-product-data";
 import { sectionEconomizer, sectionFanPosition, unitSections } from "../src/epjson/unit-sections";
 import { partTypeWith, syntheticSpec } from "./synthetic-unit-table";
 import {
@@ -1224,6 +1225,42 @@ describe("@permitzip/bim-pack-thermal HVAC systems from product data", () => {
     expect(fuel).toMatchObject({ nominal_capacity: expect.closeTo(54000 * BTUH, 0), burner_efficiency: expect.closeTo(54 / 67, 3) });
   });
 
+  describe("legacy economizer declarations on units without sections", () => {
+    const declared = (typeValues: PartTypeDefinition["typeValues"], description?: string) => {
+      const { definition } = makePartType("pt-legacy", { familyName: "Rooftop unit", typeName: "5 ton", category: "mechanical_equipment", typeValues });
+      return readHvacProductData({ def: { ...definition, description }, sections: [], values: {} }).economizer?.value;
+    };
+
+    it("accepts installed equipment in descriptions, custom fields and explicit flags", () => {
+      expect(declared({}, "Gas heat, factory economizer")).toBe(true);
+      expect(declared({ oem_features: "Factory-installed air-side economiser" })).toBe(true);
+      expect(declared({ custom_package: "Economizer included" })).toBe(true);
+      expect(declared({ sequence_of_operation: "Occupied 68F/74F w/ economizer, CO2 DCV & night setback" })).toBe(true);
+      expect(declared({ economizer: true })).toBe(true);
+    });
+
+    it("rejects commercial, optional, unrelated and negative text including conflicting fields", () => {
+      for (const text of [
+        "Economizer price $400", "Economizer available as an option", "Optional factory economizer", "Economizer, optional",
+        "Economizer access clearance", "Water-side economizer", "Check economizer trim",
+      ]) expect([text, declared({ custom_package: text })]).toEqual([text, undefined]);
+      expect(declared({ price: "Factory economizer" })).toBeUndefined();
+      for (const text of [
+        "No economizer", "Unit without economizer", "Economizer not installed", "Economizer bypass", "Bypassed factory economizer",
+        "Economizer disabled", "Gas heat, economizer, not installed", "Gas heat, no economizer",
+      ]) expect([text, declared({ custom_package: text })]).toEqual([text, false]);
+      expect(declared({ economizer: false }, "Unit with economizer")).toBe(false);
+      expect(declared({ controls: "Economizer disabled" }, "Unit with economizer")).toBe(false);
+    });
+
+    it("reads an economizer in a list of features, whatever the list says about the other features", () => {
+      for (const text of [
+        "Medium staged gas heat, R-454B, economizer and controls. Require a project selection for humidity control.",
+        "Two-stage unit; economizer, hail guards", "Cooling only, no gas heat, economizer, no powered outlet",
+      ]) expect([text, declared({}, text)]).toEqual([text, true]);
+    });
+  });
+
   describe("a packaged unit whose part shows its sections", () => {
     const oa = [{ ...supplyAir[0]!, id: "oa", label: "Outdoor air", systemKind: "outdoor_air", flowDirection: "in" as const }];
     const flowLinks = (ids: readonly string[]): PartTypeDefinition["sectionLinks"] =>
@@ -1318,12 +1355,6 @@ describe("@permitzip/bim-pack-thermal HVAC systems from product data", () => {
       for (const quiet of [warned({ economizer: true }, "modulating"), warned({ economizer: false }, "modulating"), warned({}, "modulating", "Rooftop unit with economizer"), warned({}, "modulating", "No economizer"), warned({}, "fixed")]) expect(quiet).toEqual([]);
       const control = (economizer: boolean) => one(unit(blowThrough, { heating_type: "none", economizer }, "modulating", "Rooftop unit with economizer"), "Controller:OutdoorAir")[1].economizer_control_type;
       expect([control(true), control(false)]).toEqual(["DifferentialDryBulb", "NoEconomizer"]);
-    });
-
-    it("reads an economizer listed among a unit's features, and not one that is optional or only mentioned", () => {
-      const control = (description: string) => one(unit(blowThrough, { heating_type: "none" }, undefined, description), "Controller:OutdoorAir")[1].economizer_control_type;
-      for (const text of ["Medium staged gas heat, R-454B, economizer and controls.", "Two-stage unit; economizer, hail guards"]) expect([text, control(text)]).toEqual([text, "DifferentialDryBulb"]);
-      for (const text of ["Gas heat, economizer optional", "Side entry, economizer access on the left", "Gas heat, no economizer", "Check economizer trim"]) expect([text, control(text)]).toEqual([text, "NoEconomizer"]);
     });
 
     it("follows the damper over the description, and the description when the damper doesn't say", () => {
