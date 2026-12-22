@@ -1320,6 +1320,12 @@ describe("@permitzip/bim-pack-thermal HVAC systems from product data", () => {
       expect([control(true), control(false)]).toEqual(["DifferentialDryBulb", "NoEconomizer"]);
     });
 
+    it("reads an economizer listed among a unit's features, and not one that is optional or only mentioned", () => {
+      const control = (description: string) => one(unit(blowThrough, { heating_type: "none" }, undefined, description), "Controller:OutdoorAir")[1].economizer_control_type;
+      for (const text of ["Medium staged gas heat, R-454B, economizer and controls.", "Two-stage unit; economizer, hail guards"]) expect([text, control(text)]).toEqual([text, "DifferentialDryBulb"]);
+      for (const text of ["Gas heat, economizer optional", "Side entry, economizer access on the left", "Gas heat, no economizer", "Check economizer trim"]) expect([text, control(text)]).toEqual([text, "NoEconomizer"]);
+    });
+
     it("follows the damper over the description, and the description when the damper doesn't say", () => {
       const heating = { heating_type: "gas", heating_mbh: 54, input_mbh: 67 };
       const control = (damper?: string): unknown => one(unit(blowThrough, heating, damper, "Rooftop unit with economizer"), "Controller:OutdoorAir")[1].economizer_control_type;

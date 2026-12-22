@@ -14,12 +14,6 @@ const core = { version: 1, authoredRev: {} };
 const outline = [{ x: 0, y: 0 }, { x: 8000, y: 0 }, { x: 8000, y: 7000 }, { x: 0, y: 7000 }];
 const FULL: UnitAirPathSpec = { fan: "blow_through", economizer: true, relief: "barometric", filterMerv: 13, reheat: "hot_gas", heat: "electric", smokeDetectors: ["supply", "return"] };
 
-/** The made-up unit's sections, with the dampers' control stated. */
-const airPath = (spec: UnitAirPathSpec) => {
-  const path = unitAirPath(spec);
-  return { ...path, sections: path.sections.map((s) => (s.role === "damper" ? { ...s, params: { ...s.params, control: spec.economizer ? "modulating" : "fixed" } } : s)) };
-};
-
 function modelWith(spec: UnitAirPathSpec, typeValues: Record<string, unknown> = {}, sections = true): ModelState {
   const built = buildCoolingCapacityTables(syntheticSpec(true));
   const table = partTypeWith(built.curves, built.stageAirflowCfm);
@@ -28,7 +22,7 @@ function modelWith(spec: UnitAirPathSpec, typeValues: Record<string, unknown> = 
     connectors: [["sa", "Supply", "supply_air"], ["ra", "Return", "return_air"]].map(([id, label, systemKind]) => ({ id, label, domain: "duct", systemKind, shape: "round", diameter: 300, position: [0, 0, 0], direction: "+z" })),
     ...table,
     typeValues: { ...table.typeValues, heating_type: "electric_resistance", heating_capacity_btuh: 51200, outdoor_cfm: 250, eer2: 11, dehumidification_setpoint_rh_pct: 55, ...typeValues },
-    ...(sections ? airPath(spec) : {}),
+    ...(sections ? unitAirPath(spec) : {}),
   };
   const elements = [
     { ...core, id: "L1", kind: "level", name: "L1", elevationMm: 0, buildingStory: true },
@@ -42,7 +36,7 @@ const compile = (spec: UnitAirPathSpec, typeValues?: Record<string, unknown>, se
   const compiled = compileModelToEpJson(modelWith(spec, typeValues, sections), { hvacMode: "auto" });
   const system = compiled.hvacReport[0];
   if (!system) throw new Error(JSON.stringify([compiled.hvacTopology?.equipment, compiled.warnings]));
-  return { system, objects: compiled.epJson as EpJsonObjects, definition: airPath(spec) };
+  return { system, objects: compiled.epJson as EpJsonObjects, definition: unitAirPath(spec) };
 };
 const nodeOf = (system: HvacReportSystem, id: string) => system.sections!.points.find((p) => p.sectionId === id);
 
@@ -99,18 +93,6 @@ describe("the EnergyPlus object behind each section", () => {
     expect(system.nodes.coilEntering).toBe(coil.evaporator_inlet_node_name);
     expect(nodeOf(system, "supply_fan")).toEqual({ sectionId: "supply_fan", node: blower.air_outlet_node_name, ...(fan === "draw_through" ? { except: { heating: expect.stringMatching(/puts the heater before/) } } : {}) });
     expect(nodeOf(system, "heating_section")!.node).toBe(unit.air_outlet_node_name);
-  });
-
-  it("follows the outdoor damper's own control", () => {
-    const damper = (control: string) => {
-      const m = modelWith(FULL);
-      const type = m.elements[asElementId("pt")] as Extract<BimElement, { kind: "part_type" }>;
-      const sections = type.definition.sections!.map((s) => (s.id === "oa_damper" ? { ...s, params: { control } } : s));
-      const system = compileModelToEpJson({ ...m, elements: { ...m.elements, pt: { ...type, definition: { ...type.definition, sections } } } } as ModelState, { hvacMode: "auto" });
-      return Object.values((system.epJson as EpJsonObjects)["Controller:OutdoorAir"]!)[0]!.economizer_control_type;
-    };
-    expect(damper("fixed")).toBe("NoEconomizer");
-    expect(damper("modulating")).toBe("DifferentialDryBulb");
   });
 
   it("names a heater of the wrong kind, and a section nothing simulates", () => {

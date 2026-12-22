@@ -243,7 +243,7 @@ export function readHvacProductData(input: HvacProductDataInput): HvacProductDat
   const descriptions = [input.def.description, input.def.typeValues.description, input.def.typeValues.sequence_of_operation].map(textOf);
   const economizer: Sourced<boolean> | undefined = typeof stated === "boolean"
     ? { value: stated, from: "economizer parameter" }
-    : descriptions.some((text) => /(?:^|\b(?:with|and|includes)\s+|\bw\/\s*)(?:an?\s+)?(?:air[- ]side\s+)?economi[sz]er\b/.test(text))
+    : descriptions.some((text) => /(?:^|[,;]\s*|\b(?:with|and|includes)\s+|\bw\/\s*)(?:an?\s+)?(?:air[- ]side\s+)?economi[sz]er\b/.test(text))
     && !descriptions.some((text) => /\b(?:no|without|optional|disabled|not)\b[^.,;]*\beconomi[sz]er\b|\beconomi[sz]er\s+(?:not|optional|disabled|clearance|access|off)\b/.test(text))
     ? { value: true, from: "product description" }
     : descriptions.some((text) => /\b(?:no|without)\b[^.,;]*\beconomi[sz]er\b/.test(text)) ? { value: false, from: "product description" } : undefined;
