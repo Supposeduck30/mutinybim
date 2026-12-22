@@ -755,7 +755,9 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
   // What the shown units' points are missing. A point whose device is gone belongs to no unit, so a focused schematic
   // says it only for the system it is still listed under.
   if (showControls) {
-    for (const r of controlsIndexOf(elements).points) {
+    const controls = controlsIndexOf(elements);
+    for (const r of controls.older) if (r.olderRecordId && r.host && includedPartIds.has(r.host.id)) reads.add(r.olderRecordId);
+    for (const r of controls.points) {
       if (r.host ? !includedPartIds.has(r.host.id) : scope.mode === "focus" && !includedPartIds.has(r.systemId as ElementId)) continue;
       reads.add(r.point.id);
       if (r.link) reads.add(r.link.id);

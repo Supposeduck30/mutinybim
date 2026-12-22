@@ -4,8 +4,9 @@ import type { UnitDescription } from "../units/unit-description";
 import type { UnitEnergyReport } from "./drawing-energy";
 import type { reviewRtu } from "./review";
 import type { SequenceProgram } from "../sequence/program";
+import type { UnitControls } from "../controls/unit-controls";
 
-export type DrawingReview = NonNullable<ReturnType<typeof reviewRtu>> & { pages: string[]; def: PartTypeDefinition; unit: UnitDescription; values: PartInstance["values"]; energy: () => UnitEnergyReport; program: SequenceProgram | null };
+export type DrawingReview = NonNullable<ReturnType<typeof reviewRtu>> & { pages: string[]; def: PartTypeDefinition; unit: UnitDescription; values: PartInstance["values"]; energy: () => UnitEnergyReport; program: SequenceProgram | null; controls: UnitControls | null; nameOf: (id: string) => string };
 type Weight = "thin" | "medium" | "heavy";
 // The 36 x 24 border reserves a separate title strip. Allow 8 mm on
 // every edge for the native viewport frame, even when titles are hidden.

@@ -12,6 +12,8 @@ import { RTU_DRAWING_KINDS } from "./drawing-set";
 import { reviewRtu } from "./review";
 import { sequenceProgramOf } from "../sequence/program";
 import { unitDescription } from "../units/unit-description";
+import { controlName } from "../controls/resolve";
+import { unitControlsOf } from "../controls/unit-controls";
 
 // Generated ids stay stable across a later sheet renumbering.
 const sheetKey = (n: string) => "sheet-" + n.toLowerCase().replace("-", "");
@@ -50,6 +52,7 @@ export const RTU_GRAPHS: DiagramGraphDef[] = RTU_DRAWING_KINDS.map(kind => ({
     if (kind === "mechanical.rtu_energy") for (const read of unitEnergyReport(elements, part, ctx.unit.def).reads) reads.add(read);
     for (const z of ctx.zones) reads.add(z.id);
     for (const space of ctx.spaces) if (elements[space]) reads.add(space);
+    if (kind === "mechanical.rtu_flow" || kind === "mechanical.rtu_objects") for (const read of unitControlsOf(elements, part.id)?.reads ?? []) if (elements[read]) reads.add(read);
     if (kind === "mechanical.rtu_modes" || kind === "mechanical.rtu_tests") for (const read of sequenceProgramOf(elements, part.id)?.reads ?? []) reads.add(asElementId(read));
     return { roots: [{ id: part.id, elementId: part.id, kind, labelKind: "equipment", name: part.mark || part.id,
       lines: [], levelId: part.levelId, service: "automation", children: [] }], warnings: [], reads: [...reads].sort() };
@@ -71,7 +74,7 @@ export const RTU_LAYOUTS: DiagramLayoutRow[] = RTU_DRAWING_KINDS.map((kind, i) =
         const sheet = elements[sheetKey(n)];
         return sheet?.kind === "sheet" ? sheet.deleted ? "REMOVED" : sheet.number : n;
       }) ?? [];
-      const r: DrawingReview = { ...report, pages, def: ctx.unit.def, unit, values: ctx.unit.part.values, energy: () => unitEnergyReport(elements, ctx.unit.part, ctx.unit.def), program: sequenceProgramOf(elements, id) };
+      const r: DrawingReview = { ...report, pages, def: ctx.unit.def, unit, values: ctx.unit.part.values, energy: () => unitEnergyReport(elements, ctx.unit.part, ctx.unit.def), program: sequenceProgramOf(elements, id), controls: unitControlsOf(elements, id), nameOf: (at) => controlName(elements, at) };
       const p = new Drawing(id);
       p.line(0,0,770,0,"heavy");
       p.text(0,12,r.mark + "    /    " + plate.label.toUpperCase(),7,"left",425,true);

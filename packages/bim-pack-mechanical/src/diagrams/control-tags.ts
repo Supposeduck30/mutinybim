@@ -73,7 +73,8 @@ export type TaggedPoint = ResolvedControlPoint & { readonly host: PartInstance }
 
 /** The points the schematic draws: tagged, with a device, in id order. */
 export function taggedPoints(elements: Elements): readonly TaggedPoint[] {
-  return controlsIndexOf(elements).points.filter((r): r is TaggedPoint => r.host !== null && r.point.onSchematic);
+  const { points, older } = controlsIndexOf(elements);
+  return [...points, ...older].filter((r): r is TaggedPoint => r.host !== null && r.point.onSchematic);
 }
 
 /** Columns kept in order and at least their widths apart, each as near its section as the others let it. */
@@ -303,7 +304,7 @@ export function drawControlTags(elements: Elements, at: TagPlacement): { readonl
       for (const r of col.tags) {
         if (y !== tagTop) line(`piece:point:${r.point.id}`, [pt(x, y + TAG_GAP_Y), pt(x, y)], false);
         tag(items, r, x, y, col.widthMm);
-        pieces[`piece:point:${r.point.id}`] = { elementId: r.point.id, elementIds: [r.point.id, ...(r.host ? [r.host.id] : [])], name: `Control point ${r.point.tag} ${r.point.name}` };
+        pieces[`piece:point:${r.point.id}`] = { elementId: r.olderRecordId ?? r.point.id, elementIds: [r.olderRecordId ?? r.point.id, ...(r.host ? [r.host.id] : [])], name: `Control point ${r.point.tag} ${r.point.name}` };
         y = r2(y - TAG_HEIGHT - TAG_GAP_Y);
       }
       if (!isOwn && col.controllerId) line(netPiece(col.controllerId), [pt(x, y + TAG_GAP_Y), pt(x, lineY(col.controllerId))], true);
