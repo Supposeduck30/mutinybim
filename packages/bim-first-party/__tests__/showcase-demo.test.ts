@@ -1622,15 +1622,23 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number.startsWith("BA-")) {
         // Native diagrams draw their lettering as separate text blocks.
         const expected: Record<string, string[]> = {
-          "BA-101": ["CONTROL FLOW DIAGRAM", "FAN DP SWITCH", "RELIEF-CFM"],
-          "BA-102": ["NEUTRAL AIR BALANCE", "OUTDOOR AIR"],
-          "BA-103": ["OA-TRACK", "FAN PROOF LOSS", "WITNESSED FIELD RESULTS"],
-          "BA-104": ["DDC request", "RELIEF-SP", "EF-STS"],
+          "BA-101": ["CONTROL FLOW DIAGRAM", "Ducted return, 1,700 CFM at the grilles.", "104 DESIGN STUDIO", "Measured outdoor air", "Trim to 400 CFM", "OAD-C", "PRESSURE SWITCH", "15 of 15 terminals assigned"],
+          "BA-102": ["OPERATING MODES", "GAS HEAT", "hold 400 CFM of outdoor air in 2,000 CFM of supply air (OAD-C)", "Exhaust: EF-1 300 CFM."],
+          "BA-103": ["Occupied outdoor air below 400 CFM", "WITNESSED RESULTS", "SIMULATED PASS", "SF-P ALARM"],
+          "BA-104": ["DDC-1 / BAS-01 / DEVICE 1001", "SF-P", "Supply fan proof", "OAD-C", "analog-input", "Alarm: 1,200 ppm for 2 min", "Mon to Fri, 7 am to 6 pm"],
           "BA-105": ["STATE POINTS AND ENERGYPLUS PARTS", "Mixed air"],
+          // A second unit: electric heat, hot gas reheat, a ceiling plenum return and its own controller.
+          "BA-201": ["Ceiling plenum return, 1,300 CFM at the grilles.", "218 NOC / OPERATIONS CENTER", "1 served space.", "Position for 500 CFM", "HGR", "SMK", "DMP-C", "CO2", "19 of 19 terminals assigned", "DESIGN INTENT ONLY"],
+          "BA-202": ["ELECTRIC HEAT", "HOT GAS REHEAT", "BAROMETRIC RELIEF", "SMOKE SHUTDOWN", "hold 500 CFM of outdoor air in 1,600 CFM of supply air", "Exhaust: EF-81 300 CFM."],
+          "BA-203": ["Duct smoke detector in alarm", "1,300 ppm for 10 min", "NOT SIMULATED", "it covers gas heat, and this unit has electric heat"],
+          "BA-204": ["DEVICE 1081", "RTU-81 Electric heat", "HT1", "DMP-P", "RH-C"],
+          "BA-205": ["STATE POINTS AND ENERGYPLUS PARTS", "No EnergyPlus run is saved for this unit."],
         };
-        const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
-        for (const token of expected[sh.number]!) expect(text).toContain(token);
-        expect(scene.textBlocks?.length).toBeGreaterThan(100);
+        // One space between lines, so a phrase is found where it wraps.
+        const text = sceneToSvg(scene).replace(/<[^>]*>/g, " ").replace(/[\s\u00a0]+/g, " ");
+        for (const token of expected[sh.number]!) expect({ sheet: sh.number, text }).toMatchObject({ text: expect.stringContaining(token) });
+        if (sh.number.startsWith("BA-2")) expect(text).not.toMatch(/gas heat stage|DDC-1/i);
+        expect(scene.textBlocks?.length).toBeGreaterThan(sh.number === "BA-205" ? 10 : 100);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "S-526") {
         // The original and the placed copy must both print the footing callout.
