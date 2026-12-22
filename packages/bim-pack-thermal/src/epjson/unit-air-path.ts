@@ -56,7 +56,7 @@ export function unitAirPath(spec: UnitAirPathSpec): UnitAirPath {
   const control = { control: spec.economizer ? "modulating" : "fixed", ...(spec.economizer && spec.damperActuators ? { actuators: spec.damperActuators } : {}) };
   const outdoor: readonly [Draft, Draft] = [
     draft("oa_hood", "Outdoor air hood", "intake", "OA", 10),
-    draft("oa_damper", spec.economizer ? "Outdoor air damper, modulating" : "Outdoor air damper, fixed minimum", "damper", spec.economizer ? "MOD" : "MIN", 9, control),
+    draft("oa_damper", spec.economizer ? "Outdoor air damper, modulating" : "Outdoor air damper, fixed minimum", "damper", spec.economizer ? "MOD" : "MIN", 9, { ...control, ...(spec.economizer ? { economizer: true } : {}) }),
   ];
   const ret: readonly [Draft, ...Draft[]] = [
     draft("return_air", "Return air inlet", "return", "RA", 10),
