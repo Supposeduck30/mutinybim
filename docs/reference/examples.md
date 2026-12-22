@@ -6194,6 +6194,55 @@ export default defineScript({
 });
 ```
 
+## Station 0 exit width and conditional stair factors
+
+Two stairs with a day and event occupant scenario. One stair has an unverified riser, so its credited width stays unknown.
+
+Run it: `npm run example -- exit-width`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/exit-width.ts`](../../packages/bim-script/examples/exit-width.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Synthetic comparison only. Supply reviewed project criteria and verified measurements for real work. */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["architecture.stair"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Compare two synthetic stair exits without treating nominal widths as measured clear widths." });
+    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const topLevel = building.level(ctx, { name: "Station 0 trial floor", elevation: mm(3060), buildingStory: false });
+    const stair = (y: number) => building.stair(ctx, {
+      level, topLevel, risers: 18, width: mm(1200),
+      from: { x: mm(-15000), y: mm(y) }, to: { x: mm(-9900), y: mm(y) },
+    });
+    const a = stair(-15000);
+    const b = stair(-9000);
+    const reading = (value: number, verified: boolean) => ({ value: mm(value), verified, source: "Synthetic field log S-69" });
+    const review = checks.exitWidth(ctx, {
+      criteria: {
+        source: "Station 0 synthetic worksheet W-69", maxCreditShare: 0.5,
+        maxRise: mm(175), minRun: mm(270), qualifyingStairPerPerson: mm(7),
+        otherStairPerPerson: mm(9), levelPerPerson: mm(5.5),
+      },
+      exits: [
+        { id: a, kind: "stair", minimum: mm(1050), rise: reading(170, true), run: reading(300, true), clearWidth: reading(1130, true) },
+        { id: b, kind: "stair", minimum: mm(1050), rise: reading(170, false), run: reading(300, true), clearWidth: reading(1130, true) },
+      ],
+      scenarios: [
+        { name: "Day", occupants: 160, assigned: { [a]: 80, [b]: 80 } },
+        { name: "Event", occupants: 320, assigned: { [a]: 170, [b]: 150 } },
+      ],
+    });
+    ctx.report("Station 0 exit widths", review);
+    ctx.label("Review two stair exits with one unverified riser");
+  },
+});
+```
+
 ## Generate options while keeping selected rooms
 
 Read-only native placement options for the synthetic Showcase Plotter room. Copy a returned option ID and the layout digest to stage that option for normal approval.
@@ -18475,7 +18524,7 @@ export default defineScript({
 
 ## Precast bearing and a beam-column clash
 
-Builds a precast bay (inverted-tee girders on columns, double tees on their ledges, a topping and a drop beam) and checks structure against structure with checks.clashReport({ types: ["structure"] }): a tee seated 1 in. and a beam through a column are reported, the 4 in. seats, girders on columns and topping over the tees are not. Then fixes both, checks again and lists the three rules: struct.member_clash and struct.bearing_length (errors) and struct.beam_end_unsupported (a warning for an end on nothing, which may be a cantilever).
+Builds a precast bay (inverted-tee girders on columns, double tees on their ledges, a topping and a drop beam) and checks structure against structure with checks.clashReport({ types: ["structure"] }): a tee seated 1 in. and a beam through a column are reported, the 4 in. seats, flush ends of a sloped edge beam, girders on columns and topping over the tees are not. Then fixes both, checks again and lists the three rules: struct.member_clash and struct.bearing_length (errors) and struct.beam_end_unsupported (a warning for an end on nothing, which may be a cantilever).
 
 Run it: `npm run example -- precast-bearing-check`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/precast-bearing-check.ts`](../../packages/bim-script/examples/precast-bearing-check.ts).
 
@@ -18529,6 +18578,8 @@ export default defineScript({
       column("C-1", 0, 0), column("C-2", 30, 0), column("C-3", 0, 40), column("C-4", 30, 40),
       girder("IT-1", 0), girder("IT-2", 40),
     ];
+    // The sloped edge beam frames flush into both girder faces. Neither plumb cut sits on a ledge.
+    ids.push(building.beam(ctx, { level: l2, from: at(2, 1), to: at(2, 39), width: inch(12), depth: inch(18), endOffset: ft(-1), mark: "E-1" }));
     const dt1 = tee("DT-1", 10, 4);
     let dt2 = tee("DT-2", 22, 1);
     const topping = building.floor(ctx, { level: l2, thickness: inch(3), points: [at(4, 0), at(28, 0), at(28, 40), at(4, 40)] });

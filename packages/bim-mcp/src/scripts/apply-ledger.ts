@@ -20,9 +20,10 @@ import type { ToolResult } from "../host";
  * apply still lands only after the person approves it.
  *
  * A server render (`rendering.renderStill` / `renderFlythrough`) can run for
- * minutes, in an apply or in a read-only `bim_run_script`. A run uses the same
+ * minutes, and a long sheet set can take most of one to print, in an apply or
+ * in a read-only `bim_run_script`. A run uses the same
  * ledger (`tool: "bim_run_script"`), but answers pending only once a render
- * has started: any other run answers when it ends, as before. The same
+ * or a print has started: any other run answers when it ends, as before. The same
  * arguments again join the render and then read the run's answer, once. While
  * a call waits, render progress goes to the client as MCP progress
  * notifications when it sent a progressToken.
@@ -73,7 +74,7 @@ interface Running {
   progress: LongCallProgress | undefined;
   /** Calls waiting on this one that asked for progress notifications. */
   readonly listeners: Set<(progress: LongCallProgress) => void>;
-  /** Settles once this call may answer pending (an apply at once; a run once a render starts). */
+  /** Settles once this call may answer pending (an apply at once; a run once a render or a print starts). */
   readonly pendable: Promise<void>;
   readonly markPendable: () => void;
 }
@@ -92,7 +93,7 @@ export function setApplyPhase(phase: ApplyPhase): void {
 }
 
 /**
- * Inside a ledger call: a render's progress. The call is now rendering (a run
+ * Inside a ledger call: a render's or a print's progress. The call is now rendering (a run
  * may answer pending from here on), and every waiting call that sent a
  * progressToken gets an MCP progress notification. A no-op outside one.
  */
@@ -159,7 +160,7 @@ function statusOf(result: ToolResult): string | undefined {
 }
 
 const READ_AGAIN = "Call bim_apply_output again with exactly the same apply_with.args to read this apply's result. While the server retains the apply, this joins it or reads its ending. Do not preview it again or split the script. After a restart, sign-in change or long delay, check the model before retrying.";
-const READ_RUN_AGAIN = "Call bim_run_script again with exactly the same arguments to read this run's answer. The render goes on on the server and runs once: while it runs the answer is pending again; once it ends you get the run's whole answer with its exported_files, once. Changing the script, values or model starts a new render.";
+const READ_RUN_AGAIN = "Call bim_run_script again with exactly the same arguments to read this run's answer. The render or print goes on on the server and runs once: while it runs the answer is pending again; once it ends you get the run's whole answer with its exported_files, once. Changing the script, values or model starts a new render.";
 
 interface ToolWords {
   readonly idField: "apply_id" | "run_id";
