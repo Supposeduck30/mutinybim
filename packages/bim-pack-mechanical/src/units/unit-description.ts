@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { isLiveElement, orderedPartSections, resolveConnectors, type ElementId, type ModelState, type PartSection } from "@permitzip/bim-kernel";
+import { isLiveElement, orderedPartSections, resolveConnectors, type ElementId, type ModelState, type PartInstance, type PartSection, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { readHvacProductData } from "@permitzip/bim-pack-thermal";
 import { convert } from "@permitzip/bim-units";
 
@@ -28,6 +28,15 @@ export interface UnitDescription {
   readonly relief: "barometric" | "powered" | null;
   readonly airflow: { readonly supply: UnitAirflow; readonly outdoor: UnitAirflow; readonly return: UnitAirflow; readonly relief: UnitAirflow };
   readonly returnPath: "ducted" | "plenum" | "unknown";
+}
+
+/** The unit's return opening takes its air straight from a ceiling plenum: this unit says it is open, or its type says so and nothing is connected. */
+export function returnOpensToPlenum(part: PartInstance, def: PartTypeDefinition): boolean {
+  return def.connectors.some((c) => {
+    if (c.domain !== "duct" || c.systemKind !== "return_air" || c.flowDirection !== "in" || part.links?.[c.id]) return false;
+    const placed = part.connectorDispositions?.[c.id];
+    return placed ? placed.status === "open_as_designed" : c.openAsDesigned === true && c.endType === "mechanical.plenum";
+  });
 }
 
 const known = (cfm: number | undefined, reason: string): UnitAirflow => (cfm !== undefined && Number.isFinite(cfm) ? { cfm } : { cfm: null, reason });
@@ -63,7 +72,6 @@ export function unitDescription(elements: ModelState["elements"], unitId: string
   const relief = known(flowAt("exhaust_air", "out"), "The unit lists no relief airflow.");
 
   const returnPort = def.connectors.find((c) => c.domain === "duct" && c.systemKind === "return_air" && c.flowDirection === "in");
-  const open = returnPort && part.connectorDispositions?.[returnPort.id]?.status === "open_as_designed";
   return {
     unitId: part.id,
     sections,
@@ -75,7 +83,7 @@ export function unitDescription(elements: ModelState["elements"], unitId: string
     economizer: control === "modulating" ? true : control === "fixed" ? false : null,
     relief: withRole("powered_exhaust") ? "powered" : withRole("relief") ? "barometric" : null,
     airflow: { supply, outdoor, return: ret, relief },
-    returnPath: open ? "plenum" : returnPort && part.links?.[returnPort.id] ? "ducted" : "unknown",
+    returnPath: returnOpensToPlenum(part, def) ? "plenum" : returnPort && part.links?.[returnPort.id] ? "ducted" : "unknown",
   };
 }
 

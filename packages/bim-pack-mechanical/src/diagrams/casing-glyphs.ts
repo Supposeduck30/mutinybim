@@ -51,8 +51,8 @@ const damper: InCasing = (section, box, ctx) => {
   p.line([0, -p.half], [0, p.half], "medium");
   const blade = p.half / 4;
   for (const across of [-3, -1, 1, 3]) p.line([-blade * 1.4, across * blade - blade * 0.6], [blade * 1.4, across * blade + blade * 0.6], "heavy");
-  // One motor for both dampers joins two sections, so the drawing that places them draws it.
-  if (section.params?.["control"] === "modulating" && section.params["actuators"] !== "linked") {
+  // Only a motor the part states. One motor for both dampers joins two sections, so the drawing that places them draws it.
+  if (section.params?.["actuators"] === "separate") {
     const out = p.half + 5;
     p.line([0, p.half], [0, out], "thin");
     p.poly([[-4, out], [4, out], [4, out + 9], [-4, out + 9]], "medium", true);

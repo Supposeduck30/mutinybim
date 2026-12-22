@@ -225,17 +225,21 @@ function legend(p: Drawing, r: DrawingReview) {
   p.circle(218, 494, 1.6, "medium");
   p.text(226, 494, "Probe or tap", 4);
   p.text(395, 456, "AIR LEGEND", 4.2, "left", 180, true);
-  p.text(395, 470, "OA   Outdoor air", 4);
-  p.text(395, 482, "RA   Return air", 4);
-  p.text(395, 494, "M    Actuator", 4);
-  p.text(474, 470, "SA   Supply air", 4);
-  p.text(474, 482, "EA   Exhaust air", 4);
-  p.text(474, 494, "DX   Direct expansion", 4);
+  const terms = ["OA   Outdoor air", "RA   Return air", "SA   Supply air", "EA   Exhaust air", "DX   Direct expansion", "M    Damper motor", ...reheatAndHeat(r)];
+  terms.forEach((term, i) => p.text(i % 2 ? 484 : 395, 468 + Math.floor(i / 2) * 9.5, term, 4, "left", 86));
   p.text(579, 456, "RELATED SHEETS", 4.2, "left", 191, true);
-  ["Sequence of operation", "Alarms and commissioning", "BACnet points and trends"].forEach((title, i) => {
-    p.text(579, 470 + i * 12, r.pages[i + 1] ?? "", 4, "left", 52, true);
-    p.text(636, 470 + i * 12, title, 4, "left", 134);
+  ["Sequence of operation", "Alarms and commissioning", "BACnet points and trends", "Numbered state points"].forEach((title, i) => {
+    p.text(579, 468 + i * 9.5, r.pages[i + 1] ?? "", 4, "left", 52, true);
+    p.text(636, 468 + i * 9.5, title, 4, "left", 134);
   });
+}
+
+/** The coils this unit has whose short names need saying. */
+function reheatAndHeat(r: DrawingReview): string[] {
+  const terms: string[] = [];
+  if (r.unit.reheat?.medium === "hot_gas") terms.push("HGR   Hot gas reheat");
+  if (r.unit.heat?.medium === "electric") terms.push("EH    Electric heat");
+  return terms;
 }
 
 /** One unit, its zone and its controls, drawn at paper scale in millimetres. */
