@@ -85,9 +85,8 @@ git fetch upstream
 git switch --no-track -c my-change upstream/main
 ```
 
-The checks below compare with `origin/main`, which is your fork's copy. If it
-is behind, select **Sync fork** on your fork's GitHub page, then run
-`git fetch origin`.
+The checks below find this repository's `main` through that remote, so your
+fork's own `main` can be behind.
 
 Install the packages and start the demo:
 
@@ -102,12 +101,26 @@ npm run demo:enlarged    # enlarged plans, sections & elevations callout showcas
 npm run demo:mechanical  # legacy mechanical duct fixture (f-a-demo)
 ```
 
-`npm ci` installs exactly what `package-lock.json` lists. Use `npm install`
-only when you change dependencies, and commit the updated lockfile.
+`npm ci` installs exactly what `package-lock.json` lists. To add, update or
+remove a package, see [Change a dependency](#change-a-dependency).
 
 The demo keeps the model in memory. It needs no database, no Docker and no
 accounts or keys. To work against the real model server and its Postgres
 store, run `docker compose up --build` instead (see the README).
+
+### Change a dependency
+
+1. Edit the `package.json` that uses it. Pin an exact version, such as `1.2.3`.
+2. Run `npx npm@11 install --package-lock-only --ignore-scripts` to update
+   `package-lock.json`. The npm that comes with Node 22 would also remove
+   `libc` entries from it.
+3. Run `npm ci` to install the result.
+4. Commit `package.json` and `package-lock.json` together.
+
+The model server and the docs site have their own lockfiles. For those, add
+`--prefix services/bim-authority` or `--prefix tools/docs-site` to both
+commands. CI fails if a lockfile doesn't match its `package.json` files. To
+check that yourself, run `node scripts/check-lockfiles.mjs`.
 
 ## Test
 
@@ -116,33 +129,40 @@ npm test               # unit tests (Jest)
 npm run typecheck      # TypeScript for everything
 npm run lint           # TypeScript, React Hooks, boundaries and licenses
 npm run lint:types     # Unsafe uses of `any` and unhandled promises
+npm run check:guards   # Layers, trade words, lengths and full-model scans (seconds)
 ```
 
-For a short feedback loop, fetch `origin/main` and run `npm run check:changed`.
-It compares the working tree with the common ancestor of HEAD and
-`origin/main`, including committed, staged, unstaged and untracked files
-that Git does not ignore. It checks the contents on disk. Use
-`npm run check:changed -- --base HEAD` for local edits only, or add
-`--dry-run` after `--` to list the selected suites without running checks.
+For quick feedback, run `npm run check:changed`. It compares your files on disk,
+committed or not, with the commit where your branch left this repository's
+`main`. Add `-- --base HEAD` for uncommitted edits only, or `-- --dry-run` to
+see what it would run.
 
-Jest first counts changed tests and suites related by imports. For up to
-100 suites, the command lints the changed JS and TS files, runs
-`npm run typecheck`, then runs only the listed suites (two workers,
-1 GB idle memory limit per worker). Zero suites skips test execution.
-Types cover the packages, web, thermal worker and model server projects. Files outside
-their TypeScript configurations, such as standalone scripts, can go unchecked.
+It takes about a minute for the source guards, generated docs, lockfiles,
+licenses, lint and types, then runs changed script examples and the tests that
+import or name your files. If that is more than 100 test files, it runs only the
+quick ones you changed and tests that load changed opt-in examples directly.
+It leaves very slow ones to CI too. Some changes, such
+as a new dependency or Jest setup, can affect every test. It ends with a list
+of what ran and what it left to CI.
 
-Jest can miss runtime file reads, subprocesses and dynamic imports.
-Script examples,
-Markdown under `packages/`, `docs/reference/` and `docs/SCRIPTING-COVERAGE.md`
-require full checks. The command names other Markdown files it skips.
-For broad inputs, deletions, renames, manifests, shared configuration or
-more than 100 suites, it exits unsuccessfully with full-check instructions.
-Keep running the full checks and `npm test` before review. CI is unchanged.
+The exit code is 1 if something failed and 0 if not, even when checks are left
+to CI. For scripts, `-- --strict` makes that 2.
+
+Tests that find files at run time can still be missed. CI always runs every
+test, and also checks sign-offs, builds and speed. `scripts/check-guards.mjs`
+lists the source guards, and fails if a test that only reads files is missing
+from it.
+
+`packages/bim-mcp/__tests__/examples-run.test.ts` takes many minutes, so
+`npm test` and CI run it as four parts, several at once. Add tests to that
+file as usual, and each gets a part by itself. To run it by hand, name the
+file, with `-t "<test name>"` for one test.
+[tools/jest/parts.cjs](tools/jest/parts.cjs) explains how it works.
 
 Run `npm run check:quality` for the lint and TypeScript checks together.
-Fetch `origin/main` first. Local checks compare with the common ancestor of
-your branch and `origin/main`. CI uses the base of the PR or merge group.
+CI compares with the base of the PR or merge group. Local checks use the commit
+where your branch left `main`, and print it. They never fetch. If your copy
+of `main` is missing or older than your branch, they stop with the command to run.
 
 `npm run typecheck` checks the packages, web app, thermal worker and model
 server in turn, and stops at the first one with errors. To check one, run
@@ -241,7 +261,8 @@ Use `npm run --silent reference:budget -- --json` for machine-readable output.
 The report only reads the current checkout. The cap tests enforce the limits.
 
 Changes that fit separately can overflow together. From a clean working tree,
-run `git fetch origin`, then `git merge --no-commit --no-ff origin/main`.
+run `git fetch origin`, then `git merge --no-commit --no-ff origin/main`
+(in a fork, use `upstream` for `origin` in both).
 Run the report again on the combined result. If a merge is in progress, run
 `git merge --abort` to return to your branch.
 
@@ -269,7 +290,8 @@ these rules.
   Never raise a budget to get a green build.
 - **Ratchets only go down.** Some tests keep counts: trade words in the
   kernel, import cycles, layer violations. A count may fall. It may never
-  rise. When yours falls, lower the baseline in the same pull request.
+  rise. When yours falls, lower the baseline in the same pull request. Most
+  of these checks fail until you do, and print the command or edit to make.
 - **Open value lists.** Stored ids stay open strings: readers keep values they
   do not know, writers are strict. A newer server must never break an older
   browser.

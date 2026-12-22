@@ -11,8 +11,14 @@ export function showcaseBeamInventory(originals: readonly Beam[]) {
   expect(secondaryBay.map((b) => b.id).sort()).toEqual(["s605-beam-b1", "s605-beam-b2", "s605-beam-g1"]);
   const annotationBay = level.filter((b) => b.groupId === "group-s509-annotation");
   expect(annotationBay.map((b) => b.id).sort()).toEqual(["s509-g1", "s509-g2", "s509-g3", "s509-g4"]);
-  const studyBeams = [...secondaryBay, ...annotationBay];
+  const statedBay = level.filter((b) => b.groupId === "group-s533-own-sections");
+  expect(statedBay.map((b) => b.id)).toEqual(["s533-beam-1"]);
+  const studyBeams = [...secondaryBay, ...annotationBay, ...statedBay];
   for (const beam of studyBeams) expect(beam.classId).toBe("struct.beam_steel");
+  // S-602 uses material-tagged rectangular beams without catalogue sections.
+  // They must keep their geometry without inflating the classified steel count.
+  const connectivity = level.filter((beam) => beam.groupId === "group-s602-steel-bay");
+  expect(connectivity.map((beam) => beam.id).sort()).toEqual(["st-b-1", "st-b-2", "st-g-1", "st-g-2"]);
   // S-522's stretched joists and girder have rectangular sections. Check
   // their axes separately and never add them to the steel conversion count.
   const stretched = level.filter((beam) => beam.id.startsWith("s522-"));
@@ -23,6 +29,6 @@ export function showcaseBeamInventory(originals: readonly Beam[]) {
   expect(bay.map((beam) => beam.id).sort()).toEqual(["pc-dt-1", "pc-dt-2", "pc-it-1", "pc-it-2"]);
   const timber = level.filter((beam) => beam.id.startsWith("s508-"));
   expect(timber.map((beam) => beam.id).sort()).toEqual(["s508-beam-1", "s508-beam-2", "s508-beam-3", "s508-beam-4"]);
-  expect(level.length - studyBeams.length - moved.length - stretched.length).toBe(84);
-  return { level, edge, steelCount: 74 + studyBeams.length, stretched, moved, bay, timber };
+  expect(level.length - studyBeams.length - moved.length - stretched.length - connectivity.length).toBe(84);
+  return { level, edge, steelCount: 74 + studyBeams.length, stretched, moved, connectivity, bay, timber, statedBay };
 }

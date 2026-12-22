@@ -19,7 +19,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.phaseReadiness`](#documentsphasereadiness): Review declared phase dependencies and exact deliverable inputs.
 - [`documents.issuedDeliverableReceipt`](#documentsissueddeliverablereceipt): Use a retained drawing-set manifest and the digest from its exact issued page to cite receipt of the sheet.
 - [`documents.technicalRoomFit`](#documentstechnicalroomfit): Compares two named native plan regions against the same placed equipment, orientation, named inlets, service clearance geometry and pinned drawing basis.
-- [`documents.titleBlockDefinition`](#documentstitleblockdefinition): Validates a right- or bottom-edge graphic `TitleBlockDefinition` (accepts `Measure` or mm) with composable vector `graphic` slots and `{field}` bindings for `documents.sheet` / `documents.setSheet`.
+- [`documents.titleBlockDefinition`](#documentstitleblockdefinition): Set `borderStyles` for left, top, right, bottom and strip independently (solid, dashed or hidden).
 - [`documents.placePdf`](#documentsplacepdf): Place a vector PDF page on a drawing sheet.
 - [`documents.placeImage`](#documentsplaceimage): Places a picture (a logo, a stamp graphic, a photo) on a sheet, kept in the model so it prints in the sheet SVG, the PDF, Print Proof's scene and the editor with no workspace file. `at` is its top-left corner in paper mm from the sheet's top-left, y down (the frame `documents.place` uses).
 - [`documents.pictureInfo`](#documentspictureinfo): A `data:` URI picture's format and pixel size (`{ mime, widthPx, heightPx, bytes }`), or a refusal in words saying why a sheet can't print it (SVG, not PNG/JPEG, damaged, a link, over 200,000 characters).
@@ -57,7 +57,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.moveViewport`](#documentsmoveviewport): Moves a placed viewport on its sheet: `{ x, y }` is its new centre, `{ by: { x, y } }` moves it by that much.
 - [`documents.removeViewport`](#documentsremoveviewport): Takes a placed view off its sheet (the viewport id `documents.place` returned).
 - [`documents.pointIn3dView`](#documentspointin3dview): Where a place in the model is in a saved 3D view's picture: the frame a note's or tag's `at` is given in on that view (lengths right of and above the point the camera looks at). `target` is a model point (`{ x, y, z }`) or a point on an element (`{ element, at?: "center" | "top" | "bottom" | { x, y, z } }`). `offset` moves the result on paper at the view's scale (`right`, `up`; negative for left and down), so text sits a set paper distance from what it describes.
-- [`documents.editSchedule`](#documentseditschedule): Edits a list or form schedule view in one undo step: add, move, remove, rename or `patch_column_heading`, `rename_title`/`patch_title`, filter (the whole list; `op: "in"` / `"not_in"` take a list of values), sort, group, totals; on form/panel schedules: `rename_title`, `patch_title`, `upsert_form_note`, `remove_form_note`, `patch_form_note`, `patch_form_header`, `patch_form_column_heading`.
+- [`documents.editSchedule`](#documentseditschedule): Edits a list or form schedule view in one undo step: add, move, remove, rename or `patch_column_heading`, `rename_title`/`patch_title`, filter (the whole list; `op: "in"` / `"not_in"` take a list of values), sort, group, totals.
+- [`documents.scheduleTemplates`](#documentsscheduletemplates): Lists schedule templates from enabled add-ons.
 - [`documents.schedule`](#documentsschedule): Creates a schedule view and returns its id.
 - [`documents.takeoffSchedule`](#documentstakeoffschedule): Creates the standard takeoff schedule and returns its view id.
 - [`documents.recordReferenceMeasurement`](#documentsrecordreferencemeasurement): Records source points from a calibrated PDF as pending evidence.
@@ -777,13 +778,13 @@ export default defineScript({
 
 ## documents.titleBlockDefinition
 
-Validates a right- or bottom-edge graphic `TitleBlockDefinition` (accepts `Measure` or mm) with composable vector `graphic` slots and `{field}` bindings for `documents.sheet` / `documents.setSheet`. A graphic panel takes `images` (a logo: a PNG/JPEG `data:` URI of at most 64,000 characters, at most 4 a panel, top-left `x`/`y` in mm from the panel's top-left, y down, and a `width` and/or `height`; the other follows the picture's shape), printed in its own colours under the panel's linework and cut to the panel (example `sheet-cover-logo`). `fonts` take only faces the host serves (`documents.titleBlockFonts`).
+Set `borderStyles` for left, top, right, bottom and strip independently (solid, dashed or hidden). Omitted edges stay solid. See `sheet-guides`. Validates a right- or bottom-edge graphic `TitleBlockDefinition` (accepts `Measure` or mm) with composable vector `graphic` slots and `{field}` bindings for `documents.sheet` / `documents.setSheet`. A graphic panel takes `images` (a logo: a PNG/JPEG `data:` URI of at most 64,000 characters, at most 4 a panel, top-left `x`/`y` in mm from the panel's top-left, y down, and a `width` and/or `height`; the other follows the picture's shape), printed in its own colours under the panel's linework and cut to the panel (example `sheet-cover-logo`). `fonts` take only faces the host serves (`documents.titleBlockFonts`).
 
 ```ts
 titleBlockDefinition(spec: TitleBlockDefinitionSpec): TitleBlockDefinitionRef
 ```
 
-Topics: title block, graphic title block, bottom title block, sheet border, title block logo, title block image, logo in title block, panel picture
+Topics: title block, graphic title block, bottom title block, sheet border, dashed border, hide sheet frame, binding margin, title block logo, title block image, logo in title block, panel picture
 
 <details><summary>Example script</summary>
 
@@ -1053,6 +1054,8 @@ export default defineScript({
   run(ctx) {
     const { mm } = units;
     const titleBlockRow = documents.titleBlockDefinition({
+      // Permanent printed rules are independent of the nonprinting guide grid.
+      borderStyles: { left: "dashed", top: "hidden", right: "hidden", bottom: "hidden", strip: "dashed" },
       alignmentGuides: { columns: 4, rows: 3, centerlines: true },
       slots: [{ kind: "revisions" }, { kind: "sheet_id", heightMm: 30, titleCapMm: 3, numberCapMm: 9 }],
     });
@@ -2009,13 +2012,13 @@ export default defineScript({
 
 ## documents.editSchedule
 
-Edits a list or form schedule view in one undo step: add, move, remove, rename or `patch_column_heading`, `rename_title`/`patch_title`, filter (the whole list; `op: "in"` / `"not_in"` take a list of values), sort, group, totals; on form/panel schedules: `rename_title`, `patch_title`, `upsert_form_note`, `remove_form_note`, `patch_form_note`, `patch_form_header`, `patch_form_column_heading`.
+Edits a list or form schedule view in one undo step: add, move, remove, rename or `patch_column_heading`, `rename_title`/`patch_title`, filter (the whole list; `op: "in"` / `"not_in"` take a list of values), sort, group, totals. Use `{ op: "auto_count", show: false }` to hide the automatic Count on combined rows, or true to restore it. On form/panel schedules: `rename_title`, `patch_title`, `upsert_form_note`, `remove_form_note`, `patch_form_note`, `patch_form_header`, `patch_form_column_heading`.
 
 ```ts
 editSchedule(ctx: ScriptContext, viewId: string, steps: ScheduleEditStep[]): void
 ```
 
-Topics: schedule, columns, rename column, patch schedule, form schedule, panel schedule notes, sort, filter, group, totals
+Topics: schedule, columns, rename column, patch schedule, auto_count, hide count, form schedule, panel schedule notes, sort, filter, group, totals
 
 <details><summary>Example script</summary>
 
@@ -2033,15 +2036,45 @@ export default defineScript({
 
 </details>
 
-## documents.schedule
+## documents.scheduleTemplates
 
-Creates a schedule view and returns its id. Pass `classes` (any class from `documents.scheduleFields(ctx)`, e.g. `mep.system`, `mep.riser`, `mep.pipe`, `mep.load_point`) with `columns` as field paths or `ScheduleColumn` objects (wrap formula paths in curly braces `{field}`), OR `category` + string `columns`. `filters` keep the rows that pass every one: `{ path, op, value }`, with `op: "in"` / `"not_in"` and a list of values to pick several (example `schedule-pick-values`). Supports `graphics` (`SheetTableGraphics`) and `footerNotes`. `itemize: false` combines rows (one per group with `groups`, e.g. one per piece mark with a count): a column with a total (`totals: true` gives one to every field that adds, such as `qto.volume`) shows the aggregate of its row's elements, other columns their shared value or `<varies>` (example `piece-mark-schedule`). Place with `documents.place`; edit with `documents.editSchedule`.
+Lists schedule templates from enabled add-ons. Use an id with documents.schedule. Extra filters narrow the template. Slab concrete totals include the edge volume shown separately and slabs without a type mark.
 
 ```ts
-schedule(ctx: ScriptContext, spec: { name: string; category: ScheduleCategory; columns: readonly string[]; title?: string; itemize?: boolean; graphics?: { readonly border?: "box" | "header_only" | "none"; readonly rowDivider?: "solid" | "hairline" | "none"; readonly columnDivider?: "solid" | "hairline" | "none"; readonly headerFill?: "none" | "light" | "solid"; readonly zebraStripe?: boolean; readonly titleAlign?: "left" | "center"; readonly textSizeMm?: number; readonly maxWidthMm?: number; readonly columns?: 1 | 2; readonly cellPaddingMm?: number }; footerNotes?: readonly string[]; id?: string } | { name: string; classes: readonly string[]; columns: readonly (string | ScheduleColumn)[]; levels?: readonly string[]; filters?: readonly ScheduleFilter[]; sort?: readonly (string | { path: string; direction: "asc" | "desc" })[]; groups?: readonly (string | { path: string; header?: boolean; footer?: boolean; totals?: boolean })[]; totals?: boolean; itemize?: boolean; includeSubclasses?: boolean; graphics?: { readonly border?: "box" | "header_only" | "none"; readonly rowDivider?: "solid" | "hairline" | "none"; readonly columnDivider?: "solid" | "hairline" | "none"; readonly headerFill?: "none" | "light" | "solid"; readonly zebraStripe?: boolean; readonly titleAlign?: "left" | "center"; readonly textSizeMm?: number; readonly maxWidthMm?: number; readonly columns?: 1 | 2; readonly cellPaddingMm?: number }; footerNotes?: readonly string[]; id?: string }): string
+scheduleTemplates(ctx: ScriptContext): readonly { id: string; name: string; addon: string; description: string | null }[]
 ```
 
-Topics: schedule, make a schedule, schedule columns, schedule formula, formula column, curly braces, room schedule, space schedule, equipment schedule, table, classes, mep.system, table graphics, zebra stripe, header fill, border, itemize, grouped rows, piece mark, summed column, filter, several values, in, not_in
+Topics: schedule template, add-on schedule, slab type, concrete takeoff, grouped quantities
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const preset = documents.scheduleTemplates(ctx).find(t => t.id === "struct:schedule_template:slab_quantity_schedule");
+    if (!preset) throw new Error("Enable the Structural add-on.");
+    ctx.note({ publicNote: "Group solid concrete slab quantities by type for review." });
+    const id = documents.schedule(ctx, { name: preset.name, template: preset.id });
+    ctx.report("Concrete by slab type", documents.scheduleRows(ctx, id).totals);
+  },
+});
+```
+
+</details>
+
+## documents.schedule
+
+Creates a schedule view and returns its id. Choose a `template` id from documents.scheduleTemplates(ctx) or pass `classes` (any class from `documents.scheduleFields(ctx)`, e.g. `mep.system`, `mep.riser`, `mep.pipe`, `mep.load_point`) with `columns` as field paths or `ScheduleColumn` objects (wrap formula paths in curly braces `{field}`), OR `category` + string `columns`. `filters` keep the rows that pass every one: `{ path, op, value }`, with `op: "in"` / `"not_in"` and a list of values to pick several (example `schedule-pick-values`). Supports `graphics` (`SheetTableGraphics`) and `footerNotes`. `itemize: false` combines rows (one per group with `groups`, e.g. one per piece mark with a count): a column with a total (`totals: true` gives one to every field that adds, such as `qto.volume`) shows the aggregate of its row's elements, other columns their shared value or `<varies>` (example `piece-mark-schedule`). Set `showAutoCount: false` to omit the automatic Count column without losing grouping or totals. Explicit count fields stay visible. Place with `documents.place`; edit with `documents.editSchedule`.
+
+```ts
+schedule(ctx: ScriptContext, spec: { template: string; name: string; filters?: readonly ScheduleFilter[]; id?: string } | { name: string; category: ScheduleCategory; columns: readonly string[]; title?: string; itemize?: boolean; showAutoCount?: boolean; graphics?: { readonly border?: "box" | "header_only" | "none"; readonly rowDivider?: "solid" | "hairline" | "none"; readonly columnDivider?: "solid" | "hairline" | "none"; readonly headerFill?: "none" | "light" | "solid"; readonly zebraStripe?: boolean; readonly titleAlign?: "left" | "center"; readonly textSizeMm?: number; readonly maxWidthMm?: number; readonly columns?: 1 | 2; readonly cellPaddingMm?: number }; footerNotes?: readonly string[]; id?: string } | { name: string; classes: readonly string[]; columns: readonly (string | ScheduleColumn)[]; levels?: readonly string[]; filters?: readonly ScheduleFilter[]; sort?: readonly (string | { path: string; direction: "asc" | "desc" })[]; groups?: readonly (string | { path: string; header?: boolean; footer?: boolean; totals?: boolean })[]; totals?: boolean; itemize?: boolean; showAutoCount?: boolean; includeSubclasses?: boolean; graphics?: { readonly border?: "box" | "header_only" | "none"; readonly rowDivider?: "solid" | "hairline" | "none"; readonly columnDivider?: "solid" | "hairline" | "none"; readonly headerFill?: "none" | "light" | "solid"; readonly zebraStripe?: boolean; readonly titleAlign?: "left" | "center"; readonly textSizeMm?: number; readonly maxWidthMm?: number; readonly columns?: 1 | 2; readonly cellPaddingMm?: number }; footerNotes?: readonly string[]; id?: string }): string
+```
+
+Topics: schedule, make a schedule, schedule columns, schedule formula, formula column, curly braces, room schedule, space schedule, equipment schedule, table, classes, mep.system, table graphics, zebra stripe, header fill, border, itemize, grouped rows, hide count column, showAutoCount, piece mark, summed column, filter, several values, in, not_in
 
 <details><summary>Example script</summary>
 

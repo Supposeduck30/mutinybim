@@ -474,6 +474,47 @@ export default defineScript({
 });
 ```
 
+## Concrete stem walls on continuous footings
+
+Draws four synthetic continuous footings in a rectangle and stands a concrete stem wall on each with building.stemWallRun: base at the footing top, narrower than the footing, joined at shared corners so corner concrete is counted once. One wall is then fixed with setWallSupport and its status read with wallSupport. The script enters no f'c and no reinforcement.
+
+Run it: `npm run example -- stem-wall`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/stem-wall.ts`](../../packages/bim-script/examples/stem-wall.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Concrete stem walls on continuous footings: a closed perimeter of four footings, then one wall on each.
+// Each wall's base follows its footing's top, so the wall stays on the footing if the footing moves. The wall is
+// narrower than the footing, and neighbouring walls meet at a shared corner so corner concrete is counted once.
+// The footing is only read, never moved or resized. f'c and reinforcement stay blank unless the engineer enters
+// them; the sizes below are synthetic demonstration values, not a design.
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["component", "wall", "element_type"] },
+  parameters: {},
+  notes: { publicNote: "Draw four continuous footings in a rectangle and stand a 10 inch concrete stem wall on each, joined at the corners." },
+  run(ctx) {
+    const level = building.level(ctx, { id: "EXAMPLE-STEM-L1", name: "Stem wall example", elevation: units.ft(0) });
+    // 24 in wide, 12 in thick footings whose tops are 8 in below the level. South and north run past the corners.
+    const footing = (id: string, at: { x: number; y: number }, length: number, rotationDeg: number, mark: string) =>
+      building.footing(ctx, { id, level, at: { x: units.ft(at.x), y: units.ft(at.y) }, width: units.ft(length), depth: units.in(24), thickness: units.in(12), rotationDeg, baseOffset: units.in(-8), classId: "struct.footing", mark });
+    const south = footing("cf-s", { x: 12, y: 0 }, 26, 0, "CF1");
+    const east = footing("cf-e", { x: 24, y: 8 }, 18, 90, "CF2");
+    const north = footing("cf-n", { x: 12, y: 16 }, 26, 0, "CF3");
+    const west = footing("cf-w", { x: 0, y: 8 }, 18, 90, "CF4");
+    // The east and west reference runs reach both corners. Their concrete stops at the two through strips.
+    for (const strip of [east, west]) building.buttFooting(ctx, { strip, to: [south, north] });
+    const walls = building.stemWallRun(ctx, { id: "sw", footings: [south, east, north, west], closed: true, thickness: units.in(10), height: units.ft(3), mark: "SW" });
+    // One wall may be fixed instead: it keeps its own elevation and reports it if its footing moves.
+    building.setWallSupport(ctx, { wall: walls[0] ?? "", footing: south, associative: false });
+    const status = building.wallSupport(ctx, walls[0] ?? "");
+    ctx.report("Stem walls", { walls: walls.length, southWall: status.state, note: "Each wall stands on its footing top and is narrower than the footing. Use building.setWallSupport with associative: true to make it follow the footing again, or footing: null to free it. Strength and reinforcement are the engineer's to enter." });
+    ctx.label("Draw a perimeter of footings and stem walls");
+  },
+});
+```
+
 ## Automatic grid head jogging and hand-placed heads
 
 Draws four synthetic grids 18 inches apart on a plan at 1/8 inch scale. The plan jogs their overlapping bubbles apart in the drawing only, and documents.gridHeads places the K head by hand so automatic layout leaves it alone. Grid positions, names and ids never change.
@@ -512,7 +553,7 @@ export default defineScript({
 
 ## Slab types, legend and top of structural concrete notes
 
-Defines slab type S1 (thickness, bar size, spacing, direction, layer) as an element type, draws two S1 slabs at different elevations, and creates the one tag style that prints either the model-linked slab note or the type key. The legend reads the same type data; a slab concrete schedule can add the type column beside its quantities.
+Defines slab type S1 (thickness, bar size, spacing, direction, layer) as an element type, draws two S1 slabs at different elevations, and creates the one tag style that prints either the model-linked slab note or the type key. A Structural schedule template totals the two slabs by type, scoped to this example.
 
 Run it: `npm run example -- slab-types`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/slab-types.ts`](../../packages/bim-script/examples/slab-types.ts).
 
@@ -522,7 +563,7 @@ Run it: `npm run example -- slab-types`, or paste it to an assistant connected t
 // either the direct note (default) or the type key, and a legend. Values are the engineer's
 // entries; nothing is inferred from thickness. Slab notes cover solid concrete only; set
 // "struct.slab_concrete_material" to a custom concrete's "material.id" on the type or slab. Layered floors are not noted.
-import { building, defineScript, units } from "@permitzip/bim-script";
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
 
 /** Kernel commands take plain millimetres. */
 const mm = (inches: number) => Math.round(units.in_(units.in(inches), "mm") * 1000) / 1000;
@@ -531,7 +572,7 @@ const rect = (x: number, y: number, w: number, d: number) => [at(x, y), at(x + w
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["slab", "element_type"] },
+  reads: { levels: true, kinds: ["slab", "element_type", "view"] },
   parameters: {},
   notes: { publicNote: "Demonstrate per-slab elevations and a shared annotation style on two synthetic slabs of one type." },
   run(ctx) {
@@ -548,6 +589,15 @@ export default defineScript({
     }
     // One tag style for every slab: "struct.slab_annotation" = "mark" on a type or a slab swaps the note for the key.
     ctx.edit({ type: "create_tag_style", styleId: "EXAMPLE-SLAB-TAG", name: "Slab note or key", box: "none", lines: ["{struct.slab_tag_mark}", "{struct.slab_tag_tosc}", "{struct.slab_tag_note}", "{struct.slab_tag_custom}"] });
+    // Keep the takeoff scoped to this example even if the project already has other S1 slabs.
+    const groupId = "EXAMPLE-SLAB-GROUP";
+    ctx.edit({ type: "create_group", groupId, name: "Example slabs", description: "", defaultVisibility: "show" });
+    ctx.edit({ type: "assign_elements_to_group", ids: ["EXAMPLE-SLAB-A", "EXAMPLE-SLAB-B"], groupId });
+    const schedule = documents.schedule(ctx, {
+      name: "Example concrete by type", template: "struct:schedule_template:slab_quantity_schedule",
+      filters: [{ path: "group_id", op: "equals", value: groupId }],
+    });
+    ctx.report("Grouped takeoff", schedule);
     ctx.report("Slab types", { note: "Slab A prints TOSC EL = 100'-0\" and Slab B 99'-6\" from the one type S1." });
     ctx.label("Define a slab type, two slabs and the slab note tag style");
   },
@@ -682,6 +732,55 @@ export default defineScript({
 });
 ```
 
+## Stand a water heater on a curb over a slab
+
+Two water heaters on a floor slab: DEMO-WH-1 on the slab, DEMO-WH-2 on an 18 in. stand (equipment.place with onSlab and curb), then equipment.setHost lowers the stand to 12 in. and takes DEMO-WH-1 off the slab. States how high a unit stands; not what holds it up.
+
+Run it: `npm run example -- equipment-curb`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/equipment-curb.ts`](../../packages/bim-script/examples/equipment-curb.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Stand a water heater on a curb over a slab, and change it afterwards.
+ *
+ * The script pours a floor slab and places two heaters on it. DEMO-WH-1 stands on the slab. DEMO-WH-2 stands on an
+ * 18 in. stand: `onSlab` names the slab and `curb` the height between the slab top and the base of the unit.
+ * The base is seated at the slab top plus the curb, and the stand is drawn under the unit's footprint and
+ * stored on the part (`curbMm`), so it survives save and reopen and is read by the placement checks. Then
+ * `equipment.setHost` lowers DEMO-WH-2's stand to 12 in. and takes DEMO-WH-1's host off the slab.
+ *
+ * This states how high a unit stands. It does not say what holds it up: the stand's strength, the anchorage,
+ * any pan under the unit, and the clearances around it are the engineer's, and the 18 in. and 12 in. here are
+ * figures for the example, not a requirement. For a roof unit, use the roof's id the same way.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server ("run this script"), or
+ * `npm run example -- equipment-curb`.
+ */
+import { building, defineScript, equipment, units } from "@permitzip/bim-script";
+
+// Keep this example clear of the Showcase building.
+const at = (x: number, y: number) => ({ x: units.ft(1000 + x), y: units.ft(900 + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Compare slab hosting and an adjustable water heater stand on a sample floor away from the building." });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const slab = building.floor(ctx, { level, points: [at(-5, -5), at(30, -5), at(30, 20), at(-5, 20)], thickness: units.in(6) });
+
+    const wh1 = equipment.place(ctx, { level, type: "builtin:plumbing-water-heater-electric-tank@1", at: at(5, 8), onSlab: slab, mark: "DEMO-WH-1" });
+    const wh2 = equipment.place(ctx, { level, type: "builtin:plumbing-water-heater-electric-tank@1", at: at(15, 8), onSlab: slab, curb: units.in(18), mark: "DEMO-WH-2" });
+
+    // Change the stand afterwards, and take a unit off the slab.
+    equipment.setHost(ctx, { parts: wh2, onSlab: slab, curb: units.in(12) });
+    equipment.setHost(ctx, { parts: wh1, onSlab: null });
+    ctx.label("DEMO-WH-2 stands on a 12 in. stand over the slab; DEMO-WH-1 is no longer hosted.");
+  },
+});
+```
+
 ## Check a rooftop unit weight with curb and net concrete fill
 
 Reads the Showcase RTU base weight. Reports a hold for unknown fill and a weight-only scenario with synthetic curb, accessories and uniform fill over net area.
@@ -790,6 +889,197 @@ export default defineScript({
       calculationIssues: calculation.run.issues,
     });
     ctx.label(`Explicit ${result.criterion} check: ${result.lineLoadPlf} plf on ${result.spanFt} ft`);
+  },
+});
+```
+
+## Design a pad footing, base plate and anchor rods together
+
+From synthetic engineer-supplied reactions, soil and materials, auto-designs a pad footing, its bottom bars, a W10X33 base plate and four F1554 anchor rods in one struct.pad_footing_assembly run, writes the footing and a base plate assembly to the model, cuts the footing thinner by hand, shows the stored design is stale, and rechecks the geometry as it stands with the same calc in check mode.
+
+Run it: `npm run example -- pad-footing-assembly`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/pad-footing-assembly.ts`](../../packages/bim-script/examples/pad-footing-assembly.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Design a pad footing, its bottom bars, a base plate and four anchor rods
+ * for one steel column together, write the design to the model, then see it
+ * go stale after a hand edit and recheck it.
+ *
+ * Synthetic data only. A W10X33 column with its catalogue dimensions typed
+ * in (d 9.73, bf 7.96, tf 0.435, tw 0.29 in.), engineer-supplied reactions
+ * (120 kip service, 168 kip strength, with 4 kip of shear in both), a
+ * 3,000 psf gross allowable bearing pressure, μ 0.35 for sliding, 120 pcf soil,
+ * the footing 4 ft below grade, no groundwater, 100 psf dead and 250 psf live
+ * surcharge (the live surcharge adds to bearing and is never counted against
+ * sliding or uplift), f'c 4,000 psi, Grade 60 bars, an A36 plate, F1554
+ * Grade 36 rods of 3/4 in. with 12 in. embedment (the engineer's input) and a
+ * 1-1/2 in. grout bed. Shear goes by friction under the plate, so the rods
+ * are not counted for shear.
+ *
+ * 1. Auto-design (`structural.padFootingAssembly`, mode "auto"): the plan is
+ *    grown for bearing, the thickness for shear and rod embedment, the bars
+ *    picked from #5 to #9, the plate grown to fit the rods, its thickness
+ *    set by Design Guide 1. Moment and shear sections are at the column face
+ *    with λs applied (Tekla Structural Designer 2026 US; `code` switches to
+ *    the ACI 318-19 13.2.7 plate-midway section). The status stays UNVERIFIED.
+ *    Check the weld and foundation under the erection load separately.
+ * 2. Apply (`structural.applyPadFootingAssembly`): a footing under the column
+ *    and a base plate assembly with the rods, linked to both; the run's
+ *    status, fingerprint and a geometry digest are stored on the footing, and
+ *    the full calc record (`struct.pad_calc_record`: input, every check,
+ *    links, time) beside it. An existing footing is resized in place, never
+ *    deleted and recreated. The editor's Structural > Design pad footing...
+ *    dialog makes the same edit.
+ * 3. A hand edit: the footing thickness is cut to 12 in. The stored design is
+ *    now stale (`structural.padFootingAssemblyStale`).
+ * 4. Recheck (`structural.padFootingAssemblyFromModel`, mode "check"): the
+ *    same calc on the geometry as it now stands. It fails on its own checks;
+ *    the earlier status is not inherited.
+ *
+ * Run: npm run example -- pad-footing-assembly
+ */
+import { building, defineScript, structural, units, type PadFootingAssemblyInputSpec } from "@permitzip/bim-script";
+
+const ft = units.ft;
+// Far outside the Showcase campus and the other structural examples.
+const at = { x: ft(1300), y: ft(900) };
+
+const engineerInput: PadFootingAssemblyInputSpec = {
+  units: "imperial",
+  mode: "auto",
+  design_id: "C7-PAD",
+  revision: "A",
+  reactions: [
+    { id: "D+L", label: "Service: dead plus live", level: "service", compression: 120, vx: 4 },
+    { id: "1.2D+1.6L", label: "Strength: 1.2D + 1.6L", level: "strength", compression: 168, vx: 4 },
+  ],
+  soil: { allowable_bearing: 3000, bearing_basis: "gross", friction_coefficient: 0.35, unit_weight: 120, embedment_depth: 4, groundwater: "none", dead_surcharge: 100, live_surcharge: 250 },
+  materials: { fc: 4000, fy: 60000, plate_grade: "A36", rod_grade: "F1554-36" },
+  column: { section: "W10X33", d: 9.73, bf: 7.96, tf: 0.435, tw: 0.29 },
+  plate: { grout_thickness: 1.5 },
+  anchors: { diameter: 0.75, embedment: 12, hole_diameter: 1.3125, shear_transfer: "friction" },
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, calc: ["struct.pad_footing_assembly"] },
+  notes: { publicNote: "Design column C7's pad footing, base plate and anchor rods from engineer-supplied reactions, apply the design, then recheck it after a hand edit." },
+  run(ctx) {
+    const named = (name: string) => ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id;
+    const l1 = named("Level 1") ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const column = building.column(ctx, { id: "pad-c7", level: l1, at, section: "W10X33", height: ft(12), mark: "C7" });
+
+    // 1. Auto-design.
+    const designed = structural.padFootingAssembly(ctx, engineerInput);
+    const d = designed.detail;
+    ctx.report("1. Auto-design", {
+      status: d.status,
+      design: d.design,
+      governing: d.governing,
+      designLog: d.designLog,
+      notYetConfirmed: d.unverified.map((u) => u.reference),
+      checks: d.checks.map((c) => `${c.status === "pass" ? "ok  " : "FAIL"} ${c.label}: ${c.demand} / ${c.capacity} ${c.unit} = ${c.utilisation}`),
+      fingerprint: d.fingerprint,
+    });
+
+    // 2. Write it to the model.
+    const applied = structural.applyPadFootingAssembly(ctx, { column, result: designed, mark: "F7", savedAt: "2026-12-21T00:00:00.000Z" });
+    ctx.report("2. Applied", applied);
+
+    // 3. A hand edit: a thinner footing.
+    ctx.edit({ type: "set_element_values", elementIds: [applied.footing], values: { "struct.footing_thickness_mm": 304.8 } });
+    const stale = structural.padFootingAssemblyStale(ctx, { footing: applied.footing, column });
+    ctx.report("3. After a hand edit", { stale: stale.stale, reasons: stale.reasons, storedStatus: stale.stored.status });
+
+    // 4. Recheck the geometry as it stands: the same calc, in check mode.
+    const fromModel = structural.padFootingAssemblyFromModel(ctx, { column, footing: applied.footing, anchorAssembly: applied.anchorAssembly, base: engineerInput, mode: "check" });
+    const rechecked = structural.padFootingAssembly(ctx, fromModel.input);
+    ctx.report("4. Recheck", {
+      readFromModel: fromModel.read,
+      notes: fromModel.notes,
+      status: rechecked.status,
+      failures: rechecked.detail.failures,
+    });
+    ctx.label(`C7 pad: designed ${d.status}, rechecked after the edit ${rechecked.status}`);
+  },
+});
+```
+
+## Design a pad footing and base plate under a rectangular HSS column
+
+Draws a column, gives it an HSS8X8X1/2 section, reads it with structural.padFootingAssemblyFromModel and auto-designs the pad footing, bottom bars, base plate and four anchor rods with the W workflow; the plate uses Design Guide 1's HSS cantilevers (0.95 times the tube both ways, no lambda n') and a 0.93 design wall, and the design is applied to the model.
+
+Run it: `npm run example -- pad-footing-hss`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/pad-footing-hss.ts`](../../packages/bim-script/examples/pad-footing-hss.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Design a pad footing, base plate and four anchor rods under a rectangular
+ * HSS column, the same workflow as a W column (pad-footing-assembly), and
+ * apply it to the model.
+ *
+ * Only the plate and weld change with the shape: Design Guide 1 takes both
+ * plate cantilevers at 0.95 times the tube's depth and width and drops the
+ * λn' yield line; the design wall is 0.93 × the nominal wall (AISC 360-22
+ * B4.2, an ERW tube; give column.t for an A1085 tube); the fillet is counted
+ * on the tube's flat faces. Round HSS and pipe are refused as UNSUPPORTED.
+ *
+ * building.column takes W and precast sections only, so the column is drawn
+ * 8 in. square and the HSS designation is written to its struct.section,
+ * which the pad calc reads.
+ *
+ * Synthetic data only.
+ */
+import { building, defineScript, structural, units, type PadFootingAssemblyInputSpec } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+// Far outside the Showcase campus and the other structural examples.
+const at = { x: ft(1340), y: ft(900) };
+
+const engineerInput: PadFootingAssemblyInputSpec = {
+  units: "imperial",
+  mode: "auto",
+  design_id: "C8-PAD",
+  revision: "A",
+  reactions: [
+    { id: "D+L", label: "Service: dead plus live", level: "service", compression: 120, vx: 4 },
+    { id: "1.2D+1.6L", label: "Strength: 1.2D + 1.6L", level: "strength", compression: 168, vx: 4 },
+  ],
+  soil: { allowable_bearing: 3000, bearing_basis: "gross", friction_coefficient: 0.35, unit_weight: 120, embedment_depth: 4, groundwater: "none" },
+  materials: { fc: 4000, fy: 60000, plate_grade: "A36", rod_grade: "F1554-36" },
+  plate: { grout_thickness: 1.5 },
+  anchors: { diameter: 0.75, embedment: 12, hole_diameter: 1.3125, shear_transfer: "friction" },
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["column"], calc: ["struct.pad_footing_assembly"] },
+  notes: { publicNote: "Design column C8's pad footing, base plate and anchor rods under an HSS8X8X1/2 column from engineer-supplied reactions, and apply the design." },
+  run(ctx) {
+    const named = (name: string) => ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id;
+    const l1 = named("Level 1") ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const column = building.column(ctx, { id: "pad-c8", level: l1, at, width: inch(8), depth: inch(8), height: ft(12), mark: "C8" });
+    ctx.edit({ type: "set_element_values", elementIds: [column], values: { "struct.section": "HSS8X8X1/2" } });
+
+    // The section comes from the column; everything else is the engineer's.
+    const fromModel = structural.padFootingAssemblyFromModel(ctx, { column, base: engineerInput, mode: "auto" });
+    const designed = structural.padFootingAssembly(ctx, fromModel.input);
+    const d = designed.detail;
+    const plate = d.checks.find((c) => c.key === "plate_thickness");
+    ctx.report("1. Auto-design under HSS8X8X1/2", {
+      read: fromModel.read,
+      status: d.status,
+      design: d.design,
+      governing: d.governing,
+      plateThickness: plate?.words,
+      notes: d.notes,
+    });
+
+    const applied = structural.applyPadFootingAssembly(ctx, { column, result: designed, mark: "F8", savedAt: "2026-12-22T00:00:00.000Z" });
+    ctx.report("2. Applied", applied);
+    ctx.label(`C8 HSS pad: ${d.status}`);
   },
 });
 ```
@@ -3138,8 +3428,8 @@ const inch = units.in;
 
 export default defineScript({
   kind: "layout",
-  // The venting rules read the fixtures, their types, the pipes and fittings, the systems and the project's plumbing settings.
-  reads: { levels: true, kinds: ["part", "part_type", "run_segment", "run_fitting", "mep_system", "load_point", "service_catalog"] },
+  // The venting rules read the fixtures, their types, the pipes and fittings, roof surfaces, the systems and the project's plumbing settings.
+  reads: { levels: true, kinds: ["part", "part_type", "run_segment", "run_fitting", "mep_system", "load_point", "service_catalog", "architecture.roof"] },
   parameters: { floorDrainArm: { type: "quantity", kind: "length", unit: "ft", label: "Floor drain to the wet-vented branch", default: ft(6), min: ft(2), max: ft(20) } },
   run(ctx, { floorDrainArm }) {
     const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
@@ -3162,7 +3452,7 @@ export default defineScript({
     plumbing.placeAccessory(ctx, { segment: `${drains}-1-s2`, at: inch(12), kind: "cleanout_wye", mark: "VC-CO1" });
 
     // The lavatory's dry vent: straight up from its vent connector (55 mm left of and 205 mm behind the fixture's centre) to 7 ft,
-    // well over 6 in. above its rim (IPC 905.4), then across and out through the roof.
+    // well over 6 in. above its rim (IPC 905.4), then across and up to an open end. No roof terminal is specified.
     const riser = (yMm: number, height: number) => ({ x: units.mm(units.in_(at(4, -3).x, "mm") - 55), y: units.mm(units.in_(at(4, -3).y, "mm") + yMm), height: ft(height) });
     routes.along(ctx, { id: "venting-check-lav-vent", level, domain: "pipe", size: routes.pipe(inch(1.5), "pvc"), system: vent, height: ft(7), from: routes.atConnector(lav.id, "v"), points: [riser(205, 7), riser(205 - 914, 7), riser(205 - 914, 12)] });
 
@@ -3828,15 +4118,19 @@ function hPlan(b: number, d: number, tw: number, tf: number) {
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["beam", "column", "view", "element_type", "opening", "room"] },
+  reads: { levels: true, kinds: ["beam", "column", "view", "element_type", "opening", "room", "organization"] },
   run(ctx) {
     const named = (name: string) => ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id;
     const l1 = named("Level 1") ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
 
-    building.beam(ctx, { level: l1, from: at(0, 0), to: at(12, 0), baseOffset: ft(10), outline: ANGLE, label: "L4X3X3/8", classId: "struct.beam_steel", mark: "OS-L1" });
-    building.beam(ctx, { level: l1, from: at(0, 6), to: at(20, 6), baseOffset: ft(10), outline: iSection(6.49, 12.2, 0.23, 0.38), section: "W12X26", mark: "OS-B1" });
-    building.column(ctx, { level: l1, at: at(24, 0), height: ft(10), rotationDeg: 30, outline: hPlan(10, 10, 0.5, 0.75), classId: "struct.column_steel", mark: "OS-C1" });
+    const angle = building.beam(ctx, { level: l1, from: at(0, 0), to: at(12, 0), baseOffset: ft(10), outline: ANGLE, label: "L4X3X3/8", classId: "struct.beam_steel", mark: "OS-L1" });
+    const flange = building.beam(ctx, { level: l1, from: at(0, 6), to: at(20, 6), baseOffset: ft(10), outline: iSection(6.49, 12.2, 0.23, 0.38), section: "W12X26", mark: "OS-B1" });
+    const column = building.column(ctx, { level: l1, at: at(24, 0), height: ft(10), rotationDeg: 30, outline: hPlan(10, 10, 0.5, 0.75), classId: "struct.column_steel", mark: "OS-C1" });
 
+    // Marks are editable and may already exist on another sheet.
+    const groupId = ctx.id("section-outlines");
+    ctx.edit({ type: "create_group", groupId, name: SCHEDULE });
+    ctx.edit({ type: "assign_elements_to_group", groupId, ids: [angle, flange, column] });
     documents.schedule(ctx, {
       name: SCHEDULE,
       classes: ["struct.beam", "struct.column"],
@@ -3847,7 +4141,7 @@ export default defineScript({
         { id: "qto.mass", kind: "field", path: "qto.mass", heading: "WEIGHT", unit: "lb" },
         { id: "qto.measured_from", kind: "field", path: "qto.measured_from", heading: "MEASURED FROM" },
       ],
-      filters: [{ path: "mark", op: "contains", value: "OS-" }],
+      filters: [{ path: "group_id", op: "equals", value: groupId }],
       sort: ["mark"],
       totals: true,
     });
@@ -5933,6 +6227,8 @@ export default defineScript({
       // One row per stack, however many pieces it is drawn in.
       groups: [{ path: "stack.number", header: false, footer: false }],
       itemize: false,
+      // Count would list pipe pieces, not stacks. Keep each stack's total instead.
+      showAutoCount: false,
       totals: true,
     };
     const picked = documents.schedule(ctx, {
@@ -7788,6 +8084,8 @@ export default defineScript({
   run(ctx) {
     const { mm } = units;
     const titleBlockRow = documents.titleBlockDefinition({
+      // Permanent printed rules are independent of the nonprinting guide grid.
+      borderStyles: { left: "dashed", top: "hidden", right: "hidden", bottom: "hidden", strip: "dashed" },
       alignmentGuides: { columns: 4, rows: 3, centerlines: true },
       slots: [{ kind: "revisions" }, { kind: "sheet_id", heightMm: 30, titleCapMm: 3, numberCapMm: 9 }],
     });
@@ -10413,7 +10711,7 @@ export default defineScript({
 
 ## Automated checks on a merge proposal
 
-Reports source branch checks and the base and target revisions when available. Rebase and refresh to include target changes. Lists branches proposed for review (each branch's `proposal` on branches.list) with the automated checks the host ran when it was proposed (clashes around the changed elements, validation issues naming them, Print Proof on the sheets it changed): counts by severity and the top findings. Step "propose" proposes the current branch. The target branch can require complete checks with no errors on the latest revision.
+Reports source branch checks and the base and target revisions when available. Rebase and refresh to include target changes. Lists branches proposed for review (each branch's `proposal` on branches.list) with the automated checks the host ran when it was proposed (clashes around the changed elements, validation issues naming them, Print Proof on the sheets it changed): counts by severity and the top findings. Step "propose" previews current branch checks in proposal.check_results before submission on hosted MutinyBIM. The target branch can require complete checks with no errors on the latest revision.
 
 Run it: `npm run example -- merge-proposal-checks`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/merge-proposal-checks.ts`](../../packages/bim-script/examples/merge-proposal-checks.ts).
 
@@ -10434,12 +10732,15 @@ Run it: `npm run example -- merge-proposal-checks`, or paste it to an assistant 
  * `branches.current(ctx)`): `branch.proposal.checks`.
  *
  * Step "checks" (the default) reports the proposed branches on this model
- * with their checks. It changes nothing, so it also runs where the host
- * keeps no proposals (it reports none).
+ * with their saved checks. sourceChanged compares the checked revision with
+ * the current branch's saved revision. It is unknown for other branches.
+ * To read a hosted discussion's latest checks, use pullRequests.get(ctx)
+ * with reads.pullRequests set to the proposal id.
  *
  * Step "propose" requests a merge into the current branch’s parent. The
- * preview shows the proposal (target, both heads, parts, conflicts) and
- * submits nothing; the person approves every apply. On hosted MutinyBIM the
+ * hosted preview submits nothing. Inspect proposal.check_results for the
+ * source revision, counts, complete flag and top findings. Missing or null
+ * means unavailable. A person approves every apply. On hosted MutinyBIM the
  * approved apply saves the same proposal as Propose merge in the editor's
  * branch header, for the person, naming the assistant. Its reviewers see it
  * in Checklist › Merges waiting for you. On a stale open pull request, its
@@ -10479,8 +10780,9 @@ export default defineScript({
     }
     if (step !== "checks") throw new Error("Choose checks or propose.");
     const wanted = branch.trim();
+    const current = branches.current(ctx);
     const open = branches.list(ctx).filter((b) => b.proposal && (!wanted || b.id === wanted || b.name === wanted));
-    ctx.report(open.length === 0 ? "No merge proposals" : `${open.length} merge proposal${open.length === 1 ? "" : "s"}`, {
+    ctx.report(open.length === 0 ? "No visible merge proposals" : `${open.length} merge proposal${open.length === 1 ? "" : "s"}`, {
       proposals: open.flatMap((b) => {
         const p = b.proposal;
         if (!p) return [];
@@ -10489,6 +10791,8 @@ export default defineScript({
           id: p.id,
           branch: b.name,
           branchHead: p.branchHead,
+          checkedRevision: p.checks.revision,
+          sourceChanged: current?.id === b.id ? current.revision !== p.checks.revision : null,
           // These are pins on the proposal. A refresh alone cannot bring target edits into the branch.
           checkScope: p.checks.scope ?? { model: "source", targetRevision: p.mainHead },
           proposedAt: p.proposedAt,
@@ -10502,7 +10806,8 @@ export default defineScript({
           checksComplete: p.checks.complete,
         }];
       }),
-      note: open.length === 0 ? 'This host reports no open proposals. Check the review list in the editor before proposing again.' : "The target branch can require complete checks with no errors on the latest revision.",
+      note: open.length === 0 ? "No matching proposals are visible here. Check the editor’s review list before proposing again."
+        : "These are saved checks. If sourceChanged is true, the checks are stale. A null value means the source revision could not be compared.",
     });
   },
 });
@@ -11591,6 +11896,185 @@ function buildPlant(ctx: ScriptContext): void {
   ctx.edit({ type: "create_service_link", linkId: "ckt-rtu1", sourceId: hp.id, positions: [1, 3, 5], members: [{ elementId: rtu.id }], electrical: { ratingA: 40 }, description: "RTU-1" });
   ctx.edit({ type: "create_service_link", linkId: "ckt-ltg", sourceId: hp.id, positions: [7], members: [{ elementId: f1.id }, { elementId: f2.id }], electrical: { ratingA: 20 }, description: "Office lighting" });
 }
+```
+
+## Fire-alarm panel, devices and circuits
+
+Places a panel and devices, connects two logical circuits and leaves detector SD-3 for review. No capacity, coverage or code checks.
+
+Run it: `npm run example -- fire-alarm-circuits`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/fire-alarm-circuits.ts`](../../packages/bim-script/examples/fire-alarm-circuits.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Model a fire-alarm control panel, its devices and its circuits, and see
+ * what the model leaves unconnected.
+ *
+ * The script places a control panel, two smoke detectors, a manual pull
+ * station and a horn/strobe on a plain level, then adds an SLC (signaling
+ * line circuit) for the detectors and pull station and an NAC (notification
+ * appliance circuit) for the horn/strobe, both from the panel. A third
+ * detector is left off every circuit on purpose: the
+ * `fire-alarm-connectivity` check reports it.
+ *
+ * This is connectivity only. A circuit here is a stored relationship between
+ * a panel and devices, not a drawn line and not a calculation. Nothing in it
+ * checks device spacing, circuit capacity, power or battery needs, notification
+ * coverage, manufacturer compatibility or any code. The starter device types
+ * carry no manufacturer, current or rating data; use your own types for that.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- fire-alarm-circuits`.
+ */
+import { building, defineScript, equipment, fireAlarm, units } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  notes: { publicNote: "Placed generic fire-alarm devices and two logical circuits. SD-3 remains unassigned for review." },
+  run(ctx) {
+    ctx.label("Add two sample alarm circuits and leave SD-3 unassigned for review");
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+
+    const panel = equipment.place(ctx, { level, type: "builtin:fire-alarm-control-panel@1", at: at(2, 2), height: units.ft(4), mark: "FACP-1" });
+    const sd1 = equipment.place(ctx, { level, type: "builtin:fire-alarm-smoke-detector@1", at: at(10, 4), height: units.ft(9), mark: "SD-1" });
+    const sd2 = equipment.place(ctx, { level, type: "builtin:fire-alarm-smoke-detector@1", at: at(20, 4), height: units.ft(9), mark: "SD-2" });
+    const ps1 = equipment.place(ctx, { level, type: "builtin:fire-alarm-pull-station@1", at: at(2, 12), height: units.ft(4), mark: "PS-1" });
+    const hs1 = equipment.place(ctx, { level, type: "builtin:fire-alarm-horn-strobe@1", at: at(14, 12), height: units.ft(7), mark: "HS-1" });
+    // Left off every circuit on purpose.
+    equipment.place(ctx, { level, type: "builtin:fire-alarm-smoke-detector@1", at: at(30, 4), height: units.ft(9), mark: "SD-3" });
+
+    // Circuit types are distinct: an SLC for the initiating devices here, an NAC for the notification appliance.
+    const slc = fireAlarm.addCircuit(ctx, { type: "SLC", panel: panel.id, devices: [sd1.id, sd2.id], name: "SLC-1" });
+    fireAlarm.addDevices(ctx, slc, [ps1.id]);
+    fireAlarm.addCircuit(ctx, { type: "NAC", panel: panel.id, devices: [hs1.id], name: "NAC-1" });
+  },
+});
+```
+
+## Fire-alarm notification appliances by space
+
+Spaces with horn/strobes that declare their own visual (candela) and audible (dBA) outputs, then ctx.read("fire_alarm.notification") for an inventory by space: visual and audible counted apart, appliances with no declared rating named, and coverage always unverified. An inventory only: no requirement, reach or coverage model.
+
+Run it: `npm run example -- fire-alarm-notification`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/fire-alarm-notification.ts`](../../packages/bim-script/examples/fire-alarm-notification.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * List the notification appliances in each space and the outputs each one
+ * declares, visual and audible apart.
+ *
+ * The script draws three spaces, places a horn/strobe in each of the first two
+ * and a third outside all three, and gives them different declared outputs: one states a visual and an
+ * audible rating, one only a visual rating, one neither. It then asks the
+ * Electrical add-on for the inventory. Each space reports how many appliances
+ * declare a visual output, how many an audible output, and names those that
+ * do not. A third, empty space is listed with none.
+ *
+ * This is an inventory, not a coverage check. Every space reports coverage as
+ * "unverified": the model holds no requirement for what a space needs, no
+ * reach for an appliance and no product data, so none is assumed, and a space is
+ * never reported as covered or as failing. The 75 cd, 15 cd and 85 dBA here are
+ * figures for the example only. They are not product data and not code values;
+ * use what your product's data sheet states.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- fire-alarm-notification`.
+ */
+import { building, defineScript, equipment, units } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.ft(2400 + x), y: units.ft(2400 + y) });
+const box = (x0: number, x1: number) => [at(x0, 0), at(x1, 0), at(x1, 20), at(x0, 20)];
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["level", "part", "part_type", "room", "space"] },
+  notes: { publicNote: "Compare declared horn/strobe ratings in sample spaces. Coverage remains unverified." },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Compare visual and audible declarations in three sample spaces");
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    building.space(ctx, { level, number: "FA-101", name: "Office", outline: box(0, 20) });
+    building.space(ctx, { level, number: "FA-102", name: "Corridor", outline: box(20, 40) });
+    building.space(ctx, { level, number: "FA-103", name: "Storage", outline: box(40, 60) });
+
+    equipment.place(ctx, { level, type: "builtin:fire-alarm-horn-strobe@1", at: at(10, 10), height: units.ft(7), mark: "FA-N-HS-1", values: { fire_alarm_visual_cd: 75, fire_alarm_audible_dba: 85 } });
+    // Visual rating only: counted under visual, named as having no audible rating.
+    equipment.place(ctx, { level, type: "builtin:fire-alarm-horn-strobe@1", at: at(30, 10), height: units.ft(7), mark: "FA-N-HS-2", values: { fire_alarm_visual_cd: 15 } });
+    // States neither, and stands in no space.
+    equipment.place(ctx, { level, type: "builtin:fire-alarm-horn-strobe@1", at: at(80, 10), height: units.ft(7), mark: "FA-N-HS-3" });
+
+    ctx.report("Notification appliances by space", ctx.read("fire_alarm.notification", {}));
+  },
+});
+```
+
+## Fire-alarm loads, voltage drop and battery
+
+Checks a sample alarm panel battery and DC voltage drop, then adds an unrated detector. Missing current leaves the final panel load unknown. No listing or code check.
+
+Run it: `npm run example -- fire-alarm-power`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/fire-alarm-power.ts`](../../packages/bim-script/examples/fire-alarm-power.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Total the currents a fire-alarm panel's devices declare, check the far-end
+ * voltage of one circuit, and estimate battery amp-hours for a starting layout.
+ *
+ * The script places a control panel and the devices on an SLC and an NAC,
+ * each initially stating its own current, then asks the Electrical add-on for the
+ * declared loads, the DC voltage drop to the far end of the NAC, and the
+ * battery amp-hours the panel's load needs for the standby and alarm hours
+ * given. Adding detector SD-3 without a current then leaves totals incomplete (null),
+ * never zero; the reads say which device it is.
+ *
+ * Every number in this script (the currents, the 24 V supply, the 500 ft run,
+ * the 3.2 ohm per 1000 ft, the 24 hours, 15 minutes and 1.2 margin) is a
+ * figure for the example only. They are not product data and not code
+ * values. Use the ones your products, wire and authority give. The voltage
+ * drop takes all the circuit's current at the far end of two conductors, and
+ * the battery figure is a plain sum times a margin. Neither checks a code, a
+ * listing, a circuit class's wiring rules or a manufacturer's limit.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- fire-alarm-power`.
+ */
+import { building, defineScript, equipment, fireAlarm, units } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Sample alarm currents. Detector SD-3 has no rating, so panel battery capacity remains unknown." },
+  run(ctx) {
+    ctx.label("Check one alarm circuit and show why the panel load is incomplete");
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const panel = equipment.place(ctx, { level, type: "builtin:fire-alarm-control-panel@1", at: at(2, 2), height: units.ft(4), mark: "FACP-EXAMPLE", values: { fire_alarm_standby_a: 0.1, fire_alarm_alarm_a: 0.2, fire_alarm_battery_ah: 7 } });
+    const sd1 = equipment.place(ctx, { level, type: "builtin:fire-alarm-smoke-detector@1", at: at(10, 4), height: units.ft(9), mark: "SD-1", values: { fire_alarm_standby_a: 0.001, fire_alarm_alarm_a: 0.002 } });
+    const sd2 = equipment.place(ctx, { level, type: "builtin:fire-alarm-smoke-detector@1", at: at(20, 4), height: units.ft(9), mark: "SD-2", values: { fire_alarm_standby_a: 0.001, fire_alarm_alarm_a: 0.002 } });
+    const hs1 = equipment.place(ctx, { level, type: "builtin:fire-alarm-horn-strobe@1", at: at(14, 12), height: units.ft(7), mark: "HS-1", values: { fire_alarm_standby_a: 0, fire_alarm_alarm_a: 0.075, fire_alarm_min_voltage_v: 16 } });
+    fireAlarm.addCircuit(ctx, { type: "SLC", panel: panel.id, devices: [sd1.id, sd2.id], name: "SLC-1" });
+    const nac = fireAlarm.addCircuit(ctx, { type: "NAC", panel: panel.id, devices: [hs1.id], name: "NAC-1" });
+
+    // Initial layout only. Once SD-3 is added, this number is no longer valid.
+    ctx.report("Before SD-3 only, superseded by incomplete final panel load", ctx.read("fire_alarm.battery", { panel: panel.id, standbyHours: 24, alarmHours: 0.25, margin: 1.2 }));
+
+    // Declares no current: its circuit's totals stay incomplete until it does.
+    const sd3 = equipment.place(ctx, { level, type: "builtin:fire-alarm-smoke-detector@1", at: at(30, 4), height: units.ft(9), mark: "SD-3" });
+
+    fireAlarm.addCircuit(ctx, { type: "SLC", panel: panel.id, devices: [sd3.id], name: "SLC-2" });
+
+    // Declared loads per circuit and panel; SLC-2 and the panel total are null (incomplete), with SD-3 named.
+    ctx.report("Fire-alarm loads", ctx.read("fire_alarm.loads", { panel: panel.id }));
+    // 0.075 A over 500 ft of 3.2 ohm per 1000 ft on a 24 V supply: 0.24 V, 23.76 V at the far end.
+    ctx.report("NAC-1 far-end voltage", ctx.read("fire_alarm.voltage_drop", { circuit: nac, state: "alarm", supplyV: 24, lengthFt: 500, ohmPerKft: 3.2 }));
+  },
+});
 ```
 
 ## Standby sources
@@ -13446,6 +13930,109 @@ export default defineScript({
 });
 ```
 
+## Use a wide flange the catalogue lacks
+
+Draws two columns and a beam with made-up wide-flange sections given by name with their own dimensions, weight and source, then re-sections a W8X31 column to one with building.setSection. Reports each member's section, size and takeoff weight, the deflection left out because the beam's section has no ix, and the words that refuse a weight in the wrong unit.
+
+Run it: `npm run example -- own-wide-flange-section`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/own-wide-flange-section.ts`](../../packages/bim-script/examples/own-wide-flange-section.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Use a wide flange the Structural catalogue has no row for.
+ *
+ * Give the section where its name would go: its designation, its published
+ * depth, flange width, web and flange thickness and weight, and where the
+ * numbers were read. The member is then drawn, tagged, scheduled, weighed and
+ * exported like one with a catalogue section. Area, Ix and Sx are optional: a
+ * calculation that needs one nobody gave leaves its result out and says so.
+ *
+ * The two sections here are made up. Copy real numbers from the handbook or
+ * drawing the member is on, and name it in `source`.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- own-wide-flange-section`.
+ */
+import { building, cost, defineScript, units, type WideFlangeSpec } from "@permitzip/bim-script";
+
+const ft = units.ft;
+// Far outside the Showcase campus and the other examples.
+const X0 = 860;
+const Y0 = 820;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+
+const COLUMN: WideFlangeSpec = {
+  name: "DW13X58",
+  depth: units.in(13),
+  flangeWidth: units.in(10),
+  webThickness: units.in(0.4),
+  flangeThickness: units.in(0.6),
+  weight: units.of("line_load", 58, "plf"),
+  area: units.of("area", 17.05, "in2"),
+  ix: units.of("second_moment_of_area", 524, "in4"),
+  sx: units.of("section_modulus", 80.6, "in3"),
+  source: "Made-up demonstration section",
+};
+// No Ix, as when a drawing gives only the shape's dimensions.
+const BEAM: WideFlangeSpec = {
+  name: "DW15X39",
+  depth: units.in(15),
+  flangeWidth: units.in(7),
+  webThickness: units.in(0.3),
+  flangeThickness: units.in(0.5),
+  weight: units.of("line_load", 39, "plf"),
+  source: "Made-up demonstration section, dimensions only",
+};
+const inches = (mm: number | undefined) => (mm === undefined ? null : Math.round((mm / 25.4) * 100) / 100);
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["level", "beam", "column", "slab", "component", "part", "part_type", "element_type"] },
+  run(ctx) {
+    const named = (name: string) => ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id;
+    const l1 = named("Level 1") ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const l2 = named("Level 2") ?? building.level(ctx, { name: "Level 2", elevation: ft(11) });
+
+    const steelKg = () => cost.takeoff(ctx).filter((t) => (t.classId === "struct.column_steel" || t.classId === "struct.beam_steel") && t.measure.key === "qto.mass").reduce((sum, t) => sum + t.value, 0);
+    const before = steelKg();
+
+    const top = { topLevel: l2, topOffset: units.in(-15) };
+    const c1 = building.column(ctx, { level: l1, at: at(0, 0), ...top, section: COLUMN, mark: "OWN-C1" });
+    const c2 = building.column(ctx, { level: l1, at: at(20, 0), ...top, section: "W8X31", mark: "OWN-C2" });
+    const beam = building.beam(ctx, { level: l2, from: at(0, 0), to: at(20, 0), section: BEAM, elasticModulus: units.of("stress", 29000, "ksi"), mark: "OWN-B1" });
+
+    // C2 turns out to match C1: re-section it in place.
+    building.setSection(ctx, c2, COLUMN);
+
+    let refused = "";
+    try {
+      building.setSection(ctx, c1, { ...COLUMN, weight: units.of("line_load", 58, "N/m") });
+    } catch (e) {
+      refused = (e as Error).message;
+    }
+
+    const column = (id: string) => {
+      const c = ctx.model.get(id);
+      if (c.kind !== "column") throw new Error(`${id} is not a column`);
+      return { id, section: c.values?.["struct.section"], sizeIn: [inches(c.size.x), inches(c.size.y)] };
+    };
+    const b = ctx.model.get(beam);
+    if (b.kind !== "beam") throw new Error(`${beam} is not a beam`);
+    const loads = ctx.read<{ beams: { id: string; maxDeflection?: number }[]; problems: string[] }>("struct.load_path");
+    ctx.report("Members with their own sections", {
+      columns: [column(c1), column(c2)],
+      beam: { id: beam, section: b.values?.["struct.section"], sizeIn: [inches(b.widthMm), inches(b.depthMm)] },
+      weightLb: Math.round((steelKg() - before) / 0.45359237),
+      deflection: loads?.beams.find((x) => x.id === beam)?.maxDeflection ?? null,
+      missing: loads?.problems.filter((p) => p.includes(BEAM.name)) ?? [],
+      refused,
+    });
+    ctx.note({ publicNote: "Draw steel members with wide-flange sections the catalogue lacks, from their own published dimensions." });
+    ctx.label("Draw steel members with their own wide-flange sections");
+  },
+});
+```
+
 ## Column head contact
 
 A flat post head meets a sloping underside at its centre. Separate markers show the gap and overlap at opposite edges.
@@ -14533,7 +15120,12 @@ export default defineScript({
         },
         ["bearing_pressure", "pu", "phi_vc_two_way", "as_min_x", "as_provided_x"],
       );
-      ctx.report("Showcase F2B spread footing (ACI 318-19)", { ...result, footingsWithoutReactions: missing.map((row) => row.cells.mark) });
+      ctx.report("Showcase F2B spread footing (ACI 318-19)", {
+        // The load path's dead load leaves out the deck and superimposed dead: a pass here is preliminary, never a verified design.
+        status: "PRELIMINARY: not a verified design. The gravity load path's dead load leaves out deck self-weight and superimposed dead.",
+        ...result,
+        footingsWithoutReactions: missing.map((row) => row.cells.mark),
+      });
       return;
     }
 
@@ -19127,6 +19719,31 @@ export default defineScript({
 });
 ```
 
+## Check rated wall crossings across levels
+
+Checks the M-204 branch at both wall crossings. The duct crosses the ceiling barrier and passes above the short wall on its own level.
+
+Run it: `npm run example -- rated-wall-elevations --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/rated-wall-elevations.ts`](../../packages/bim-script/examples/rated-wall-elevations.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** On Showcase M-204 the branch rises above one wall and crosses another.
+ * This read-only check returns one warning, at the ceiling-level barrier. */
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const found = checks.clashes(ctx, {
+      ids: ["m204-branch-s1"], onlyRules: ["duct-rated-crossing"], scope: "all", includeLinked: false,
+    });
+    ctx.report("M-204 rated crossings", found.map(f => ({ elements: f.elementIds, message: f.message })));
+  },
+});
+```
+
 ## Ducts through wall openings
 
 A 6 in. round outside-air duct ending in a 7 in. round wall opening and a 12 x 8 in. exhaust duct through a 13 x 9 in. louver opening, both listed as penetrations rather than hard clashes, and a 6 in. duct at a 5 in. opening that is still a hard clash because the opening is too small.
@@ -19977,7 +20594,7 @@ const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["beam", "column", "wall", "slab"] },
+  reads: { levels: true, kinds: ["beam", "column", "wall", "slab", "element_type"] },
   run(ctx) {
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: mm(0) });
     const rafter = building.beam(ctx, {
@@ -20089,7 +20706,7 @@ const { ft, in: inch } = units;
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["beam", "column", "wall", "slab"] },
+  reads: { levels: true, kinds: ["beam", "column", "wall", "slab", "element_type"] },
   parameters: {},
   notes: { publicNote: "Check a precast bay's tee seats and member clashes, then seat DT-2 4 in. and split the drop beam at C-5." },
   run(ctx) {
@@ -20127,11 +20744,11 @@ export default defineScript({
     ctx.report("Before: structure against structure", structure());
 
     // Compare a trial steel tube on C-6 with the tee above. The 1 in. overlap
-    // remains an error for connection review. Filter by subject, independent
+    // still needs a connection review. Filter by subject, independent
     // of the message wording or units. Keep the trial out of the final bay.
     const trial = building.beam(ctx, { level: l2, from: at(50, 16 / 12), to: at(50, 12),
       width: inch(5), depth: inch(8), baseOffset: inch(8), material: "steel", label: "HSS8x5", mark: "HSS-1" });
-    ctx.report("Steel connection review", checks.clashes(ctx, { ids: [trial], onlyRules: ["struct.bearing_length"] })
+    ctx.report("Steel connection review", checks.clashes(ctx, { ids: [trial], onlyRules: ["struct.bearing_length", "struct.steel_connectivity"] })
       .filter((f) => f.subject?.startsWith("steel_connection:"))
       .map((f) => [f.subject, f.message, f.fix?.hint]));
     ctx.edit({ type: "delete_elements", ids: [trial], policy: "disconnect" });
@@ -20249,6 +20866,76 @@ export default defineScript({
 });
 ```
 
+## Steel analytical connectivity
+
+Builds a conceptual steel bay (material steel, no catalogue section) whose beams stop short of their supports for their connections, with a filler beam 9 in. short of its girder and a cantilever said to be free. The structure check reports only struct.steel_connectivity on the short end, never a precast bearing length; the script runs the filler to the girder and checks again.
+
+Run it: `npm run example -- steel-connectivity-check`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/steel-connectivity-check.ts`](../../packages/bim-script/examples/steel-connectivity-check.ts).
+
+```ts
+/**
+ * Conceptual steel on its analytical centerlines. A small bay: four steel
+ * columns, two girders between their faces and a filler beam between the
+ * girders, each stopping short for its connection. Nothing states a catalogue
+ * section: `material.id: "steel"` is enough.
+ *
+ * The filler beam first stops 9 in. short of one girder. The structure check
+ * reports it under `struct.steel_connectivity`, not as a short precast seat.
+ * The script runs it to the girder and checks again.
+ *
+ * Statements a model can make when geometry isn't enough, as beam values:
+ * - `struct.end_condition_start` / `_end`: "seated" (measure the seat with
+ *   `struct.bearing_length`) or "free" (a cantilever or open end);
+ * - `struct.start_support` / `struct.end_support`: the id of the support, when two are
+ *   plausible. The configured tolerance still applies to named supports.
+ * - `struct.separation_group`: members of different names never connect.
+ *
+ * A connected end says nothing about moment restraint, capacity or the
+ * connection's design.
+ *
+ * Run locally with `npm run example -- steel-connectivity-check`.
+ */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "column", "wall", "slab", "element_type"] },
+  parameters: {},
+  notes: { publicNote: "Check a conceptual steel bay's connectivity, then run the short filler beam to its girder." },
+  run(ctx) {
+    // Far from anything else, so it also runs on a model that already has a building (the Showcase).
+    const X = 700, Y = 0;
+    const at = (x: number, y: number) => ({ x: ft(X + x), y: ft(Y + y) });
+    const l1 = building.level(ctx, { name: "ST Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "ST Level 2", elevation: ft(12) });
+
+    const column = (mark: string, x: number, y: number) =>
+      building.column(ctx, { level: l1, topLevel: l2, at: at(x, y), width: inch(10), depth: inch(10), columnMaterial: "steel", mark });
+    const steel = (mark: string, from: readonly [number, number], to: readonly [number, number], values: Record<string, string> = {}) =>
+      building.beam(ctx, { level: l2, from: at(from[0], from[1]), to: at(to[0], to[1]), width: inch(6), depth: inch(16), values: { "material.id": "steel", ...values }, mark });
+
+    const members = [
+      column("SC-1", 0, 0), column("SC-2", 20, 0), column("SC-3", 0, 12), column("SC-4", 20, 12),
+      steel("SG-1", [0.5, 0], [19.5, 0]),
+      steel("SG-2", [0.5, 12], [19.5, 12]),
+      // A cantilever past SC-4, said to be free at its tip.
+      steel("SB-2", [20.5, 12], [24, 12], { "struct.end_condition_end": "free" }),
+    ];
+    let filler = steel("SB-1", [7, 4 / 12], [7, 11]);
+
+    const structure = () => checks.clashReport(ctx, { ids: [...members, filler], types: ["structure"], detail: "full" });
+    ctx.report("Before: structure against structure", structure());
+
+    ctx.edit({ type: "delete_elements", ids: [filler], policy: "disconnect" });
+    filler = steel("SB-1A", [7, 4 / 12], [7, 12 - 4 / 12]);
+    ctx.report("After: structure against structure", structure());
+    ctx.label("Check steel connectivity");
+  },
+});
+```
+
 ## Girder through a beam pocket in a CMU wall
 
 Builds an IT42/24 girder on two columns crossing an 8 in. CMU wall at mid-length and checks structure against structure: with no pocket the girder through the wall is a struct.member_clash; a 30 in. pocket (building.wallOpening) still clashes and says it is too small for the 36 in. ledge; a 36 in. full-height pocket with a PC24X36 column standing in it under the girder clears both, so the check reports nothing.
@@ -20281,7 +20968,7 @@ const { ft, in: inch } = units;
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["beam", "column", "wall", "slab", "opening"] },
+  reads: { levels: true, kinds: ["beam", "column", "wall", "slab", "element_type", "opening"] },
   parameters: {},
   notes: { publicNote: "Check a girder through a CMU wall with no pocket, a pocket too narrow and a full-height pocket with a column under the girder." },
   run(ctx) {
@@ -21879,7 +22566,7 @@ const CLEAR = 1;
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["beam", "column", "wall", "slab", "component"] },
+  reads: { levels: true, kinds: ["beam", "column", "wall", "slab", "element_type", "component"] },
   parameters: {},
   notes: { publicNote: "A continuous precast column up through the joint between two double tees, each tee's flange blocked out round it." },
   run(ctx) {

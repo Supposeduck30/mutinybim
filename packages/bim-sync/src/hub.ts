@@ -80,6 +80,8 @@ export interface JoinTiming {
   readonly elements: number;
 }
 
+/** A welcome longer than this goes out in parts of this size to a client that reads them. */
+export const WELCOME_PART_CHARS = 256 * 1024;
 const JOIN_HISTORY = 50;
 const MAX_WELCOME_READS = 4;
 /** After a fresh copy runs out of reads (or a read fails), it is tried again after this delay, doubling up to the cap. */
@@ -716,11 +718,19 @@ export class SyncHub {
    * list-valued schedule filter or an unsupported part definition. */
   private unreadableRecords(connectionId: string, elements: Iterable<BimElement>, definitions: Iterable<PartTypeDefinition> = []): string | null {
     const peer = this.peers.get(connectionId);
+    const readsBorders = peerHas(peer, PROTOCOL_FEATURES.documentsTitleBlockBorders);
     const unread = (def: PartTypeDefinition): string | null => (partTypeProtocolFeatures(def).some((f) => !peerHas(peer, f)) ? `This model has a part type (${def.typeName}) that this version of the app can't read. Reload the page to update the app, then open the model again` : null);
+    const readsCount = peerHas(peer, PROTOCOL_FEATURES.scheduleAutoCount);
     const readsLists = peerHas(peer, PROTOCOL_FEATURES.schedulesListFilters);
     for (const el of elements) {
+      if (!readsCount && el.kind === "view" && !el.deleted && el.props?.scheduleV2?.showAutoCount !== undefined) {
+        return "This model sets the automatic Count column on a schedule. Reload the page to update the app, then open the model again";
+      }
       if (!readsLists && el.kind === "view" && !el.deleted && el.props?.scheduleV2?.filters.some(isListFilter)) {
         return "This model has a schedule with a list filter that this version of the app can't read. Reload the page to update the app, then open the model again";
+      }
+      if (!readsBorders && el.kind === "sheet" && !el.deleted && el.props?.titleBlockRow?.definition.borderStyles) {
+        return "This model has custom sheet borders. Reload the page to update the app, then open the model again";
       }
       const why = el.kind === "part_type" ? unread(el.definition) : null;
       if (why) return why;
@@ -812,14 +822,24 @@ export class SyncHub {
       ...visibleAccess(principal, this.peers.get(conn.id)),
       ...(branch ? { branch } : {}) } satisfies ServerMessage);
     const sent = performance.now();
-    this.metrics.bytesOut += data.length;
-    conn.send(data);
+    let sentLength = data.length;
+    if (data.length > WELCOME_PART_CHARS && peerHas(this.peers.get(conn.id), PROTOCOL_FEATURES.welcomeParts)) {
+      const count = Math.ceil(data.length / WELCOME_PART_CHARS);
+      sentLength = 0;
+      for (let index = 0; index < count; index += 1) {
+        const text = data.slice(index * WELCOME_PART_CHARS, (index + 1) * WELCOME_PART_CHARS);
+        const frame = JSON.stringify({ type: "welcome_part", index, count, text } satisfies ServerMessage);
+        sentLength += frame.length;
+        conn.send(frame);
+      }
+    } else conn.send(data);
+    this.metrics.bytesOut += sentLength;
     this.metrics.joins.push({
       authorizeMs: headStarted - authorizeStarted,
       headMs: sliceStarted - headStarted,
       sliceMs: serializeStarted - sliceStarted,
       serializeMs: sent - serializeStarted,
-      bytes: data.length,
+      bytes: sentLength,
       elements: elementCount(model.elements),
     });
     this.releaseScheduleHeld(conn.id, conn);

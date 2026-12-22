@@ -7,7 +7,7 @@ import { IFC_SET_KIND, sharedKeptSetIds } from "./import/kept-sets";
 import { MESH_FILE_KIND, meshFileIdsOf } from "./part-model/mesh-file";
 import { unitSystemOf } from "./display-units";
 import { round, roundVec } from "./geometry";
-import { TrackedReader, requireKind } from "./model";
+import { TrackedReader, openingPosition, requireKind } from "./model";
 import { networkOf } from "./network";
 import { TranslateWorkingCopy } from "./solver";
 import { carryJoinedEndsOfMove } from "./joins/carry";
@@ -617,7 +617,7 @@ function moveElements(model: ModelState, command: Extract<PartCommand, { type: "
         // On a short wall centre the whole hole if both 50 mm margins cannot fit.
         const margin = Math.min(50, (len - left - right) / 2);
         const nextOffset = round(Math.max(left + margin, Math.min(len - right - margin, el.offset + along)));
-        const nextPos = roundVec({ x: host.start.x + ux * nextOffset, y: host.start.y + uy * nextOffset });
+        const nextPos = roundVec(openingPosition(host, nextOffset, el));
         const flipSide = Math.abs(across) > host.thickness * 1.1 && Math.abs(across) > Math.abs(along) * 1.5;
         const currentSide = el.values?.["host.side"] === -1 ? -1 : 1;
         const nextSide: 1 | -1 = flipSide ? (currentSide === -1 ? 1 : -1) : currentSide;
