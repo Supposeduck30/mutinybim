@@ -2,6 +2,8 @@
 import { formSupport, type FormScheduleDef, type FormTemplate } from "@permitzip/bim-kernel";
 import { fanProof, reviewRtu } from "./review";
 import { controlEquipment } from "./controls";
+import { sequenceProgramOf, type SequenceProgram } from "../sequence/program";
+import { NOT_SIMULATED } from "../sequence/simulate";
 
 const binding: Pick<FormScheduleDef, "boundTo" | "subjects"> = {
   boundTo: "rooftop unit",
@@ -119,7 +121,7 @@ export const RTU_PROOF_FORM: FormScheduleDef = {
   },
 };
 
-type Review = NonNullable<ReturnType<typeof reviewRtu>>;
+type Review = NonNullable<ReturnType<typeof reviewRtu>> & { readonly program: SequenceProgram | null };
 type ControlSchedule = {
   key: string; label: string; section: string; title: string;
   columns: [string, number][];
@@ -133,8 +135,9 @@ function programForm(spec: ControlSchedule): FormScheduleDef {
     kind: "mechanical.rtu_" + spec.key, label: spec.label, ...binding, template,
     readOnlyHint: "Review this schedule in Building Automation under " + spec.section + ".",
     evaluate(model, def) {
-      const r = reviewRtu(model.elements, def.elementId ?? "");
-      if (!r) return formSupport.empty(def, template.title, "Choose a unit with a supply air outlet.");
+      const review = reviewRtu(model.elements, def.elementId ?? "");
+      if (!review) return formSupport.empty(def, template.title, "Choose a unit with a supply air outlet.");
+      const r: Review = { ...review, program: sequenceProgramOf(model.elements, review.equipmentId) };
       const rows = spec.rows(r).map(cells => ({
         ids: [r.equipmentId, ...(r.controllerId ? [r.controllerId] : [])],
         value: (path: string) => cells[Number(path.slice(1))] ?? "",
@@ -150,12 +153,13 @@ function programForm(spec: ControlSchedule): FormScheduleDef {
 
 export const RTU_PROGRAM_FORMS = [
   programForm({
-    key: "sequence", label: "RTU sequence of operation", section: "Sequence", title: "SEQUENCE OF OPERATION   /   PACKAGED DX AND GAS HEAT",
+    key: "sequence", label: "RTU sequence of operation", section: "Sequence", title: "SEQUENCE OF OPERATION",
     columns: [["STEP", 14], ["FUNCTION", 45], ["CONTROL INTENT", 150]],
-    rows: r => r.operation.sequence.map(s => [s.id, s.title, s.text]),
+    rows: r => (r.program?.steps ?? []).map((s, i) => [String(i + 1).padStart(2, "0"), s.step.title, s.text]),
     notes: r => [
-      "01   DESIGN BASIS     " + quantity(r.airflow.ratedCfm) + " supply     /     " + quantity(r.airflow.outdoorCfm) + " design outdoor air     /     " + (r.sequence || "Confirm the unit sequence."),
+      "01   DESIGN BASIS     " + quantity(r.airflow.ratedCfm) + " supply     /     " + quantity(r.airflow.outdoorCfm) + " design outdoor air",
       "02   REVIEW     Verify all thresholds, timings, interlocks, required ventilation and equipment capabilities before use. Maintain independent equipment and life safety protections.",
+      ...(r.program?.steps ?? []).flatMap(s => s.problems.map(p => "OPEN     " + p.message)),
     ],
   }),
   programForm({
@@ -176,8 +180,8 @@ export const RTU_PROGRAM_FORMS = [
   }),
   programForm({
     key: "alarms", label: "RTU alarms", section: "Alarms", title: "ALARM MATRIX   /   DIAGNOSTICS AND RESPONSE",
-    columns: [["ALARM", 58], ["POINT", 47], ["PRIORITY", 49], ["DELAY", 38], ["CONDITION", 150], ["RESPONSE", 150]],
-    rows: r => r.operation.alarms.map(a => [a.id, a.tag, a.priority, a.delaySec + " s", a.condition, a.response]),
+    columns: [["POINT", 47], ["PRIORITY", 49], ["CONDITION", 180], ["RESPONSE", 180]],
+    rows: r => (r.program?.alarms ?? []).map(a => [a.tag, a.priority, a.trigger, a.response]),
     notes: () => [
       "01   ROUTING     Critical to the duty operator immediately. High to the operator queue. Service to maintenance. Confirm recipients and escalation paths at turnover.",
       "02   RECORD     Log onset, acknowledgement, return to normal and reset. Acknowledgement alone must never release a safety trip.",
@@ -186,14 +190,11 @@ export const RTU_PROGRAM_FORMS = [
   programForm({
     key: "commissioning", label: "RTU commissioning", section: "Commissioning", title: "COMMISSIONING   /   FUNCTIONAL PERFORMANCE TESTS",
     columns: [["TEST", 85], ["PROCEDURE", 150], ["EXPECTED RESPONSE", 150], ["SIMULATION", 47], ["FIELD", 49], ["LAST RECORD", 79]],
-    rows: r => r.operation.tests.map(t => {
-      const cx = r.commissioning.find(c => c.id === t.id);
-      const last = cx?.history.at(-1);
-      return [t.title, t.procedure, t.expected, t.passed ? "Pass" : "Review", cx?.status.toUpperCase() ?? "PENDING", last?.date ?? "-"];
-    }),
+    rows: r => (r.program?.tests ?? []).filter(t => t.category === "Functional").map(t =>
+      [t.title, t.procedure, t.expected, t.simulated?.toUpperCase() ?? NOT_SIMULATED, t.status.toUpperCase(), t.history.at(-1)?.date ?? "-"]),
     notes: r => [
       "01   PREREQUISITES     Approved sequence and device list, safe test plan, completed startup, sensor calibration and air balance. Do not bypass independent safeties.",
-      "02   RECORD     " + r.commissioning.filter(c => c.status === "pass").length + " of " + r.commissioning.length + " field checks passing across readiness, point checks, functional tests and turnover. See the commissioning log for observations and retests.",
+      "02   RECORD     " + (r.program?.tests ?? []).filter(t => t.status === "pass").length + " of " + (r.program?.tests.length ?? 0) + " field checks passing across readiness, point checks, functional tests and turnover. See the commissioning log for observations and retests.",
       "03   RESTORE     Release overrides, confirm automatic operation, review trends and alarm delivery, document deficiencies and retest after corrections.",
     ],
   }),

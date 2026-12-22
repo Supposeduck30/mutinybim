@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
-import { asElementId, draftElements, finish, guard, paramValue, refuse, TrackedReader, type ModelState, type PackCommandDef } from "@permitzip/bim-kernel";
+import { asElementId, paramValue, type ModelState } from "@permitzip/bim-kernel";
 import type { PackReadDef } from "@permitzip/bim-kernel/packs";
-import { controlPoints, controlContext, controlsVersion, missingRtuReads, observation, putControls, recordId } from "./controls";
+import { controlPoints, controlContext, controlsVersion, missingRtuReads } from "./controls";
 import { csvRows, rtuMap } from "./bacnet";
 import { rtuOperation, simulateRtu } from "./sequence";
-import { commissioningPlan } from "./commissioning";
 import { supportsRtuDrawings } from "./drawing-set";
 import { limits } from "./policies";
 import { supplyReview, traceAirflow } from "./airflow";
@@ -21,16 +20,13 @@ export function fanProof(mapped: boolean, test?: FanProofInput) {
   return test.delayElapsed ? "mismatch" : "pending";
 }
 
-/** Change this edition when the sequence, point definitions or acceptance criteria change. */
-const edition = "rtu-2026.3";
-
 export function reviewRtu(elements: ModelState["elements"], equipmentId: string, proof?: FanProofInput) {
   const context = controlContext(elements, equipmentId);
   return context ? reviewContext(elements, context, proof) : null;
 }
 
 function reviewContext(elements: ModelState["elements"], context: NonNullable<ReturnType<typeof controlContext>>,
-  proof?: FanProofInput, reader?: TrackedReader) {
+  proof?: FanProofInput) {
   const { unit, controller, sensors, config, spaces, confirmed } = context;
   const equipmentId = unit.part.id;
   const active = controller && config?.controllerId === controller.part.id ? config : null;
@@ -85,21 +81,9 @@ function reviewContext(elements: ModelState["elements"], context: NonNullable<Re
   if (!spaces.size || [...spaces].some(id => !supplied.has(id)) || [...supplied].some(id => !id || !spaces.has(id))) {
     issues.push("Confirm connected supply outlets for each served space.");
   }
-  // The controls record version also changes on each observation. Compare the
-  // design revision and its actual dependencies so recording one test keeps the others current.
-  const sources = [unit, controller, context.sensor, context.exhaust].map(d => d ? [d.part.id, d.part.version, d.part.typeId, elements[d.part.typeId]?.version] : null);
-  // A changed route can invalidate a witnessed balance even if all the design CFM stayed the same.
-  const routes = [...networkTrace.reads].sort().map(id => {
-    const el = reader ? reader.find(id) : elements[id];
-    return [id, el?.version];
-  });
-  const basis = JSON.stringify([edition, config?.designRevision, integration, sources, confirmed, [...spaces].sort(), routes,
-    airflow.ratedCfm, airflow.outdoorCfm, airflow.connectedCfm, airflow.outlets.map(o => [o.id, o.spaceId, o.cfm]),
-    airflow.returnCfm, airflow.grilles.map(o => [o.id, o.levelId, o.spaceId, o.cfm])]);
-  const field = commissioningPlan(label, basis, config?.history ?? [], bacnet, operation);
   const sequence = String(paramValue(unit.def, unit.part.values, "sequence_of_operation") ?? "");
   return {
-    version: controlsVersion(elements, equipmentId), basis, bacnet, operation, integration, ...field,
+    version: controlsVersion(elements, equipmentId), bacnet, operation, integration,
     equipmentId: unit.part.id, mark: label, controllerId: controller?.part.id ?? null, controllerMark, network,
     sensorId: active?.sensorId || null, spaceId: active?.spaceId || null, confirmed: !!active && confirmed,
     sensors: sensors.map(s => ({ id: s.part.id, mark: s.part.mark || s.part.id, spaceId: s.spaceId ?? null,
@@ -120,58 +104,6 @@ export const RTU_READ: PackReadDef = {
     if (missing.length) return { refused: "Add " + missing.join(", ") + " to reads.kinds before reviewing the controls." };
     return reviewRtu(model.elements, asElementId(args.data.equipmentId), args.data.proof)
       ?? { refused: "Select a live unit with a supply outlet." };
-  },
-};
-
-const testEdit = observation.extend({
-  type: z.literal("mechanical.record_rtu_test"), equipmentId: z.string().min(1),
-  expectedVersion: z.number().int().nonnegative(), expectedBasis: z.string().min(1),
-}).strict();
-declare module "@permitzip/bim-kernel/commands" {
-  interface PackCommandTypes {
-    "mechanical.record_rtu_test": z.output<typeof testEdit>;
-  }
-}
-
-/** Append field observations. A simulated result can never populate this history. */
-export const RECORD_RTU_TEST: PackCommandDef = {
-  type: testEdit.shape.type.value, schema: testEdit,
-  execute(model, input) {
-    return guard(() => {
-      const parsed = testEdit.safeParse(input);
-      if (!parsed.success) refuse("invalid_value", "Enter the test, witness, date, observation and field result.");
-      const { equipmentId, expectedVersion, expectedBasis, type: _type, ...entry } = parsed.data;
-      const key = recordId(equipmentId);
-      const reader = new TrackedReader(model);
-      const stored = reader.find(key);
-      const context = controlContext(model.elements, equipmentId);
-      const review = context && reviewContext(model.elements, context, undefined, reader);
-      if (!stored || !review || !context?.config || !review.controllerId || review.controllerId !== context.config.controllerId) {
-        refuse("invalid_value", "Connect and configure the controller before recording a test.");
-      }
-      if (review.basis !== expectedBasis || stored.version !== expectedVersion) {
-        refuse("invalid_value", "The design or test record changed. Reopen the latest test before saving.");
-      }
-      const test = review.commissioning.find(t => t.id === entry.testId);
-      if (!test) refuse("invalid_value", "Choose a test from this unit's commissioning checklist.");
-      if (entry.result === "pass" && (review.issues.length || review.operation.tests.some(t => t.id === entry.testId && !t.passed))) {
-        refuse("invalid_value", "Resolve the design and test issues before recording a pass.");
-      }
-      for (const source of [context.unit, context.controller, context.sensor, context.exhaust]) {
-        if (!source) continue;
-        reader.get(source.part.id);
-        reader.get(source.part.typeId);
-      }
-      if (context.controller) reader.get(context.controller.linkId);
-      if (context.sensor) reader.get(context.sensor.linkId);
-      for (const el of context.zones) reader.get(el.id);
-      const history = [...(context.config.history ?? []), { ...entry, basis: review.basis }];
-      const working = draftElements(model.elements);
-      putControls(working, { ...stored, ...context.config, id: key, history });
-      return finish(reader, working, [key], [], () => [], {
-        summary: ["Recorded " + entry.result + " for " + review.mark + " / " + test.title + "."],
-      });
-    });
   },
 };
 

@@ -90,6 +90,8 @@ interface Program {
   /** Setpoints by purpose: made up, like everything in this model. */
   readonly setpoints: Readonly<Record<string, string>>;
   readonly alarmLimits: Readonly<Record<string, string>>;
+  /** Marks for starter points whose initials say little. */
+  readonly tags?: Readonly<Record<string, string>>;
 }
 
 const SHARED = {
@@ -127,6 +129,7 @@ const RTU_81: Program = {
     "space.humidity_setpoint": "60", "space.humidity_release": "55", "economizer.high_limit": "65",
   },
   alarmLimits: { "co2.value": "1,300 ppm for 10 min", "humidity.value": "65% RH for 30 min" },
+  tags: { "co2.value": "CO2", "return_smoke.alarm": "SMK" },
 };
 
 const checked = (command: object): Command => {
@@ -158,7 +161,7 @@ function devicePoints(model: ModelState, p: Program): readonly Command[] {
   const on = { hostId: p.fanId, servesId: p.unitId, ...(fanSection ? { sectionId: fanSection } : {}), trend: true, furnished: "Field" as const };
   return pointCommands(p, [
     ...[...starter, ...p.field].map((x): Purposed => ({
-      ...x, ...(p.setpoints[x.purpose] ? { setpoint: p.setpoints[x.purpose] } : {}), ...(p.alarmLimits[x.purpose] ? { alarm: true, alarmLimits: p.alarmLimits[x.purpose] } : {}),
+      ...x, ...(p.tags?.[x.purpose] ? { tag: p.tags[x.purpose] } : {}), ...(p.setpoints[x.purpose] ? { setpoint: p.setpoints[x.purpose] } : {}), ...(p.alarmLimits[x.purpose] ? { alarm: true, alarmLimits: p.alarmLimits[x.purpose] } : {}),
     })),
     { ...on, purpose: "exhaust.start", name: "Exhaust fan start/stop", tag: "EF-C", type: "BO", range: "Off / on", interlockIds: [`seq-${p.unitId}-supply_fan.proof`] },
     { ...on, purpose: "exhaust.proof", name: "Exhaust fan proof", tag: "EF-P", type: "BI", range: "Off / running", alarm: true },

@@ -113,7 +113,7 @@ function drafts(f: UnitFacts, names: ReadonlySet<string>, exhaust: number): read
     },
     exhaust > 0 && {
       key: "exhaust_interlock", title: "Exhaust interlock", group: AIR,
-      text: [...Array.from({ length: Math.min(exhaust, 4) }, (_, i) => `{ef${i + 1}.control.device} ({ef${i + 1}.tag}) runs with {ef${i + 1}.control.interlock}.`), "Keep outdoor air at or above exhaust whenever a fan runs."],
+      text: [...Array.from({ length: Math.min(exhaust, 4) }, (_, i) => `{ef${i + 1}.control.device} ({ef${i + 1}.tag}) runs with {ef${i + 1}.control.interlock}.`), names.has("ef1p") && "Alarm after {efdly.setpoint} without its proof.", "Keep outdoor air at or above exhaust whenever a fan runs."],
     },
     f.smoke.length > 0 && {
       key: "smoke_shutdown", title: "Smoke shutdown", group: FAULTS, roles: ["smoke_detector", "sensor"],

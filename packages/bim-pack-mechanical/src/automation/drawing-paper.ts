@@ -58,7 +58,8 @@ export class Drawing {
   }
   paragraph(x: number, y: number, w: number, text: string, size = 3.5, leading = 5) {
     let line = "";
-    for (const word of text.split(/\s+/)) {
+    // A value stays on one line with its unit.
+    for (const word of text.split(/(?<!\d)\s+|\s+(?!(?:°F|CFM|ppm|min|s)\b)/)) {
       if (line && width(line + " " + word, size, false) > w-1) {
         this.text(x, y, line, size, "left", w);
         line = "";

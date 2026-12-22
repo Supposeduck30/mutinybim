@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { canonicalJson, sha384Digest, type BimElement } from "@permitzip/bim-kernel";
+import { traceAirflow } from "../automation/airflow";
 import type { ResolvedControlPoint } from "../controls/resolve";
 import { unitNames } from "./aliases";
 import { airBalanceOf, type AirBalance } from "./balance";
@@ -43,6 +44,8 @@ export interface SequenceProgram {
   readonly alarms: readonly AlarmRow[];
   readonly tests: readonly ProgramTest[];
   readonly coverage: Coverage;
+  /** The ducts, grilles and diffusers on the unit's connected air paths: a witnessed air balance was measured on these. */
+  readonly airPath: readonly string[];
   /** Every element it read: what an edit must touch to change the sheets. */
   readonly reads: readonly string[];
 }
@@ -81,6 +84,14 @@ function build(elements: Elements, unitId: string): SequenceProgram | null {
   const balanceDesign = balance ? [balance.unitIds, balance.fans.map((f) => [f.id, f.cfm, f.logic]), balance.rows.map((r) => [r.supply, r.outdoor, r.exhaust])] : null;
   const stepDesign = (s: ResolvedStep) => [s.step.starter ?? s.step.id, s.step.text, s.step.sectionIds, s.points.map(({ name, point }) => [name, pointDesign(point)])];
 
+  const type = elements[facts.unit.typeId];
+  const airPath = type?.kind === "part_type" ? [...traceAirflow(elements, facts.unit, type.definition).reads].sort() : [];
+  // As drawn, without the bookkeeping: an undone resize is the same design again.
+  const drawnPath = plan.length === 0 ? [] : airPath.map((id) => {
+    const { version: _version, authoredRev: _authored, ...drawn } = (elements[id] ?? {}) as unknown as Record<string, unknown>;
+    return [id, drawn];
+  });
+
   const tests = plan.map((t): ProgramTest => {
     // A point check depends on its point; a functional test on its step too; the rest on the whole sequence.
     const own = t.category === "Functional" ? steps.filter((s) => s.step.starter === t.stepKey) : t.category === "Point check" ? [] : steps;
@@ -88,6 +99,7 @@ function build(elements: Elements, unitId: string): SequenceProgram | null {
       key: t.key,
       points: t.pointIds.flatMap((id) => { const r = pointsById.get(id); return r ? [pointDesign(r)] : [[id, "missing"]]; }),
       ...(t.category === "Point check" ? {} : { unit: unitDesign, steps: own.map(stepDesign), balance: balanceDesign }),
+      ...(t.key === "balance" ? { airPath: drawnPath } : {}),
     };
     const basis = sha384Digest(new TextEncoder().encode(canonicalJson(design)));
     const history = results.filter((r) => r.testKey === t.key).map((r) => ({ ...r, current: r.basis === basis }));
@@ -103,5 +115,5 @@ function build(elements: Elements, unitId: string): SequenceProgram | null {
   const reads = new Set<string>([unitId, facts.unit.typeId, ...results.map((r) => r.id), ...(balance?.unitIds ?? []), ...(balance?.fans.map((f) => f.id) ?? [])]);
   for (const s of steps) for (const id of s.dependsOn) reads.add(id);
   for (const r of pointsById.values()) for (const id of [r.point.id, r.host?.id, r.host?.typeId, r.controller?.id, r.link?.id]) if (id) reads.add(id);
-  return { unitId, elements, mark: facts.mark, facts, steps, names, balance, alarms: alarmsOf(model, unitId, names, points), tests, coverage, reads: [...reads].filter((id) => elements[id]).sort() };
+  return { unitId, elements, mark: facts.mark, facts, steps, names, balance, alarms: alarmsOf(model, unitId, names, points), tests, coverage, airPath, reads: [...reads].filter((id) => elements[id]).sort() };
 }

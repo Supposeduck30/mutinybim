@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { limits } from "../automation/policies";
 import { rtuOperation } from "../automation/sequence";
+import { isSetting, SETTINGS } from "./aliases";
 import type { AirBalance } from "./balance";
 import type { Names } from "./checks";
 import type { UnitFacts } from "./unit";
@@ -44,7 +45,10 @@ export function simulationCoverage(facts: UnitFacts, names: Names, balance: AirB
     if (facts.reheat === null && (name === "rhsp" || name === "rhrel")) continue;
     const point = names[name]?.point;
     const value = Number(point?.setpoint.replace(/,/g, "") || Number.NaN);
-    if (value !== covers) reasons.push(`it runs ${point?.name.toLowerCase() ?? name} at ${covers.toLocaleString("en-US")}${point?.units ? ` ${point.units}` : ""}, and this unit has ${point?.setpoint || "none given"}`);
+    if (value === covers) continue;
+    const label = point?.name ?? (isSetting(name) ? SETTINGS[name].name : name);
+    const units = point?.units ?? (isSetting(name) ? SETTINGS[name].units : "");
+    reasons.push(`its ${label.charAt(0).toLowerCase()}${label.slice(1)} is ${covers.toLocaleString("en-US")}${units ? ` ${units}` : ""}, and this unit's is ${point?.setpoint || "not given"}`);
   }
   return { covered: reasons.length === 0, reasons };
 }

@@ -46,7 +46,8 @@ export const RECORD_SEQUENCE_TEST_COMMAND: PackCommandDef = {
       if (test.basis !== input.basis) refuse("invalid_value", `The design changed since "${test.title}" was opened. Read it again before recording a result`, [unit.id]);
       // A pass says the sequence works as written, so what it is written from must be there.
       if (input.result === "pass" && test.open.length > 0) refuse("invalid_value", `"${test.title}" can't pass yet: ${test.open[0]}`, [unit.id]);
-      for (const p of test.pointIds) reader.get(asElementId(p));
+      // Everything it was read against, so an edit saved meanwhile refuses this record.
+      for (const id of [...program.reads, ...(test.key === "balance" ? program.airPath : [])]) if (model.elements[id]) reader.get(asElementId(id));
       const working = draftElements(model.elements);
       const points = test.pointIds.join(" ");
       const values: Record<string, ParamValue> = {

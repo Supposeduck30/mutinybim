@@ -2,16 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useId, useState } from 'react'
 import { Download } from 'lucide-react'
-import type { reviewRtu } from '@permitzip/bim-pack-mechanical'
+import type { SequenceProgram } from '@permitzip/bim-pack-mechanical'
 import { Alert, Badge, Button, Card, Field, FieldHint, Input, Label, NativeSelect, Textarea } from '@permitzip/bim-ui'
+import { newElementId } from '../placement'
 import type { RailSectionProps } from '../contributions/types'
 
-type Review = NonNullable<ReturnType<typeof reviewRtu>>
 type FieldEntry = {
-  equipmentId: string
-  expectedVersion: number
-  expectedBasis: string
-  testId: string
+  unitId: string
+  basis: string
+  testKey: string
   witness: string
   date: string
   result: 'pass' | 'fail' | ''
@@ -20,8 +19,8 @@ type FieldEntry = {
 export type FieldDraft = FieldEntry | null
 
 /** Field data is always entered by a person. A simulation can supply the procedure, never an observation or result. */
-export function CommissioningReview({ review, blocked, submit, draft, onEdit, selectedId, onSelect, download }: {
-  review: Review
+export function CommissioningReview({ program, blocked, submit, draft, onEdit, selectedId, onSelect, download }: {
+  program: SequenceProgram | null
   blocked: string | null
   submit: RailSectionProps['onCommand']
   draft: FieldDraft
@@ -32,30 +31,29 @@ export function CommissioningReview({ review, blocked, submit, draft, onEdit, se
 }) {
   const id = useId()
   const [failure, setFailure] = useState<string | null>(null)
-  const { operation, commissioning, equipmentId, version, basis } = review
-  const test = commissioning.find(t => t.id === (draft?.testId ?? selectedId)) ?? commissioning[0]
-  if (!test) return <FieldHint>No checks are defined for this system.</FieldHint>
+  const commissioning = program?.tests ?? []
+  const test = commissioning.find(t => t.key === (draft?.testKey ?? selectedId)) ?? commissioning.find(t => t.category === 'Functional') ?? commissioning[0]
+  if (!program || !test) return <FieldHint>No checks are defined for this system.</FieldHint>
   const groups = [...new Set(commissioning.map(c => c.category))]
   const checks = commissioning.filter(c => c.category === test.category)
   const past = test.history
   const currentPasses = commissioning.filter(c => c.status === 'pass').length
-  const testFailed = operation.tests.find(t => t.id === test.id)?.passed === false
-  const cannotPass = draft?.result === 'pass' && (review.issues.length > 0 || testFailed)
-  const stale = draft && (draft.equipmentId !== equipmentId || draft.expectedVersion !== version || draft.expectedBasis !== basis || draft.testId !== test.id)
-  const reason = blocked || (stale ? 'The configuration changed. Discard this draft and review the current design.'
-    : version === null ? 'Save the controller configuration first.' : null)
+  const { unitId } = program
+  const cannotPass = draft?.result === 'pass' && test.open.length > 0
+  const stale = draft && (draft.unitId !== unitId || draft.basis !== test.basis || draft.testKey !== test.key)
+  const reason = blocked || (stale ? 'The design changed. Discard this draft and review the current design.' : null)
   const complete = !cannotPass && draft && draft.witness.trim() && draft.date && draft.result && draft.observation.trim()
 
   function update(fields: Partial<Pick<FieldEntry, 'witness' | 'date' | 'result' | 'observation'>>) {
-    if (!test || reason || version === null) return
+    if (!test || reason) return
     setFailure(null)
-    const entry = draft ?? { equipmentId, expectedVersion: version, expectedBasis: basis, testId: test.id, witness: '', date: '', result: '' as const, observation: '' }
+    const entry = draft ?? { unitId, basis: test.basis, testKey: test.key, witness: '', date: '', result: '' as const, observation: '' }
     onEdit({ ...entry, ...fields })
   }
   function save() {
     if (!submit || reason || !complete || !draft?.result) return
     const error = submit({
-      type: 'mechanical.record_rtu_test', ...draft, result: draft.result,
+      type: 'mechanical.record_sequence_test', id: newElementId('sqt'), ...draft, result: draft.result,
       witness: draft.witness.trim(), observation: draft.observation.trim(),
     }, 'Record field check')
     setFailure(error)
@@ -80,7 +78,7 @@ export function CommissioningReview({ review, blocked, submit, draft, onEdit, se
           <NativeSelect id={id + '-group'} value={test.category} disabled={!!draft} className="h-8 text-xs"
             onChange={e => {
               const first = commissioning.find(c => c.category === e.target.value)
-              if (first) { setFailure(null); onSelect(first.id) }
+              if (first) { setFailure(null); onSelect(first.key) }
             }}>
             {groups.map(group => {
               const rows = commissioning.filter(c => c.category === group)
@@ -90,9 +88,9 @@ export function CommissioningReview({ review, blocked, submit, draft, onEdit, se
         </Field>
         <Field className="min-w-0">
           <Label htmlFor={id + '-test'} className="text-xs">Field checklist</Label>
-          <NativeSelect id={id + '-test'} value={test.id} disabled={!!draft} className="h-8 text-xs"
+          <NativeSelect id={id + '-test'} value={test.key} disabled={!!draft} className="h-8 text-xs"
             onChange={e => { setFailure(null); onSelect(e.target.value) }}>
-            {checks.map(t => <option key={t.id} value={t.id}>{t.title} · {t.status}</option>)}
+            {checks.map(t => <option key={t.key} value={t.key}>{t.title} · {t.status}</option>)}
           </NativeSelect>
         </Field>
       </div>
@@ -103,6 +101,7 @@ export function CommissioningReview({ review, blocked, submit, draft, onEdit, se
             <Badge className="w-fit capitalize" variant={test.status === 'fail' ? 'destructive' : 'secondary'}>{test.status}</Badge>
             <p>{test.procedure}</p>
             <p><strong>Expected</strong> · {test.expected}</p>
+            {test.category === 'Functional' && <FieldHint>Offline simulation · {test.simulated ?? 'not simulated'}</FieldHint>}
           </Card>
           <h4 className="font-semibold">Field history ({past.length})</h4>
           {!past.length && <FieldHint>No field observations recorded.</FieldHint>}
@@ -114,7 +113,7 @@ export function CommissioningReview({ review, blocked, submit, draft, onEdit, se
               </div>
               <strong>{entry.witness}</strong>
               <p className="whitespace-pre-wrap">{entry.observation}</p>
-              {!entry.current && <FieldHint>Earlier configuration</FieldHint>}
+              {!entry.current && <FieldHint>Earlier design</FieldHint>}
             </div>
           ))}
         </div>
@@ -140,10 +139,10 @@ export function CommissioningReview({ review, blocked, submit, draft, onEdit, se
           </Field>
           <Field>
             <Label className="text-xs" htmlFor={id + '-observed'}>Field observation</Label>
-            <Textarea id={id + '-observed'} maxLength={1200} value={draft?.observation ?? ''} disabled={!!reason} className="text-xs"
+            <Textarea id={id + '-observed'} maxLength={400} value={draft?.observation ?? ''} disabled={!!reason} className="text-xs"
               placeholder="What happened on site?" onChange={e => update({ observation: e.target.value })} />
           </Field>
-          {cannotPass && <FieldHint>Resolve the open design or test issues before recording a pass.</FieldHint>}
+          {cannotPass && <FieldHint>This can’t pass yet: {test.open[0]}.</FieldHint>}
           {failure && <Alert variant="destructive">{failure}</Alert>}
           <div className="flex flex-wrap gap-2">
             <Button size="sm" className="flex-1" disabled={!!reason || !complete} onClick={save}>{past.length ? 'Save retest' : 'Save field check'}</Button>

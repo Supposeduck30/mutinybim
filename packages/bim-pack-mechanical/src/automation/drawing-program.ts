@@ -62,6 +62,8 @@ export function drawModes(p: Drawing, { program, pages }: SequenceSheet) {
   // One text size for the whole sheet: the largest at which every column fits.
   let size = 4.35;
   while (size > 2.9 && columns.some((c) => height(c, size) > STEPS_BOTTOM - STEPS_TOP)) size -= 0.15;
+  // What room is left goes between the steps, up to most of a line.
+  const spare = Math.min(size * 1.3, ...columns.filter((c) => c.length > 1).map((c) => (STEPS_BOTTOM - STEPS_TOP - height(c, size)) / (c.length - 1)));
   columns.forEach((column, i) => {
     const x = i * 260;
     p.heading(x, 94, 250, `${String(i + 2).padStart(2, "0")}    ${SEQUENCE_GROUPS[i]?.toUpperCase() ?? ""}`);
@@ -80,7 +82,7 @@ export function drawModes(p: Drawing, { program, pages }: SequenceSheet) {
       }
       p.text(x, y, `${n}   ${s.step.title.toUpperCase()}`, size * 1.1, "left", COLUMN, true);
       p.paragraph(x, y + size * 2.5, COLUMN, s.text, size, size * 1.8);
-      y += next;
+      y += next + Math.max(0, spare);
     }
   });
 

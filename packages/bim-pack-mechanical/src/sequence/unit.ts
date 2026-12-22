@@ -109,6 +109,8 @@ export interface UnitPoints {
   readonly byPurpose: ReadonlyMap<string, ResolvedControlPoint>;
   /** Start points of other equipment that one of this unit's points starts or releases, or that serve this unit. */
   readonly exhaust: readonly ResolvedControlPoint[];
+  /** The proof point of each of those fans, by the fan's id. */
+  readonly exhaustProof: ReadonlyMap<string, ResolvedControlPoint>;
 }
 
 const EXHAUST = "exhaust.";
@@ -124,7 +126,12 @@ export function unitPointsOf(elements: Elements, unitId: string): UnitPoints {
   }
   const exhaust = index.points.filter((r) => r.host !== null && r.host.id !== unitId && numberOf(elements, r.host, EXHAUST_CFM_PARAMS) !== null
     && (r.interlocks.some((i) => own.has(i.id)) || (own.has(r.point.id) && pointPurpose(elements, r.point.id) === `${EXHAUST}start`)));
-  return { points, byPurpose, exhaust };
+  const fans = new Set(exhaust.map((r) => r.host?.id));
+  const exhaustProof = new Map(index.points.flatMap((r) => (r.host && fans.has(r.host.id) && pointPurpose(elements, r.point.id) === `${EXHAUST}proof` ? [[r.host.id as string, r] as const] : [])));
+  return { points, byPurpose, exhaust, exhaustProof };
 }
+
+/** The room humidity its EnergyPlus run holds with reheat, when the unit has one. */
+export const energyHumidityOf = (elements: Elements, part: PartInstance): number | null => numberOf(elements, part, ["dehumidification_setpoint_rh_pct"]);
 
 export const exhaustCfmOf = (elements: Elements, part: PartInstance): number | null => numberOf(elements, part, EXHAUST_CFM_PARAMS);

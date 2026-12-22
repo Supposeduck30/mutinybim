@@ -79,6 +79,8 @@ export { starterSequenceOf, type StarterSequence, type StarterStep } from "./seq
 export { airBalanceOf, type AirBalance, type BalanceRow } from "./sequence/balance";
 export { SEQUENCE_TEST_KIND } from "./sequence/results";
 export { RECORD_SEQUENCE_TEST } from "./sequence/record-test";
+export { fieldLogCsv } from "./sequence/field-log";
+export { type AlarmRow } from "./sequence/checks";
 export { POINT_PURPOSE } from "./sequence/unit";
 export { sequenceRules } from "./sequence/lint";
 export { MECHANICAL_DESIGN_LIMIT_DEFAULTS, DUCT_CEILING_CLEARANCE_LIMIT_ID } from "./design-limits";

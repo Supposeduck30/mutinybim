@@ -116,8 +116,8 @@ export function unitNames(facts: UnitFacts, points: UnitPoints): Readonly<Record
   // Exhaust fans are numbered: a unit can release several.
   points.exhaust.forEach((r, i) => {
     out[`ef${i + 1}`] = r;
-    const proof = r.host ? points.byPurpose.get("exhaust.proof") : undefined;
-    if (proof && proof.host?.id === r.host?.id) out[`ef${i + 1}p`] = proof;
+    const proof = r.host ? points.exhaustProof.get(r.host.id) : undefined;
+    if (proof) out[`ef${i + 1}p`] = proof;
   });
   return out;
 }

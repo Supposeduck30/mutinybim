@@ -79,7 +79,7 @@ describe("the Mechanical add-on", () => {
     const rows = MECHANICAL_PACK.contributions.filter((c) => c.pointId === COMMAND_POINT.id).flatMap((c) => c.items);
     const typeOf = (r: unknown) => (typeof r === "object" && r !== null && "type" in r ? r.type : null);
     const claimOf = (r: unknown) => (typeof r === "object" && r !== null && "claims" in r ? r.claims : undefined);
-    expect(rows.filter((r) => claimOf(r) === undefined).map(typeOf)).toEqual(["set_run_insulation", "set_pipe_insulation", "mechanical.configure_rtu", "mechanical.record_rtu_test", "set_terminal_cfm", "mechanical.create_control_points", "mechanical.create_sequence_steps", "mechanical.record_sequence_test"]);
+    expect(rows.filter((r) => claimOf(r) === undefined).map(typeOf)).toEqual(["set_run_insulation", "set_pipe_insulation", "mechanical.configure_rtu", "set_terminal_cfm", "mechanical.create_control_points", "mechanical.create_sequence_steps", "mechanical.record_sequence_test"]);
     // The kernel's stored command names stay the kernel's; the add-on claims their cases for its kinds.
     expect(rows.flatMap((r) => (claimOf(r) === undefined ? [] : [claimOf(r)]))).toEqual([
       { command: "slide_branch", kinds: ["tap"] },

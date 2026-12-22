@@ -4,7 +4,7 @@
 import { useId, useMemo, useState } from 'react'
 import { CircuitBoard, Download, LocateFixed, Maximize2, X } from 'lucide-react'
 import { asElementId, elementsOfKind } from '@permitzip/bim-kernel'
-import { controlEquipment, exhaustFans, reviewRtu, type FanProofInput, type RtuChanges } from '@permitzip/bim-pack-mechanical'
+import { controlEquipment, exhaustFans, fieldLogCsv, reviewRtu, sequenceProgramOf, type FanProofInput, type RtuChanges } from '@permitzip/bim-pack-mechanical'
 import {
   Alert, AlertDescription, AlertTitle, Badge, Button, Card, Empty, EmptyDescription, EmptyTitle,
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Field, FieldHint, Input, Label, NativeSelect,
@@ -26,8 +26,7 @@ type Review = NonNullable<ReturnType<typeof reviewRtu>>
 const initialProof: FanProofInput = { request: true, feedback: 'unknown', delayElapsed: false }
 const flow = (cfm: number | null) => cfm == null ? '—' : cfm.toLocaleString('en-US', { maximumFractionDigits: 1 })
 
-function downloadCsv(review: Review, kind: 'points' | 'bacnet' | 'field-log') {
-  const csv = { points: review.csv, bacnet: review.bacnet.csv, 'field-log': review.commissioningCsv }[kind]
+function downloadCsv(review: Review, kind: 'points' | 'bacnet' | 'field-log', csv = kind === 'bacnet' ? review.bacnet.csv : review.csv) {
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = url
@@ -85,11 +84,13 @@ export function AutomationPanel({ model, error, onClose, onCommand, canEdit, blo
 
   const { airflow, controllerId, controllerMark, points, sensors } = review
   const version = review.version
+  const program = sequenceProgramOf(elements, review.equipmentId)
   const stale = draft && (draft.equipmentId !== equipmentId || draft.controllerId !== controllerId || draft.expectedVersion !== version)
   const changes = stale ? {} : draft?.changes ?? {}
-  const blocked = blockedReason || (
-    !canEdit || !onCommand ? 'Read-only access'
-    : fieldDraft && section !== 'commissioning' ? 'Save or discard the pending field check under Commissioning.'
+  // Steps and field tests are the unit's own records: they need no linked controller.
+  const editBlocked = blockedReason || (!canEdit || !onCommand ? 'Read-only access' : null)
+  const blocked = editBlocked || (
+    fieldDraft && section !== 'commissioning' ? 'Save or discard the pending field check under Commissioning.'
     : !controllerId ? 'Connect one DDC controller to the unit.'
     : stale ? 'The controls changed. Discard the pending edits.' : null
   )
@@ -278,11 +279,12 @@ export function AutomationPanel({ model, error, onClose, onCommand, canEdit, blo
           </>}
           {section === 'bacnet' && <BacnetMapping key={review.equipmentId} review={review} changes={changes.bacnet} edit={edit}
             disabled={!!blocked} download={draft ? undefined : () => downloadCsv(review, 'bacnet')} />}
-          {section === 'sequence' && <SequenceReview operation={review.operation} summary={review.sequence} schedule={review.schedule}
+          {section === 'sequence' && <SequenceReview key={review.equipmentId} program={program} schedule={review.schedule}
+            blocked={draft ? 'Save or discard the pending configuration first.' : editBlocked} submit={onCommand}
             onProof={() => { setQuick(true); setSection('proof') }} />}
-          {section === 'commissioning' && <CommissioningReview review={review} selectedId={fieldTest} onSelect={setFieldTest}
-            blocked={draft ? 'Save or discard the pending configuration first.' : blocked}
-            submit={onCommand} draft={fieldDraft} onEdit={setFieldDraft} download={() => downloadCsv(review, 'field-log')} />}
+          {section === 'commissioning' && <CommissioningReview program={program} selectedId={fieldTest} onSelect={setFieldTest}
+            blocked={draft ? 'Save or discard the pending configuration first.' : editBlocked}
+            submit={onCommand} draft={fieldDraft} onEdit={setFieldDraft} download={() => { if (program) downloadCsv(review, 'field-log', fieldLogCsv(program)) }} />}
           {section === 'proof' && (
             <ToggleGroup type="single" value={quick ? 'quick' : 'scenarios'} aria-label="Offline tests"
               onValueChange={v => { if (v) setQuick(v === 'quick') }}>
@@ -291,7 +293,7 @@ export function AutomationPanel({ model, error, onClose, onCommand, canEdit, blo
             </ToggleGroup>
           )}
           {(section === 'alarms' || section === 'trends' || (section === 'proof' && !quick)) &&
-            <OperationReview review={review} selectedId={scenario} onSelect={setScenario}
+            <OperationReview review={review} program={program} selectedId={scenario} onSelect={setScenario}
               mode={section === 'proof' ? 'scenarios' : section} />}
           {section === 'proof' && quick && <>
             <h3 className="font-semibold">Offline fan proof</h3>
