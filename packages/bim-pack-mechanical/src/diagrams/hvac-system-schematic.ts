@@ -37,7 +37,6 @@ import {
   type Vec2,
 } from "@permitzip/bim-kernel";
 import type { DiagramBuildContext, UnitSystem } from "@permitzip/bim-kernel";
-import { convert } from "@permitzip/bim-units";
 import type { PackRefusal } from "@permitzip/bim-kernel/packs";
 import {
   coilConnectorGpm,
@@ -49,7 +48,7 @@ import {
   isSchematicCategory,
   mechanicalLogicalLinks,
 } from "../connections/couplings";
-import { isReturnAirStream } from "../connections/air-link-flow";
+import { airflowText, isReturnAirStream } from "../connections/air-link-flow";
 import { drawnRunSelects } from "./air-schematic";
 import {
   EDGE_LABEL_CHAR_MM,
@@ -149,11 +148,6 @@ const BAND_ORDER: Readonly<Record<HvacBandKind, number>> = {
 
 function streamCode(systemKind: string): string {
   return STREAM_CODE[systemKind] ?? systemKind.toUpperCase().slice(0, 4);
-}
-
-function airflowText(cfm: number, units: UnitSystem): string {
-  const [value, unit] = units === "metric" ? [convert(cfm, "cfm", "L/s"), "L/s"] : [cfm, "CFM"];
-  return `${Math.round(value).toLocaleString("en-US")} ${unit}`;
 }
 
 function gpmText(gpm: number): string {
@@ -537,7 +531,7 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
 
   // Read logical links up front so a routed system whose service is already logically linked
   // on the schematic does not emit a redundant "! NO UNIT" elbow placeholder alongside the live loop.
-  const logical = mechanicalLogicalLinks(elements);
+  const logical = mechanicalLogicalLinks(elements, context.units);
   const logicalServices = new Set<string>();
   for (const entry of logical) {
     if (hidden.has(entry.sourceId) || hidden.has(entry.targetId)) continue;

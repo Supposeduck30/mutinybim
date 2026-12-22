@@ -77,8 +77,14 @@ describe("Showcase M-403: small air terminals, exterior wall caps and intake hoo
   });
 
   it("draws the room exhaust and outdoor air into the ERV, and the supply and exhaust out of it, from one service link", () => {
-    const { edges = [] } = hvacSystemSchematicGraph(m.elements, { systemScope: "ERV-1", showControls: false });
-    const ends = edges.map((e) => [e.fromNodeId, e.toNodeId].join(" > ")).sort();
+    const arrows = (elements: typeof m.elements) => {
+      const { edges = [] } = hvacSystemSchematicGraph(elements, { systemScope: "ERV-1", showControls: false });
+      return edges.map((e) => [e.fromNodeId, e.toNodeId].join(" > ")).sort();
+    };
+    // Physical routes take precedence. Also prove the service link alone gives the same directions.
+    const ends = arrows(m.elements);
+    const unrouted = Object.fromEntries(Object.entries(m.elements).filter(([, e]) => e.kind !== "run_segment" && e.kind !== "run_fitting"));
+    expect(arrows(unrouted)).toEqual(ends);
     const { bath, bedroom, cap, hood } = SMALL_AIR_TERMINALS;
     expect(ends).toEqual([`${bath.id} > ${SMALL_AIR_TERMINALS_ERV}`, `${SMALL_AIR_TERMINALS_ERV} > ${bedroom.id}`, `${SMALL_AIR_TERMINALS_ERV} > ${cap.id}`, `${hood.id} > ${SMALL_AIR_TERMINALS_ERV}`].sort());
   });
@@ -88,6 +94,8 @@ describe("Showcase M-403: small air terminals, exterior wall caps and intake hoo
     const svg = sceneToSvg(buildSheetSceneFor(metric, SMALL_AIR_TERMINALS_SHEET, { projectName: "Showcase" }));
     expect(svg).not.toContain("CFM");
     expect(svg).not.toContain("GRAND TOTAL");
+    expect(svg).toMatch(/Reconcile\s+both\s+paths\s+before\s+sizing/);
+    expect(svg).toMatch(/To\s+outdoors/);
     expect(svg).toContain("L/S");
     expect(svg).toMatch(/EA\s·\s47\sL\/s/);
     expect(svg.match(/212 L\/s/g)?.length).toBeGreaterThanOrEqual(2);

@@ -45,6 +45,7 @@ const TYPES = [
   type("t-supply", "air_terminal", [["neck", "supply_air", "in"]]),
   type("t-return", "air_terminal", [["neck", "return_air", "out"]]),
   type("t-exhaust", "air_terminal", [["neck", "exhaust_air", "out"]]),
+  type("t-plain-exhaust", "air_terminal", [["neck", "exhaust_air"]]),
   type("t-plain-return", "air_terminal", [["neck", "return_air"]]),
   type("t-cap", "air_terminal", [["inlet", "exhaust_air", "in"]]),
   type("t-hood", "air_terminal", [["outlet", "outside_air", "out"]]),
@@ -86,6 +87,18 @@ describe("which way the air runs on a service link", () => {
     expect(lines(elements)).toEqual(["eg-1#neck → fan-1#inlet exhaust_air/return"]);
   });
 
+  it("uses the named fan port when intake and discharge share a service and the terminal has no direction", () => {
+    const linesAt = (port: string) => lines(model(part("fan-1", "t-fan"), part("eg-1", "t-plain-exhaust"), link("lnk-1", "fan-1", port, [["eg-1", "neck"]])));
+    expect(linesAt("inlet")).toEqual(["eg-1#neck → fan-1#inlet exhaust_air/return"]);
+    expect(linesAt("outlet")).toEqual(["fan-1#outlet → eg-1#neck exhaust_air/return"]);
+  });
+
+  it("prints an authored return flow in the same units as the routed lines", () => {
+    const elements = model(unit, rg1, link("lnk-1", "unit-1", "sa", [["rg-1", "neck"]], { design: { mechanical: { flowCfm: 450 } } }));
+    expect(hvacSystemSchematicGraph(elements).edges?.[0]?.load).toBe("450 CFM");
+    expect(hvacSystemSchematicGraph(elements, {}, { units: "metric" }).edges?.[0]?.load).toBe("212 L/s");
+  });
+
   it("uses the unit's port when a grille does not say which way it runs", () => {
     const elements = model(unit, part("rg-9", "t-plain-return"), link("lnk-1", "unit-1", "sa", [["rg-9", "neck"]]));
     expect(lines(elements)).toEqual(["rg-9#neck → unit-1#ra return_air/return"]);
@@ -107,6 +120,12 @@ describe("which way the air runs on a service link", () => {
   it("keeps the link's own source and members, which the coil check and the control points read", () => {
     const found = mechanicalLogicalLinks(model(unit, rg1, link("lnk-1", "unit-1", "sa", [["rg-1", "neck"]])));
     expect(found).toMatchObject([{ sourceId: "unit-1", sourcePort: "sa", targetId: "rg-1", targetPort: "neck", service: "return_air", kind: "return" }]);
+  });
+
+  it("does not infer a BAS control from the word basement", () => {
+    const described = (description: string) => model(unit, rg1, link("lnk-1", "unit-1", "sa", [["rg-1", "neck"]], { description }));
+    expect(lines(described("Basement return air"))).toEqual(["rg-1#neck → unit-1#ra return_air/return"]);
+    expect(mechanicalLogicalLinks(described("BAS-1"))[0]?.kind).toBe("control");
   });
 
   it("leaves a control link as it was drawn", () => {
