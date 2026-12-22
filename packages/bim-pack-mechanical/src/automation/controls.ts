@@ -6,6 +6,7 @@ import {
   type ModelElementBase, type ModelState, type PackCommandDef, type PartInstance,
 } from "@permitzip/bim-kernel";
 import type { PackReadScope } from "@permitzip/bim-kernel/packs";
+import { ownControllerSection } from "../controls/resolve";
 import { mechanicalLogicalLinks, type MechanicalLogicalLink } from "../connections/couplings";
 
 import { deviceProblem, deviceSchema, mappingEdit, RTU_POINTS, terminalNumbers, type RtuTag } from "./bacnet";
@@ -138,7 +139,10 @@ export function controlContext(elements: Elements, equipmentId: string, links?: 
   });
   const controllers = sources(unit.part, "controls");
   const controller = controllers.length === 1 ? controllers[0] : undefined;
-  const sensors = controller ? sources(controller.part, "sensor").map(s => ({
+  // A unit with its own controller takes its room sensor directly.
+  const onboard = controllers.length === 0 && ownControllerSection(elements, unit.part) !== null;
+  const reportsTo = controller ?? (onboard ? unit : undefined);
+  const sensors = reportsTo ? sources(reportsTo.part, "sensor").map(s => ({
     ...s,
     measuresTemperature: s.def.sections?.some(sec => sec.role === "sensor" && sec.params?.zone_temperature === true),
     measuresCO2: s.def.sections?.some(sec => sec.role === "sensor" && sec.params?.zone_co2 === true),
@@ -150,7 +154,7 @@ export function controlContext(elements: Elements, equipmentId: string, links?: 
   const sensor = sensors.find(s => s.part.id === config?.sensorId);
   const confirmed = !!sensor?.spaceId && spaces.has(sensor.spaceId) && config?.spaceId === sensor.spaceId;
   const exhaust = config?.exhaustId && config.controllerId === controller?.part.id ? exhaustFan(elements, config.exhaustId) : null;
-  return { unit, exhaust, controllers, controller, sensors, sensor, zones, spaces, confirmed, config };
+  return { unit, exhaust, controllers, controller, sensors, sensor, zones, spaces, confirmed, config, onboard };
 }
 
 /** Project the same validated channel and source on every output, including the live drawing. */

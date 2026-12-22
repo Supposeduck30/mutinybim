@@ -17,6 +17,7 @@ import { drawModes, drawTests } from "../src/automation/drawing-program";
 import { CREATE_CONTROL_POINTS, POINT } from "../src/controls/points";
 import { starterPointsOf } from "../src/controls/starter";
 import { sequenceRules } from "../src/sequence/lint";
+import { drawControlStrip } from "../src/automation/drawing-strip";
 import { sequenceProgramOf } from "../src/sequence/program";
 import { RECORD_SEQUENCE_TEST } from "../src/sequence/record-test";
 import { starterSequenceOf } from "../src/sequence/starter";
@@ -93,6 +94,43 @@ describe("sequence of operation", () => {
     expect(gas.steps.map((s) => s.text).join(" ")).not.toMatch(/CO2|econom|free cooling to|reheat|electric/i);
     // No typed number: every one in the text is read from the model.
     for (const s of [...gas.steps, ...starterSequenceOf(m.head.elements, "u1")!.steps]) expect(s.text.replace(/\{[^}]*\}/g, "").replace(/stage \d|CO2/g, "")).not.toMatch(/\d/);
+  });
+
+  it("the outdoor air step uses the outdoor damper, whichever damper is listed first, and dampers on one motor have one command", () => {
+    const dampers = (actuators: string) => [section("return_air", "Return", "return"), section("ra_damper", "Return air damper", "damper", { control: "modulating", actuators }), section("oa_damper", "Outdoor air damper, modulating", "damper", { control: "modulating", actuators }), section("mixing_box", "Economizer mixing box", "mixing_box")];
+    const unit = (id: string, first: PartSection[]) => type(id, [...first, ...FAN_AND_DX, OWN], { supply_cfm: 1600, outdoor_cfm: 500 });
+    const m = new Plant();
+    m.unit("u1", unit("t-separate", dampers("separate")), 0, "RTU-1");
+    m.unit("u2", unit("t-linked", dampers("linked")), 20 * FT, "RTU-2");
+    m.unit("u3", unit("t-box", [section("mixing_box", "Economizer mixing box", "mixing_box")]), 40 * FT, "RTU-3");
+    const commands = (id: string) => starterPointsOf(m.head.elements, m.part(id)).filter((p) => p.type === "AO").map((p) => `${p.key}: ${p.name}`);
+    expect(commands("u1")).toEqual(["ra_damper.command: Return air damper command", "oa_damper.command: Outdoor air damper command"]);
+    expect(commands("u2")).toEqual(["oa_damper.command: Outdoor air damper command"]);
+    // A unit that doesn't list its dampers still has the mixing box to command.
+    expect(commands("u3")).toEqual(["mixing_box.command: Economizer mixing box command"]);
+    expect(starterSequenceOf(m.head.elements, "u1")!.refs["oad"]).toBe("u1.oa_damper.command");
+    expect(starterSequenceOf(m.head.elements, "u2")!.refs["oad"]).toBe("u2.oa_damper.command");
+  });
+
+  it("the control flow strip shows a damper position until the unit measures outdoor air, and leaves out what a step no longer says", () => {
+    const m = new Plant();
+    m.unit("u1", HEAT_PUMP_LIKE, 0, "RTU-1");
+    const strip = () => printed((p) => void drawControlStrip(p, program(m.head), "BA-102"));
+    expect(printed((p) => expect(drawControlStrip(p, program(m.head))).toBe(false))).toBe("");
+    m.starter("u1", { proof: "12" });
+    expect(strip()).toContain("Position for 500 CFM");
+    expect(strip()).not.toMatch(/measured/i);
+    expect(strip()).toContain("Free cooling");
+    m.ok(set("u1-economizer", { [STEP.text]: "Free cooling is locked out." }));
+    expect(strip()).not.toContain("Toward 1,600 CFM");
+    m.ok(set("u1-supply_fan", { [STEP.text]: "The fan runs all day." }));
+    expect(strip()).toBe("");
+    // With an airflow station, the damper follows it.
+    const measured = new Plant();
+    measured.unit("u1", HEAT_PUMP_LIKE, 0, "RTU-1");
+    measured.points("u1", [{ purpose: "outdoor.airflow", name: "Outdoor airflow", tag: "OA-CFM", type: "AI", units: "CFM" }]);
+    measured.starter("u1");
+    expect(printed((p) => void drawControlStrip(p, program(measured.head)))).toMatch(/OA-CFM\n\d+\nMeasured outdoor air[\s\S]*Trim to 500 CFM/);
   });
 
   it("text follows a setpoint, an airflow and a tag; a value the model lacks prints MISSING and is a finding", () => {

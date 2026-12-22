@@ -3,6 +3,7 @@ import { z } from "zod";
 import { asElementId, paramValue, type ModelState } from "@permitzip/bim-kernel";
 import type { PackReadDef } from "@permitzip/bim-kernel/packs";
 import { controlPoints, controlContext, controlsVersion, missingRtuReads } from "./controls";
+import { unitControlsOf } from "../controls/unit-controls";
 import { csvRows, rtuMap } from "./bacnet";
 import { rtuOperation, simulateRtu } from "./sequence";
 import { supportsRtuDrawings } from "./drawing-set";
@@ -24,9 +25,18 @@ export function reviewRtu(elements: ModelState["elements"], equipmentId: string,
   return context ? reviewContext(elements, context, proof) : null;
 }
 
+/** Airflow of the exhaust fans whose control points run with this unit. Null: none, or a fan with no airflow. */
+function exhaustWithUnit(elements: ModelState["elements"], unitId: string): number | null {
+  const fans = unitControlsOf(elements, unitId)?.exhaust ?? [];
+  return fans.length === 0 ? null : fans.reduce((sum: number | null, f) => sum === null || f.cfm === null ? null : sum + f.cfm, 0);
+}
+
 function reviewContext(elements: ModelState["elements"], context: NonNullable<ReturnType<typeof controlContext>>,
   proof?: FanProofInput) {
-  const { unit, controller, sensors, config, spaces, confirmed } = context;
+  const { unit, controller, sensors, config, spaces, onboard } = context;
+  const inRoom = sensors.some(s => s.spaceId && spaces.has(s.spaceId));
+  // With no project DDC there is no assignment record: the room sensor wired to the unit is its control space.
+  const confirmed = onboard ? inRoom : context.confirmed;
   const equipmentId = unit.part.id;
   const active = controller && config?.controllerId === controller.part.id ? config : null;
   const spaceName = (id: string) => {
@@ -37,9 +47,11 @@ function reviewContext(elements: ModelState["elements"], context: NonNullable<Re
   const airflow = supplyReview(elements, unit.part, unit.def, networkTrace);
   const issues: string[] = [];
   if (!supportsRtuDrawings(unit.def)) issues.push("List this unit's DX cooling coil in its sections.");
-  if (!controller) issues.push("Connect exactly one DDC to the unit controls port.");
-  else if (!active) issues.push("Configure this controller.");
-  if (!confirmed || !active) issues.push("Confirm a linked sensor in a served space.");
+  if (!onboard) {
+    if (!controller) issues.push("Connect exactly one DDC to the unit controls port.");
+    else if (!active) issues.push("Configure this controller.");
+  }
+  if (!confirmed || (!active && !onboard)) issues.push("Confirm a linked sensor in a served space.");
   const integration = {
     fanProof: active?.fanProof ?? "unassigned" as const,
     exhaustId: active?.exhaustId ?? "",
@@ -47,12 +59,14 @@ function reviewContext(elements: ModelState["elements"], context: NonNullable<Re
     exhaustCfm: context.exhaust?.cfm ?? null,
     authority: "DDC requests / OEM outputs" as const,
   };
-  if (!context.exhaust) issues.push("Assign an exhaust fan with design airflow and independent proof.");
-  else if (airflow.returnCfm == null || airflow.connectedCfm == null || Math.abs(airflow.connectedCfm - airflow.returnCfm - context.exhaust.cfm) > 0.01) {
+  const exhaustCfm = onboard ? exhaustWithUnit(elements, equipmentId) : integration.exhaustCfm;
+  if (exhaustCfm === null) issues.push("Assign an exhaust fan with design airflow and independent proof.");
+  else if (airflow.returnCfm == null || airflow.connectedCfm == null || Math.abs(airflow.connectedCfm - airflow.returnCfm - exhaustCfm) > 0.01) {
     issues.push("Supply, less return and exhaust, is not zero. Reconcile the three airflows.");
   }
   const points = controlPoints(context);
-  for (const p of points) {
+  // These terminals are the project DDC's. A unit with its own controller has none of them.
+  if (!onboard) for (const p of points) {
     if (p.tag === "SF-STS" && integration.fanProof === "unassigned") issues.push("Select independent supply fan proof. A command or output echo cannot prove airflow.");
     else if (!p.mapped) issues.push(p.tag + (p.channel ? " needs a valid sensor." : " is unassigned."));
   }
@@ -66,7 +80,8 @@ function reviewContext(elements: ModelState["elements"], context: NonNullable<Re
   ]);
   const operation = rtuOperation();
   const humidity = !!active && confirmed && !!context.sensor?.def.sections?.some(s => s.role === "sensor" && s.params?.zone_humidity === true);
-  if (!humidity) issues.push("Confirm a zone humidity sensor for ZRH before enabling dehumidification.");
+  const ownHumidity = unit.def.sections?.some(s => s.role === "sensor" && s.params?.sensor_kind === "humidity") ?? false;
+  if (!humidity && !ownHumidity) issues.push("Confirm a zone humidity sensor for ZRH before enabling dehumidification.");
   const bacnet = rtuMap(label, controllerMark, network, active?.bacnet, points, operation.trends, humidity, !!context.exhaust);
   if (active && bacnet.deviceId === null) issues.push("Assign a BACnet device ID and verify the proposed object list.");
   if (airflow.differenceCfm == null || Math.abs(airflow.differenceCfm) > 0.01) issues.push("Reconcile connected supply airflow with the unit rating.");
@@ -82,7 +97,7 @@ function reviewContext(elements: ModelState["elements"], context: NonNullable<Re
   return {
     version: controlsVersion(elements, equipmentId), bacnet, operation, integration,
     equipmentId: unit.part.id, mark: label, controllerId: controller?.part.id ?? null, controllerMark, network,
-    sensorId: active?.sensorId || null, spaceId: active?.spaceId || null, confirmed: !!active && confirmed,
+    sensorId: active?.sensorId || null, spaceId: active?.spaceId || null, confirmed: (!!active || onboard) && confirmed,
     sensors: sensors.map(s => ({ id: s.part.id, mark: s.part.mark || s.part.id, spaceId: s.spaceId ?? null,
       space: s.spaceId ? spaceName(s.spaceId) : "", eligible: !!s.spaceId && spaces.has(s.spaceId) })),
     spaces: [...spaces].map(id => ({ id, name: spaceName(id) })),

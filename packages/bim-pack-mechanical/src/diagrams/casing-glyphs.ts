@@ -114,6 +114,14 @@ const smokeDetector: InCasing = (_section, box, ctx) => {
   return p.items;
 };
 
+/** A probe through the duct wall into the stream. Its point tag says what it reads. */
+const sensor: InCasing = (_section, box, ctx) => {
+  const p = pen(box, ctx);
+  p.line([0, p.half], [0, 1.6], "thin");
+  p.circle(0, 0, 1.6, "medium");
+  return p.items;
+};
+
 const word = (words: Readonly<Record<string, string>>, otherwise: string) => (values: Context["values"]): string => words[String(values["medium"] ?? "")] ?? otherwise;
 export const COIL_WORDS = {
   cooling: { dx: "DX", chw: "CHW", chilled_water: "CHW" },
@@ -135,4 +143,5 @@ export const CASING_GLYPHS: Readonly<Record<string, InCasing>> = {
   powered_exhaust: fan,
   relief: barometric,
   smoke_detector: smokeDetector,
+  sensor,
 };

@@ -52,7 +52,7 @@ const stages = (n: number, label: string, tag: string): Draft[] =>
 const command = (name: string, tag: string): Draft => ({ key: "command", name: `${name} command`, tag: `${tag}-C`, type: "AO", ...percent, trend: true });
 
 /** The points one section calls for. `values` are the unit's own parameters. */
-function sectionPoints(section: PartSection, values: Readonly<Record<string, unknown>>): readonly Draft[] {
+function sectionPoints(section: PartSection, values: Readonly<Record<string, unknown>>, sections: readonly PartSection[]): readonly Draft[] {
   const name = sentence(section.name);
   const words = `${section.name} ${section.id}`.toLowerCase();
   switch (section.role) {
@@ -62,8 +62,15 @@ function sectionPoints(section: PartSection, values: Readonly<Record<string, unk
       const outdoor = section.role !== "damper" || /outdoor|outside|economi|\boa\b/.test(words);
       // A plain hood has no actuator: only a section said to have a damper is commanded.
       if (section.role === "intake" && !/damper|economi/.test(words)) return [];
+      const dampers = sections.filter((s) => s.role === "damper");
+      // A mixing box is commanded only while the unit doesn't list its dampers.
+      if (section.role !== "damper" && dampers.length > 0) return [];
+      // One motor drives linked dampers, so they have one command: the outdoor damper's.
+      const linked = dampers.filter((s) => s.params?.["actuators"] === "linked");
+      if (linked.includes(section) && section !== (linked.find((s) => s.id === "oa_damper") ?? linked[0])) return [];
       const tag = outdoor ? "OAD" : "DMP";
-      return [command(name, tag), { key: "position", name: `${name} position`, tag: `${tag}-P`, type: "AI", ...percent, trend: true }];
+      const damper = section.role === "damper" ? (name.split(",")[0] ?? name) : name;
+      return [command(damper, tag), { key: "position", name: `${damper} position`, tag: `${tag}-P`, type: "AI", ...percent, trend: true }];
     }
     case "fan":
     case "powered_exhaust": {
@@ -137,7 +144,7 @@ export function starterPointsOf(elements: Elements, part: PartInstance): Starter
   const sections = sectionsOf(elements, part);
   const out: StarterPoint[] = [];
   for (const s of sections) {
-    for (const { key, ...p } of sectionPoints(s, values)) out.push({ ...p, key: `${s.id}.${key}`, purpose: `${s.id}.${key}`, sectionId: s.id, furnished: "Factory", group: "core" });
+    for (const { key, ...p } of sectionPoints(s, values, sections)) out.push({ ...p, key: `${s.id}.${key}`, purpose: `${s.id}.${key}`, sectionId: s.id, furnished: "Factory", group: "core" });
   }
   // A plain device or fan with no sections described still has its own start and proof only when the script says so.
   const own = ownControllerSection(elements, part);
