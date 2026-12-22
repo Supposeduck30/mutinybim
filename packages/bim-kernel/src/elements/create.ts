@@ -569,7 +569,7 @@ function draw(d: Draft, id: string, level: Level, input: Common, placement: Draw
     }
   } else if (placement.kind === "arc") {
     if (!peerReads(GRIDS_ARC_FEATURE)) refuse("invalid_value", ARC_GRID_OLDER_SERVER);
-    const problem = gridArcProblem(placement);
+    const problem = gridArcProblem(placement, unitSystemOf(d.reader.model));
     if (problem) refuse("invalid_value", problem, [eid]);
     topLevelFor(d, level, input);
     const p = gridArcPlacement(level.id, placement);

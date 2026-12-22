@@ -3888,12 +3888,12 @@ export default defineScript({
     const out = (radiusFt: number, deg: number) => ({ x: ft(300 + radiusFt * Math.cos((deg * Math.PI) / 180)), y: ft(300 + radiusFt * Math.sin((deg * Math.PI) / 180)) });
 
     // A full circle, a ring left open 20° at the entrance, and a half ring.
-    const inner = building.grid(ctx, { level, label: "RA", arc: { center, radius: ft(20), startDeg: 22.5 } });
-    const middle = building.grid(ctx, { level, label: "RB", arc: { center, radius: ft(40), startDeg: -57.5, sweepDeg: 340 } });
-    building.grid(ctx, { level, label: "RC", arc: { center, radius: ft(55), startDeg: 0, sweepDeg: 180 } });
+    const inner = building.grid(ctx, { level, label: "RG-A", arc: { center, radius: ft(20), startDeg: 22.5 } });
+    const middle = building.grid(ctx, { level, label: "RG-B", arc: { center, radius: ft(40), startDeg: -57.5, sweepDeg: 340 } });
+    building.grid(ctx, { level, label: "RG-C", arc: { center, radius: ft(55), startDeg: 0, sweepDeg: 180 } });
 
     // Radials from just inside the first ring outward, one every 45°.
-    const radials = Array.from({ length: RADIALS }, (_, i) => building.grid(ctx, { level, label: `R${i + 1}`, from: out(12, i * 45), to: out(62, i * 45) }));
+    const radials = Array.from({ length: RADIALS }, (_, i) => building.grid(ctx, { level, label: `RG-${i + 1}`, from: out(12, i * 45), to: out(62, i * 45) }));
 
     const columns = radials.map((radial, i) => {
       const at = building.gridIntersection(ctx, radial, middle);
@@ -3901,17 +3901,17 @@ export default defineScript({
       return Math.hypot(feet(at.x), feet(at.y));
     });
 
-    // A footing at R1/RA that follows both grid lines.
+    // A footing at RG-1/RG-A that follows both grid lines.
     const [first] = radials;
     if (!first) throw new Error("no radial grid lines were drawn");
     const footing = building.footing(ctx, { level, at: building.gridIntersection(ctx, first, inner), width: ft(5), depth: ft(5), thickness: units.in(18), mark: "RF-1" });
     building.anchor(ctx, footing, { kind: "grid_intersection", grids: [first, inner] });
 
     // A diameter crosses a ring twice: `near` picks the crossing on the west side.
-    const across = building.grid(ctx, { level, label: "RD", from: out(62, 202.5), to: out(62, 22.5) });
+    const across = building.grid(ctx, { level, label: "RG-D", from: out(62, 202.5), to: out(62, 22.5) });
     const west = building.gridIntersection(ctx, across, inner, { near: out(20, 202.5) });
 
-    documents.planView(ctx, { level, name: "Ring Grid Plan", scale: 96, discipline: "structure" });
+    documents.planView(ctx, { level, name: "Sample Ring Grid Plan", scale: 96, discipline: "structure" });
 
     ctx.report("Columns", { count: columns.length, "feet from the centre": columns.map((r) => Math.round(r * 1000) / 1000) });
     ctx.report("Footing", building.anchorStatus(ctx, footing).state);

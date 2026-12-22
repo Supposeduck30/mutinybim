@@ -1,4 +1,4 @@
-import { anchorStatus, anchoredTo, foundationsOf, gridIntersection, supportedBy, type AnchorStatus, type ElementId, type PlacementAnchor } from "@permitzip/bim-kernel";
+import { anchorStatus, anchoredTo, foundationsOf, gridIntersection, supportedBy, unitSystemOf, type AnchorStatus, type ElementId, type PlacementAnchor } from "@permitzip/bim-kernel";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import { onCompleteWorking, onWorking } from "./working";
@@ -126,7 +126,7 @@ export const foundationAnchors = {
   gridIntersection(ctx: ScriptContext, a: string, b: string, options: { readonly near?: { readonly x: Measure; readonly y: Measure } } = {}): { readonly x: Measure; readonly y: Measure } {
     const near = options.near ? { near: { x: mmOf(options.near.x, "Near x"), y: mmOf(options.near.y, "Near y") } } : {};
     return onWorking(ctx, "building.gridIntersection", (model) => {
-      const hit = gridIntersection(model.elements, a as ElementId, b as ElementId, near);
+      const hit = gridIntersection(model.elements, a as ElementId, b as ElementId, { ...near, units: unitSystemOf(model) });
       if (!hit.ok) throw new Error(`building.gridIntersection: ${hit.reason}`);
       return { x: len(hit.point.x), y: len(hit.point.y) };
     });

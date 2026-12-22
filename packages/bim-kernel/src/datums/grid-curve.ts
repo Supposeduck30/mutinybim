@@ -1,3 +1,4 @@
+import { fineLengthText, lengthText, type UnitSystem } from "../display-units";
 import { roundVec } from "../geometry";
 import type { PathPlacement, PathSegment } from "../placement/geometric";
 import { pathEnd, pathPieces } from "../placement/geometric-math";
@@ -60,9 +61,9 @@ const dist = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.y - b.y);
 const turned = (a: number): number => ((a % TURN) + TURN) % TURN;
 
 /** Why an arc can't be a grid line, in words, or null. */
-export function gridArcProblem(spec: GridArcSpec): string | null {
+export function gridArcProblem(spec: GridArcSpec, units?: UnitSystem): string | null {
   if (![spec.center.x, spec.center.y, spec.radiusMm, spec.startAngleDeg, spec.sweepDeg].every(Number.isFinite)) return "Give the arc's centre, radius and angles as finite numbers";
-  if (spec.radiusMm < GRID_ARC_MIN_RADIUS_MM) return `An arc grid line needs a radius of at least ${GRID_ARC_MIN_RADIUS_MM} mm`;
+  if (spec.radiusMm < GRID_ARC_MIN_RADIUS_MM) return `An arc grid line needs a radius of at least ${fineLengthText(GRID_ARC_MIN_RADIUS_MM, units)}`;
   if (spec.radiusMm > GRID_ARC_MAX_RADIUS_MM) return `An arc grid line's radius is at most ${GRID_ARC_MAX_RADIUS_MM / 1_000_000} km; draw a line that flat as a straight grid line`;
   if (Math.abs(spec.sweepDeg) < GRID_ARC_MIN_SWEEP_DEG) return `An arc grid line sweeps at least ${GRID_ARC_MIN_SWEEP_DEG}°; draw one that short as a straight grid line`;
   if (Math.abs(spec.sweepDeg) > 360) return "An arc grid line sweeps at most 360°, one full circle";
@@ -250,6 +251,8 @@ export type GridCrossing = { readonly ok: true; readonly point: Vec2 } | { reado
 export interface GridCrossingOptions {
   /** Where they cross more than once, take the crossing nearest this point. */
   readonly near?: Vec2;
+  /** Units to say where the crossings are when a refusal lists them; absent, it only counts them. */
+  readonly units?: UnitSystem;
 }
 
 /**
@@ -316,10 +319,10 @@ function arcArcCrossing(a: GridArc, b: GridArc, names: readonly [string, string]
 function chosen(hits: readonly { readonly point: Vec2 }[], names: readonly [string, string], options: GridCrossingOptions): GridCrossing {
   const [only, second] = hits;
   if (only && !second) return { ok: true, point: only.point };
-  const { near } = options;
+  const { near, units } = options;
   if (!near) {
-    const at = hits.map((h) => `(${Math.round(h.point.x)}, ${Math.round(h.point.y)})`).join(" and ");
-    return { ok: false, reason: `Grid lines ${names[0]} and ${names[1]} cross ${hits.length === 2 ? "twice" : `${hits.length} times`}, at ${at} mm; draw the straight one out from the centre so it meets the arc once, or give a point near the crossing you mean` };
+    const at = units ? `, at ${hits.map((h) => `(${lengthText(h.point.x, units)}, ${lengthText(h.point.y, units)})`).join(" and ")}` : "";
+    return { ok: false, reason: `Grid lines ${names[0]} and ${names[1]} cross ${hits.length === 2 ? "twice" : `${hits.length} times`}${at}; draw the straight one out from the centre so it meets the arc once, or give a point near the crossing you mean` };
   }
   return { ok: true, point: hits.reduce((best, h) => (dist(h.point, near) < dist(best.point, near) ? h : best)).point };
 }

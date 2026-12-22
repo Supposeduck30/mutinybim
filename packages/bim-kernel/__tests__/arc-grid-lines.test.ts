@@ -97,7 +97,7 @@ describe("drawing an arc grid line", () => {
 
   it("is refused in words when it is no arc, on a kind that has none, or on a server that would draw its chord", () => {
     const m = twoLevels();
-    expect(m.refused(ring("g", 5))).toContain("radius of at least 10 mm");
+    expect(m.refused(ring("g", 5))).toContain('radius of at least 0.394"');
     expect(m.refused(ring("g", 5000, 0, 0.2))).toContain("sweeps at least 1°");
     expect(m.refused(ring("g", 5000, 0, 400))).toContain("at most 360°");
     expect(m.refused({ ...ring("w", 5000, 0, 90), kind: "wall" })).toBe("A wall is drawn on a line, not on an arc; only a grid line is drawn on an arc");
