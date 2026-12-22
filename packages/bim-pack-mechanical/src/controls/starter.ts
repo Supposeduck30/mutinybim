@@ -109,6 +109,8 @@ function sectionPoints(section: PartSection, values: Readonly<Record<string, unk
         { key: "proof", name: `${name} status`, tag: `${tag}-P`, type: "BI", signal: "Dry contact", range: "Off / running", alarm: true, trend: true },
       ];
     }
+    case "smoke_detector":
+      return [{ key: "alarm", name, type: "BI", signal: "Dry contact", range: "Normal / alarm", alarm: true, trend: false }];
     case "sensor":
       return [sensorPoint(section)];
     default:
@@ -135,12 +137,12 @@ export function starterPointsOf(elements: Elements, part: PartInstance): Starter
   const sections = sectionsOf(elements, part);
   const out: StarterPoint[] = [];
   for (const s of sections) {
-    for (const { key, ...p } of sectionPoints(s, values)) out.push({ ...p, key: `${s.id}.${key}`, sectionId: s.id, furnished: "Factory", group: "core" });
+    for (const { key, ...p } of sectionPoints(s, values)) out.push({ ...p, key: `${s.id}.${key}`, purpose: `${s.id}.${key}`, sectionId: s.id, furnished: "Factory", group: "core" });
   }
   // A plain device or fan with no sections described still has its own start and proof only when the script says so.
   const own = ownControllerSection(elements, part);
   if (own && sections.some((s) => s.role !== "controls" && s.role !== "sensor")) {
-    for (const { key, ...p } of unitPoints(sections)) out.push({ ...p, key: `unit.${key}`, furnished: "Factory", group: "core" });
+    for (const { key, ...p } of unitPoints(sections)) out.push({ ...p, key: `unit.${key}`, purpose: `unit.${key}`, furnished: "Factory", group: "core" });
   }
   return out;
 }

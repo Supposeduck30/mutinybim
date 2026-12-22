@@ -44,8 +44,8 @@ describe("the Mechanical add-on", () => {
     expect(count(TAG_STYLE_PRESET_POINT)).toBe(5);
     // Round 9 A9: `set_terminal_cfm` came with the terminal kind (its stored name unchanged). Round 11 K11: the three
     // round-1 commands' cases for its kinds (`claims`), which are never parsed under their own type.
-    // Building Automation's two, and `mechanical.create_control_points`.
-    expect(count(COMMAND_POINT)).toBe(9);
+    // Building Automation's own, `mechanical.create_control_points`, and the sequence's steps and field tests.
+    expect(count(COMMAND_POINT)).toBe(10);
     expect(count(BLOCK_TABLE_POINT)).toBe(6);
     expect(count(OUTDOOR_AIR_READER_POINT)).toBe(1);
     expect(count(PRESSURE_TARGET_POINT)).toBe(1);
@@ -54,7 +54,8 @@ describe("the Mechanical add-on", () => {
     // #1247: the opposed-takeoff advice on a level duct.
     const lint = MECHANICAL_PACK.contributions.filter((c) => c.pointId === LINT_RULE_POINT.id).flatMap((c) => c.items);
     // Five control point checks: no device, no controller, a terminal used twice, a missing interlock source, a device with no point.
-    expect(lint).toHaveLength(13);
+    // Six more: a network object used twice, and the sequence's missing references, missing values, alarms with no value, exhaust over outdoor air and humidity setpoint.
+    expect(lint).toHaveLength(19);
     expect(lint).toContainEqual(expect.objectContaining({ id: "duct-tap-overhang", version: 1, severity: "error" }));
     // Round 14 M14: air schematic; Wave 3: composable hydronic_schematic and hvac_system_schematic diagrams.
     expect(count(DIAGRAM_GRAPH_POINT)).toBe(7);
@@ -71,6 +72,8 @@ describe("the Mechanical add-on", () => {
       "mechanical.control_points",
       "mechanical.control_starter_points",
       "mechanical.control_points_list",
+      "mechanical.sequence",
+      "mechanical.sequence_starter",
       "mechanical.rtu_controls", "mechanical.rtu_simulation", "mechanical.rtu_drawings",
     ]);
   });

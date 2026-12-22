@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { CREATE_CONTROL_POINTS, CREATE_SEQUENCE_STEPS, POINT_PURPOSE, starterPointsOf, starterSequenceOf, type ControlPointInput } from "@permitzip/bim-pack-mechanical";
+import { CREATE_CONTROL_POINTS, CREATE_SEQUENCE_STEPS, starterPointsOf, starterSequenceOf, type ControlPointInput } from "@permitzip/bim-pack-mechanical";
 import { parseCommand, type Command, type ModelState, type PartSection, type PartTypeDefinition } from "@permitzip/bim-kernel";
 
 /**
@@ -140,13 +140,10 @@ const checked = (command: object): Command => {
 
 function pointCommands(p: Program, points: readonly Purposed[]): readonly Command[] {
   if (points.length === 0) return [];
-  const made = points.map(({ purpose, ...point }) => ({
-    purpose, point: { ...point, onSchematic: false, ...(p.linkId && point.hostId === p.unitId ? { linkId: p.linkId } : {}), id: `seq-${p.unitId}-${purpose}` },
-  }));
-  return [
-    checked({ type: CREATE_CONTROL_POINTS, points: made.map((m) => m.point) }),
-    ...made.map((m): Command => ({ type: "set_element_values", elementIds: [m.point.id], values: { [POINT_PURPOSE]: m.purpose } })),
-  ];
+  return [checked({
+    type: CREATE_CONTROL_POINTS,
+    points: points.map((point) => ({ ...point, onSchematic: false, ...(p.linkId && point.hostId === p.unitId ? { linkId: p.linkId } : {}), id: `seq-${p.unitId}-${point.purpose}` })),
+  })];
 }
 
 /** The unit's points: a starter from its sections, the field devices, and the exhaust fan its proof starts. */

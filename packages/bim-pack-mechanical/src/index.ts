@@ -81,7 +81,6 @@ export { SEQUENCE_TEST_KIND } from "./sequence/results";
 export { RECORD_SEQUENCE_TEST } from "./sequence/record-test";
 export { fieldLogCsv } from "./sequence/field-log";
 export { type AlarmRow } from "./sequence/checks";
-export { POINT_PURPOSE } from "./sequence/unit";
 export { sequenceRules } from "./sequence/lint";
 export { MECHANICAL_DESIGN_LIMIT_DEFAULTS, DUCT_CEILING_CLEARANCE_LIMIT_ID } from "./design-limits";
 // Round 15 M15: Connect › To duct, Size ducts on a whole air system, equipment and air device schedules.

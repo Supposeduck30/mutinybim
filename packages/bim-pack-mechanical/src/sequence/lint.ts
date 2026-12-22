@@ -76,14 +76,14 @@ export const sequenceRules: readonly RuleDef[] = [
       const balance = airBalanceOf(elements, el.id);
       // Units balanced together are reported once.
       if (!balance || [...balance.unitIds].sort()[0] !== el.id) return;
-      for (const row of balance.rows) {
-        if (row.short <= 0) continue;
-        ctx.emit({
-          rule: "sequence-exhaust-over-outdoor", severity: "warning", elementIds: [...balance.unitIds, ...balance.fans.map((f) => f.id)], at: at(ctx, el.id),
-          message: clip(`${balance.units.join(", ")}, ${row.case.toLowerCase()}: exhaust ${Math.round(row.exhaust ?? 0).toLocaleString("en-US")} CFM is ${Math.round(row.short).toLocaleString("en-US")} CFM more than outdoor air, so the building is pulled negative`),
-          fix: { tool: "bim_run_script", hint: "raise the unit's outdoor airflow, or stop part of the exhaust in that case" },
-        });
-      }
+      const short = balance.rows.filter((r) => r.short > 0);
+      if (short.length === 0) return;
+      const cases = short.map((r) => `${r.case.charAt(0).toLowerCase()}${r.case.slice(1)} ${Math.round(r.short).toLocaleString("en-US")} CFM`);
+      ctx.emit({
+        rule: "sequence-exhaust-over-outdoor", severity: "warning", elementIds: [...balance.unitIds, ...balance.fans.map((f) => f.id)], at: at(ctx, el.id),
+        message: clip(`${balance.units.join(", ")}: exhaust is more than outdoor air, so the building is pulled negative (${cases.join("; ")})`),
+        fix: { tool: "bim_run_script", hint: "raise the unit's outdoor airflow, or stop part of the exhaust in that case" },
+      });
     },
   },
 ];

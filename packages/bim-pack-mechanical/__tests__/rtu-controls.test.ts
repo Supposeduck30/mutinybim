@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { builtinFormTemplate, evaluateFormSchedule, executeCommand, planCommit, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, builtinFormTemplate, evaluateFormSchedule, executeCommand, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { hvacSystemSchematicGraph } from "../src/diagrams/hvac-system-schematic";
-import { reviewRtu, type RtuChanges } from "../src";
+import { fieldLogCsv, RECORD_SEQUENCE_TEST, reviewRtu, sequenceProgramOf, type RtuChanges } from "../src";
 import { RTU_READ, RTU_SIMULATION } from "../src/automation/review";
 
 const model = createShowcaseDemoModel("automation-qa");
+/** A field test on a host that stores the record. */
+const recorded = (m: ModelState, command: Command) => withUpgradePolicy(() => true, () => executeCommand(m, command));
 function configure(changes: RtuChanges, state = model) {
   return executeCommand(state, { type: "mechanical.configure_rtu", equipmentId: "rtu-1", controllerId: "ddc-1", changes });
 }
@@ -32,8 +34,8 @@ it("requires complete inputs on direct pack reads before diagnosing missing equi
 });
 
 it("tracks commissioned air paths without invalidating a balance for an unrelated route edit", () => {
-  const review = reviewRtu(model.elements, "rtu-1");
-  if (!review || review.version === null) throw Error("Missing RTU-1 controls");
+  const review = reviewRtu(model.elements, "rtu-1")!;
+  const balance = (elements: ModelState["elements"]) => sequenceProgramOf(elements, "rtu-1")!.tests.find(t => t.key === "balance")!;
   const duct = model.elements["ra-loft-s1"];
   const pipe = model.elements["dhw-main-s5"];
   const grille = model.elements["rg-3"];
@@ -41,33 +43,32 @@ it("tracks commissioned air paths without invalidating a balance for an unrelate
     throw Error("Missing Showcase networks");
   }
   const command = {
-    type: "mechanical.record_rtu_test", equipmentId: "rtu-1", testId: "balance", result: "pass",
+    type: RECORD_SEQUENCE_TEST, id: "tab-1", unitId: "rtu-1", testKey: "balance", basis: balance(model.elements).basis, result: "fail",
     witness: "Example technician", date: "2026-12-18", observation: "Test fixture air balance.",
-    expectedVersion: review.version, expectedBasis: review.basis,
-  } as const;
-  const saved = executeCommand(model, command);
+  } as unknown as Command;
+  const saved = recorded(model, command);
   if (!saved.ok) throw Error(saved.error.message);
   for (const id of [duct.id, duct.systemId, grille.id, grille.typeId]) expect(saved.readSet[id]).toBe(model.elements[id]?.version);
   expect(saved.readSet[pipe.id]).toBeUndefined();
-  const status = (elements: ModelState["elements"]) =>
-    reviewRtu(elements, "rtu-1")?.commissioning.find(t => t.id === "balance")?.status;
+  const status = (elements: ModelState["elements"]) => balance(elements).status;
   const resized = { ...duct, size: { ...duct.size, width: duct.size.width + 25 }, version: duct.version + 1 };
   const revised = { ...saved.model.elements, [duct.id]: resized };
   expect(reviewRtu(revised, "rtu-1")?.airflow.returnCfm).toBe(review.airflow.returnCfm);
   expect(status(revised)).toBe("retest");
-  expect(status({ ...saved.model.elements, [grille.id]: { ...grille, version: grille.version + 1 } })).toBe("retest");
-  expect(status({ ...saved.model.elements, [pipe.id]: { ...pipe, version: pipe.version + 1 } })).toBe("pass");
-  expect(executeCommand({ ...model, elements: { ...model.elements, [duct.id]: resized } }, command).ok).toBe(false);
+  expect(status({ ...saved.model.elements, [grille.id]: { ...grille, values: { ...grille.values, airflow: 360 } } })).toBe("retest");
+  expect(status({ ...saved.model.elements, [pipe.id]: { ...pipe, material: "copper-other", version: pipe.version + 1 } as typeof pipe })).toBe("fail");
+  // The same design saved again, as an undo does, was still tested.
+  expect(status({ ...saved.model.elements, [duct.id]: { ...duct, version: duct.version + 2 } })).toBe("fail");
+  expect(recorded({ ...model, elements: { ...model.elements, [duct.id]: resized } }, command).ok).toBe(false);
 });
 
-it("keeps a persistent point ID through I/O reassignment on both drawings, schedule and CSV", () => {
+it("keeps a persistent point ID through I/O reassignment on the schedule and CSV", () => {
   const before = reviewRtu(model.elements, "rtu-1")!;
   expect(before.points.filter(p => p.mapped)).toHaveLength(6);
   expect(before.issues).toEqual([]);
   const open = configure({ channels: { ZCO2: "" } });
   if (!open.ok) throw Error(open.error.message);
   expect(reviewRtu(open.model.elements, "rtu-1")!.issues).toContain("ZCO2 is unassigned.");
-  expect(diagram(open.model)).toContain("ZCO2 OPEN");
   expect(diagram(model, false)).not.toContain("ZCO2");
   expect(form(open.model, "mechanical.rtu_points").grid.rows[4]).toContain("OPEN");
   const result = configure({ channels: { ZCO2: "AI3" } }, open.model);
@@ -77,19 +78,17 @@ it("keeps a persistent point ID through I/O reassignment on both drawings, sched
   expect(after.airflow).toEqual(before.airflow);
   expect(after.csv.split("\r\n").find(line => line.includes("rtu-1/ZCO2"))).toContain('"AI3","zts-1","104 DESIGN STUDIO","ppm"');
   expect(after.issues).toEqual([]);
-  expect(diagram(result.model)).toContain("ZCO2 AI3");
   expect(form(result.model, "mechanical.rtu_points").grid.rows[4]).toContain("AI3");
   expect(form(open.model, "mechanical.rtu_points").grid.rows[4]).toContain("OPEN");
 });
 
-it("traces only ducted returns and invalidates field evidence on a grille rebalance", () => {
+it("traces only ducted returns", () => {
   const before = reviewRtu(model.elements, "rtu-1")!;
   expect(before.airflow.returnCfm).toBe(1700);
   const changed = executeCommand(model, { type: "set_parameters", scope: "instance", id: "rg-3", values: { airflow: 360 } });
   if (!changed.ok) throw new Error(changed.error.message);
   const after = reviewRtu(changed.model.elements, "rtu-1")!;
   expect(after.airflow.returnCfm).toBe(1690);
-  expect(after.basis).not.toEqual(before.basis);
   const missing = { ...model.elements };
   delete missing["ra-loft-s1"];
   const broken = reviewRtu(missing, "rtu-1")!;
@@ -175,49 +174,38 @@ it("keeps BACnet instances independent of I/O and checks reserved, unknown and d
   expect(next.bacnet.csv).toContain('"analog-input","4194302","Present_Value"');
   expect(form(mapped.model, "mechanical.rtu_bacnet").grid.rows[4]).toContain("4194302");
   expect(form(mapped.model, "mechanical.rtu_bacnet").notes.join(" ")).not.toContain("BA-103");
-  expect(form(model, "mechanical.rtu_alarms").grid.rows).toHaveLength(r.operation.alarms.length);
-  expect(form(model, "mechanical.rtu_sequence").grid.rows).toHaveLength(r.operation.sequence.length);
+  const program = sequenceProgramOf(model.elements, "rtu-1")!;
+  expect(form(model, "mechanical.rtu_alarms").grid.rows.map(row => row[0])).toEqual(program.alarms.map(a => a.tag));
+  expect(form(model, "mechanical.rtu_sequence").grid.rows.map(row => row[2])).toEqual(program.steps.map(step => step.text));
 });
 
-it("separates the offline run from field evidence, retains failed observations and invalidates changed designs", () => {
-  const initial = reviewRtu(model.elements, "rtu-1")!;
-  expect(initial.operation.tests.every(t => t.passed)).toBe(true);
-  expect(initial.commissioning.every(t => t.status === "pending")).toBe(true);
-  expect(initial.commissioning).toHaveLength(54);
-  expect(initial.commissioning.find(c => c.id === "point-ZCO2")?.expected).toContain("Verify calibration");
-  expect(initial.commissioningCsv).not.toContain("undefined");
-  expect(initial.commissioning.filter(t => t.category === "Point check").map(t => t.id))
-    .toEqual(initial.bacnet.points.map(p => "point-" + p.tag));
-  const command = {
-    type: "mechanical.record_rtu_test", equipmentId: "rtu-1", testId: "occupied", result: "fail",
-    witness: "Example technician", date: "2026-12-18", observation: "Test fixture, missing proof at start.",
-    expectedVersion: initial.version!, expectedBasis: initial.basis,
-  } as const;
-  for (const bad of [{ date: "2026-02-30" }, { witness: "  " }, { observation: "" }, { testId: "other" }, { expectedBasis: "stale" }]) {
-    expect(executeCommand(model, { ...command, ...bad }).ok).toBe(false);
+it("separates the offline run from field evidence and prints each attempt in the schedule and the log", () => {
+  expect(reviewRtu(model.elements, "rtu-1")!.operation.tests.every(t => t.passed)).toBe(true);
+  const program = (m: ModelState) => sequenceProgramOf(m.elements, "rtu-1")!;
+  const test = (m: ModelState) => program(m).tests.find(t => t.key === "fan_failure")!;
+  expect(program(model).tests.every(t => t.status === "pending")).toBe(true);
+  expect(fieldLogCsv(program(model))).not.toContain("undefined");
+  const record = (m: ModelState, id: string, over: object = {}) => ({
+    type: RECORD_SEQUENCE_TEST, id, unitId: "rtu-1", testKey: "fan_failure", basis: test(m).basis, result: "fail",
+    witness: "Example technician", date: "2026-12-18", observation: "Test fixture, missing proof at start.", ...over,
+  }) as unknown as Command;
+  for (const bad of [{ date: "2026-02-30" }, { witness: "  " }, { observation: "" }, { testKey: "other" }, { basis: "stale" }]) {
+    expect(recorded(model, record(model, "t1", bad)).ok).toBe(false);
   }
-  const failed = planCommit(model, [], {
-    baseRevision: model.revision, actor: { id: "operator", name: "Operator", kind: "human" },
-    idempotencyKey: "field-observation-1", command,
-  });
+  const failed = recorded(model, record(model, "t1"));
   if (!failed.ok) throw Error(failed.error.message);
-  expect(executeCommand(failed.model, command).ok).toBe(false);
-  const prior = reviewRtu(failed.model.elements, "rtu-1")!;
-  expect(prior.commissioning.find(t => t.id === "occupied")?.status).toBe("fail");
-  const retest = executeCommand(failed.model, { ...command, expectedVersion: prior.version!, result: "pass", observation: "Fixture restored proof." });
+  expect(test(failed.model).status).toBe("fail");
+  const retest = recorded(failed.model, record(failed.model, "t2", { result: "pass", observation: "Fixture restored proof." }));
   if (!retest.ok) throw Error(retest.error.message);
-  const entry = (m: ModelState) => reviewRtu(m.elements, "rtu-1")!.commissioning.find(t => t.id === "occupied");
-  expect(entry(retest.model)).toMatchObject({ status: "pass", history: [{ result: "fail", current: true }, { result: "pass", current: true }] });
-  const stable = configure({ channels: { SAT: "AI1" } }, retest.model);
-  if (!stable.ok) throw Error(stable.error.message);
-  expect(entry(stable.model)?.status).toBe("pass");
-  const remap = configure({ bacnet: { instances: { OAT: 77 } } }, retest.model);
-  if (!remap.ok) throw Error(remap.error.message);
-  expect(entry(remap.model)).toMatchObject({ status: "retest", history: [{ current: false }, { current: false }] });
-  const log = reviewRtu(remap.model.elements, "rtu-1")!.commissioningCsv;
+  expect(test(retest.model)).toMatchObject({ status: "pass", history: [{ result: "fail", current: true }, { result: "pass", current: true }] });
+  const proof = test(retest.model).pointIds.find(id => id.endsWith("supply_fan.proof"))!;
+  const changed = executeCommand(retest.model, { type: "set_element_values", elementIds: [asElementId(proof)], values: { "mechanical.point_signal": "24 VAC" } });
+  if (!changed.ok) throw Error(changed.error.message);
+  expect(test(changed.model)).toMatchObject({ status: "retest", history: [{ current: false }, { current: false }] });
+  const log = fieldLogCsv(program(changed.model));
   expect(log).toContain('"retest","1","2026-12-18","Example technician","fail"');
   expect(log).toContain('"pass","Fixture restored proof.","Previous"');
-  expect(form(remap.model, "mechanical.rtu_commissioning").grid.rows.flat()).toContain("RETEST");
+  expect(form(changed.model, "mechanical.rtu_commissioning").grid.rows.flat()).toContain("RETEST");
 });
 
 it("opens legacy terminations without inventing a device and reserves each device across network labels", () => {

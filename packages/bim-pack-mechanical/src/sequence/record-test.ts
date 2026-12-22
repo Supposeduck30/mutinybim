@@ -8,7 +8,8 @@ import { SEQUENCE_TEST_KIND, TEST } from "./results";
 /** Records a witnessed field test. The offline simulation can't call it a result: this asks who saw what, and when. */
 export const RECORD_SEQUENCE_TEST = "mechanical.record_sequence_test";
 
-const DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+/** A day on the calendar: 2026-02-30 isn't one. */
+const isDate = (d: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(`${d}T00:00:00Z`).toJSON()?.slice(0, 10) === d;
 const schema = z
   .object({
     type: z.literal(RECORD_SEQUENCE_TEST),
@@ -18,7 +19,7 @@ const schema = z
     /** The design the test was read against (`sequence.review`): refused when it changed since. */
     basis: z.string().min(1).max(200),
     witness: z.string().trim().min(1).max(120),
-    date: z.string().regex(DATE, "a date like 2026-12-22"),
+    date: z.string().refine(isDate, "a date like 2026-12-22"),
     result: z.enum(["pass", "fail"]),
     observation: z.string().trim().min(1).max(400),
   })

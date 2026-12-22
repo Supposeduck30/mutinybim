@@ -93,15 +93,6 @@ export function unitFactsOf(elements: Elements, unitId: string): UnitFacts | nul
   };
 }
 
-/** What a point is for, kept when it is made from a starter ("supply_fan.proof"). */
-export const POINT_PURPOSE = "mechanical.point_purpose";
-export function pointPurpose(elements: Elements, pointId: string): string {
-  const el: object | undefined = elements[pointId];
-  const values = el && "values" in el ? (el.values as Readonly<Record<string, unknown>> | undefined) : undefined;
-  const v = values?.[POINT_PURPOSE];
-  return typeof v === "string" ? v.trim() : "";
-}
-
 export interface UnitPoints {
   /** On the unit, listed under it, or serving it. */
   readonly points: readonly ResolvedControlPoint[];
@@ -113,7 +104,9 @@ export interface UnitPoints {
   readonly exhaustProof: ReadonlyMap<string, ResolvedControlPoint>;
 }
 
-const EXHAUST = "exhaust.";
+/** A fan's starter points are named by its section ("fan.proof"); the end says which one it is. */
+const isStart = (r: ResolvedControlPoint): boolean => r.point.purpose.endsWith(".start");
+const isProof = (r: ResolvedControlPoint): boolean => r.point.purpose.endsWith(".proof");
 
 export function unitPointsOf(elements: Elements, unitId: string): UnitPoints {
   const index = controlsIndexOf(elements);
@@ -121,13 +114,13 @@ export function unitPointsOf(elements: Elements, unitId: string): UnitPoints {
   const own = new Set(points.map((r) => r.point.id as string));
   const byPurpose = new Map<string, ResolvedControlPoint>();
   for (const r of points) {
-    const purpose = pointPurpose(elements, r.point.id);
+    const { purpose } = r.point;
     if (purpose && !byPurpose.has(purpose)) byPurpose.set(purpose, r);
   }
   const exhaust = index.points.filter((r) => r.host !== null && r.host.id !== unitId && numberOf(elements, r.host, EXHAUST_CFM_PARAMS) !== null
-    && (r.interlocks.some((i) => own.has(i.id)) || (own.has(r.point.id) && pointPurpose(elements, r.point.id) === `${EXHAUST}start`)));
+    && ((r.interlocks.some((i) => own.has(i.id)) && (isStart(r) || r.point.purpose === "")) || (own.has(r.point.id) && isStart(r))));
   const fans = new Set(exhaust.map((r) => r.host?.id));
-  const exhaustProof = new Map(index.points.flatMap((r) => (r.host && fans.has(r.host.id) && pointPurpose(elements, r.point.id) === `${EXHAUST}proof` ? [[r.host.id as string, r] as const] : [])));
+  const exhaustProof = new Map(index.points.flatMap((r) => (r.host && fans.has(r.host.id) && isProof(r) ? [[r.host.id as string, r] as const] : [])));
   return { points, byPurpose, exhaust, exhaustProof };
 }
 

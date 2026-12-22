@@ -180,7 +180,7 @@ export const RTU_PROGRAM_FORMS = [
   }),
   programForm({
     key: "alarms", label: "RTU alarms", section: "Alarms", title: "ALARM MATRIX   /   DIAGNOSTICS AND RESPONSE",
-    columns: [["POINT", 47], ["PRIORITY", 49], ["CONDITION", 180], ["RESPONSE", 180]],
+    columns: [["POINT", 47], ["PRIORITY", 49], ["CONDITION", 150], ["RESPONSE", 150]],
     rows: r => (r.program?.alarms ?? []).map(a => [a.tag, a.priority, a.trigger, a.response]),
     notes: () => [
       "01   ROUTING     Critical to the duty operator immediately. High to the operator queue. Service to maintenance. Confirm recipients and escalation paths at turnover.",

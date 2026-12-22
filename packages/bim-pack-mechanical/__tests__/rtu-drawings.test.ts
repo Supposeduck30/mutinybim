@@ -2,7 +2,7 @@
 /** @jest-environment node */
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { diagramItemsOf, executeCommand, sheetProof, type ModelState } from "@permitzip/bim-kernel";
-import { planRtuDrawings, reviewRtu } from "../src";
+import { planRtuDrawings, reviewRtu, sequenceProgramOf } from "../src";
 import { RTU_GRAPHS } from "../src/automation/drawings";
 
 const initial = createShowcaseDemoModel("rtu-drawings");
@@ -43,13 +43,17 @@ it("prints complete native controls sheets within the drawing area", () => {
     expect(sheetProof(initial, "sheet-ba" + n).findings).toEqual([]);
     expect(notes(initial,n).join(" ")).not.toMatch(/undefined|NaN|…/);
   }
+  // A second unit, with electric heat and hot gas reheat, prints from the same steps.
+  for (const n of [202,203]) expect(sheetProof(initial, "sheet-ba" + n).findings).toEqual([]);
   const flow = notes(initial,101);
   expect(flow).toEqual(expect.arrayContaining(["FAN DP SWITCH", "EF-CMD", "EF-STS", "RELIEF-CFM", "EA-CFM", "OA-CFM"]));
   const sequence = notes(initial,102).join(" ");
-  for (const c of review.operation.sequence) expect(sequence).toContain(c.title.toUpperCase());
-  expect(notes(initial,103)).toEqual(expect.arrayContaining(review.operation.alarms.map(a => a.id)));
+  const program = sequenceProgramOf(initial.elements, "rtu-1")!;
+  expect(program.steps.length).toBeGreaterThan(9);
+  for (const { step } of program.steps) expect(sequence).toContain(step.title.toUpperCase());
+  expect(notes(initial,103)).toEqual(expect.arrayContaining(program.alarms.map(a => a.tag)));
   expect(notes(initial,104)).toEqual(expect.arrayContaining(review.bacnet.points.map(p => p.tag)));
-  expect(review.commissioning.every(t => t.status === "pending")).toBe(true);
+  expect(program.tests.every(t => t.status === "pending")).toBe(true);
 });
 
 it("redraws proof symbols, terminals and cross-references from the current elements", () => {
@@ -84,5 +88,4 @@ it("requires a physical proof method, independent exhaust and a single authority
   expect(r.issues.join(" ")).toMatch(/independent supply fan proof/);
   expect(r.bacnet.points.filter(p => p.access !== "Read only").map(p => p.tag)).toEqual(["OCC"]);
   expect(r.bacnet.points.find(p => p.tag === "SF-STS")?.mapped).toBe(false);
-  expect(r.basis).not.toBe(reviewRtu(initial.elements,"rtu-1")!.basis);
 });

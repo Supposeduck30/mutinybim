@@ -21,7 +21,6 @@ import { sequenceProgramOf } from "../src/sequence/program";
 import { RECORD_SEQUENCE_TEST } from "../src/sequence/record-test";
 import { starterSequenceOf } from "../src/sequence/starter";
 import { CREATE_SEQUENCE_STEPS, STEP, stepRefKey } from "../src/sequence/steps";
-import { POINT_PURPOSE } from "../src/sequence/unit";
 
 const section = (id: string, name: string, role: string, params?: PartSection["params"]): PartSection => ({ id, name, role, ...(params ? { params } : {}) });
 const number = (name: string) => ({ name, label: name, kind: "number" as const, unit: "cfm" as const });
@@ -56,13 +55,11 @@ class Plant extends K15Model {
   /** The unit, its section points and the field sensors a script would add. */
   unit(id: string, of: LibraryEntry, x: number, mark: string): void {
     this.place(id, of, x, 0, 12 * FT, mark);
-    this.points(id, starterPointsOf(this.head.elements, this.part(id)).map(({ key, ...p }) => ({ ...p, purpose: key })));
+    this.points(id, starterPointsOf(this.head.elements, this.part(id)).map(({ key: _key, ...p }) => p));
     this.points(id, [["space.temperature", "Space temperature", "ZT"], ["supply.temperature", "Supply temperature", "SAT"], ["outdoor.temperature", "Outdoor temperature", "OAT"]].map(([purpose, name, tag]) => ({ purpose, name, tag, type: "AI", units: "°F" })));
   }
   points(host: string, points: readonly object[]): void {
-    const made = points.map((p) => ({ hostId: host, ...p, id: `${host}.${(p as { purpose: string }).purpose}` })) as { id: string; purpose?: string }[];
-    this.ok(as({ type: CREATE_CONTROL_POINTS, points: made.map(({ purpose: _purpose, ...p }) => p) }));
-    for (const p of made) this.ok(set(p.id, { [POINT_PURPOSE]: p.purpose ?? "" }));
+    this.ok(as({ type: CREATE_CONTROL_POINTS, points: points.map((p) => ({ hostId: host, ...p, id: `${host}.${(p as { purpose: string }).purpose}` })) }));
   }
   /** What `sequence.addStarter` does, with these setpoints. */
   starter(unitId: string, setpoints: Record<string, string> = {}): void {
@@ -158,11 +155,13 @@ describe("sequence of operation", () => {
       ["Free cooling", 3200, 3200, 700, 2500, 0, 0],
     ]);
     expect(step(m.head, "exhaust_interlock").text).toContain("EF-1 Fan (EF-C) runs with Any of RTU-1 SF-P, RTU-2 SF-P.");
-    expect(findings(m.head).filter((f) => f.startsWith("sequence-exhaust"))).toHaveLength(2);
+    expect(findings(m.head).filter((f) => f.startsWith("sequence-exhaust"))).toEqual([
+      expect.stringContaining("(occupied, only RTU-1 200 CFM; occupied, only RTU-2 200 CFM)"),
+    ]);
     const sheet = printed((p) => drawModes(p, { program: program(m.head), pages: [] }));
     expect(sheet).toContain("SHORT 200");
     // The boosted airflow isn't given, so its row says so and never prints zero.
-    expect(sheet).toMatch(/CO2 control\n3,200\nMISSING\n700\nMISSING\nMISSING/);
+    expect(sheet).toMatch(/Outdoor\n1,000\n500\n500\nMISSING\n3,200/);
   });
 
   it("claims a simulated result only for the unit the simulation runs", () => {
