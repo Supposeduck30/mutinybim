@@ -88,7 +88,7 @@ function build(elements: Elements, unitId: string): SequenceProgram | null {
   const airPath = type?.kind === "part_type" ? [...traceAirflow(elements, facts.unit, type.definition).reads].sort() : [];
   // As drawn, without the bookkeeping: an undone resize is the same design again.
   const drawnPath = plan.length === 0 ? [] : airPath.map((id) => {
-    const { version: _version, authoredRev: _authored, ...drawn } = (elements[id] ?? {}) as unknown as Record<string, unknown>;
+    const { version: _version, authoredRev: _authored, ...drawn }: Record<string, unknown> = { ...elements[id] };
     return [id, drawn];
   });
 

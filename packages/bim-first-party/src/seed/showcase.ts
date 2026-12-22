@@ -4200,6 +4200,7 @@ function buildShowcase(modelId: string): ModelState {
                 SMALL_AIR_TERMINALS_GROUP,
                 FAN_OVER_SHAFT_GROUP,
                 PART_LEVEL_GROUP,
+                SEQUENCE_GROUP,
               ],
             },
           ],
@@ -8009,7 +8010,7 @@ function buildShowcase(modelId: string): ModelState {
       },
     },
     { type: "create_sheet", sheetId: "sheet-m202", number: "M-202", name: "HVAC SYSTEM & CHILLED WATER SCHEMATICS", discipline: "mechanical", group: "Mechanical", sortOrder: 403 },
-    { type: "place_viewport", viewportId: "vp-diag-hvac-system", sheetId: "sheet-m202", viewId: "view-diag-hvac-system", center: { x: 255, y: 305 }, titleOffsetMm: { x: 0, y: -30 } },
+    { type: "place_viewport", viewportId: "vp-diag-hvac-system", sheetId: "sheet-m202", viewId: "view-diag-hvac-system", center: { x: 280, y: 305 }, titleOffsetMm: { x: 0, y: -30 } },
     { type: "place_viewport", viewportId: "vp-diag-chw-hydronic", sheetId: "sheet-m202", viewId: "view-diag-chw-hydronic", center: { x: 645, y: 315 } },
     // The campus 3D views were created before Building B existed: their crop boxes were fitted to
     // Building A only and they showed no phase, so Building B (Phase 2 new construction) never drew.

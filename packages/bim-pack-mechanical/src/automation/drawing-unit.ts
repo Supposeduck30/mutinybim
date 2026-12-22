@@ -119,7 +119,8 @@ export function drawUnitPicture(p: Drawing, input: UnitPictureInput): UnitPictur
   p.text(FRAME.right, 63, returnWords(unit, air) + " " + (input.outlets.cfm === null ? "Supply outlet airflow is missing." : cfm(input.outlets.cfm) + " CFM at " + input.outlets.count + " supply outlets."), 4, "right", 380);
   const missing = [
     ...(def.sections?.some((s) => s.role === "damper" && s.params?.["control"] === "modulating" && s.params["actuators"] === undefined) ? ["damper actuator not stated"] : []),
-    ...drawn.unlinked.map((s) => s.name + " is not linked, so not drawn"),
+    // Sensors and controllers are on no air path: panel 02 and the tags show them.
+    ...drawn.unlinked.filter((s) => s.role !== "sensor" && s.role !== "controls").map((s) => s.name + " is not linked, so not drawn"),
   ];
   if (missing.length) p.text(FRAME.right, 71.5, "MISSING: " + missing.join("; "), 4, "right", 380, true);
   return { sections, supplyEnd };

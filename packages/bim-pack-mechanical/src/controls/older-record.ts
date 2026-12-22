@@ -56,7 +56,7 @@ const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 export function olderRtuPoints(elements: Elements, sectionsAt: (partId: string) => readonly PartSection[]): OlderPoint[] {
   const out: OlderPoint[] = [];
   for (const el of recordsOfKinds(elements, [OLDER_RTU_KIND])) {
-    const r = el as unknown as Readonly<Record<string, unknown>>;
+    const r: Readonly<Record<string, unknown>> = { ...el };
     const [recordId, unitId, controllerId, sensorId] = [text(r["id"]), text(r["equipmentId"]), text(r["controllerId"]), text(r["sensorId"])];
     const channels = r["channels"];
     if (r["deleted"] || !recordId || elements[unitId]?.kind !== "part" || typeof channels !== "object" || channels === null) continue;
