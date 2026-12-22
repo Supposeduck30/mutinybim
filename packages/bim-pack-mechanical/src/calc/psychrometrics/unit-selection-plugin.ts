@@ -29,6 +29,9 @@ const unitSelectionInput = z
     room_latent_btuh: load("The room's own latent load, without outdoor air, Btu/h."),
     plenum_btuh: load("Heat the return air picks up in a ceiling plenum, Btu/h (default 0).").optional(),
     fan_w: load("Indoor fan power into the airstream at full airflow, W."),
+    stage_fan_w: z.array(z.object({ stage: z.number().int().positive(), watts: load("Fan heat into the airstream at this stage, W.") }).strict()).optional(),
+    table_pressure: z.object({ minPa: z.number().positive(), maxPa: z.number().positive(), source: z.string().trim().min(1) }).strict()
+      .optional().describe("Published pressure range in Pa for the selected table. Cite its exact source. No capacity correction is inferred."),
     fan_position: z.enum(["blow_through", "draw_through"]).describe("Fan before (blow_through) or after (draw_through) the cooling coil."),
     heating: z
       .object({
@@ -62,7 +65,7 @@ const toC = (v: number): number => convert(v, "degF", "degC");
 
 export const unitSelectionCalc = defineCalc({
   id: "mech.unit_selection",
-  version: "1.0.0",
+  version: "1.1.0",
   domain: "mechanical",
   title: "Packaged unit selection check",
   summary:
@@ -83,6 +86,7 @@ export const unitSelectionCalc = defineCalc({
     try {
       result = selectUnit({
         tables,
+        ...(args.table_pressure ? { tablePressure: args.table_pressure } : {}),
         barometricPressurePa: args.barometric_pressure_pa ?? siteBarometricPressurePa(siteOf(ctx.model)),
         cooling: {
           outdoorDryBulbC: toC(args.outdoor_db_f),
@@ -94,6 +98,7 @@ export const unitSelectionCalc = defineCalc({
           roomLatentBtuh: args.room_latent_btuh,
           ...(args.plenum_btuh !== undefined ? { plenumSensibleBtuh: args.plenum_btuh } : {}),
           fanW: args.fan_w,
+          ...(args.stage_fan_w ? { stageFanWatts: args.stage_fan_w } : {}),
           fanPosition: args.fan_position,
           ...(args.max_room_rh_pct !== undefined ? { maxRoomRelativeHumidity: args.max_room_rh_pct / 100 } : {}),
           ...(args.humidity_setpoint_pct !== undefined ? { humiditySetpoint: args.humidity_setpoint_pct / 100 } : {}),
@@ -139,6 +144,8 @@ export const unitSelectionCalc = defineCalc({
     const rating = coolingCapacityAt(top, { ...DX_RATING_POINT, airflowCfm: top.airflowCfm });
     const steps: CalcStep[] = [
       { label: "Mixed-air scenario", detail: `Assumes outdoor air enters the return mix. Verify the route and ${args.fan_w} W project fan duty separately.`, cite: [PSYCH_CITE] },
+      ...(args.table_pressure ? [{ label: "Published pressure range", detail: `${args.table_pressure.minPa}–${args.table_pressure.maxPa} Pa per ${args.table_pressure.source}. Capacities used as supplied.`, cite: CITES }] : []),
+      ...(args.stage_fan_w ?? []).map(({ stage, watts }) => ({ label: `Stage ${stage} project fan heat`, detail: `${watts} W`, cite: [PSYCH_CITE] })),
       { label: "Reference point only", detail: rating.ok
         ? `${mbh(rating.grossTotalBtuh)} gross at ${DX_RATING_POINT.edbF} °F db / ${DX_RATING_POINT.ewbF} °F wb indoors, ${DX_RATING_POINT.odbF} °F outdoors and ${top.airflowCfm} cfm. Selection uses the stated conditions below.`
         : rating.reason, cite: [NET_CITE] },

@@ -8989,7 +8989,7 @@ function buildShowcase(modelId: string): ModelState {
     paragraphs: [
       { runs: [{ text: "DESIGNATED EXIT LIGHTING  /  SAMPLE AT MODEL CREATION", bold: true }] },
       { runs: [{ text: `The schedule samples ${allDoors.coverage.exitDoors.sampled.length} exterior door pads. Selecting D101 alone samples ${selected.coverage.exitDoors.sampled.length}. ${reading}` }] },
-      { runs: [{ text: "Recheck after edits. Try egress-designated-exits in a new model." }] },
+      { runs: [{ text: "Try a projecting exit with egress-designated-exits in a new model." }] },
     ],
   }]);
   // M-301: the loads and airflows of the rooms RTU-1 serves, calculated from the finished model.

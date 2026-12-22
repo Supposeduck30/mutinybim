@@ -3,6 +3,7 @@ import {
   findLevelByName,
   openingSillMm,
   parseHexColor,
+  pointInPolygon2D,
   resolveElementMaterial,
   type BimElement,
   type Ceiling,
@@ -144,18 +145,6 @@ function resolveBaseZ(el: BimElement, levels: ReadonlyMap<string, number>, sorte
 
 function opKindIsWindow(op: Opening): boolean {
   return op.openingType === "window";
-}
-
-function pointInPolygon2D(px: number, py: number, poly: readonly Vec2[]): boolean {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const xi = poly[i]!.x;
-    const yi = poly[i]!.y;
-    const xj = poly[j]!.x;
-    const yj = poly[j]!.y;
-    if ((yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
 }
 
 /**

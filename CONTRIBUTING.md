@@ -166,6 +166,15 @@ type-aware rule, fix what it finds, put it in `.oxlintrc.json` and add a line it
 rejects to `eslint/typed-lint-canary/canary.ts`. Rules apply to all production
 files, so the config takes no `overrides`, and CI rejects removing a rule.
 
+For a new model check, add a test that runs the lint engine on a model with
+the problem. Assert the finding names the right elements and check a nearby
+case that should pass. Add the rule ID under the suite's path in
+`tools/jest/rule-examples.json`. Each suite must produce its listed findings
+when run in full. A check that could not finish does not count.
+
+For a local ESLint rule, add an input that triggers it to the local rule
+test in `eslint/__tests__/product-source.test.ts`.
+
 Run one package's tests while you work, for example:
 
 ```bash
