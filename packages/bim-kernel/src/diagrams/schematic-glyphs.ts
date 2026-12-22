@@ -524,13 +524,15 @@ export function composePartSchematic(
         const a = fromBox ? boxBorderFacing(fromBox, rawB) : rawA;
         const b = toBox ? boxBorderFacing(toBox, rawA) : rawB;
         const isDashed = link.kind === "control" || link.kind === "bypass" || link.kind === "thermal_coupling";
-        items.push({
-          shape: "line",
-          points: [a, b],
-          weight: "thin",
-          nodeId,
-          ...(isDashed ? { dashed: true } : {}),
-        });
+        // Two sections on different rows are joined square, like the duct or pipe between them, not by a diagonal.
+        const square = fromBox !== undefined && toBox !== undefined && a.x !== b.x && a.y !== b.y;
+        const midX = (a.x + b.x) / 2;
+        const dashed = isDashed ? { dashed: true } : {};
+        items.push(
+          square
+            ? { shape: "polyline", points: [a, pt(midX, a.y), pt(midX, b.y), b], weight: "thin", nodeId, ...dashed }
+            : { shape: "line", points: [a, b], weight: "thin", nodeId, ...dashed },
+        );
       }
     } else {
       for (let i = 0; i + 1 < sectionBoxes.length; i++) {

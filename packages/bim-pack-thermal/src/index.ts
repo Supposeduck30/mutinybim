@@ -6,6 +6,8 @@ export * from "./epjson/curves-and-schedules";
 export * from "./epjson/hvac-topology";
 export * from "./epjson/hvac-product-data";
 export * from "./epjson/cooling-capacity-table";
+export * from "./epjson/unit-air-path";
+export * from "./epjson/unit-selection-basis";
 export * from "./epjson/weather-catalog";
 export * from "./epjson/annual-and-scenarios";
 export * from "./epjson/export-target";

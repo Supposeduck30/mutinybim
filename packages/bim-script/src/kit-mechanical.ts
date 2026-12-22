@@ -35,7 +35,7 @@ import {
   type SystemKind,
   type UnitSystem,
 } from "@permitzip/bim-kernel";
-import { thermalLoadBag } from "@permitzip/bim-pack-thermal";
+import { DEHUMIDIFICATION_SETPOINT_PARAM, SELECTION_BASIS_PARAM_DEFS, selectionBasisParam, thermalLoadBag, type SelectionBasisKey } from "@permitzip/bim-pack-thermal";
 import { convert, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { editElementValues } from "./output";
@@ -510,6 +510,12 @@ export interface UnitSelectionSpec {
     readonly outdoorAir?: Measure | number;
     readonly airflow?: Measure | number;
   };
+  /**
+   * Also keep the cooling conditions, loads and humidity setpoint on the placed
+   * unit (its `design_*` values). An `hvac_system_schematic` then draws the
+   * unit's air states and airflows, solved again each time it is drawn.
+   */
+  readonly saveToUnit?: boolean;
 }
 
 export type UnitSelectionStatus = "pass" | "fail" | "not_verified";
@@ -1796,30 +1802,44 @@ export const mechanical = {
         ...(h.airflow !== undefined ? { airflow_cfm: amount(h.airflow, "flow_air", "heating.airflow") } : {}),
       };
     }
+    const cooling = {
+      outdoor_db_f: outdoor.db,
+      outdoor_wb_f: outdoor.wb,
+      room_db_f: degF(spec.room.dryBulb, "room.dryBulb"),
+      room_rh_pct: spec.room.relativeHumidityPct,
+      ...(spec.room.maxRelativeHumidityPct !== undefined ? { max_room_rh_pct: spec.room.maxRelativeHumidityPct } : {}),
+      ...(spec.room.uaBtuhPerF !== undefined ? { room_ua_btuh_per_f: spec.room.uaBtuhPerF } : {}),
+      outdoor_air_cfm: amount(spec.outdoorAir, "flow_air", "outdoorAir"),
+      room_sensible_btuh: amount(spec.roomLoad.sensible, "thermal_power", "roomLoad.sensible"),
+      room_latent_btuh: amount(spec.roomLoad.latent, "thermal_power", "roomLoad.latent"),
+      ...(spec.plenumHeat !== undefined ? { plenum_btuh: amount(spec.plenumHeat, "thermal_power", "plenumHeat") } : {}),
+      fan_w: spec.fan.watts,
+      fan_position: spec.fan.position,
+    } satisfies Partial<Record<SelectionBasisKey, number | string>>;
+    const setpoint = spec.room.humiditySetpointPct;
     const res = ctx.calc({
       calc: "mech.unit_selection",
-      inputs: {
-        unit: spec.unit,
-        outdoor_db_f: outdoor.db,
-        outdoor_wb_f: outdoor.wb,
-        room_db_f: degF(spec.room.dryBulb, "room.dryBulb"),
-        room_rh_pct: spec.room.relativeHumidityPct,
-        ...(spec.room.maxRelativeHumidityPct !== undefined ? { max_room_rh_pct: spec.room.maxRelativeHumidityPct } : {}),
-        ...(spec.room.humiditySetpointPct !== undefined ? { humidity_setpoint_pct: spec.room.humiditySetpointPct } : {}),
-        ...(spec.room.uaBtuhPerF !== undefined ? { room_ua_btuh_per_f: spec.room.uaBtuhPerF } : {}),
-        outdoor_air_cfm: amount(spec.outdoorAir, "flow_air", "outdoorAir"),
-        room_sensible_btuh: amount(spec.roomLoad.sensible, "thermal_power", "roomLoad.sensible"),
-        room_latent_btuh: amount(spec.roomLoad.latent, "thermal_power", "roomLoad.latent"),
-        ...(spec.plenumHeat !== undefined ? { plenum_btuh: amount(spec.plenumHeat, "thermal_power", "plenumHeat") } : {}),
-        fan_w: spec.fan.watts,
-        fan_position: spec.fan.position,
-        ...(heating ? { heating } : {}),
-      },
+      inputs: { unit: spec.unit, ...cooling, ...(setpoint !== undefined ? { humidity_setpoint_pct: setpoint } : {}), ...(heating ? { heating } : {}) },
     });
     const detail = res.ok ? res.run.detail : null;
     if (!isSelectionDetail(detail)) {
       const summary = res.ok ? (res.run.issues[0]?.message ?? "The selection check returned nothing.") : res.reason;
       return { ok: false, verdict: "not_verified", summary, source: null, checks: [], states: [], stages: [], balance: null, dehumidification: null, heating: null, issues: [summary] };
+    }
+    if (spec.saveToUnit) {
+      const found = onWorking(ctx, "mechanical.selectUnit:unit", (m) => {
+        const own = m.elements[spec.unit];
+        const part = own?.kind === "part" ? own : elementsOfKind(m.elements, "part").find((p) => p.mark === spec.unit);
+        const type = part ? m.elements[part.typeId] : undefined;
+        return part && type?.kind === "part_type" ? { id: part.id, params: new Set(type.definition.instanceParams.map((p) => p.name)) } : null;
+      });
+      if (!found) throw new ScriptRunError(`mechanical.selectUnit: saveToUnit needs a placed unit; "${spec.unit}" is not one.`);
+      // Every value is written, an unused one cleared, so none is left from an earlier load.
+      const values: Record<string, number | string | null> = Object.fromEntries(SELECTION_BASIS_PARAM_DEFS.map((d) => [d.name, null]));
+      for (const [key, v] of Object.entries(cooling)) values[selectionBasisParam(key as SelectionBasisKey)] = typeof v === "number" ? Math.round(v * 1000) / 1000 : v;
+      if (setpoint !== undefined && found.params.has(DEHUMIDIFICATION_SETPOINT_PARAM)) values[DEHUMIDIFICATION_SETPOINT_PARAM] = setpoint;
+      if (!found.params.has(selectionBasisParam("room_db_f"))) throw new ScriptRunError(`mechanical.selectUnit: the type of "${spec.unit}" can't keep a design load. Save the type again with PartBuilder.coolingCapacityTables.`);
+      ctx.edit({ type: "set_parameters", id: found.id, scope: "instance", values });
     }
     return { ok: true, ...detail };
   },

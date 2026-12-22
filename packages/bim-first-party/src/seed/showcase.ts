@@ -219,6 +219,7 @@ import { showcasePresentationRenderSheet } from "./showcase-presentation-render"
 import { showcaseDesignDayLoads } from "./showcase-design-day-loads";
 import { showcaseHeatingDutyNote } from "./showcase-heating-duty";
 import { showcaseHvacZonesSheet } from "./showcase-hvac-zones";
+import { showcaseUnitSchematicSheet, showcaseUnitSchematicView, UNIT_SCHEMATIC_UNIT } from "./showcase-unit-schematic";
 import { showcaseUnitSelectionSheet } from "./showcase-unit-selection";
 import { showcaseReturnPlenum, showcaseReturnPlenumSheet } from "./showcase-return-plenum";
 import { NECK_SWAP_GROUP, NECK_SWAP_SYSTEM, showcaseTerminalNeckSwap, showcaseTerminalNeckSwapRuns, showcaseTerminalNeckSwapSheet } from "./showcase-terminal-neck-swap";
@@ -7845,7 +7846,7 @@ function buildShowcase(modelId: string): ModelState {
           hints: {
             showInternalSections: true,
             showControls: true,
-            hidden: STANDALONE_AIR_SYSTEMS,
+            hidden: [...STANDALONE_AIR_SYSTEMS, UNIT_SCHEMATIC_UNIT],
           },
         },
       },
@@ -8967,11 +8968,14 @@ function buildShowcase(modelId: string): ModelState {
   // and the rooms they close. No space is placed, so the wing joins none of the building's loads or checks.
   m = runCmds(m, showcaseThermalShell());
   m = runCmds(m, showcaseThermalShellSheet(m));
-  // M-308: a rooftop unit type with published capacity tables, checked at three humidity setpoints. The type is saved, not placed.
+  // M-308: a rooftop unit type with published capacity tables, checked at three humidity setpoints.
   m = runCmds(m, showcaseUnitSelectionSheet());
   // M-309: the ceiling space over rooms 102 and 103 as RTU-1's return plenum, and its return path in the energy export.
   m = runCmds(m, showcaseReturnPlenum());
   m = runCmds(m, showcaseReturnPlenumSheet(m));
+  // M-310: the M-308 unit placed on no duct system, and its airside schematic with the air states solved from the load it keeps.
+  m = runCmds(m, showcaseUnitSchematicView());
+  m = runCmds(m, showcaseUnitSchematicSheet(m));
   // Read the finished campus so all placed fixtures participate, including later studies.
   const check = requiredFixturesOf(m, {
     occupantLoad: 20, occupantLoadSource: "Synthetic exercise G-001",

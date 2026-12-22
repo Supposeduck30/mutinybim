@@ -238,8 +238,8 @@ const EXTRA_MECHANICAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "mechanical.createSchematicView",
-    summary: "Create a live composable mechanical schematic view (`\"hydronic_schematic\"` or `\"hvac_system_schematic\"`) via `create_view` with `showInternalSections`, `showControls`, and `systemScope` diagram hints.",
-    topics: ["mechanical", "hvac", "schematic", "diagram", "hydronic_schematic", "hvac_system_schematic", "cutaway", "sections", "controls", "view"],
+    summary: "Create a live composable mechanical schematic view (`\"hydronic_schematic\"` or `\"hvac_system_schematic\"`) via `create_view` with `showInternalSections`, `showControls`, and `systemScope` diagram hints. A unit whose part has an air path (`parts.unitAirPath`) draws as a cutaway; one that keeps its design load (`mechanical.selectUnit` with `saveToUnit`) also gets numbered air states, airflows at its openings and a table of them, solved from its capacity tables each time.",
+    topics: ["airside schematic", "unit schematic", "state points", "air states", "mechanical", "hvac", "schematic", "diagram", "hydronic_schematic", "hvac_system_schematic", "cutaway", "sections", "controls", "view"],
     signature: "createSchematicView(ctx: ScriptContext, spec: CreateMechanicalSchematicViewSpec): CreateMechanicalSchematicViewResult",
     example: `import { defineScript, mechanical } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true },\n  parameters: {},\n  run(ctx) {\n    mechanical.createSchematicView(ctx, { kind: "hvac_system_schematic", name: "HVAC System Schematic", showInternalSections: true, showControls: true });\n  },\n});\n`,
   },
@@ -1596,7 +1596,22 @@ export function searchReference(query: string, requestedLimit?: number): readonl
 }
 
 /** Shared types the kit's signatures use. Generated from the commands where a command defines them. */
-const KIT_PRELUDE = `/** A unit's manufacturer ratings for the energy model; capacities are AHRI net. \`heating\` is required. */
+const KIT_PRELUDE = `/** \`parts.unitAirPath\`: what the submitted unit has, in the order the air meets it. */
+export interface UnitAirPathSpec {
+  readonly fan: "blow_through" | "draw_through";
+  /** True: the outdoor and return dampers modulate for free cooling. False: a fixed minimum outdoor position. */
+  readonly economizer: boolean;
+  readonly relief?: "barometric" | "powered";
+  readonly filterMerv?: number;
+  /** A coil after the cooling coil that puts heat back to hold humidity. */
+  readonly reheat?: "hot_gas" | "electric";
+  readonly heat?: "electric" | "gas";
+  readonly smokeDetectors?: readonly ("supply" | "return")[];
+  /** The unit's duct connectors (default \`sa\` and \`ra\`). */
+  readonly connectors?: { readonly supply?: string; readonly return?: string };
+}
+
+/** A unit's manufacturer ratings for the energy model; capacities are AHRI net. \`heating\` is required. */
 export interface HvacRatings {
   readonly heating: "heat_pump" | "electric_resistance" | "gas" | "hot_water" | "none";
   readonly coolingBtuh?: number; readonly heatingBtuh?: number; readonly supplementalHeatKw?: number; readonly airflowCfm?: number; readonly outdoorAirCfm?: number;
@@ -5635,6 +5650,8 @@ export interface UnitSelectionSpec {
     readonly outdoorAir?: Measure | number;
     readonly airflow?: Measure | number;
   };
+  /** Also keep the cooling conditions, loads and humidity setpoint on the placed unit (\`design_*\` values), for the air states an \`hvac_system_schematic\` draws. */
+  readonly saveToUnit?: boolean;
 }
 
 export type UnitSelectionStatus = "pass" | "fail" | "not_verified";

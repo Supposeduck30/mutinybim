@@ -8,6 +8,8 @@ import {
   DEHUMIDIFICATION_SETPOINT_PARAM,
   fitCoolingStage,
   readCoolingCapacityTables,
+  SELECTION_BASIS_PARAM_DEFS,
+  unitAirPath,
   type CoolingCapacityRow,
   type CoolingCapacityTables,
 } from "@permitzip/bim-pack-thermal";
@@ -23,8 +25,8 @@ import { convert } from "@permitzip/bim-units";
  * `mechanical.selectUnit`) gives for one design load, at three humidity
  * setpoints, and how closely the EnergyPlus coil follows the tables.
  *
- * The type is saved but not placed: a unit in the campus would join its loads
- * and its energy model. A script can check it live by its type id.
+ * A script can check the type live by its type id. The one placed unit is
+ * M-310's, on no duct system, so it joins no load or energy model.
  * Every number is synthetic.
  */
 export const UNIT_SELECTION_SHEET = "sheet-m308";
@@ -70,13 +72,18 @@ export function unitSelectionPartType(): PartTypeDefinition {
     symbol: [{ kind: "rect", center: [0, 0], size: [2134, 1219] }],
     tagFields: ["mark"],
     source: { kind: "builtin", libraryVersion: "1" },
-    connectors: [],
+    connectors: [
+      { id: "sa", label: "Supply", domain: "duct", systemKind: "supply_air", position: [-600, 0, 0], direction: [0, 0, -1], shape: "rect", width: 508, height: 356, flowDirection: "out" },
+      { id: "ra", label: "Return", domain: "duct", systemKind: "return_air", position: [600, 0, 0], direction: [0, 0, -1], shape: "rect", width: 508, height: 406, flowDirection: "in" },
+    ],
+    // The cutaway the airside schematic on M-310 draws.
+    ...unitAirPath({ fan: "blow_through", economizer: true, relief: "barometric", filterMerv: 13, reheat: "hot_gas", heat: "electric", smokeDetectors: ["return", "supply"] }),
     typeParams: [
       { name: COOLING_TABLE_SOURCE_PARAM, label: "Cooling capacity source", kind: "text" },
       ...built.stageAirflowCfm.map((_, i) => airflow(i + 1)),
     ],
     typeValues: { [COOLING_TABLE_SOURCE_PARAM]: SOURCE, ...Object.fromEntries(built.stageAirflowCfm.map((cfm, i) => [coolingStageAirflowParam(i + 1), cfm])) },
-    instanceParams: [{ name: DEHUMIDIFICATION_SETPOINT_PARAM, label: "Dehumidification setpoint, room RH", kind: "number", unit: "%", min: 1, max: 99 }],
+    instanceParams: [...SELECTION_BASIS_PARAM_DEFS, { name: DEHUMIDIFICATION_SETPOINT_PARAM, label: "Dehumidification setpoint, room RH", kind: "number", unit: "%", min: 1, max: 99 }],
     curves: built.curves,
   };
 }

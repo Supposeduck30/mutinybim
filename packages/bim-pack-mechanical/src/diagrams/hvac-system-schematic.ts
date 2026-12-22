@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   appendDiagramTitleAndNotes,
+  asElementId,
   composePartSchematic,
   elementsOfKind,
   oneLineItemsExtent,
@@ -12,6 +13,7 @@ import {
   runLabel,
   runNeighbours,
   sizeLabel,
+  SITE_ID,
   type BimElement,
   type ComposedPartSchematic,
   type DiagramGraph,
@@ -34,6 +36,7 @@ import {
   type PartTypeDefinition,
   type RunGraphNode,
   type RunSegment,
+  type UnitSystem,
   type Vec2,
 } from "@permitzip/bim-kernel";
 import type { DiagramBuildContext } from "@permitzip/bim-kernel";
@@ -56,6 +59,7 @@ import {
   fitEdgeLabel,
   type ObstacleBox,
 } from "./edge-labels";
+import { AIR_STATE_TABLE_MM, airStateMarkItems, airStateTableHeight, airStateTableItems, unitAirStates, type UnitAirStates } from "./unit-air-states";
 
 /**
  * Composable live HVAC system schematic (`hvac_system_schematic`):
@@ -782,6 +786,8 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
     reads.add(part.id);
     reads.add(part.typeId);
     const def = partDefOf(elements, part);
+    // Air states depend on the site's elevation.
+    if (def?.sections?.length) reads.add(asElementId(SITE_ID));
     const sections: DiagramSectionRef[] = def
       ? orderedPartSections(def.sections).map((s) => ({ sectionId: s.id, name: s.name, role: s.role }))
       : [];
@@ -930,9 +936,15 @@ interface MeasuredHvacNode {
   readonly useTerminalSymbol: boolean;
   readonly widthMm: number;
   readonly heightMm: number;
+  /** The unit's air states, printed under its cutaway, and the room they take there. */
+  readonly airStates?: UnitAirStates;
+  readonly belowMm?: number;
 }
 
-function measureHvacNode(elements: Elements, node: DiagramNode, showInternalSections: boolean): MeasuredHvacNode {
+/** Room from a unit's cutaway to its air state table: its summary line, below any port tags on the cutaway's bottom. */
+const airStatesGap = (composed: ComposedPartSchematic): number => ([...composed.ports.values()].some((p) => p.side === "bottom") ? 15.5 : 9);
+
+function measureHvacNode(elements: Elements, node: DiagramNode, showInternalSections: boolean, units: UnitSystem): MeasuredHvacNode {
   const el = node.elementId ? elements[node.elementId] : undefined;
   if (el?.kind === "part") {
     const def = partDefOf(elements, el);
@@ -952,7 +964,15 @@ function measureHvacNode(elements: Elements, node: DiagramNode, showInternalSect
         values: mergedValues,
         showInternalSections,
       });
-      return { def, values: mergedValues, useTerminalSymbol: false, widthMm: probe.widthMm, heightMm: probe.heightMm };
+      const airStates = probe.sectionBoxes.length > 0 ? unitAirStates(elements, el, def, units) : null;
+      return {
+        def,
+        values: mergedValues,
+        useTerminalSymbol: false,
+        widthMm: airStates ? Math.max(probe.widthMm, AIR_STATE_TABLE_MM) : probe.widthMm,
+        heightMm: probe.heightMm,
+        ...(airStates ? { airStates, belowMm: airStatesGap(probe) + airStateTableHeight(airStates) } : {}),
+      };
     }
   }
   const titleLine = node.lines[0] ?? { text: node.name, bold: true };
@@ -1004,7 +1024,7 @@ export function layoutHvacSystemSchematic(input: DiagramGraphLayoutInput): Diagr
   }
 
   const measured = new Map<string, MeasuredHvacNode>();
-  for (const r of roots) measured.set(r.id, measureHvacNode(elements, r, showInternalSections));
+  for (const r of roots) measured.set(r.id, measureHvacNode(elements, r, showInternalSections, input.units ?? "imperial"));
 
   const centerById = new Map<string, Vec2>();
   const composedById = new Map<string, ComposedPartSchematic>();
@@ -1040,15 +1060,15 @@ export function layoutHvacSystemSchematic(input: DiagramGraphLayoutInput): Diagr
         continue;
       }
     }
-    const totalH = list.reduce((s, n) => s + (measured.get(n.id)?.heightMm ?? 14), 0) + ROW_GAP_Y * Math.max(0, list.length - 1);
+    const totalH = list.reduce((s, n) => s + (measured.get(n.id)?.heightMm ?? 14) + (measured.get(n.id)?.belowMm ?? 0), 0) + ROW_GAP_Y * Math.max(0, list.length - 1);
     let topY = totalH / 2;
     for (const node of list) {
       const m = measured.get(node.id)!;
       const cy = r2(topY - m.heightMm / 2);
-      topY -= m.heightMm + ROW_GAP_Y;
+      topY -= m.heightMm + (m.belowMm ?? 0) + ROW_GAP_Y;
       centerById.set(node.id, pt(cx, cy));
       airTopY = Math.max(airTopY, cy + m.heightMm / 2);
-      airBotY = Math.min(airBotY, cy - m.heightMm / 2);
+      airBotY = Math.min(airBotY, cy - m.heightMm / 2 - (m.belowMm ?? 0));
     }
   }
 
@@ -1159,6 +1179,12 @@ export function layoutHvacSystemSchematic(input: DiagramGraphLayoutInput): Diagr
         }
       }
       items.push(...composed.items);
+      if (m.airStates) {
+        const routed = new Set((graph.edges ?? []).flatMap((e) => [...(e.fromNodeId === node.id ? [e.fromPortId] : []), ...(e.toNodeId === node.id ? [e.toPortId] : [])]));
+        const open = (side: "left" | "right"): boolean => ![...composed.ports.values()].some((p) => p.side === side && routed.has(p.connectorId));
+        items.push(...airStateMarkItems(m.airStates, composed, node.id, { labelReturn: open("left"), labelSupply: open("right") }));
+        items.push(...airStateTableItems(m.airStates, pt(composed.bounds.min.x, composed.bounds.min.y - airStatesGap(composed)), node.id));
+      }
 
       nodes.push({ id: node.id, name: node.name, center, depth: BAND_ORDER[band], kind: String(node.kind) });
       ranges[node.id] = [startIdx, items.length];

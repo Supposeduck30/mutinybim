@@ -512,7 +512,7 @@ export default defineScript({
 
 ## mechanical.selectUnit
 
-Checks a unit's published capacity (`PartBuilder.coolingCapacityTables`) against a design load at the air its coil will really see, and gives `verdict`: `pass`, `fail` or `not_verified` (a condition outside the published table is never a pass). Solves the outdoor, room, return (with `plenumHeat`), mixed, coil entering, coil leaving and supply `states`; `checks` holds total, sensible, latent and heating with required, available and margin (negative is the shortfall). `roomLoad` is the room's own load: no outdoor air, plenum or fan heat. When the unit removes too little moisture, `balance` gives the humidity the room settles at. With subcooling or hot gas reheat tables, `dehumidification` gives each mode's share of the hour at `room.humiditySetpointPct`, the air leaving it, whether both setpoints hold, and `roomDrift`: how much warmer the room gets if humidity is held first. `outdoor` and `heating.outdoorDryBulb` default to the site's design conditions. Needs licensed review.
+Checks a unit's published capacity (`PartBuilder.coolingCapacityTables`) against a design load at the air its coil will really see, and gives `verdict`: `pass`, `fail` or `not_verified` (a condition outside the published table is never a pass). Solves the outdoor, room, return (with `plenumHeat`), mixed, coil entering, coil leaving and supply `states`; `checks` holds total, sensible, latent and heating with required, available and margin (negative is the shortfall). `roomLoad` is the room's own load: no outdoor air, plenum or fan heat. When the unit removes too little moisture, `balance` gives the humidity the room settles at. With subcooling or hot gas reheat tables, `dehumidification` gives each mode's share of the hour at `room.humiditySetpointPct`, the air leaving it, whether both setpoints hold, and `roomDrift`: how much warmer the room gets if humidity is held first. `outdoor` and `heating.outdoorDryBulb` default to the site's design conditions. `saveToUnit: true` also keeps the cooling conditions and loads on the placed unit (`design_*` values), so an `hvac_system_schematic` draws its numbered air states and airflows, solved again each time it is drawn. Needs licensed review.
 
 ```ts
 selectUnit(ctx: ScriptContext, spec: UnitSelectionSpec): UnitSelectionReport
@@ -543,6 +543,9 @@ Topics: equipment selection, unit selection, RTU, capacity check, undersized uni
  * 3. `thermal.compileEpJson` runs the same tables as an EnergyPlus DX coil. The
  *    fit's error against every published point is in the summary, with what
  *    EnergyPlus's reheat coil leaves out.
+ * 4. `mechanical.createSchematicView` draws the unit's air path from its part
+ *    (`parts.unitAirPath`), with numbered air states and airflows solved from
+ *    the load `selectUnit` kept on the unit (`saveToUnit`).
  *
  * The humidity targets are parameters: change them and run again.
  *
@@ -551,7 +554,7 @@ Topics: equipment selection, unit selection, RTU, capacity check, undersized uni
  *
  * Run it: `npm run example -- rtu-real-performance`.
  */
-import { building, defineScript, equipment, mechanical, parts, routes, thermal, units } from "@permitzip/bim-script";
+import { building, defineScript, documents, equipment, mechanical, parts, routes, thermal, units } from "@permitzip/bim-script";
 
 const ft = units.ft;
 const inch = units.in;
@@ -641,7 +644,11 @@ export default defineScript({
     building.roof(ctx, { level, points: outline, form: "flat", baseOffset: ft(12) });
 
     // 2. The unit, with its published tables on the type.
-    const rtu = parts.part("Packaged rooftop unit", { type: "5 ton two-stage with reheat (synthetic)", category: "mechanical_equipment" });
+    const rtu = parts.part("Packaged rooftop unit", {
+      type: "5 ton two-stage with reheat (synthetic)",
+      category: "mechanical_equipment",
+      assembly: parts.unitAirPath({ fan: "blow_through", economizer: true, relief: "barometric", filterMerv: 13, reheat: "hot_gas", heat: "electric", smokeDetectors: ["supply", "return"] }),
+    });
     rtu.box({ length: inch(84), width: inch(48), height: inch(42) });
     rtu.connector("bottom", { id: "sa", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: inch(20), height: inch(14), offset: [inch(-24), inch(0)], flowDirection: "out" });
     rtu.connector("bottom", { id: "ra", label: "Return", domain: "duct", systemKind: "return_air", shape: "rect", width: inch(20), height: inch(16), offset: [inch(24), inch(0)], flowDirection: "in" });
@@ -673,6 +680,7 @@ export default defineScript({
       roomLoad: { sensible, latent },
       fan: { watts: 900, position: "blow_through" },
       heating: { roomDryBulb: degF(70), roomLoss: 18000, capacity: 51200 },
+      saveToUnit: true,
     });
     if (!selection.ok) throw new Error(selection.summary);
     ctx.report("Selection", { verdict: selection.verdict, summary: selection.summary, checks: selection.checks, issues: selection.issues });
@@ -686,6 +694,13 @@ export default defineScript({
     ctx.report("EnergyPlus coil", { stages: row.coolingTable.stages.map((s) => ({ stage: s.stage, mode: s.mode, residual: s.residual })), dehumidification: row.coolingTable.dehumidification });
     // Runs on a host with an EnergyPlus worker. The result's hvacSystems holds coil loads, states, mode hours and unmet hours.
     thermal.runEnergyPlus(ctx, { label: "RTU-C1 on its design days", hvacMode: "auto", writeback: false });
+
+    // 6. The unit's schematic, at the size it prints. Its air states are solved again whenever the unit's design values or tables change.
+    const schematic = mechanical.createSchematicView(ctx, { kind: "hvac_system_schematic", name: "RTU-C1 airside schematic", systemScope: "RTU-C1", showControls: false });
+    const size = documents.printedSize(ctx, schematic.viewId);
+    const sheet = documents.sheet(ctx, { number: "M-611", name: "RTU-C1 AIRSIDE SCHEMATIC", discipline: "mechanical" });
+    documents.place(ctx, sheet, schematic.viewId, { x: units.mm(40 + size.widthMm / 2), y: units.mm(40 + size.heightMm / 2) });
+    ctx.report("Schematic", { widthMm: size.widthMm, heightMm: size.heightMm });
     ctx.label(`RTU-C1: ${selection.verdict.replace("_", " ")}`);
   },
 });
@@ -1118,13 +1133,13 @@ export default defineScript({
 
 ## mechanical.createSchematicView
 
-Create a live composable mechanical schematic view (`"hydronic_schematic"` or `"hvac_system_schematic"`) via `create_view` with `showInternalSections`, `showControls`, and `systemScope` diagram hints.
+Create a live composable mechanical schematic view (`"hydronic_schematic"` or `"hvac_system_schematic"`) via `create_view` with `showInternalSections`, `showControls`, and `systemScope` diagram hints. A unit whose part has an air path (`parts.unitAirPath`) draws as a cutaway; one that keeps its design load (`mechanical.selectUnit` with `saveToUnit`) also gets numbered air states, airflows at its openings and a table of them, solved from its capacity tables each time.
 
 ```ts
 createSchematicView(ctx: ScriptContext, spec: CreateMechanicalSchematicViewSpec): CreateMechanicalSchematicViewResult
 ```
 
-Topics: mechanical, hvac, schematic, diagram, hydronic_schematic, hvac_system_schematic, cutaway, sections, controls, view
+Topics: airside schematic, unit schematic, state points, air states, mechanical, hvac, schematic, diagram, hydronic_schematic, hvac_system_schematic, cutaway, sections, controls, view
 
 <details><summary>Example script</summary>
 

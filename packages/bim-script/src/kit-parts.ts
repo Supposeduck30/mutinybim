@@ -58,8 +58,12 @@ import {
   HVAC_HEATING_TYPES,
   HVAC_RATING_PARAMS,
   HVAC_RATING_PARAM_DEFS,
+  SELECTION_BASIS_PARAM_DEFS,
   buildCoolingCapacityTables,
   coolingStageAirflowParam,
+  unitAirPath,
+  type UnitAirPath,
+  type UnitAirPathSpec,
   type CoolingCapacityStageSpec,
   type CoolingCapacityTableSpec,
   type CoolingModeTableSpec,
@@ -1102,6 +1106,7 @@ export class PartBuilder {
     built.stageAirflowCfm.forEach((cfm, i) =>
       this.param(coolingStageAirflowParam(i + 1), { kind: "number", label: `Supply airflow, cooling stage ${i + 1}`, unit: "cfm", min: 0, value: cfm }),
     );
+    for (const { name, ...def } of SELECTION_BASIS_PARAM_DEFS) this.instanceParam(name, def as InstanceParameter);
     if (spec.stages.some((st) => st.subcooling || st.hotGasReheat)) {
       this.instanceParam(DEHUMIDIFICATION_SETPOINT_PARAM, { kind: "number", label: "Dehumidification setpoint, room RH", unit: "%", min: 1, max: 99 });
     }
@@ -1993,8 +1998,22 @@ export interface RegisteredSystemKind {
   readonly lineCode: string | null;
 }
 
+const UNIT_AIR_PATH_OPTIONS = knownOptionKeys<UnitAirPathSpec>({ fan: true, economizer: true, relief: true, filterMerv: true, reheat: true, heat: true, smokeDetectors: true, connectors: true });
+
 export const parts = {
   previewParameterDefinitions,
+  /**
+   * A packaged unit's air path for `parts.part(name, { …, assembly })`: outdoor
+   * air hood and damper, return air, relief, economizer mixing box, filter, DX
+   * coil, reheat coil, electric or gas heat, fan and duct smoke detectors, in
+   * the order the air meets them. An `hvac_system_schematic` draws the unit's
+   * cutaway from it, with the air states kept by `mechanical.selectUnit`
+   * (`saveToUnit`). List only what the submitted unit has.
+   */
+  unitAirPath(spec: UnitAirPathSpec): UnitAirPath {
+    assertKnownOptions(spec, UNIT_AIR_PATH_OPTIONS, "parts.unitAirPath");
+    return unitAirPath(spec);
+  },
   /**
    * The exact registered `systemKind` IDs the active model/pack set accepts on
    * connectors and routes (`"supply_air"`, `"domestic_cold_water"`,
