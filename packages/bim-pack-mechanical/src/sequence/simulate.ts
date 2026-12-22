@@ -40,6 +40,8 @@ export function simulationCoverage(facts: UnitFacts, names: Names, balance: AirB
   air("exhaust", balance?.rows[0]?.exhaust ?? null, limits.exhaust);
   if ((balance?.units.length ?? 1) > 1) reasons.push("it covers one unit on its own exhaust fan");
   for (const [name, covers] of SETTING_LIMITS) {
+    // With no reheat there is no dehumidification step or test, so its setpoints don't matter.
+    if (facts.reheat === null && (name === "rhsp" || name === "rhrel")) continue;
     const point = names[name]?.point;
     const value = Number(point?.setpoint.replace(/,/g, "") || Number.NaN);
     if (value !== covers) reasons.push(`it runs ${point?.name.toLowerCase() ?? name} at ${covers.toLocaleString("en-US")}${point?.units ? ` ${point.units}` : ""}, and this unit has ${point?.setpoint || "none given"}`);
