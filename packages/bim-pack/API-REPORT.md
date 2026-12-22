@@ -691,6 +691,7 @@ Contract version: **1.17.0**
 - `PARTS_UNIT_CODES_FEATURE`
 - `type PartSymbol`
 - `penetration`
+- `type PhaseStanding`
 - `PIPE_MATERIAL_POINT`
 - `PIPE_PRODUCT_POINT`
 - `PIPE_RUN_CHECK_POINT`
