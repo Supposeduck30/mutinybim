@@ -10,7 +10,7 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import type { HighlightLook } from "./adaptive-ink";
 import CameraControls from "camera-controls";
 import { FragmentsModels, type FragmentsModel } from "@thatopen/fragments";
-import { asElementId, cameraPoseHeightMm, type BimElement, DEFAULT_SITE, elementEntries, isIdentityMaterialUvTransform, MATERIAL_ID_KEY, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type Flythrough, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, findLevelByName, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
+import { asElementId, cameraPoseHeightMm, type BimElement, DEFAULT_SITE, elementEntries, isIdentityMaterialUvTransform, MATERIAL_ID_KEY, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type Flythrough, type DisplayContext, type ElementId, type MaterialUvTransform, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, findLevelByName, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
 import { atmosphereStateFromView, viewAtmosphereFromState } from "./view-atmosphere-sync";
 import { captureViewerStill, type StillCaptureProgress, type StillCaptureResult } from "./still-capture";
 import { recordCameraFlythrough, type FlythroughFrame, type FlythroughHost, type FlythroughProgress, type FlythroughResult } from "./camera-path";
@@ -294,6 +294,23 @@ interface NativeEntry {
   readonly batch?: { readonly owners: MeshBatch["owners"]; readonly triangleOwner: MeshBatch["triangleOwner"] };
 }
 
+/** What a solid is drawn with, kept from one draw to the next. */
+interface Shape {
+  readonly geometry: THREE.BufferGeometry;
+  edges: THREE.BufferGeometry | null;
+  /** The surface pattern written into the geometry: a ceiling's grid, a material's scale and rotation. */
+  readonly pattern: string;
+}
+
+interface Shapes {
+  readonly solids: Map<Solid, Shape>;
+  /** One per level and material, with the solids it joins. */
+  readonly batches: Map<string, Shape & { readonly of: readonly Solid[] }>;
+}
+
+const NO_SHAPES: Shapes = { solids: new Map(), batches: new Map() };
+const shapeGeometries = ({ geometry, edges }: Shape) => edges ? [geometry, edges] : [geometry];
+
 interface NativeInstanceSlot {
   readonly object: THREE.InstancedMesh;
   readonly index: number;
@@ -550,6 +567,9 @@ export class ModelViewer3D {
   private authoredLevels: ReadonlySet<string> | null = null;
   private lastAuthored: { readonly accepted: ModelState; readonly view: ModelState } | null = null;
   private nativeEntries: NativeEntry[] = [];
+  /** The shapes on screen, and while drawing those of the draw before. */
+  private shapes: Shapes = { solids: new Map(), batches: new Map() };
+  private reusableShapes: Shapes = NO_SHAPES;
   /** Native objects owned by each id, rebuilt with `nativeEntries` on every authored draw. */
   private readonly nativeEntriesByElement = new Map<ElementId, NativeEntry[]>();
   private readonly instanceLookup = new Map<THREE.InstancedMesh, ElementId[]>();
@@ -1381,9 +1401,15 @@ export class ModelViewer3D {
     this.clearTravelGhost();
     this.clearPositionPreview(false);
     this.lastAuthored = { accepted, view };
+    // Shapes are kept until this draw is done: most solids come back unchanged, and a shape follows from its solid alone.
+    // What a solid looks like (material, tone, hidden, not yet saved) is decided again every time.
+    const before = this.shapes ?? NO_SHAPES;
+    this.reusableShapes = before;
+    this.shapes = { solids: new Map(), batches: new Map() };
+    const keptGeometry = new Set([...before.solids.values(), ...before.batches.values()].flatMap(shapeGeometries));
     for (const entry of this.nativeEntries) {
       this.nativeRoot.remove(entry.object);
-      disposeObject(entry.object);
+      disposeObject(entry.object, keptGeometry);
     }
     if (this.visualAssetRoot) {
       for (const child of [...this.visualAssetRoot.children]) {
@@ -1481,6 +1507,9 @@ export class ModelViewer3D {
         this.drawSolid(s, provisional.has(s.elementId) ? this.palette.provisional : materialFor(s), true, tones.get(s.elementId) === "dashed");
       }
     }
+    this.reusableShapes = NO_SHAPES;
+    const drawn = new Set([...this.shapes.solids.values(), ...this.shapes.batches.values()].flatMap(shapeGeometries));
+    for (const geometry of keptGeometry) if (!drawn.has(geometry)) geometry.dispose();
     if (preview && view.elements[preview.part.id] === preview.part && view.elements[preview.part.typeId] === previousView?.elements[preview.part.typeId]) {
       this.setPositionPreview(preview.part.id, preview.pose);
     }
@@ -2684,26 +2713,10 @@ export class ModelViewer3D {
   }
 
   private drawSolid(s: Solid, material: THREE.Material, outline: boolean, dashedEdges = false) {
-    const geometry = solidGeometry(s);
+    const outlined = dashedEdges || outline;
+    const shape = this.solidShape(s, outlined);
+    const { geometry } = shape;
     const modelEl = this.lastAuthored?.view.elements[s.elementId];
-    if (modelEl?.kind === "ceiling") {
-      const grid = modelEl.grid ?? { spacingXMm: 1219.2, spacingYMm: 609.6 };
-      // Mesh vertices are local to `s.center` (Three.js metres where kernelX = x*1000, kernelY = -z*1000);
-      // convert the kernel world grid origin into mesh-local mm so 3D tile joints match the RCP and snapped devices.
-      const localOrigin = {
-        x: (grid.origin?.x ?? 0) - s.center[0] * 1000,
-        y: (grid.origin?.y ?? 0) + s.center[2] * 1000,
-      };
-      applyCeilingGridUVs(geometry, { ...grid, origin: localOrigin });
-    } else {
-      ensureBoxUVs(geometry);
-    }
-    if (modelEl && this.lastAuthored?.view) {
-      const uv = resolveElementMaterialUvTransform(this.lastAuthored.view, modelEl);
-      if (!isIdentityMaterialUvTransform(uv)) {
-        applyMaterialUvTransform(geometry, uv);
-      }
-    }
     const mesh = new THREE.Mesh(geometry, material);
     mesh.castShadow = s.group !== "glazing" && s.group !== "mounting_plane";
     mesh.receiveShadow = true;
@@ -2717,11 +2730,11 @@ export class ModelViewer3D {
         mesh.userData.planarReflectionOpacity = refl.opacity;
       }
     }
-    if (dashedEdges) {
-      const edges = new THREE.LineSegments(cleanEdgesGeometry(geometry, 30), this.dashedEdgeMaterial());
-      edges.computeLineDistances();
+    if (outlined && shape.edges) {
+      const edges = new THREE.LineSegments(shape.edges, dashedEdges ? this.dashedEdgeMaterial() : this.palette.edge);
+      if (dashedEdges) edges.computeLineDistances();
       mesh.add(edges);
-    } else if (outline) mesh.add(new THREE.LineSegments(cleanEdgesGeometry(geometry, 30), this.palette.edge));
+    }
     this.nativeRoot.add(mesh);
     const entry = { object: mesh, elementId: s.elementId, solids: [s] };
     this.nativeEntries.push(entry);
@@ -2765,6 +2778,37 @@ export class ModelViewer3D {
     }
   }
 
+  /** The shape of a solid: the one from the last draw when the solid and its surface pattern are the same. */
+  private solidShape(s: Solid, withEdges: boolean): Shape {
+    const modelEl = this.lastAuthored?.view.elements[s.elementId];
+    const grid = modelEl?.kind === "ceiling" ? modelEl.grid ?? { spacingXMm: 1219.2, spacingYMm: 609.6 } : null;
+    const uv = modelEl && this.lastAuthored?.view ? resolveElementMaterialUvTransform(this.lastAuthored.view, modelEl) : null;
+    const uvs = uv && !isIdentityMaterialUvTransform(uv) ? uv : null;
+    const pattern = grid || uvs ? JSON.stringify([grid, uvs]) : "";
+    const kept = this.reusableShapes?.solids.get(s) ?? this.shapes?.solids.get(s);
+    const shape: Shape = kept?.pattern === pattern ? kept : { geometry: this.buildSolidGeometry(s, grid, uvs), edges: null, pattern };
+    if (withEdges) shape.edges ??= cleanEdgesGeometry(shape.geometry, 30);
+    this.shapes?.solids.set(s, shape);
+    return shape;
+  }
+
+  private buildSolidGeometry(s: Solid, grid: Parameters<typeof applyCeilingGridUVs>[1] | null, uvs: MaterialUvTransform | null): THREE.BufferGeometry {
+    const geometry = solidGeometry(s);
+    if (grid) {
+      // Mesh vertices are local to `s.center` (Three.js metres where kernelX = x*1000, kernelY = -z*1000);
+      // convert the kernel world grid origin into mesh-local mm so 3D tile joints match the RCP and snapped devices.
+      const localOrigin = {
+        x: (grid.origin?.x ?? 0) - s.center[0] * 1000,
+        y: (grid.origin?.y ?? 0) + s.center[2] * 1000,
+      };
+      applyCeilingGridUVs(geometry, { ...grid, origin: localOrigin });
+    } else {
+      ensureBoxUVs(geometry);
+    }
+    if (uvs) applyMaterialUvTransform(geometry, uvs);
+    return geometry;
+  }
+
   private indexNativeEntry(elementId: ElementId, entry: NativeEntry): void {
     const entries = this.nativeEntriesByElement.get(elementId);
     if (entries) entries.push(entry);
@@ -2773,16 +2817,16 @@ export class ModelViewer3D {
 
   /** One draw per level and material. Large beam sets omit edges like the instanced boxes. */
   private drawBatch(b: MeshBatch, outline = true) {
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.BufferAttribute(b.positions, 3));
-    geometry.setIndex(new THREE.BufferAttribute(b.indices, 1));
-    geometry.computeVertexNormals();
-    ensureBoxUVs(geometry);
-    const mesh = new THREE.Mesh(geometry, this.material(b.group, undefined, b.materialId));
+    const kept = this.reusableShapes?.batches.get(b.key);
+    const same = kept?.of.length === b.solids.length && b.solids.every((solid, i) => solid === kept.of[i]);
+    const shape = same ? kept : { geometry: batchGeometry(b), edges: null, pattern: "", of: b.solids };
+    if (outline) shape.edges ??= cleanEdgesGeometry(shape.geometry, 30);
+    this.shapes?.batches.set(b.key, shape);
+    const mesh = new THREE.Mesh(shape.geometry, this.material(b.group, undefined, b.materialId));
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.userData.group = b.group;
-    if (outline) mesh.add(new THREE.LineSegments(cleanEdgesGeometry(geometry, 30), this.palette.edge));
+    if (outline && shape.edges) mesh.add(new THREE.LineSegments(shape.edges, this.palette.edge));
     this.nativeRoot.add(mesh);
     const first = b.owners[0];
     if (first !== undefined) this.nativeEntries.push({ object: mesh, elementId: first, batch: b, solids: b.solids });
@@ -4993,9 +5037,19 @@ function placeSolid(object: THREE.Object3D, s: Solid) {
   object.rotation.set(rx, ry, rz, "YXZ");
 }
 
-function disposeObject(object: THREE.Object3D) {
+function batchGeometry(b: MeshBatch): THREE.BufferGeometry {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(b.positions, 3));
+  geometry.setIndex(new THREE.BufferAttribute(b.indices, 1));
+  geometry.computeVertexNormals();
+  ensureBoxUVs(geometry);
+  return geometry;
+}
+
+/** Frees the shapes drawn under `object`, except those still in use elsewhere. */
+function disposeObject(object: THREE.Object3D, inUse?: ReadonlySet<THREE.BufferGeometry>) {
   object.traverse((child) => {
-    if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) child.geometry.dispose();
+    if ((child instanceof THREE.Mesh || child instanceof THREE.LineSegments) && !inUse?.has(child.geometry)) child.geometry.dispose();
   });
 }
 

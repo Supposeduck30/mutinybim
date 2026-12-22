@@ -151,14 +151,16 @@ export function switchWaitsWords(pending: number): string {
 }
 
 /**
- * Element ids whose record differs between two models by id and version (added, changed or
- * removed): what a branch switch must redraw. One pass over both models, once per switch.
+ * Element ids whose record differs between two models (added, changed or removed): what a branch
+ * switch must redraw. The model that arrives keeps the records it shares with the one shown, so a
+ * record that isn't the same object differs. Its version doesn't tell: an element edited once on
+ * each branch has the same version on both. One pass over both models, once per switch.
  */
 export function idsChangedBySwitch(before: { readonly elements: ModelState['elements'] }, after: { readonly elements: ModelState['elements'] }): ElementId[] {
   const out: ElementId[] = []
   for (const [id, el] of elementEntries(after.elements)) {
     const prev = before.elements[id]
-    if (!prev || prev.version !== el.version || prev.kind !== el.kind) out.push(el.id)
+    if (prev !== el) out.push(el.id)
   }
   for (const [id, el] of elementEntries(before.elements)) if (after.elements[id] === undefined) out.push(el.id)
   return out
@@ -1384,7 +1386,7 @@ export class ModelSession {
       },
       10_000,
       // The meter reports preview / commit / remote-visibility timings to the model server (regional sessions, perf gate).
-      { modelId: authority.modelId, meter: new sync.SessionMeter(sync.sessionLabelFromPage()) },
+      { modelId: authority.modelId, meter: new sync.SessionMeter(sync.sessionLabelFromPage()), ...(this.switchedFrom ? { previous: this.switchedFrom } : {}) },
     )
     this.client = client
     this.bindNetworkEvents()

@@ -11,6 +11,7 @@ import {
   readModelSettings,
   sha256HexOf,
   sliceChangeset,
+  shareUnchangedRecords,
   sliceModel,
   type Actor,
   type BranchRef,
@@ -52,6 +53,8 @@ export interface SyncClientOptions {
   /** Measures preview / commit / remote visibility and reports them to the server. */
   readonly meter?: SessionMeter | null;
   readonly reportEveryMs?: number;
+  /** The model shown until now (another branch of the same project). What the first copy has in common keeps its records. */
+  readonly previous?: ModelState;
 }
 
 const REPORT_EVERY_MS = 30_000;
@@ -291,6 +294,8 @@ function newKey(actorId: string): string {
 export class SyncClient implements SyncAdapter {
   readonly backend: string = "dev-sequencer";
   private confirmed: ModelState | null = null;
+  /** `SyncClientOptions.previous`, until the first copy arrives. */
+  private previous: ModelState | undefined;
   private pending: CommandRequest[] = [];
   /** Requests awaiting an outcome, independent of whether their changeset already arrived. */
   private readonly submitted = new Map<string, CommandRequest>();
@@ -352,6 +357,7 @@ export class SyncClient implements SyncAdapter {
   ) {
     this.interest = auth.interest;
     this.token = auth.token;
+    this.previous = auth.previous;
     this.clientSessionId = auth.clientSessionId ?? randomSessionId();
     // A guided session opens the page with ?bimSession=<label>: measure even where the host passed no meter.
     const label = auth.meter === undefined ? sessionLabelFromPage() : null;
@@ -595,7 +601,8 @@ export class SyncClient implements SyncAdapter {
         this.durableRevision = msg.durableRevision ?? welcomeRevision;
         this.serverProtocol = msg.protocol;
         this.markReceiptOnly(msg.canWrite);
-        this.confirmed = sliceModel(withReadableSettings(msg.model), this.interest);
+        this.confirmed = shareUnchangedRecords(this.confirmed ?? this.previous, sliceModel(withReadableSettings(msg.model), this.interest));
+        this.previous = undefined;
         // A fresh copy: earlier changesets stay true unless the model went backwards or the branch rebased.
         this.history = rebasedBranch ? [] : this.history.filter((cs) => cs.revision <= msg.model.revision);
         this.pendingArea = null;

@@ -37,6 +37,7 @@ export * from "./library/refresh";
 export * from "./library/revit-convert";
 export * from "./canonical";
 export * from "./partition";
+export * from "./share-records";
 export * from "./disciplines";
 export * from "./responsibility";
 export * from "./authorship";

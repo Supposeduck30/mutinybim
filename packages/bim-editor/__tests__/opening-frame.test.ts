@@ -1,5 +1,5 @@
 import { createLocalShellHost } from '../src/host/local-shell'
-import { ModelSession } from '../src/editor/model-session'
+import { idsChangedBySwitch, ModelSession } from '../src/editor/model-session'
 
 function opening(linked = false) {
   const viewer = {
@@ -150,4 +150,10 @@ it('keeps the starting pause through a branch switch only until the first snapsh
   receive()
   expect(session.reconnect({ modelId: 'main', url: 'ws://localhost' })).toBeNull()
   expect(viewer.setPaused.mock.calls).toEqual([[true], [false]])
+})
+
+it('says an element edited once on each branch changed, though both records are at the same version', () => {
+  const wall = { id: 'w', kind: 'wall', version: 2, at: 1 }, same = { id: 's', kind: 'wall', version: 1 }, gone = { id: 'g', kind: 'wall', version: 1 }
+  const models = (...elements: object[]) => ({ elements: Object.fromEntries(elements.map((el) => [(el as { id: string }).id, el])) }) as unknown as Parameters<typeof idsChangedBySwitch>[0]
+  expect(idsChangedBySwitch(models(wall, same, gone), models({ ...wall, at: 2 }, same, { id: 'n', kind: 'wall', version: 1 }))).toEqual(['w', 'n', 'g'])
 })
