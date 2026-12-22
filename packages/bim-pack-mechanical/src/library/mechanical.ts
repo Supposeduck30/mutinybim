@@ -1,5 +1,6 @@
 import type { BuiltinPartTypeRow, Dim, LibraryEntry, ParamDef, PartConnector, PartPrimitive, PartTypeDefinition, SymbolPrimitive } from "@permitzip/bim-kernel";
-import { mechanicalProducts } from "./products";
+import { mechanicalProducts, supersededRooftopProducts } from "./products";
+import { MIXED_RETURN_FLOW, rooftopAirPath } from "./rooftop-air-path";
 import { ventilationFamilies } from "./ventilation-products";
 import { coolingFamilies } from "./cooling-products";
 import { smallAirTerminals } from "./small-air-terminals";
@@ -140,6 +141,20 @@ function buildMechanicalStarterTypes(version: string): { readonly offered: reado
     },
   };
 
+  /**
+   * The same unit with the way its air goes: outdoor air and return meet at the
+   * filters, then pass the cooling coil, the fan and the gas heat to the supply.
+   * So the return carries the supply less the outdoor air.
+   */
+  const RTU_V3: LibraryEntry = {
+    id: "builtin:rtu-5-ton@3",
+    definition: {
+      ...RTU_V2.definition,
+      connectors: RTU_V2.definition.connectors.map((c) => (c.id === "return" ? { ...c, flow: MIXED_RETURN_FLOW } : c)),
+      ...rooftopAirPath({ outdoor: "outdoor_air", gasHeat: true }),
+    },
+  };
+
   const INLINE_FAN: LibraryEntry = {
     id: "builtin:inline-fan-10@1",
     definition: {
@@ -228,7 +243,7 @@ function buildMechanicalStarterTypes(version: string): { readonly offered: reado
     ceilingTerminal("builtin:supply-diffuser-24@1", '24x24, 8" neck', "supply_air", 24, 8, 150),
     ceilingTerminal("builtin:return-grille-24@1", '24x24, 12" neck', "return_air", 24, 12, 400),
     ceilingTerminal("builtin:exhaust-grille-12@1", '12x12, 6" neck', "exhaust_air", 12, 6, 75),
-    RTU_V2,
+    RTU_V3,
     INLINE_FAN,
     INLINE_FAN_OA,
     VAV_V2,
@@ -237,7 +252,7 @@ function buildMechanicalStarterTypes(version: string): { readonly offered: reado
   ];
   return {
     offered: [...generic, ...mechanicalProducts(generic), ...ventilationFamilies(version), ...coolingFamilies(version)],
-    superseded: [RTU, VAV],
+    superseded: [RTU, RTU_V2, VAV, ...supersededRooftopProducts(RTU_V2)],
   };
 }
 

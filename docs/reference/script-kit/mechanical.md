@@ -100,7 +100,7 @@ export default defineScript({
   reads: { levels: true, calc: ["mech.pressurization"] },
   parameters: {},
   run(ctx) {
-    equipment.place(ctx, { level: "L1", type: "builtin:rtu-5-ton@2", at: { x: units.ft(10), y: units.ft(10) }, mark: "RTU-1" });
+    equipment.place(ctx, { level: "L1", type: "builtin:rtu-5-ton@3", at: { x: units.ft(10), y: units.ft(10) }, mark: "RTU-1" });
     const bal = mechanical.airBalance(ctx, { scope: "model" });
     ctx.report("Air balance", bal.building);
   },
@@ -168,7 +168,7 @@ export default defineScript({
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
 
     // 1. The unit and the diffuser the trunk ends on.
-    const rtu = equipment.place(ctx, { level, type: "builtin:rtu-5-ton@2", at: at(0, 0), height: ft(12), mark: "RTU-1" });
+    const rtu = equipment.place(ctx, { level, type: "builtin:rtu-5-ton@3", at: at(0, 0), height: ft(12), mark: "RTU-1" });
     const diffuser = equipment.place(ctx, { level, type: "builtin:supply-diffuser-24@1", at: at(40, 0), height: ft(8), mark: "S-101", values: { airflow: SUPPLY_CFM } });
 
     // 2. The supply trunk, 18x12 at 10 ft 6 in., from the unit to the diffuser's neck.
@@ -798,7 +798,7 @@ export default defineScript({
 
 ## mechanical.designDayLoads
 
-Computes ASHRAE design-day cooling (sensible, latent, total Btu/h & tons), heating (Btu/h), and supply airflow (CFM) per space from 3D space boundaries and site design days. Loads are at the coil, with outdoor air. Each room's airflow comes from its own load without outdoor air (`roomCoolingSensibleBtuh`, `roomHeatingBtuh`), at least the outdoor air minimum, and `airflowGovernedBy` says which set it. `units` estimates gross cooling at each unit’s peak hour, including outdoor air and fan heat. Net or nominal ratings alone cannot verify equipment selection. `incompleteUnits` explains missing inputs and gives a simultaneous room peak when available. The airflow assumes a supply air difference: set `supplyDeltaTF` (default 20) and `heatingSupplyDeltaTF` (default 34) to the unit's real supply air. Solar gains use true bearings. Example `room-airflow`. Pass `{ apply: true }` to persist calculated `load_point` records (`basis: "calc"`) onto each space.
+Computes ASHRAE design-day cooling (sensible, latent, total Btu/h & tons), heating (Btu/h), and supply airflow (CFM) per space from 3D space boundaries and site design days. Loads are at the coil, with outdoor air. Each room's airflow comes from its own load without outdoor air (`roomCoolingSensibleBtuh`, `roomHeatingBtuh`), at least the outdoor air minimum, and `airflowGovernedBy` says which set it. `units` estimates gross cooling at each unit’s peak hour, including outdoor air and fan heat. Net or nominal ratings alone cannot verify equipment selection. `incompleteUnits` explains missing inputs and gives a simultaneous room peak when available. A library rooftop unit needs only its return ducted or marked open (example `rooftop-unit-coil-load`). The airflow assumes a supply air difference: set `supplyDeltaTF` (default 20) and `heatingSupplyDeltaTF` (default 34) to the unit's real supply air. Solar gains use true bearings. Example `room-airflow`. Pass `{ apply: true }` to persist calculated `load_point` records (`basis: "calc"`) onto each space.
 
 ```ts
 designDayLoads(ctx: ScriptContext, spec?: DesignDayLoadsSpec): DesignDayLoadsResult

@@ -1174,6 +1174,7 @@ describe("createShowcaseDemoModel", () => {
       "M-305",
       "M-306",
       "M-307",
+      "M-311",
       "M-401",
       "M-402",
       "M-403",
@@ -1464,6 +1465,10 @@ describe("createShowcaseDemoModel", () => {
         // A text sheet: the ventilation engine's table for three school rooms and its recirculation check, no views.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("OUTDOOR AIR AND EXHAUST BY ROOM");
+      } else if (sh.number === "M-311") {
+        // A text sheet: a library rooftop unit's air path and coil load, no views.
+        expect(scene.primitives.length).toBeGreaterThan(30);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("COIL LOAD AT THE UNIT'S PEAK HOUR");
       } else if (sh.number === "A-1101") {
         // One small facade in elevation and plan: two windows, their surrounds and install kits, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
