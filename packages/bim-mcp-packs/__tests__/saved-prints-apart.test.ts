@@ -110,6 +110,9 @@ describe("the renderer itself", () => {
     const words = "The picture Firm logo.png couldn't be loaded for printing: You can't open this file.";
     await expect(savedPrintsHere.set(model, set, refused)).rejects.toThrow(words);
     await expect(renderers.prints.set(model, set, refused)).rejects.toThrow(words);
+    // A host can deny access before it starts an asynchronous file read.
+    const immediate = { images: { load: () => { throw new Error("You can't open this file."); } } };
+    await expect(renderers.prints.set(model, set, immediate)).rejects.toThrow(words);
   }, 120_000);
 
   it("lets the server answer others while a set prints", async () => {

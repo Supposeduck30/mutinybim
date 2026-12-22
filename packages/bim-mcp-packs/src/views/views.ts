@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { ensureBimChartKinds } from "@permitzip/bim-editor/contracts/bim/chart-kinds";
 import { agentSheetTitle } from "./sheet-title";
-import type { FirmClassesSource, ViewToolsHost } from "./capabilities";
+import { sessionImages, type FirmClassesSource, type ViewToolsHost } from "./capabilities";
 import { validateScheduleDefinition } from "@permitzip/bim-kernel/schedules";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -854,12 +854,15 @@ export function registerBimViewTools(server: McpServer, caller: ResolveBimCaller
           const sheet = model.elements[sheetId];
           const number = sheet?.kind === "sheet" ? sheet.number : args.sheet;
           const graphics = await drawingCategoriesFor(extra, sheet?.kind === "sheet" ? sheetViewports(model, sheet).map((v) => v.view) : [], firmClasses);
+          extra.signal?.throwIfAborted();
+          s.requireOpen();
           const pdf = await prints.sheet(
             model,
             { sheetId, number, title: { projectName: titleBlock.projectName, projectNumber: titleBlock.projectNumber, firmName: titleBlock.firmName }, fontDir: NOTE_FONTS_DIR },
-            { categories: graphics.categories, images: sheetImages(extra, args.project_id), signal: extra.signal },
+            { categories: graphics.categories, images: sessionImages(sheetImages(extra, args.project_id), s, extra.signal), signal: extra.signal },
           );
           s.requireOpen();
+          extra.signal?.throwIfAborted();
           return { number, revision: model.revision, bytes: pdf.bytes, notes: pdf.printNotes, graphicsNote: graphics.note };
         });
         if (!printed) return failure(`No sheet "${args.sheet}". List views and sheets first.`);

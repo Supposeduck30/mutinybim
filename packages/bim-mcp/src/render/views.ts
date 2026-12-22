@@ -431,7 +431,7 @@ export class ViewRenderers implements SavedDrawings {
         if (Date.now() >= deadline) return finish(late);
         if ("done" in message) return finish(null);
         if ("failed" in message) return finish(message.failed);
-        if ("needs" in message) return void sendPicture(child, message.needs, beside.images);
+        if ("needs" in message) return void sendPicture(child, message.needs, beside.images).catch(onError);
         onPart(message);
       };
       const timer = setTimeout(() => finish(late), Math.max(0, deadline - Date.now()));
@@ -453,9 +453,7 @@ export class ViewRenderers implements SavedDrawings {
 
   /** The model in pieces, each taken by the renderer before the next is made. */
   private async send(child: ChildProcess, model: ModelState, task: RenderTask, { linked = [], backgrounds = {} }: Beside, stopped: () => boolean): Promise<void> {
-    const post = (message: ViewRenderInput) => new Promise<void>((resolve, reject) => {
-      child.send(message, (err) => (err ? reject(err) : resolve()));
-    });
+    const post = (message: ViewRenderInput) => postToRenderer(child, message);
     const { elements, ...rest } = model;
     await post({
       job: {
@@ -547,13 +545,22 @@ function firmClassesOf(categories: CategoryRegistry): { readonly classes?: Extra
   return categories.revision === builtinCategoryRegistry().revision ? {} : { classes: categories.classes.listClasses({ includeAbstract: true }) };
 }
 
+function postToRenderer(child: ChildProcess, message: ViewRenderInput): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    child.send(message, (err) => (err ? reject(err) : resolve()));
+  });
+}
+
 /** Answers a drawing that needs a placed picture. A renderer that ended meanwhile no longer does. */
 async function sendPicture(child: ChildProcess, fileId: string, images: SheetImageSource | undefined): Promise<void> {
-  const reply = await (images ? images.load(fileId) : Promise.reject(new Error("Pictures can't be loaded here."))).then(
-    (bytes): ViewRenderInput => ({ picture: fileId, bytes }),
-    (err: unknown): ViewRenderInput => ({ picture: fileId, refused: err instanceof Error ? err.message : String(err) }),
-  );
-  if (child.connected) child.send(reply, () => {});
+  let reply: ViewRenderInput;
+  try {
+    if (!images) throw new Error("Pictures can't be loaded here.");
+    reply = { picture: fileId, bytes: await images.load(fileId) };
+  } catch (err) {
+    reply = { picture: fileId, refused: err instanceof Error ? err.message : String(err) };
+  }
+  if (child.connected) await postToRenderer(child, reply);
 }
 
 /** Whether a renderer keeps this process running: while it draws, not while it idles. */

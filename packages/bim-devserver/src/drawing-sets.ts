@@ -119,12 +119,20 @@ export function localDrawingSets(dir: string, projectId: string, openModel: (id:
       // The local single-user host already owns this branch. Opening another
       // WebSocket just to check status exports and parses the entire project
       // on every branch switch. Use its committed snapshot for this read only.
-      const model = await served.sequencer.head();
       // A check draws every sheet: stop it when the page that asked has gone.
       const left = new AbortController();
       res.once('close', () => { if (!res.writableEnded) left.abort(); });
+      if (res.destroyed) return true;
+      const model = await served.sequencer.head();
+      if (left.signal.aborted) return true;
       const check = await drawings.checkDrawingSetIssue(ctx, (read) => read({ model: () => model }), { sheets: parsed.data.sheets, signal: left.signal });
-      return send(res, 200, { check, history: await drawings.drawingSetHistory(ctx) });
+      if (left.signal.aborted) return true;
+      const history = await drawings.drawingSetHistory(ctx);
+      // Unlike a live session the snapshot above cannot see saves made during the check.
+      if (check.status === 'ready' && (await served.sequencer.head()).revision !== check.revision) {
+        return send(res, 200, { check: { status: 'refused', message: 'Someone saved changes while the sheets were being checked. Check the set again.' }, history });
+      }
+      return send(res, 200, { check, history });
     } catch (error) {
       console.error('[bim-devserver] local drawing set request failed', { action, modelId, error });
       return send(res, 500, { error: 'The local drawing set could not be completed. Check the dev server log and try again.' });
