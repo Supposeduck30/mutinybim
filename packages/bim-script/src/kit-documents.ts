@@ -1588,6 +1588,8 @@ export interface CeilingViewSpec extends PlanViewSpec {
 }
 
 export interface ViewChanges {
+  /** Replace grid bubble offsets in this plan by grid ID. Signed paper lengths up to 50 mm. Positive is right looking from start to end. Pass {} to reset. */
+  readonly gridHeadOffsets?: Readonly<Record<string, Measure>>;
   /** Bind a `view_template` (id or name) or pass `null` to detach. */
   readonly viewTemplate?: string | null;
   /** The discipline id it is drawn for (`"structure"`, `"mechanical"`, …), or `null` for every discipline. */
@@ -1661,6 +1663,7 @@ export interface ViewChanges {
 }
 
 const VIEW_CHANGE_OPTIONS = knownOptionKeys<ViewChanges>({
+  gridHeadOffsets: true,
   viewTemplate: true, discipline: true, scale: true, cutHeight: true, viewTop: true, viewTopRef: true, browserGroup: true, sortOrder: true,
   viewBottom: true, viewDepth: true, showFloorUnderlay: true, siteImagery: true, detailLevel: true, visualStyle: true, showLineCodes: true,
   offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, symbolScale: true, hide: true,
@@ -3552,6 +3555,9 @@ export const documents = {
         ...(changes.offsetStackedRuns !== undefined ? { offsetStackedRuns: changes.offsetStackedRuns } : {}),
         ...(changes.stackedRunSpacingMm !== undefined ? { stackedRunSpacingMm: changes.stackedRunSpacingMm } : {}),
         ...(changes.stackedRunCallout !== undefined ? { stackedRunCallout: changes.stackedRunCallout } : {}),
+        ...(changes.gridHeadOffsets !== undefined ? {
+          gridHeadOffsetsMm: Object.fromEntries(Object.entries(changes.gridHeadOffsets).map(([id, value]) => [id, mm(value, "Grid head paper offset")])),
+        } : {}),
         ...(changes.showReferenceDisciplines !== undefined ? { showReferenceDisciplines: [...changes.showReferenceDisciplines] } : {}),
         ...(changes.symbolScale !== undefined ? { symbolScale: changes.symbolScale } : {}),
         ...(changes.hide !== undefined ? { hiddenCategories: changes.hide } : {}),

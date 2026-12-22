@@ -1,4 +1,4 @@
-import { instanceMaterialId, lengthText, MATERIAL_ID_KEY, paperLengthText, slabTop, type BimElement, type ElementId, type FieldProvider, type ScheduleDefinitionV2, type Slab, type UnitSystem } from "@permitzip/bim-kernel";
+import { assignedMaterialId, lengthText, paperLengthText, slabTop, type BimElement, type ElementId, type FieldProvider, type ScheduleDefinitionV2, type Slab, type UnitSystem } from "@permitzip/bim-kernel";
 import { elementTypeValue, type FieldResolverDef } from "@permitzip/bim-pack/runtime";
 
 /**
@@ -64,7 +64,7 @@ export function slabTypeMark(els: Elements, slab: BimElement): string | null {
 function concreteMaterial(els: Elements, slab: Slab): string | null {
   if (text(value(els, slab, "material.layer_set"))) return null;
   // Even an unregistered instance material must override a concrete type default.
-  const id = text(instanceMaterialId(slab) ?? value(els, slab, MATERIAL_ID_KEY));
+  const id = text(assignedMaterialId(els, slab));
   return id === "architecture.concrete_slab" || id === "architecture.concrete" || id === text(value(els, slab, SLAB_TYPE_KEYS.concreteMaterialId)) ? id : null;
 }
 

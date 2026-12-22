@@ -578,6 +578,7 @@ export class ModelViewer3D {
   private readonly overlayScene = new THREE.Scene();
   private readonly cropOutline: CropBoxOutline;
   private readonly cameraListeners = new Set<() => void>();
+  private readonly resizeListeners = new Set<() => void>();
   private readonly cameraSettledListeners = new Set<() => void>();
   private fovDirty = false;
   private readonly pointerClaims = new Set<symbol>();
@@ -834,6 +835,7 @@ export class ModelViewer3D {
     this.orthoView.right = viewHalf * (width / height);
     this.orthoView.updateProjectionMatrix();
     this.activeBackend?.resize(width, height, this.renderer.getPixelRatio());
+    for (const listener of this.resizeListeners) listener();
     this.renderDirty = true;
     void this.fragments.update(true);
   }
@@ -3490,6 +3492,17 @@ export class ModelViewer3D {
   onCameraChange(listener: () => void): () => void {
     this.cameraListeners.add(listener);
     return () => this.cameraListeners.delete(listener);
+  }
+
+  /** Overlay coordinates change on camera motion and canvas resize. Resizing alone does not move or settle the camera. */
+  onProjectionChange(listener: () => void): () => void {
+    const repaint = () => listener();
+    const off = this.onCameraChange(repaint);
+    this.resizeListeners.add(repaint);
+    return () => {
+      this.resizeListeners.delete(repaint);
+      off();
+    };
   }
 
   /** Hear when the camera has stopped moving (every change ends with one). */

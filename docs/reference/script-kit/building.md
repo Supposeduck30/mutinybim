@@ -2538,13 +2538,13 @@ export default defineScript({
 
 ## building.moveWallEnd
 
-Stretch or move one end of a wall (`"start" | "end"`) to a plan point, carrying joined corners unless `disjoin: true`.
+Stretch or move one end of a wall (`"start" | "end"`) to a plan point, carrying joined corners unless `disjoin: true`. A straight trim or extension keeps wall-face parts in place and refuses a cut through a mount or its recess. See trim-wall-at-device.
 
 ```ts
 moveWallEnd(ctx: ScriptContext, wallId: string, end: "start" | "end", to: PlanPoint, opts?: { readonly disjoin?: boolean }): void
 ```
 
-Topics: wall, stretch, endpoint, corner, join, architecture
+Topics: wall, stretch, endpoint, corner, join, architecture, trim wall, extend wall, wall start, hosted device, receptacle
 
 <details><summary>Example script</summary>
 
