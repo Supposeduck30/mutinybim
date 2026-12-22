@@ -23,12 +23,12 @@ import { circuitHomeRunsOnPaper, circuitJoinsOnPaper, collectPlacedLuminaires, E
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { plumbingDiagramGraph } from "@permitzip/bim-pack-plumbing";
 import { BEAM_SCHEDULE, COLUMN_SCHEDULE, beamStrips, footingUnsupportedAll, frameOf, structuralLoadPath } from "@permitzip/bim-pack-structural";
-import { SHOWCASE_WEIGHT_WARNINGS } from "./showcase-precast-weights";
+import { SHOWCASE_LOAD_PATH_WARNINGS } from "./showcase-precast-weights";
 import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed";
 import { showcaseIssueVariantSelections } from "../src/seed/showcase-issue-variants";
 import { showcaseDataHall } from "../src/seed/showcase-data-hall";
 import { SHOWCASE_PRECAST_BAY_IDS } from "../src/seed/showcase-precast-bearing";
-import { FOOTING_BODY_IDS, PEDESTAL_IDS, PEDESTAL_PAD_IDS } from "../src/seed/showcase-footing-bodies";
+import { FOOTING_BODY_IDS, FOOTING_BODIES_SCHEDULE_VIEW, PEDESTAL_IDS, PEDESTAL_PAD_IDS } from "../src/seed/showcase-footing-bodies";
 import { FOUNDATION_TYPES_ELEMENTS } from "../src/seed/showcase-foundation-types";
 import { FOUNDATION_ANCHORS_IDS } from "../src/seed/showcase-foundation-anchors";
 import { SECTION_OUTLINE_IDS } from "../src/seed/showcase-section-outlines";
@@ -1253,6 +1253,7 @@ describe("createShowcaseDemoModel", () => {
       "S-601",
       "S-603",
       "S-604",
+      "S-605",
       doorHoleSheet,
       wallOpeningSheet,
       regionSheet,
@@ -1279,6 +1280,9 @@ describe("createShowcaseDemoModel", () => {
         const plan = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const mark of ["LOAD-01", "D-01", "B-01", "G-01"]) expect(plan).toContain(mark);
         expect(plan).toContain("Inspect decision");
+      } else if (sh.number === "S-605") {
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("SECONDARY BEAMS FRAME INTO G1");
+        expect(scene.primitives.length).toBeGreaterThan(20);
       } else if (sh.number === "G-058") {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThan(0);
       } else if (sh.number === "G-030") {
@@ -1940,7 +1944,26 @@ describe("createShowcaseDemoModel", () => {
     }
   });
 
-  it("keeps both G-030 visibility samples out of the building quantities", () => {
+  it("keeps isolated studies out of campus quantities, handoff and the linked plan", () => {
+    const studies = ["group-g030-visibility", "group-g058-trial", "group-s505-footings", "group-s509-annotation", "group-s520-foundation-anchors", "group-s521-anchorage", "group-s605-secondary-girder"];
+    const members = new Set<string>();
+    for (const group of studies) {
+      const ids = Object.values(model.elements).filter(el => el.groupId === group).map(el => el.id);
+      expect(ids.length).toBeGreaterThan(0);
+      for (const id of ids) members.add(id);
+    }
+    // Only Level 1 walls feed the linked CAD. Neither face of the G-058 trial wall belongs in it.
+    const cad = model.elements["cad-arch-plan-l1"];
+    const trial = model.elements["g058-wall"];
+    if (cad?.kind !== "drawing_underlay" || !cad.vectors || trial?.kind !== "wall") throw new Error("Missing CAD or wall trial");
+    expect(cad.vectors.cadUnit).toBe("ft");
+    const walls = cad.vectors.segments.filter(s => s[4] === 0);
+    expect(walls.length).toBeGreaterThan(0);
+    expect(walls.some(([x1, y1, x2, y2]) =>
+      Math.abs((x1 + x2) * 304.8 - trial.start.x - trial.end.x) < 1 &&
+      Math.abs((y1 + y2) * 304.8 - trial.start.y - trial.end.y) <= trial.thickness + 1,
+    )).toBe(false);
+
     for (const id of ["view-sched-campus-takeoff", "view-quantity-handoff", "view-sched-rtu"]) {
       const view = model.elements[id];
       if (view?.kind !== "view" || !view.props?.scheduleV2) throw new Error(`Missing schedule ${id}`);
@@ -1948,9 +1971,16 @@ describe("createShowcaseDemoModel", () => {
       if (paper.kind !== "list") throw new Error(`Expected list schedule ${id}`);
       const measured = paper.table.evaluated.elementIds.flat();
       expect(measured).toContain("rtu-1");
+      expect(measured.filter(member => members.has(member))).toEqual([]);
       expect(measured).not.toContain("g030-generic-proxy");
       expect(measured).not.toContain("g030-explicit-rtu");
     }
+    // The dedicated S-505 takeoff must still list each footing, including the stepped and joined examples.
+    const local = model.elements[FOOTING_BODIES_SCHEDULE_VIEW];
+    if (local?.kind !== "view" || !local.props?.scheduleV2) throw new Error("Missing S-505 schedule");
+    const study = scheduleV2Paper(model, local.props.scheduleV2);
+    if (study.kind !== "list") throw new Error("Missing S-505 rows");
+    expect(study.table.evaluated.elementIds.flat().sort()).toEqual([...FOOTING_BODY_IDS].sort());
   });
 
   it("distinguishes the pile cap from adjacent pads in the S-101 footing schedule", () => {
@@ -2054,6 +2084,14 @@ describe("createShowcaseDemoModel", () => {
     expect(studyFootings.map((f) => f.id).sort()).toEqual(studySupports.slice().sort());
     expect(studyFootings.map((f) => f.load.total)).toEqual([0, 0, 0, 0, 0]);
     const bay = new Set<string>([...studySupports, ...Object.values(SHOWCASE_PRECAST_BAY_IDS).flat(), ...FOOTING_BODY_IDS, ...PEDESTAL_IDS, ...PEDESTAL_PAD_IDS, ...Object.values(SECTION_OUTLINE_IDS), ...Object.values(POST_ON_BEAM_IDS).flat(), ...STRUCTURAL_ANNOTATION_COLUMNS, ...STRUCTURAL_ANNOTATION_FOOTINGS, ...Object.values(FOUNDATION_ANCHORS_IDS).flat(), ...ANCHORAGE_SUPPORT_IDS, ...ANCHORAGE_PLATE_IDS]);
+    // Isolated S-605 checks bearing separately. Preserve the campus count below.
+    const study = Object.values(model.elements).filter((el) => el.groupId === "group-s605-secondary-girder");
+    const studyIds = new Set<string>(study.map(el => el.id));
+    expect(lp.columns.filter(c => studyIds.has(c.id))).toHaveLength(4);
+    const studyPads = lp.footings.filter(f => studyIds.has(f.id));
+    expect(studyPads).toHaveLength(4);
+    for (const pad of studyPads) expect(pad.load.total).toBeGreaterThan(0);
+    for (const id of studyIds) bay.add(id);
     // S-603's tees and A-202's tee bear on two walls each, which the load path doesn't follow yet (#1214).
     // S-522's joists touch the girder in plan, but neither end of any of its three beams
     // has a column below it. Retain each end in the load path report.
@@ -2062,7 +2100,13 @@ describe("createShowcaseDemoModel", () => {
     expect(lp.unsupportedBeamEnds.filter((u) => !bay.has(u.beamId)).map((u) => `${u.beamId}:${u.end}`).sort()).toEqual(
       unsupported.flatMap((id) => [`${id}:start`, `${id}:end`]).sort(),
     );
-    expect([...lp.problems].sort()).toEqual(SHOWCASE_WEIGHT_WARNINGS);
+    const s522 = BEAM_END_STRETCH_IDS;
+    const receiving = lp.beams.find((b) => b.id === s522.girder);
+    expect(receiving?.pointLoads).toEqual([]);
+    for (const joist of [s522.short, s522.long]) {
+      expect(lp.beams.find((b) => b.id === joist)?.endSupport).toBeNull();
+    }
+    expect([...lp.problems].sort()).toEqual(SHOWCASE_LOAD_PATH_WARNINGS);
     expect(lp.beams.length).toBeGreaterThanOrEqual(68);
     expect(lp.columns.filter((c) => !bay.has(c.id)).length).toBe(55); // 48 campus columns + S-501's four PC24X24s + two on S-507 + S-603's PC-6 through the tees' joint
     expect(lp.footings.filter((f) => !bay.has(f.id)).length).toBe(44); // 38 campus pads + one pile cap + S-501's four + S-603's F-5
