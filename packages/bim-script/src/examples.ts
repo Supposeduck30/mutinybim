@@ -1125,6 +1125,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["room airflow", "supply airflow", "cfm", "supply air temperature", "supplyDeltaTF", "sensible load", "room load", "coil load", "packaged unit", "ASHRAE 62.1", "multi-zone", "mechanical.designDayLoads", "unit peak hour", "rated capacity", "M-301"],
   },
   {
+    name: "plenum-return-coil-load",
+    title: "Coil load with a ceiling plenum return",
+    fixture: "showcase",
+    builds: "An open office served by a rooftop unit whose type says where its cooling coil is. As placed, the unit asks where its return air comes from. Once its return port is marked open to the ceiling plenum with parts.setConnectorDisposition, mechanical.designDayLoads gives its coil load: rooms, outdoor air and fan heat at one hour. Ducting the return to grilles gives the same load.",
+    topics: ["packaged unit", "coil load", "plenum return", "ceiling plenum", "return air", "open return", "return airflow", "outdoor air", "mechanical.designDayLoads", "parts.setConnectorDisposition"],
+  },
+  {
     name: "energyplus-coil-loads",
     title: "EnergyPlus loads with outdoor air",
     builds: "Changes nothing. Reads each zone's design outdoor air in the EnergyPlus model (the governing ventilation result, Voz, with its source), checks it against the design-day calculation, reports what a native run returns (summary.nativeLoadBasis: coil loads with outdoor air and a solved latent load, or the room's own load with the latent load unknown) and queues a design-day run. On Showcase it lists the rooms of sheet M-305.",

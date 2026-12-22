@@ -1115,6 +1115,7 @@ describe("createShowcaseDemoModel", () => {
       "BA-102",
       "BA-103",
       "BA-104",
+      "BA-105",
       "C-001",
       "C-100",
       "C-101",
@@ -1210,6 +1211,8 @@ describe("createShowcaseDemoModel", () => {
       "M-307",
       "M-308",
       "M-309",
+      "M-310",
+      "M-311",
       "M-401",
       "M-402",
       "M-403",
@@ -1509,6 +1512,10 @@ describe("createShowcaseDemoModel", () => {
         // A text sheet: the ventilation engine's table for three school rooms and its recirculation check, no views.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("OUTDOOR AIR AND EXHAUST BY ROOM");
+      } else if (sh.number === "M-311") {
+        // A text sheet: a rooftop unit's plenum return and coil load, no views.
+        expect(scene.primitives.length).toBeGreaterThan(30);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("COIL LOAD AT THE UNIT'S PEAK HOUR");
       } else if (sh.number === "A-1101") {
         // One small facade in elevation and plan: two windows, their surrounds and install kits, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
@@ -1546,6 +1553,7 @@ describe("createShowcaseDemoModel", () => {
           "BA-102": ["NEUTRAL AIR BALANCE", "OUTDOOR AIR"],
           "BA-103": ["OA-TRACK", "FAN PROOF LOSS", "WITNESSED FIELD RESULTS"],
           "BA-104": ["DDC request", "RELIEF-SP", "EF-STS"],
+          "BA-105": ["STATE POINTS AND ENERGYPLUS PARTS", "Mixed air"],
         };
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const token of expected[sh.number]!) expect(text).toContain(token);

@@ -121,6 +121,8 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Commands | 7 |
 | Commands | 8 |
 | Connector end types | 6 |
+| Commands | 6 |
+| Connector end types | 7 |
 | Connector faces | 1 |
 | Design limit defaults | 1 |
 | Detail assemblies | 6 |
