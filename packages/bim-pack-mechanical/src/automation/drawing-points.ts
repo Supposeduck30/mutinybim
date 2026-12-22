@@ -1,100 +1,32 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { UnitController, UnitControls, UnitPoint } from "../controls/unit-controls";
 import type { Drawing } from "./drawing-paper";
-import type { UnitPicture, UnitPictureSection } from "./drawing-unit";
 
 /**
- * Control point tags and controllers on the Building Automation sheets. A tag
+ * A control point's tag, and the controllers, on the Building Automation sheets. A tag
  * is a control point in the model; a dashed one is only proposed by the unit's
  * sections. The circle holds the terminal its record gives, or the kind of
  * point ("BO") when no record gives one.
  */
 
-const isOutput = (p: UnitPoint): boolean => p.type === "BO" || p.type === "AO";
+export const isOutput = (p: UnitPoint): boolean => p.type === "BO" || p.type === "AO";
+export const TAG = { width: 36, height: 10 } as const;
+/** Radius of a terminal's circle. */
+export const CIRCLE = 8;
 
-/** One tag box with its terminal, standing on `y`. */
-export function drawPoint(p: Drawing, x: number, y: number, point: UnitPoint, label: string, above = false): void {
+/** One tag box centred on `x`, `y`, with its terminal below it, above it or to its right. The label wraps to `room`. */
+export function drawPoint(p: Drawing, x: number, y: number, point: UnitPoint, label: string, { above = false, beside = false, room = 43 }: { above?: boolean; beside?: boolean; room?: number } = {}): void {
   const sign = above ? -1 : 1;
-  p.box(x - 18, y - 5, 36, 10, "medium", point.id === null);
-  p.text(x, y, point.tag, 4.1, "center", 34, true);
-  p.line(x, y + 5 * sign, x, y + 10 * sign, "thin", true);
-  p.circle(x, y + 18 * sign, 8, "medium");
-  p.text(x, y + 18 * sign, point.terminal || point.type, 3.6, "center", 14, true);
-  if (label) p.text(x, y + 34 * sign, label, 3.7, "center", 43, true);
-}
-
-function probe(p: Drawing, x: number, y: number, end: number): void {
-  p.circle(x, y, 1.6, "medium");
-  p.line(x, y + Math.sign(end - y) * 1.6, x, end, "thin");
-}
-
-/** A differential switch, with taps either side of the section. */
-function pressureTaps(p: Drawing, x: number, y: number, span: number, end: number, highSide: "left" | "right"): void {
-  const high = highSide === "left" ? x - span : x + span;
-  const low = 2 * x - high;
-  const join = end + 5 * Math.sign(y - end);
-  for (const tap of [high, low]) {
-    probe(p, tap, y, join);
-    p.text(tap + (tap < x ? 4 : -4), y, tap === high ? "+" : "-", 3.8, "center", 4, true);
-    p.poly([[tap, join], [x + (tap < x ? -10 : 10), join], [x + (tap < x ? -10 : 10), end]], "thin");
-  }
-}
-
-const others = (points: readonly UnitPoint[]): string => (points.length > 0 ? `ALSO ${points.map((q) => q.tag).join(", ")}` : "");
-
-/** The section a point stands at when its record names none: outdoor readings at the intake, supply readings after the last section. */
-function placeOf(point: UnitPoint, picture: UnitPicture, byRole: (role: string) => UnitPictureSection | undefined): UnitPictureSection | "supply" | null {
-  if (point.sectionId !== null) return picture.sections.get(point.sectionId) ?? null;
-  if (point.purpose.startsWith("supply.")) return "supply";
-  if (point.purpose.startsWith("outdoor.")) return byRole("intake") ?? picture.sections.get("oa_damper") ?? null;
-  return null;
-}
-
-/** Each wired point at its section: outputs below, inputs above. Returns the marks the picture has no place for. */
-export function drawPointTags(p: Drawing, picture: UnitPicture, points: readonly UnitPoint[]): string[] {
-  const byRole = (role: string) => [...picture.sections.values()].find((s) => s.role === role);
-  const at = new Map<UnitPictureSection | "supply", UnitPoint[]>();
-  const left: string[] = [];
-  for (const point of points) {
-    const place = placeOf(point, picture, byRole);
-    if (place) at.set(place, [...(at.get(place) ?? []), point]);
-    else left.push(point.tag);
-  }
-  // The main duct is the lowest row; a section above it has the other duct under it.
-  const lowest = Math.max(...[...picture.sections.values()].map((s) => s.bottom));
-  for (const [place, here] of at) {
-    const outputs = here.filter(isOutput);
-    const inputs = here.filter((q) => !isOutput(q));
-    if (place === "supply") {
-      const [first, ...rest] = [...inputs, ...outputs];
-      if (!first) continue;
-      probe(p, picture.supplyEnd.x, picture.supplyEnd.y + 7, picture.supplyEnd.y + 26);
-      drawPoint(p, picture.supplyEnd.x, picture.supplyEnd.y + 31, first, others(rest));
-      continue;
-    }
-    if (place.bottom < lowest - 1) {
-      // Closer to the duct than the rest: the heading is just above.
-      const [first, ...rest] = [...inputs, ...outputs];
-      if (!first) continue;
-      p.line(place.x, place.top, place.x, place.top - 6, "thin");
-      drawPoint(p, place.x, place.top - 11, first, "", true);
-      if (rest.length > 0) p.text(place.x + 21, place.top - 11, others(rest), 3.7, "left", 60, true);
-      continue;
-    }
-    const under = outputs[0] ?? inputs[1];
-    const over = inputs[0] ?? outputs[1];
-    const rest = here.filter((q) => q !== under && q !== over);
-    if (under) {
-      p.line(place.x, place.bottom, place.x, place.bottom + 10, "thin");
-      drawPoint(p, place.x, place.bottom + 15, under, others(rest));
-    }
-    if (over) {
-      if (/differential/i.test(over.signal)) pressureTaps(p, place.x, place.top + 7, 16, place.top - 19, place.role === "fan" ? "right" : "left");
-      else p.line(place.x, place.top, place.x, place.top - 19, "thin");
-      drawPoint(p, place.x, place.top - 24, over, under ? "" : others(rest), true);
-    }
-  }
-  return left;
+  p.box(x - TAG.width / 2, y - TAG.height / 2, TAG.width, TAG.height, "medium", point.id === null);
+  p.text(x, y, point.tag, 4.1, "center", TAG.width - 2, true);
+  const [cx, cy] = beside ? [x + TAG.width / 2 + 3 + CIRCLE, y] : [x, y + 18 * sign];
+  if (beside) p.line(x + TAG.width / 2, y, cx - CIRCLE, y, "thin", true);
+  else p.line(x, y + 5 * sign, x, y + 10 * sign, "thin", true);
+  p.circle(cx, cy, CIRCLE, "medium");
+  p.text(cx, cy, point.terminal || point.type, 3.6, "center", 2 * CIRCLE - 2, true);
+  const lines = p.wrap(label, 3.7, room, true);
+  // Read down the sheet, clear of the circle on the side away from the box.
+  lines.forEach((line, i) => p.text(x, y + 31 * sign + 2.5 * sign + (above ? i - lines.length + 1 : i) * 6.5, line, 3.7, "center", room, true));
 }
 
 const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -112,10 +44,11 @@ export function drawControllers(p: Drawing, controls: UnitControls, nameOf: (id:
   const pitch = listed.length > 2 ? 40 : 52;
   listed.forEach((c, i) => controllerRow(p, c, 303 + i * pitch, nameOf));
   let y = 303 + listed.length * pitch + 2;
+  const open = controls.controllers.reduce((n, c) => n + c.wired - c.terminals, 0);
   const notes = [
     ...(controls.controllers.length > listed.length ? [`Also ${controls.controllers.slice(3).map((c) => c.mark).join(", ")}.`] : []),
     ...(controls.loose.length > 0 ? [`NO CONTROLLER: ${controls.loose.join(", ")}.`] : []),
-    `${count(controls.controllers.reduce((n, c) => n + c.wired - c.terminals, 0), "wired point")} with no terminal assigned.`,
+    ...(open > 0 ? [`${count(open, "wired point")} with no terminal assigned.`] : []),
   ];
   for (const note of notes) y = p.paragraph(AREA.left + 2, y, AREA.right - AREA.left - 2, note, 4, 7) + 1;
   return true;

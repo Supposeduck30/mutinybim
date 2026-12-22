@@ -1,6 +1,7 @@
 import { projectPiece } from "./showcase-fitout";
 import { basin, basinNotes, kitchenette, kitchenetteBowl, vanity } from "./showcase-casework";
 import { downlight, sconce, troffer } from "./showcase-lighting";
+import { signal } from "./showcase-coordination";
 import { builtinPartType, BUILTIN_LIBRARY_VERSION, type ParamDef, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import {
   SHOWCASE_CAFE_ISLAND_VISUAL,
@@ -386,6 +387,7 @@ export const SHOWCASE_INLINE_FAN: { readonly id: string; readonly definition: Pa
         poles: 1,
         flow: 220,
       },
+      { ...signal("bas", "Start and airflow proof", [296, 0, 60], [1, 0, 0]), flowDirection: "in" },
     ],
     geometry: [
       // Insulated galvanized steel inline fan cabinet (20" × 16" × 14" H)

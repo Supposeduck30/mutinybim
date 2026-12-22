@@ -7,7 +7,7 @@ export default defineScript({
   reads: {
     levels: true,
     kinds: [
-      "part", "part_type", "service_link", "mechanical.rtu_controls", "space", "room", "zone",
+      "part", "part_type", "service_link", "mechanical.rtu_controls", "mechanical.control_point", "space", "room", "zone",
       "mep_system", "run_segment", "run_fitting", "load_point", "view", "sheet", "viewport",
     ],
   },

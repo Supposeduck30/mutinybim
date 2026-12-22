@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Drawing, DrawingReview } from "./drawing-paper";
-import { drawControllers, drawPoint, drawPointTags } from "./drawing-points";
+import { drawControllers, drawPoint } from "./drawing-points";
 import { drawControlStrip } from "./drawing-strip";
-import { drawUnitPicture } from "./drawing-unit";
+import { drawPointTags } from "./drawing-tags";
+import { drawAirflowWords, drawUnitPicture } from "./drawing-unit";
 
 const FRAME_RIGHT = 496;
 
@@ -38,20 +39,21 @@ function unit(p: Drawing, r: DrawingReview) {
   p.heading(0, 34, 500, "01   " + r.mark + "   /   UNIT AIR PATH", "MINIMUM OA   /   CFM");
   const picture = drawUnitPicture(p, { def: r.def, unit: r.unit, values: r.values, returnCfm: r.airflow.returnCfm, outlets: { cfm: r.airflow.connectedCfm, count: r.airflow.outlets.length } });
   if (!picture) return;
-  const left = drawPointTags(p, picture, r.controls?.unit ?? []);
+  const { left, over } = drawPointTags(p, picture, r.controls?.unit ?? []);
+  drawAirflowWords(p, picture.words, over);
   if (left.length) p.text(FRAME_RIGHT, 271, "ALSO ON THE UNIT: " + left.join(", "), 3.9, "right", 380, true);
 }
 
 /** The unit's room points and its exhaust fan. A place with no point in the model says so instead of proposing one. */
 function zoneAndExhaust(p: Drawing, r: DrawingReview) {
   const room = r.controls?.room ?? [];
-  const devices = [...new Set(room.map(q => q.device))];
+  const devices = [...new Set(room.map(q => r.nameOf(q.hostId)))];
   const sensor = r.sensors.find(s => s.mark === devices[0]);
   p.heading(520, 34, 250, "02   ZONE AND EXHAUST", r.pages[1]);
   p.box(524, 50, 242, 80, "thin", true);
   p.text(533, 61, sensor?.space ? sensor.space.toUpperCase() : "CONTROL SPACE NOT SET", 4.5, "left", 155, true);
   p.text(757, 61, devices.join(", ") || "NO SENSOR", 4.5, "right", 63, true);
-  room.slice(0, 4).forEach((q, i) => drawPoint(p, 555 + i * 60, 81, q, q.name.toUpperCase()));
+  room.slice(0, 4).forEach((q, i) => drawPoint(p, 555 + i * 60, 81, q, q.name.toUpperCase(), { room: 57 }));
   if (!room.length) p.text(645, 92, "NO ROOM SENSOR HAS A CONTROL POINT", 4.2, "center", 230, true);
   p.text(526, 141, r.spaces.length + (r.spaces.length === 1 ? " served space." : " served spaces.") + (room.length > 4 ? " Also " + room.slice(4).map(q => q.tag).join(", ") + "." : ""), 3.9, "left", 238);
   p.line(520, 153, 770, 153, "thin");

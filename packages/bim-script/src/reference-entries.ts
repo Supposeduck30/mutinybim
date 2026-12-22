@@ -5069,7 +5069,7 @@ export default defineScript({
   },
   {
     name: "automation.configure",
-    summary: "Preview a rooftop unit's control assignments using its linked controller. Set changes.bacnet.deviceId and changes.bacnet.instances by tag (0 to 4194302). Set changes.fanProof to differential-pressure, airflow-switch or unassigned and changes.exhaustId to the exhaust fan ID. Change network, sensor, served space or channels. Use an empty channel to clear an assignment. Call automation.review to inspect the result before approval.",
+    summary: "Preview a rooftop unit's control assignments using its linked controller. changes.channels sets controller terminals and changes.bacnet.instances sets object instances (0 to 4194302), each by a control point's mark or id; both are saved on the control points themselves, so the drawings, the points list and the BACnet list show the same ones. A mark two points share is refused: use the id. Set changes.bacnet.deviceId for the controller. Set changes.fanProof to differential-pressure, airflow-switch or unassigned and changes.exhaustId to the exhaust fan ID. Change network, sensor or served space. An empty channel clears a terminal. A unit with its own factory controller is its own controllerId. Call automation.review to inspect the result before approval.",
     signature: "configure(ctx: ScriptContext, spec: RtuConfigureSpec): void",
     example: kitExampleSource("rtu-controls"),
     topics: ["building automation", "BAS", "HVAC controls", "RTU", "DDC", "I/O", "channel assignments", "zone sensor", "mechanical.configure_rtu", "ZCO2", "BACnet", "device ID", "object instance", "point mapping"],

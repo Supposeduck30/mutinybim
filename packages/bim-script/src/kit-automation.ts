@@ -3,7 +3,6 @@ import { ScriptRunError, type ScriptContext } from "./context";
 import { sliceHoldsAll } from "./slice";
 import { sliceOf } from "./working";
 
-export type RtuPointTag = "SF-CMD" | "SF-STS" | "SAT" | "ZT" | "ZCO2" | "OA-CMD";
 export type RtuFanProof = "differential-pressure" | "airflow-switch" | "unassigned";
 
 export interface RtuDrawingSpec {
@@ -35,22 +34,30 @@ export interface RtuConfigureSpec {
   readonly changes: {
     readonly fanProof?: RtuFanProof;
     readonly exhaustId?: string;
+    /** Object instances by a control point's mark or id: they are saved on the points. */
     readonly bacnet?: { readonly deviceId?: number; readonly instances?: Readonly<Record<string, number>> };
     readonly network?: string;
     readonly sensorId?: string;
     readonly spaceId?: string;
-    /** Supply only the tags being changed. An empty string clears a channel. */
-    readonly channels?: Readonly<Partial<Record<RtuPointTag, string>>>;
+    /** Controller terminals by a control point's mark or id: they are saved on the points. Supply only the ones being changed. An empty string clears one. */
+    readonly channels?: Readonly<Record<string, string>>;
   };
 }
 
+/** One wired control point of the unit, its room sensors and its exhaust fans. */
 export interface RtuControlPoint {
   readonly id: string;
-  readonly tag: RtuPointTag;
+  /** What `channels` and `bacnet.instances` take for it. Null while the point is only proposed by the unit's sections: add it first. */
+  readonly key: string | null;
+  readonly tag: string;
   readonly name: string;
-  readonly io: "AI" | "AO" | "BI" | "BO";
+  /** AI, AO, BI or BO. */
+  readonly io: string;
+  /** The device and section it is on. */
+  readonly device: string;
+  /** The controller terminal; "" when open. */
   readonly channel: string;
-  readonly sourceId: string | null;
+  readonly sourceId: string;
   readonly mapped: boolean;
   readonly unit: string;
   readonly trend: string;
@@ -74,9 +81,10 @@ export interface RtuReview {
   };
   readonly bacnet: {
     readonly deviceId: number | null;
+    /** The unit's control points: wired ones, then network values. `instance` is null until one is assigned. */
     readonly points: readonly {
-      tag: string; name: string; objectType: string; instance: number; property: string; access: string; unit: string;
-      channel: string; priority: number | null; mapped: boolean; description: string; owner: string;
+      id: string | null; key: string | null; tag: string; name: string; device: string; objectType: string; instance: number | null; object: string; property: string; access: string;
+      channel: string; wired: boolean; unit: string; setpoint: string; trend: string; alarm: string; furnished: string; description: string; mapped: boolean;
     }[];
     readonly csv: string;
   };
@@ -84,7 +92,7 @@ export interface RtuReview {
   readonly operation: {
     readonly sequence: readonly { id: string; title: string; text: string }[];
     readonly alarms: readonly { id: string; tag: string; priority: string; delaySec: number; condition: string; response: string; latched: boolean }[];
-    readonly trends: readonly { tag: string; method: string; intervalSec: number; retentionDays: number }[];
+    readonly trends: readonly { tag: string; unit: string; method: string; intervalSec: number; retentionDays: number }[];
     readonly tests: readonly { id: string; title: string; procedure: string; expected: string; actual: string; passed: boolean }[];
   };
   readonly equipmentId: string;
@@ -100,6 +108,8 @@ export interface RtuReview {
   readonly schedule: string;
   readonly sequence: string;
   readonly points: readonly RtuControlPoint[];
+  /** The supply fan's own start and proof points. */
+  readonly fan: { readonly command: RtuControlPoint | null; readonly proof: RtuControlPoint | null };
   readonly airflow: {
     readonly ratedCfm: number | null;
     readonly outdoorCfm: number | null;
@@ -121,7 +131,7 @@ export interface RtuReview {
 function requireControls(ctx: ScriptContext, review: boolean): void {
   const slice = sliceOf(ctx);
   if (!slice) return;
-  const kinds = ["part", "part_type", "service_link", "mechanical.rtu_controls", "space", "room", "zone"];
+  const kinds = ["part", "part_type", "service_link", "mechanical.rtu_controls", "mechanical.control_point", "space", "room", "zone"];
   if (review) kinds.push("mep_system", "run_segment", "run_fitting", "load_point");
   const missing = kinds.filter((kind) => !sliceHoldsAll(slice, kind));
   if (missing.length) throw new ScriptRunError(`To check the rooftop unit and its controls, add ${missing.map((kind) => JSON.stringify(kind)).join(", ")} to reads.kinds.`);

@@ -30,7 +30,7 @@ export function BacnetMapping({ review, changes, edit, disabled, download }: {
   const id = useId()
   const [query, setQuery] = useState('')
   const { points, deviceId } = review.bacnet
-  const visible = points.filter(point => [point.tag, point.name, point.objectType, point.channel]
+  const visible = points.filter(point => [point.tag, point.name, point.device, point.objectType, point.channel]
     .some(text => text.toLowerCase().includes(query.trim().toLowerCase())))
   return (
     <>
@@ -46,7 +46,7 @@ export function BacnetMapping({ review, changes, edit, disabled, download }: {
         <Instance label="BACnet device ID" value={changes?.deviceId ?? deviceId} disabled={disabled}
           change={value => edit({ bacnet: { ...changes, deviceId: value } })} />
       </div>
-      <FieldHint>Proposed project DDC objects only. Verify the factory interface separately. Instance numbers are independent of terminals and unique within each object type.</FieldHint>
+      <FieldHint>These are the unit’s control points. Verify the factory interface separately. Instance numbers are independent of terminals and unique within each object type.</FieldHint>
       <Field>
         <Label htmlFor={id} className="text-xs">Find an object · {visible.length} of {points.length}</Label>
         <Input id={id} type="search" placeholder="Tag, type or terminal" className="h-8 text-xs"
@@ -55,23 +55,24 @@ export function BacnetMapping({ review, changes, edit, disabled, download }: {
       {!visible.length && <FieldHint>No matching objects.</FieldHint>}
       <div className="grid gap-x-5 gap-y-2 @[570px]:grid-cols-2">
         {visible.map(p => (
-          <div key={p.tag} className="border-t border-(--mutiny-border) pt-2">
+          <div key={p.id ?? p.device + p.tag} className="border-t border-(--mutiny-border) pt-2">
             <div className="grid grid-cols-[minmax(0,1fr)_5rem] items-center gap-1">
               <div>
                 <strong>{p.tag}</strong>
                 <FieldHint>{p.objectType}</FieldHint>
               </div>
-              <Instance label={p.tag + ' instance'} value={changes?.instances?.[p.tag] ?? p.instance} disabled={disabled}
-                change={instance => edit({ bacnet: { ...changes, instances: { ...changes?.instances, [p.tag]: instance } } })} />
+              <Instance label={p.tag + ' instance'} value={(p.key === null ? undefined : changes?.instances?.[p.key]) ?? p.instance} disabled={disabled || p.key === null}
+                change={instance => { if (p.key !== null) edit({ bacnet: { ...changes, instances: { ...changes?.instances, [p.key]: instance } } }) }} />
             </div>
             <details className="mt-1">
               <summary className="cursor-pointer">{p.name}</summary>
               <div className="mt-1 flex flex-col gap-1">
-                <Badge variant="outline" className="w-fit">{p.mapped ? 'Proposed' : 'Open'}</Badge>
-                <span>{p.owner}</span>
-                <span>{p.property} · {p.access}{p.priority !== null && ' · Priority ' + p.priority}</span>
-                <span>{p.channel || 'Unassigned'} · {p.unit}</span>
-                <FieldHint>{p.description}</FieldHint>
+                <Badge variant="outline" className="w-fit">{p.key === null ? 'Proposed' : p.mapped ? 'Assigned' : 'Open'}</Badge>
+                <span>{p.device}</span>
+                <span>{p.property} · {p.access}</span>
+                <span>{[p.wired ? p.channel || 'No terminal' : 'Network value', p.unit, p.setpoint].filter(Boolean).join(' · ')}</span>
+                {(p.trend || p.alarm) && <span>{[p.trend && 'Trend ' + p.trend.toLowerCase(), p.alarm && 'Alarm ' + p.alarm].filter(Boolean).join(' · ')}</span>}
+                {p.description && <FieldHint>{p.description}</FieldHint>}
               </div>
             </details>
           </div>

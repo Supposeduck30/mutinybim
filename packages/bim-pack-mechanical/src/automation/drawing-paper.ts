@@ -48,6 +48,19 @@ export class Drawing {
     for (const a of [angle-0.47, angle+0.47]) this.line(x2, y2, x2-length*Math.cos(a), y2-length*Math.sin(a), "medium");
   }
 
+  /** The words on lines no wider than `w`. A single word is never cut here. */
+  wrap(value: string, size: number, w: number, bold = false): string[] {
+    const lines: string[] = [];
+    for (const word of value.split(/\s+/).filter(Boolean)) {
+      const last = lines.at(-1);
+      if (last !== undefined && width(last + " " + word, size, bold) <= w - 0.6) lines[lines.length - 1] = last + " " + word;
+      else lines.push(word);
+    }
+    return lines;
+  }
+  /** How wide the text prints. */
+  measure(value: string, size: number, bold = false) { return width(value, size, bold); }
+
   text(x: number, y: number, value: string, size = 3.5, align: "left"|"center"|"right" = "left", maxWidth = 770, bold = false) {
     let text = value.replace(/[\t\r\n]+/g," ").trim();
     if (!text) return;

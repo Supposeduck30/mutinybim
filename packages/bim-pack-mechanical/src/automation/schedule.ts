@@ -31,7 +31,7 @@ export const RTU_FORM: FormScheduleDef = {
     const rows = r.points.map(p => {
       const source = p.sourceId ? model.elements[p.sourceId] : null;
       const cells: Record<string, string> = { tag: p.tag, name: p.name, io: p.io, unit: p.unit, trend: p.trend, check: p.check,
-        source: source?.kind === "part" ? source.mark || source.id : "REVIEW", channel: p.mapped ? p.channel : "OPEN" };
+        source: source?.kind === "part" ? source.mark || source.id : "REVIEW", channel: p.channel || "OPEN" };
       return { ids: [r.equipmentId, ...(r.controllerId ? [r.controllerId] : []), ...(p.sourceId ? [p.sourceId] : [])],
         value: (path: string) => cells[path] ?? "" };
     });
@@ -46,8 +46,8 @@ export const RTU_FORM: FormScheduleDef = {
         "02   DESIGN AIR     " + quantity(ratedCfm) + " rated     /     " + quantity(connectedCfm) + " connected     /     " + quantity(outdoorCfm) + " outdoor",
         "03   BALANCE     Rated less connected = " + quantity(differenceCfm) + "     /     " + quantity(r.airflow.returnCfm) + " return via " + r.airflow.grilles.length + " grilles. Verify exhaust and relief.",
         "04   SEQUENCE     " + (r.sequence ? "See the sequence of operation and BACnet schedule." : "Missing operating sequence.") + "     /     " + (r.schedule || "Schedule open"),
-        "05   PROOF     Compare SF-CMD with independent SF-STS after the approved delay. Missing proof is inconclusive.",
-        "06   DESIGN ONLY     Proposed trends. Verify I/O and sensor ranges. OA-CMD does not establish outdoor airflow.",
+        "05   PROOF     Compare the fan command with its independent proof after the approved delay. Missing proof is inconclusive.",
+        "06   DESIGN ONLY     Verify I/O and sensor ranges. A damper command does not establish outdoor airflow.",
         ...r.issues.map(issue => "OPEN     " + issue), ...form.notes,
       ],
     };
@@ -95,13 +95,13 @@ export const RTU_PROOF_FORM: FormScheduleDef = {
   kind: "mechanical.rtu_proof", label: "Fan proof checks", ...binding,
   readOnlyHint: "Simulate feedback in Building Automation under Proof.",
   template: checklist("FUNCTIONAL TEST   /   SUPPLY FAN PROOF", [
-    ["mode", "TEST CONDITION", 75], ["cmd", "SF-CMD", 52], ["sts", "SF-STS", 52], ["delay", "DELAY ELAPSED", 61], ["result", "EXPECTED RESULT", 80],
+    ["mode", "TEST CONDITION", 75], ["cmd", "FAN COMMAND", 52], ["sts", "FAN PROOF", 52], ["delay", "DELAY ELAPSED", 61], ["result", "EXPECTED RESULT", 80],
   ]),
   evaluate(model, def) {
     const r = reviewRtu(model.elements, def.elementId ?? "");
     if (!r) return formSupport.empty(def, def.template.title, "Choose a unit with a supply air outlet.");
-    const cmd = r.points.find(p => p.tag === "SF-CMD");
-    const sts = r.points.find(p => p.tag === "SF-STS");
+    const cmd = r.fan.command;
+    const sts = r.fan.proof;
     const cases = [
       ["Start requested", true, "off", false], ["Fan proven", true, "on", true], ["Failed to start", true, "off", true],
       ["Signal unavailable", true, "unknown", true], ["Fan stopped", false, "off", true], ["Failed to stop", false, "on", true],
@@ -115,7 +115,7 @@ export const RTU_PROOF_FORM: FormScheduleDef = {
     return { ...form, title: r.mark + "   /   " + form.title,
       notes: [
         "Simulated conditions only. Confirm the delay, alarm routing and reset with the approved sequence.",
-        "Request " + (cmd?.channel || "OPEN") + "     /     Independent proof " + (sts?.channel || "OPEN") + "     /     Treat stale feedback as unknown.",
+        (cmd?.tag ?? "Fan command") + " " + (cmd?.channel || "OPEN") + "     /     " + (sts?.tag ?? "Independent proof") + " " + (sts?.channel || "OPEN") + "     /     Treat stale feedback as unknown.",
         ...form.notes,
       ] };
   },
@@ -164,17 +164,13 @@ export const RTU_PROGRAM_FORMS = [
   }),
   programForm({
     key: "bacnet", label: "BACnet points and trends", section: "BACnet", title: "BACNET POINT MAP   /   PRESENT_VALUE AND TREND LOGS",
-    columns: [["TAG", 39], ["FUNCTION", 80], ["OBJECT TYPE", 56], ["INSTANCE", 37], ["I/O", 34], ["UNITS", 43], ["BAS ACCESS", 57],
-      ["SAMPLING", 69], ["RETAIN", 33], ["MAPPING", 37], ["FIELD VERIFICATION", 150]],
-    rows: r => r.bacnet.points.map(p => {
-      const t = r.operation.trends.find(t => t.tag === p.tag);
-      const interval = t?.intervalSec ? " / " + t.intervalSec + " s" : "";
-      return [p.tag, p.name, p.objectType, String(p.instance), p.channel || "OPEN", p.unit, p.access + (p.priority ? " P" + p.priority : ""),
-        t ? t.method + interval : "Review", t ? t.retentionDays + " d" : "-", p.mapped ? "Design" : "OPEN", p.description];
-    }),
+    columns: [["TAG", 39], ["FUNCTION", 80], ["DEVICE", 80], ["OBJECT TYPE", 56], ["INSTANCE", 37], ["TERMINAL", 37], ["UNITS", 60], ["SETPOINT", 60], ["BAS ACCESS", 45],
+      ["SAMPLING", 50], ["ALARM", 60], ["MAPPING", 40]],
+    rows: r => r.bacnet.points.map(p => [p.tag, p.name, p.device, p.objectType, p.instance === null ? p.object || "OPEN" : String(p.instance), p.wired ? p.channel || "OPEN" : "-", p.unit || "-",
+      p.setpoint || "-", p.access, p.trend || "-", p.alarm || "-", p.mapped ? "Assigned" : "OPEN"]),
     notes: r => [
-      "01   PROPOSED     " + (r.controllerMark || "OPEN") + "     /     " + (r.network || "Network open") + "     /     Device " + (r.bacnet.deviceId ?? "OPEN") + "     /     Object names use the equipment mark followed by a dash and the point tag.",
-      "02   VERIFY     Check the controller submittal, unique device and object identifiers, access, states and scaling. Release the scheduled occupancy priority after testing.",
+      "01   DEVICE     " + (r.controllerMark || "OPEN") + "     /     " + (r.network || "Network open") + "     /     Device " + (r.bacnet.deviceId ?? "OPEN") + "     /     Object names use the equipment mark followed by a dash and the point tag.",
+      "02   VERIFY     Check the controller submittal, unique device and object identifiers, access, states and scaling. Release every override after testing.",
       "03   LOGS     Retain timestamps and quality. Verify change events, interval samples and storage at turnover. See the alarms and commissioning drawing.",
     ],
   }),

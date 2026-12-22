@@ -840,6 +840,8 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
 const COL_GAP_X = 96;
 const ROW_GAP_Y = 28;
 const BAND_GAP_Y = 40;
+/** Room for a control device's port label beside its box. */
+const CONTROL_LABEL_REACH = 26;
 const STUB_LEN = 3.2;
 const TERM_SIZE = 7;
 /** The last signal line already stands this far above the end of its rail. */
@@ -1143,10 +1145,15 @@ export function layoutHvacSystemSchematic(input: DiagramGraphLayoutInput): Diagr
   // Signal lines run in lanes over the units, above the ducts that turn over a unit's top.
   const overTop = new Map<string, number>();
   for (const e of graph.edges ?? []) if (e.kind !== "control" && e.kind !== "signal") overTop.set(e.toNodeId, (overTop.get(e.toNodeId) ?? 0) + 1);
-  const laneBaseY = r2(airTopY + 12 + 3 * Math.max(0, ...overTop.values()));
+  // Tagged devices that fit over the units stand close above them, beside the taller column of terminals: the ducts between turn to its right.
+  const handlerRight = colBoundsX.get("air_handler")?.maxX ?? 0;
+  const railed = byBand.controls.some((n) => rails.has(n.id));
+  const bandWidth = byBand.controls.reduce((w, n) => w + nodeWidth(n) + CONTROL_LABEL_REACH, 0);
+  const overUnits = railed && bandWidth <= handlerRight && [...rails.keys()].every((id) => handlers.has(id) || byBand.controls.some((n) => n.id === id));
+  const bandFloorY = overUnits ? Math.max(...byBand.air_handler.map((n) => (centerById.get(n.id)?.y ?? 0) + (measured.get(n.id)?.heightMm ?? 0) / 2)) : airTopY;
+  const laneBaseY = r2(bandFloorY + 12 + 3 * Math.max(0, ...overTop.values()));
   if (byBand.controls.length > 0) {
     // Devices with tags hang them under the box, so the band's boxes share a bottom edge; without tags they share a centre, as before.
-    const tagged = byBand.controls.some((n) => rails.has(n.id));
     const bandRail = Math.max(0, ...byBand.controls.map((n) => rails.get(n.id)?.tagBottomMm ?? 0));
     const ctrlBotY = r2(laneBaseY + laneSpace(rails) + bandRail + 3);
     let ctrlX = 0;
@@ -1154,9 +1161,9 @@ export function layoutHvacSystemSchematic(input: DiagramGraphLayoutInput): Diagr
       const m = measured.get(node.id)!;
       const w = nodeWidth(node);
       const cx = r2(ctrlX + w / 2);
-      const ctrlY = tagged ? r2(ctrlBotY + m.heightMm / 2) : r2(airTopY + BAND_GAP_Y);
+      const ctrlY = railed ? r2(ctrlBotY + m.heightMm / 2) : r2(airTopY + BAND_GAP_Y);
       centerById.set(node.id, pt(cx, ctrlY));
-      ctrlX += w + (tagged ? 14 : 28);
+      ctrlX += w + (railed ? CONTROL_LABEL_REACH : 28);
       highestY = Math.max(highestY, ctrlY + m.heightMm / 2);
     }
   }

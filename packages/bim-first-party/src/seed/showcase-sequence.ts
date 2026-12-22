@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { CREATE_CONTROL_POINTS, CREATE_SEQUENCE_STEPS, rtuDrawingCommands, starterPointsOf, starterSequenceOf, type ControlPointInput } from "@permitzip/bim-pack-mechanical";
+import { controlsIndexOf, CREATE_CONTROL_POINTS, CREATE_SEQUENCE_STEPS, isHardwarePoint, rtuDrawingCommands, starterPointsOf, starterSequenceOf, type ControlPointInput } from "@permitzip/bim-pack-mechanical";
 import { DEHUMIDIFICATION_SETPOINT_PARAM, unitAirPath } from "@permitzip/bim-pack-thermal";
 import { syntheticCapacity } from "./showcase-unit-selection";
 import { signal } from "./showcase-coordination";
@@ -39,8 +39,8 @@ const TYPES = { unit: "showcase.ba201.rooftop-unit", fan: "showcase.ba201.exhaus
 const section = (id: string, name: string, role: PartSection["role"], params?: PartSection["params"]) => ({ id, name, role, ...(params ? { params } : {}) });
 const cfm = (name: string, label: string) => ({ name, label, kind: "number" as const, unit: "cfm" as const });
 type Connector = PartTypeDefinition["connectors"][number];
-const below = (id: string, label: string, systemKind: string, x: number, flowDirection: "in" | "out"): Omit<Connector, "shape"> => ({
-  id, label, domain: "duct", systemKind, position: [Math.round(x * IN), 0, 0], direction: [0, 0, -1], flowDirection,
+const below = (id: string, label: string, systemKind: Connector["systemKind"], x: number, flowDirection: "in" | "out") => ({
+  id, label, domain: "duct" as const, systemKind, position: [Math.round(x * IN), 0, 0] as [number, number, number], direction: [0, 0, -1] as [number, number, number], flowDirection,
 });
 
 function definition(typeName: string, familyName: string, size: readonly [number, number, number], params: Readonly<Record<string, readonly [string, number]>>, sections: readonly Omit<PartSection, "order">[], connectors: PartTypeDefinition["connectors"]): PartTypeDefinition {
@@ -73,7 +73,7 @@ const AIR_LINKS = airPath.sectionLinks.flatMap((l) =>
 /** What the product data says about sections the air path only names. */
 const DATA: Readonly<Record<string, PartSection["params"]>> = { cooling_coil: { cooling_tons: 4 }, heating_section: { stages: 2 }, supply_fan: { supply_cfm: 1600 } };
 const RECT = { width: 24 * IN, height: 8 * IN };
-const port = (id: string, label: string, systemKind: string, x: number, flowDirection: "in" | "out"): Connector => ({ ...below(id, label, systemKind, x, flowDirection), shape: "rect", ...RECT, widthAxis: [1, 0, 0] });
+const port = (id: string, label: string, systemKind: Connector["systemKind"], x: number, flowDirection: "in" | "out"): Connector => ({ ...below(id, label, systemKind, x, flowDirection), shape: "rect", ...RECT, widthAxis: [1, 0, 0] });
 
 const ROOFTOP_BODY = definition("Electric heat, hot gas reheat", "Rooftop unit", [96, 60, 42], { supply_cfm: ["Supply airflow", 1600], outdoor_cfm: ["Outdoor airflow", 500] }, [], [
   port("return", "Return", "return_air", -24, "in"), port("supply", "Supply", "supply_air", 24, "out"),
@@ -175,6 +175,13 @@ function supplyDrops(model: ModelState): readonly Command[] {
   }));
 }
 
+/** The unit's own controller starts the exhaust fan and reads its proof. */
+const controls = (): readonly Command[] => [
+  { type: "create_service_link", linkId: "ba201-bas-exhaust", adapter: "controls", sourceId: SEQUENCE_UNIT, sourcePort: "controls", members: [{ elementId: FAN, connector: "controls" }],
+    role: "control_signal", description: "Exhaust fan start and airflow proof", design: { mechanical: { kind: "control" } } },
+  { type: "mechanical.configure_rtu", equipmentId: SEQUENCE_UNIT, controllerId: SEQUENCE_UNIT, changes: { network: "BAS-01", fanProof: "differential-pressure", exhaustId: FAN, bacnet: { deviceId: 1081 } } },
+];
+
 /** Straight up from the grille, through the roof, to the fan. */
 const exhaustDuct = (): readonly Command[] => [{
   type: "route_run", domain: "duct", levelId: "L1", system: { id: EXHAUST.system, kind: "exhaust_air", name: "EF-81 exhaust" }, insulation: null,
@@ -204,7 +211,11 @@ interface Program {
   readonly alarmLimits: Readonly<Record<string, string>>;
   /** Marks for starter points whose initials say little. */
   readonly tags?: Readonly<Record<string, string>>;
+  /** Terminals already landed, by purpose. The rest take the controller's next free one. */
+  readonly terminals?: Readonly<Record<string, string>>;
 }
+/** The switch that proves each fan. */
+const PROOF = "Differential pressure switch";
 
 const SHARED = {
   "unit.occupied": "Mon to Fri, 7 am to 6 pm", "unit.unoccupied_heating_setpoint": "60", "unit.unoccupied_cooling_setpoint": "82", "unit.override_time": "30", "unit.start_lead_time": "30",
@@ -228,6 +239,7 @@ const RTU_1: Program = {
   ],
   setpoints: { ...SHARED, "unit.heating_setpoint": "68", "unit.cooling_setpoint": "74", "space.co2_setpoint": "1,000", "space.co2_release": "900", "outdoor.co2_airflow": "700" },
   alarmLimits: { "space.co2": "1,200 ppm for 2 min", "space.humidity": "60% RH for 10 min" },
+  terminals: { "supply_fan.start": "BO1", "supply_fan.proof": "BI1", "supply.temperature": "AI1", "space.temperature": "AI2", "space.co2": "AI3", "oa_damper.command": "AO1" },
 };
 
 const RTU_81: Program = {
@@ -250,11 +262,33 @@ const checked = (command: object): Command => {
   return parsed.data;
 };
 
-function pointCommands(p: Program, points: readonly Purposed[]): readonly Command[] {
+/**
+ * Lands every point on its controller, in list order: a wired one on the next
+ * terminal of its type, and each on the next network object. All made up, like
+ * the controller.
+ */
+function landed(model: ModelState, p: Program, points: readonly Purposed[]): readonly Purposed[] {
+  const next = new Map<string, number>();
+  const taken = new Set(Object.values(p.terminals ?? {}));
+  for (const r of controlsIndexOf(model.elements).points) {
+    const [, type, n] = /^([A-Z]+):(\d+)$/.exec(r.point.network) ?? [];
+    if (type && (r.systemId === p.unitId || r.host?.id === p.fanId)) next.set(type, Math.max(next.get(type) ?? 1, Number(n) + 1));
+  }
+  return points.map((point) => {
+    const wired = isHardwarePoint(point.type);
+    const fixed = wired ? p.terminals?.[point.purpose] : undefined;
+    let n = fixed ? Number(fixed.slice(2)) : (next.get(point.type) ?? 1);
+    while (!fixed && taken.has(`${point.type}${n}`)) n += 1;
+    if (!fixed) next.set(point.type, n + 1);
+    return { ...point, network: `${point.type}:${n}`, ...(wired ? { terminal: `${point.type}${n}` } : {}) };
+  });
+}
+
+function pointCommands(model: ModelState, p: Program, points: readonly Purposed[]): readonly Command[] {
   if (points.length === 0) return [];
   return [checked({
     type: CREATE_CONTROL_POINTS,
-    points: points.map((point) => ({ ...point, onSchematic: false, ...(p.linkId && point.hostId === p.unitId ? { linkId: p.linkId } : {}), id: `seq-${p.unitId}-${point.purpose}` })),
+    points: landed(model, p, points).map((point) => ({ ...point, onSchematic: isHardwarePoint(point.type), ...(p.linkId && point.hostId === p.unitId ? { linkId: p.linkId } : {}), id: `seq-${p.unitId}-${point.purpose}` })),
   })];
 }
 
@@ -268,19 +302,20 @@ function devicePoints(model: ModelState, p: Program): readonly Command[] {
   const type = model.elements[fan.typeId];
   const fanSection = type?.kind === "part_type" ? type.definition.sections?.find((s) => s.role === "fan")?.id : undefined;
   const on = { hostId: p.fanId, servesId: p.unitId, ...(fanSection ? { sectionId: fanSection } : {}), trend: true, furnished: "Field" as const };
-  return pointCommands(p, [
+  return pointCommands(model, p, [
     ...[...starter, ...p.field].map((x): Purposed => ({
       ...x, ...(p.tags?.[x.purpose] ? { tag: p.tags[x.purpose] } : {}), ...(p.setpoints[x.purpose] ? { setpoint: p.setpoints[x.purpose] } : {}), ...(p.alarmLimits[x.purpose] ? { alarm: true, alarmLimits: p.alarmLimits[x.purpose] } : {}),
+      ...(x.purpose === "supply_fan.proof" ? { signal: PROOF } : {}),
     })),
     { ...on, purpose: "exhaust.start", name: "Exhaust fan start/stop", tag: "EF-C", type: "BO", range: "Off / on", interlockIds: [`seq-${p.unitId}-supply_fan.proof`] },
-    { ...on, purpose: "exhaust.proof", name: "Exhaust fan proof", tag: "EF-P", type: "BI", range: "Off / running", alarm: true },
+    { ...on, purpose: "exhaust.proof", name: "Exhaust fan proof", tag: "EF-P", type: "BI", signal: PROOF, range: "Off / running", alarm: true },
   ]);
 }
 
 /** The setpoints and times the starter steps read. */
 function settingPoints(model: ModelState, p: Program): readonly Command[] {
   const plan = starterSequenceOf(model.elements, p.unitId);
-  return pointCommands(p, (plan?.settings ?? []).map(({ name_in_text: _name, ...s }): Purposed => ({ ...s, hostId: p.unitId, access: "Read/write", group: "settings", ...(p.setpoints[s.purpose] ? { setpoint: p.setpoints[s.purpose] } : {}) })));
+  return pointCommands(model, p, (plan?.settings ?? []).map(({ name_in_text: _name, ...s }): Purposed => ({ ...s, hostId: p.unitId, access: "Read/write", group: "settings", ...(p.setpoints[s.purpose] ? { setpoint: p.setpoints[s.purpose] } : {}) })));
 }
 
 function steps(model: ModelState, unitId: string): readonly Command[] {
@@ -297,7 +332,7 @@ function steps(model: ModelState, unitId: string): readonly Command[] {
 
 /** Each stage reads the model the one before it left. Run last, on the finished campus. */
 export const SEQUENCE_STAGES: readonly ((model: ModelState) => readonly Command[])[] = [
-  showcaseSequenceEquipment, supplyMain, supplyDrops, exhaustDuct, hidden,
+  showcaseSequenceEquipment, supplyMain, supplyDrops, exhaustDuct, controls, hidden,
   ...[RTU_1, RTU_81].flatMap((p) => [(m: ModelState) => devicePoints(m, p), (m: ModelState) => settingPoints(m, p), (m: ModelState) => steps(m, p.unitId)]),
   () => rtuDrawingCommands(SEQUENCE_UNIT, "RTU-81", 201),
 ];

@@ -133,12 +133,12 @@ describe("Building automation in the script kit", () => {
     expect(result).toMatchObject({
       kind: "edits", steps: 2,
       batches: [{ commands: [
-        { type: "mechanical.configure_rtu", ...unit, changes: { channels: { ZCO2: "AI4" } } },
-        { type: "record_determination", key: "script.change_note", subject: { id: "bas:rtu-1" } },
+        { type: "mechanical.configure_rtu", ...unit, changes: { channels: { ZCO2: "AI8" } } },
+        { type: "record_determination", key: "script.change_note" },
       ] }],
     });
     const points = expect.arrayContaining([
-      expect.objectContaining({ id: "rtu-1/ZCO2", channel: "AI4", mapped: true }),
+      expect.objectContaining({ id: "seq-rtu-1-space.co2", tag: "ZCO2", channel: "AI8", mapped: true }),
       expect.objectContaining({ tag: "ZT", channel: "AI2", mapped: true }),
     ]);
     expect(report(result, "RTU-1 assignments")).toMatchObject({ points });
@@ -167,33 +167,33 @@ describe("Building automation in the script kit", () => {
     expect(report(result, "unknown")).toBe("inconclusive");
     expect(report(result, "off")).toBe("pending");
     expect(report(result, "on")).toBe("pass");
-    expect(report(result, "csv")).toContain("rtu-1/SF-STS");
+    expect(report(result, "csv")).toContain('"SF-P","Supply fan proof","BI","BI1"');
   });
 
-  it("shows signal owners and withdraws proof and exhaust monitoring when those assignments are cleared", async () => {
+  it("reads each point’s access and withdraws the proof when its method is cleared", async () => {
     const result = await run(model, defineScript({
       kind: "layout", reads: example.manifest.reads, parameters: {},
       run(ctx) {
         const spec = { equipmentId: "rtu-1", proof: { request: true, feedback: "on" as const, delayElapsed: true } };
         const before = automation.review(ctx, spec);
         ctx.report("Integration", before.integration);
-        ctx.report("Owners", before.bacnet.points.map(p => [p.tag, p.owner, p.access]));
-        ctx.note({ publicNote: "Check which points depend on the fan proof and exhaust assignments." });
-        automation.configure(ctx, { ...unit, changes: { fanProof: "unassigned", exhaustId: "" } });
+        ctx.report("Access", before.bacnet.points.map(p => [p.tag, p.object, p.access, p.wired]));
+        ctx.note({ publicNote: "Check what depends on the fan proof method." });
+        automation.configure(ctx, { ...unit, changes: { fanProof: "unassigned" } });
         const after = automation.review(ctx, spec);
         ctx.report("Proof", after.proof);
-        ctx.report("Open", after.bacnet.points.filter(p => !p.mapped).map(p => p.tag));
+        ctx.report("Open", after.issues);
       },
     }));
     expect(report(result, "Integration")).toMatchObject({
       fanProof: "differential-pressure", exhaustId: "ef-1", exhaustMark: "EF-1", exhaustCfm: 300,
       authority: "DDC requests / OEM outputs",
     });
-    expect(report(result, "Owners")).toEqual(expect.arrayContaining([
-      ["SF-CMD", "DDC request", "Read only"], ["SF-STS", "Field input", "Read only"], ["OCC", "BAS schedule", "Schedule"],
+    expect(report(result, "Access")).toEqual(expect.arrayContaining([
+      ["SF-C", "BO:1", "Read", true], ["SF-P", "BI:1", "Read", true], ["CSP", "AV:1", "Read/write", false], ["OCC", "BV:1", "Read/write", false],
     ]));
     expect(report(result, "Proof")).toBe("inconclusive");
-    expect(report(result, "Open")).toEqual(expect.arrayContaining(["SF-STS", "EA-CFM", "EF-STS", "EF-CMD", "RELIEF-SP"]));
+    expect(report(result, "Open")).toContainEqual(expect.stringMatching(/independent supply fan proof/));
   });
 
   it("previews a BACnet change and an independent field failure without treating simulation as evidence", async () => {

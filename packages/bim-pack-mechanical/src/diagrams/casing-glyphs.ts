@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { OneLineItem, SchematicRoleGlyphDef, Vec2 } from "@permitzip/bim-kernel";
+import type { OneLineItem, PartSection, SchematicRoleGlyphDef, Vec2 } from "@permitzip/bim-kernel";
 
 /**
  * A unit's sections as symbols across one continuous duct: the drawing on the
@@ -31,7 +31,7 @@ function pen(box: Box, ctx: Context) {
     circle: (along: number, across: number, radiusMm: number, weight: Weight = "thin"): void => void items.push({ shape: "circle", center: at(along, across), radiusMm, weight, nodeId, fill: "mask" }),
     text: (along: number, across: number, text: string, size = 3.6, room = 24): void => {
       const c = at(along, across);
-      items.push({ shape: "text", at: { x: r2(c.x - room / 2), y: r2(c.y + size * 0.62) }, widthMm: room, textSizeMm: size, lines: [{ text, bold: true }], nodeId, align: "center" });
+      items.push({ shape: "text", at: { x: r2(c.x - room / 2), y: r2(c.y + size * 0.88) }, widthMm: room, textSizeMm: size, lines: [{ text, bold: true }], nodeId, align: "center" });
     },
   };
 }
@@ -46,6 +46,12 @@ const coil = (words: (values: Context["values"]) => string, sign: "+" | "-"): In
   return p.items;
 };
 
+/** How far a section's symbol stands off the duct wall: a damper's own motor, or a detector's head. */
+export function casingGlyphReachMm(section: PartSection): number {
+  if (section.role === "smoke_detector") return 10.4;
+  return section.role === "damper" && section.params?.["actuators"] === "separate" ? 14 : 0;
+}
+
 const damper: InCasing = (section, box, ctx) => {
   const p = pen(box, ctx);
   p.line([0, -p.half], [0, p.half], "medium");
@@ -53,10 +59,10 @@ const damper: InCasing = (section, box, ctx) => {
   for (const across of [-3, -1, 1, 3]) p.line([-blade * 1.4, across * blade - blade * 0.6], [blade * 1.4, across * blade + blade * 0.6], "heavy");
   // Only a motor the part states. One motor for both dampers joins two sections, so the drawing that places them draws it.
   if (section.params?.["actuators"] === "separate") {
-    const out = p.half + 5;
-    p.line([0, p.half], [0, out], "thin");
-    p.poly([[-4, out], [4, out], [4, out + 9], [-4, out + 9]], "medium", true);
-    p.text(0, out + 4.5, "M", 3.8, 8);
+    const out = p.half + casingGlyphReachMm(section);
+    p.line([0, p.half], [0, out - 9], "thin");
+    p.poly([[-4, out - 9], [4, out - 9], [4, out], [-4, out]], "medium", true);
+    p.text(0, out - 4.5, "M", 3.8, 8);
   }
   return p.items;
 };

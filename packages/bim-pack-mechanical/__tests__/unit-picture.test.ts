@@ -5,7 +5,7 @@ import { contribute, definePack, MECHANICAL_MANIFEST, PackSet, withPackSet } fro
 import { unitAirPath, unitStatePoints, type UnitAirPathSpec } from "@permitzip/bim-pack-thermal";
 import { unitAirBalance, type UnitDescription } from "../src";
 import { Drawing } from "../src/automation/drawing-paper";
-import { drawUnitPicture } from "../src/automation/drawing-unit";
+import { drawAirflowWords, drawUnitPicture } from "../src/automation/drawing-unit";
 import { MECHANICAL_SCHEMATIC_GLYPHS } from "../src/diagrams/schematic-glyphs";
 
 const PACKS = PackSet.create([definePack(MECHANICAL_MANIFEST, [contribute(SCHEMATIC_ROLE_GLYPH_POINT, MECHANICAL_SCHEMATIC_GLYPHS)])]);
@@ -23,6 +23,7 @@ function draw(spec: UnitAirPathSpec | null, returnCfm: number | null, air: Air =
   };
   const p = new Drawing("n");
   const picture = withPackSet(PACKS, () => drawUnitPicture(p, { def, unit, values: {}, returnCfm, outlets: { cfm: outlets, count: 9 } }));
+  if (picture) drawAirflowWords(p, picture.words, []);
   const words = p.items.flatMap((i) => (i.shape === "text" ? [i.lines.map((l) => l.text).join("")] : []));
   return { def, picture, words, text: words.join(" | "), items: p.items };
 }

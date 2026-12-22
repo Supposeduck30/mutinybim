@@ -2,7 +2,7 @@
 import { elementsOfKind, orderedPartSections, type BimElement, type ElementId, type PartInstance, type PartSection, type ServiceLink } from "@permitzip/bim-kernel";
 import { mechanicalLogicalLinks } from "../connections/couplings";
 import { olderRtuPoints } from "./older-record";
-import { isHardwarePoint, readControlPoints, type ControlPoint } from "./points";
+import { isHardwarePoint, networkObject, readControlPoints, type ControlPoint } from "./points";
 
 /**
  * What each control point belongs to, read from the model as it stands: its
@@ -114,12 +114,10 @@ export function controlLinks(elements: Elements): ReadonlyMap<ElementId, Control
   return out;
 }
 
-/** "av 12", "AV-12" and "AV:12" name one object; so do MV:3 and MSV:3. */
-function networkObject(written: string): string {
-  const text = written.toUpperCase().replace(/\s+/g, "");
-  const m = /^([A-Z]+)[:,.#-]*(\d+)$/.exec(text);
-  return m ? `${m[1] === "MV" ? "MSV" : m[1]}:${Number(m[2])}` : text;
-}
+const objectName = (written: string): string => {
+  const o = networkObject(written);
+  return o ? `${o.type}:${o.instance}` : written.toUpperCase().replace(/\s+/g, "");
+};
 
 const indexes = new WeakMap<Elements, ControlsIndex>();
 
@@ -194,7 +192,7 @@ function buildIndex(elements: Elements): ControlsIndex {
 
   // One network object on a controller is one value.
   const onObject = new Map<string, ControlPoint[]>();
-  const objectKey = (d: (typeof draft)[number]): string | null => (d.wiring.controller && d.point.network ? `${d.wiring.controller.id}\n${networkObject(d.point.network)}` : null);
+  const objectKey = (d: (typeof draft)[number]): string | null => (d.wiring.controller && d.point.network ? `${d.wiring.controller.id}\n${objectName(d.point.network)}` : null);
   for (const d of draft) {
     const k = objectKey(d);
     if (k) onObject.set(k, [...(onObject.get(k) ?? []), d.point]);
@@ -225,10 +223,11 @@ function buildIndex(elements: Elements): ControlsIndex {
     return { point, host, section, controller: wiring.controller, onboard: wiring.onboard, link: wiring.link, systemId, system: elements[systemId] ? controlName(elements, systemId) : MISSING_DEVICE, interlocks, problems };
   });
 
-  const replaced = new Set(resolved.flatMap((r) => (r.point.purpose ? [r.systemId, r.point.hostId].map((id) => `${id}\n${r.point.purpose}`) : [])));
+  // A control point takes an older one's place by its purpose, or by its mark and type; a unit that has points shows no empty older one.
+  const replaced = new Set(resolved.flatMap((r) => [r.systemId, r.point.hostId].flatMap((id) => [id, ...(r.point.purpose ? [`${id}\n${r.point.purpose}`] : []), `${id}\n${r.point.type} ${r.point.tag}`])));
   const older = olderPoints.flatMap((o): ResolvedControlPoint[] => {
     const host = partAt(o.point.hostId);
-    if (!host || replaced.has(`${o.unitId}\n${o.point.purpose}`)) return [];
+    if (!host || replaced.has(`${o.unitId}\n${o.point.purpose}`) || replaced.has(`${o.unitId}\n${o.point.type} ${o.point.tag}`) || (o.point.terminal === "" && replaced.has(o.unitId))) return [];
     const { controller, link, onboard } = wiringOf(o.point, host);
     const point = controller?.id === o.controllerId ? o.point : { ...o.point, terminal: "" };
     const section = sectionsOf(elements, host).find((s) => s.id === point.sectionId) ?? null;

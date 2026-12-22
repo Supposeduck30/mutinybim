@@ -41,9 +41,12 @@ export function showcaseAutomation(): Command[] {
     { type: "create_service_link", linkId: "bas-02-unit", adapter: "mechanical", sourceId: "ddc-1", sourcePort: "out",
       members: [{ elementId: "rtu-1", connector: "bas" }], description: "Unit control interface",
       design: { mechanical: { kind: "control", service: "electrical.controls", label: "DDC" } } },
+    { type: "create_service_link", linkId: "bas-03-exhaust", adapter: "mechanical", sourceId: "ddc-1", sourcePort: "out",
+      members: [{ elementId: "ef-1", connector: "bas" }], description: "Exhaust fan start and airflow proof",
+      design: { mechanical: { kind: "control", service: "electrical.controls", label: "EF START / PROOF" } } },
+    // The terminals and objects are on the unit's control points (showcase-sequence.ts), not in this record.
     { type: "mechanical.configure_rtu", equipmentId: "rtu-1", controllerId: "ddc-1",
-      changes: { network: "BAS-01", fanProof: "differential-pressure", exhaustId: "ef-1", sensorId: "zts-1", spaceId: "sp-104",
-        channels: { "SF-CMD": "BO1", "SF-STS": "BI1", SAT: "AI1", ZT: "AI2", ZCO2: "AI3", "OA-CMD": "AO1" }, bacnet: { deviceId: 1001 } } },
+      changes: { network: "BAS-01", fanProof: "differential-pressure", exhaustId: "ef-1", sensorId: "zts-1", spaceId: "sp-104", bacnet: { deviceId: 1001 } } },
     { type: "create_view", viewId: "view-bas-rtu", name: "RTU-1 Controls Schematic", viewType: "detail",
       props: { discipline, diagram: { kind: "hvac_system_schematic", hints: { systemScope: "rtu-1", showControls: true, showInternalSections: true } } } },
     ...([

@@ -258,21 +258,19 @@ export function AutomationPanel({ model, error, onClose, onCommand, canEdit, blo
                 <Download aria-hidden /> Download CSV
               </Button>
             </div>
-            <FieldHint>Use the I/O prefix and a channel number. Clear a channel to unassign it.</FieldHint>
-            {review.bacnet.deviceId !== null && <FieldHint>Reserved terminals · {review.bacnet.points
-              .filter(p => p.channel && p.channel !== 'Virtual' && !points.some(wired => wired.tag === p.tag))
-              .map(p => p.channel).join(', ')}</FieldHint>}
+            <FieldHint>Type the controller terminal each point lands on. Clear it to leave the point open.</FieldHint>
+            {points.some(p => p.key === null) && <FieldHint>Proposed points come from the unit’s sections. Select the unit and add them under Control points to assign them.</FieldHint>}
             <div className="grid gap-3 @[550px]:grid-cols-2">
-              {points.map(p => (
+              {points.map(({ key, ...p }) => (
                 <div key={p.id} className="grid grid-cols-[1fr_4.5rem] items-center gap-2">
                   <div>
-                    <Label htmlFor={id + p.tag} className="text-xs font-semibold">{p.tag} · {p.io}</Label>
-                    <p>{p.name} <span className="whitespace-nowrap">· {p.unit}</span></p>
-                    <FieldHint>Proposed trend · {p.trend}</FieldHint>
+                    <Label htmlFor={id + p.id} className="text-xs font-semibold">{p.tag} · {p.io}</Label>
+                    <p>{p.name} {p.unit && <span className="whitespace-nowrap">· {p.unit}</span>}</p>
+                    <FieldHint>{key === null ? 'Proposed' : p.device}{p.trend && ' · Trend ' + p.trend.toLowerCase()}</FieldHint>
                   </div>
-                  <Input id={id + p.tag} aria-label={p.tag + ' channel'} className="h-8 text-center" maxLength={5}
-                    disabled={!!blocked} placeholder={p.io + '…'} value={changes.channels?.[p.tag] ?? p.channel}
-                    onChange={e => edit({ channels: { ...changes.channels, [p.tag]: e.target.value.trim().toUpperCase() } })} />
+                  <Input id={id + p.id} aria-label={p.tag + ' channel'} className="h-8 text-center" maxLength={60}
+                    disabled={!!blocked || key === null} placeholder={p.io + '…'} value={(key === null ? undefined : changes.channels?.[key]) ?? p.channel}
+                    onChange={e => { if (key !== null) edit({ channels: { ...changes.channels, [key]: e.target.value.trim().toUpperCase() } }) }} />
                 </div>
               ))}
             </div>
@@ -299,11 +297,11 @@ export function AutomationPanel({ model, error, onClose, onCommand, canEdit, blo
             <h3 className="font-semibold">Offline fan proof</h3>
             <FieldHint>Simulated inputs only. No command goes to equipment.</FieldHint>
             <div className="flex items-center justify-between gap-2">
-              <Label htmlFor={id + '-cmd'} className="text-xs">SF-CMD · Fan request {proof.request ? 'on' : 'off'}</Label>
+              <Label htmlFor={id + '-cmd'} className="text-xs">{review.fan.command?.tag ?? 'Fan'} · Fan request {proof.request ? 'on' : 'off'}</Label>
               <Switch id={id + '-cmd'} checked={proof.request} onCheckedChange={request => setProof({ ...proof, request })} />
             </div>
             <Field>
-              <Label htmlFor={id + '-feedback'} className="text-xs">SF-STS · Independent feedback</Label>
+              <Label htmlFor={id + '-feedback'} className="text-xs">{review.fan.proof?.tag ?? 'Proof'} · Independent feedback</Label>
               <NativeSelect id={id + '-feedback'} value={proof.feedback}
                 onChange={e => setProof({ ...proof, feedback: e.target.value as FanProofInput['feedback'] })}>
                 <option value="unknown">Unknown</option><option value="on">On</option><option value="off">Off</option>

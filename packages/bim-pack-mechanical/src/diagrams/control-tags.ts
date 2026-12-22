@@ -133,7 +133,7 @@ function leaderX(composed: ComposedPartSchematic, min: number, max: number): num
   return mid;
 }
 
-const tagWidth = (r: ResolvedControlPoint): number => Math.max(TAG_MIN_WIDTH, r2(r.point.tag.length * TAG_CHAR_MM + 2.5));
+const tagWidth = (r: ResolvedControlPoint): number => Math.max(TAG_MIN_WIDTH, r2(r.point.tag.length * TAG_CHAR_MM + 4));
 
 function railOf(elements: Elements, index: ControlsIndex, nodeId: string, points: readonly ResolvedControlPoint[], netIds: ReadonlySet<string>, composed: ComposedPartSchematic): TagRail | null {
   const own = netIds.has(nodeId);
