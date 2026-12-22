@@ -4616,6 +4616,7 @@ export interface ModelSettings {
   readonly strictProvenance?: boolean;
   readonly unitSystem?: "imperial" | "metric";
 }
+export interface MergeClashDelta { readonly introduced: readonly Finding[]; readonly inherited: readonly Finding[]; readonly resolved: readonly Finding[] }
 export interface SettingsMergeResult {
   readonly nextSettings: ModelSettings | null;
   readonly changedKeys: readonly string[];

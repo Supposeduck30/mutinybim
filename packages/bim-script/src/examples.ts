@@ -741,6 +741,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["model PR", "pull requests", "review discussion", "merge conflicts", "conflicting fields", "comment", "thread", "request review", "finding"],
   },
   {
+    name: "merge-clash-comparison",
+    title: "Compare merge clashes with the target",
+    fixture: "showcase",
+    builds: "Reviews an incoming copy of CRAH-1 on G-711 and separates new, inherited and resolved hard clashes.",
+    topics: ["checks.mergeBranches", "linked", "merge", "clashes"],
+  },
+  {
     name: "merge-proposal-checks",
     title: "Automated checks on a merge proposal",
     builds: "Reports source branch checks and the base and target revisions when available. Rebase and refresh to include target changes. Lists branches proposed for review (each branch's `proposal` on branches.list) with the automated checks the host ran when it was proposed (clashes around the changed elements, validation issues naming them, Print Proof on the sheets it changed): counts by severity and the top findings. Step \"propose\" previews current branch checks in proposal.check_results before submission on hosted MutinyBIM. The target branch can require complete checks with no errors on the latest revision.",

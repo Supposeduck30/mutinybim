@@ -9,6 +9,7 @@ import {
 } from "@permitzip/bim-pack-architecture";
 import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
 export type { DecisionReview } from "@permitzip/bim-lint";
+import { clashDelta, type ClashDelta } from "./merge-clash-comparison";
 import { DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, prepareClashDecision, type DecisionReview, ALL_RULES, findingId, findingOnLevel, LintEngine, activeLintRules, ruleOverrideProblems, type RuleParamValue, effectiveLintConfig, inspectLintRules, linkedIndexesFromSources, notCheckedWords, planRuleSettings, readLintConfig, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   DEFAULT_SETTINGS,
@@ -899,6 +900,8 @@ function toRawOptions(spec: ClashCheckSpec & { readonly detail?: ClashDetailLeve
 export type ElementSnapshotMap = Readonly<Record<string, BimElement | null | undefined>>;
 
 export interface MergeBranchesSpec {
+  /** Compare hard clashes on the current complete working target with the conflict-free element merge. */
+  readonly compareClashes?: boolean;
   /** Common ancestor element map (or ModelState). */
   readonly base: ModelState | ElementSnapshotMap;
   /** Target side ("ours") element map; defaults to the live working model. */
@@ -920,9 +923,35 @@ export interface MergeBranchesSpec {
 }
 
 export interface MergeBranchesReport extends ThreeWayMerge {
+  /** Absent unless requested and conflict-free. Only geometry supplied by the host is compared. */
+  readonly clashComparison?: {
+    readonly native: ClashDelta;
+    readonly linked: ClashDelta | null;
+    readonly linkedModelIds: readonly string[];
+    readonly unloadedModelIds: readonly string[];
+  };
   readonly clean: boolean;
   /** Present when `baseSettings`, `oursSettings`, or `theirsSettings` is supplied. */
   readonly settings?: SettingsMergeResult;
+}
+
+function compareMergeClashes(target: ModelState, merged: ThreeWayMerge, sources: readonly LinkedSurfaceSource[], settings?: ModelSettings) {
+  const elements = { ...target.elements };
+  for (const { elementId, record } of merged.writes) {
+    if (record) elements[elementId] = record;
+    else delete elements[elementId];
+  }
+  const loaded = sources.filter(source => source.elements.length);
+  const hard = (model: ModelState) => evaluateClashes(model, { types: ["hard"], scope: "all" }, [], undefined, loaded);
+  const before = hard(target);
+  const after = hard({ ...target, elements, settings: settings ?? target.settings });
+  const linked = (f: Finding) => !!f.linked?.length;
+  return {
+    native: clashDelta(before.filter(f => !linked(f)), after.filter(f => !linked(f))),
+    linked: loaded.length ? clashDelta(before.filter(linked), after.filter(linked)) : null,
+    linkedModelIds: loaded.map(s => s.modelId).sort(),
+    unloadedModelIds: sources.filter(s => !s.elements.length).map(s => s.modelId).sort(),
+  };
 }
 
 export interface RebaseCommandsSpec {
@@ -1354,6 +1383,9 @@ export const checks = {
   /** Field-level 3-way branch merge & conflict inspection/resolution: auto-merges disjoint field edits (and optional `ModelSettings` via `threeWayMergeSettings`) and returns structured per-field conflicts (`base / ours / theirs`) for agents or reviewers to resolve. */
   mergeBranches(ctx: ScriptContext, spec: MergeBranchesSpec): MergeBranchesReport {
     const runMerge = (model: ModelState): MergeBranchesReport => {
+      if (spec.compareClashes && spec.ours !== undefined) {
+        throw new ScriptReadError("To compare clashes against this working target, omit ours and set reads: { all: true, linked: true }.");
+      }
       const baseMap = asElementMap(spec.base, "base", "checks.mergeBranches");
       const oursMap = spec.ours !== undefined ? asElementMap(spec.ours, "ours", "checks.mergeBranches") : model.elements;
       const theirsMap = asElementMap(spec.theirs, "theirs", "checks.mergeBranches");
@@ -1384,6 +1416,9 @@ export const checks = {
         conflicts,
         ...(settings ? { settings } : {}),
         clean: conflicts.length === 0,
+        ...(spec.compareClashes && !conflicts.length ? {
+          clashComparison: compareMergeClashes(model, merged, sliceOf(ctx)?.linkedSources ?? [], settings?.nextSettings ?? undefined),
+        } : {}),
       };
     };
     // A partial read can omit an existing record; that is not a deletion.
