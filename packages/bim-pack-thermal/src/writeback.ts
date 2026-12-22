@@ -6,7 +6,6 @@ import {
   isKnownLoadService,
   mergeBags,
   setBagChannel,
-  setBagMeasure,
   type Command,
   type ElementId,
   type LoadPointElement,
@@ -23,7 +22,7 @@ import {
   type ThermalSolveResult,
   type ThermalSpaceLoadResult,
 } from "./solver/types";
-import { setAirflowBasis, type SavedAirflowBasis } from "./load-record";
+import { setAirflowBasis, setThermalPower, type SavedAirflowBasis } from "./load-record";
 
 /**
  * Deterministic `load_point` writeback for calculated thermal loads
@@ -66,6 +65,38 @@ export function thermalLoadPointId(spaceId: ElementId, idPrefix = "lp:thermal:")
   return asElementId(`${idPrefix}${spaceId}`);
 }
 
+/** A calculated gain (lighting, equipment, etc.) can share the room and service without being its design-day record. */
+export function isCalculatedRoomLoad(load: LoadPointElement): boolean {
+  return load.basis === "calc" && load.source?.kind === "calc" &&
+    (load.source.ref.startsWith("thermal:") || load.source.ref.startsWith("thermal-loads:"));
+}
+
+type ThermalTarget = { readonly id: ElementId; readonly existing?: LoadPointElement } | { readonly reason: string };
+
+/**
+ * Match by calculation source and room, independent of the tool that wrote the
+ * record. Never edit a different room just because its ID matches the template.
+ * Reserve new IDs throughout a batch, including when a manual record owns one.
+ */
+export function thermalLoadTargets(model: ModelState, idPrefix?: string): (spaceId: ElementId) => ThermalTarget {
+  const bySpace = new Map<ElementId, LoadPointElement | null>();
+  for (const el of Object.values(model.elements)) {
+    if (el.kind !== "load_point" || el.anchor?.kind !== "space" || !isCalculatedRoomLoad(el)) continue;
+    bySpace.set(el.anchor.id, bySpace.has(el.anchor.id) ? null : el);
+  }
+  const reserved = new Set<ElementId>();
+  return (spaceId) => {
+    const existing = bySpace.get(spaceId);
+    if (existing === null) return { reason: `Room ${spaceId} has multiple calculated thermal load records. Reconcile them before saving.` };
+    if (existing) return { id: existing.id, existing };
+    const base = thermalLoadPointId(spaceId, idPrefix);
+    let id = base;
+    for (let n = 2; model.elements[id] || reserved.has(id); n++) id = asElementId(`${base}:${n}`);
+    reserved.add(id);
+    return { id };
+  };
+}
+
 function round2(v: number): number {
   const r = Math.round(v * 100) / 100;
   return Object.is(r, -0) ? 0 : r;
@@ -88,8 +119,7 @@ export function thermalLoadBag(room: RoomLoadRecord): QuantityBag {
   const airflow = Math.max(0, room.supplyAirflowM3PerS);
   let bag: QuantityBag = { cfm: Math.min(MAX_SAVED_VALUE, round2(convert(airflow, "m3/s", "cfm"))) };
   const load = (channel: TypedCustomChannel, watts: number): void => {
-    const value = measure("thermal_power", Number.isFinite(watts) ? watts : 0, "W");
-    bag = Math.abs(watts) <= MAX_SAVED_VALUE ? setBagChannel(bag, channel, value) : setBagMeasure(bag, channel.name, value, "kW", channel.add);
+    bag = setThermalPower(bag, channel, watts);
   };
   load(THERMAL_WRITEBACK_CHANNELS.coolingSensible, room.coolingSensibleW);
   load(THERMAL_WRITEBACK_CHANNELS.coolingLatent, room.coolingLatentW);
@@ -143,6 +173,9 @@ export function thermalWritebackRefusal(space: ThermalSpaceLoadResult): string |
   if (space.outdoorAirM3PerS === null || !Number.isFinite(space.outdoorAirM3PerS) || space.outdoorAirM3PerS < 0) {
     return space.unavailable?.outdoorAirM3PerS ?? "The solver did not report valid design outdoor air for this space.";
   }
+  if (![space.coolingSensibleW, space.coolingLatentW, space.coolingTotalW, space.heatingTotalW, space.supplyAirflowM3PerS].every((n) => Number.isFinite(n) && n >= 0)) {
+    return "The solver did not report valid room loads and supply airflow.";
+  }
   if (thermalLoadBasisOf(space) !== "coil_with_ventilation") {
     return "This result covers the room alone. The saved load must also cover outdoor air.";
   }
@@ -186,7 +219,7 @@ export function planThermalLoadWriteback(
 ): ThermalWritebackPlan {
   if (result.status !== "succeeded" || result.spaces.length === 0) return { commands: [], skipped: [] };
 
-  const idPrefix = opts.idPrefix ?? "lp:thermal:";
+  const targetFor = thermalLoadTargets(model, opts.idPrefix);
   const service: LoadService | undefined =
     opts.service !== undefined ? opts.service : isKnownLoadService("heat_gain") ? "heat_gain" : undefined;
   const source = buildThermalSource(result);
@@ -209,11 +242,15 @@ export function planThermalLoadWriteback(
       continue;
     }
 
-    const loadId = thermalLoadPointId(space.spaceId, idPrefix);
+    const target = targetFor(space.spaceId);
+    if ("reason" in target) {
+      skipped.push({ spaceId: space.spaceId, reason: target.reason });
+      continue;
+    }
+    const { id: loadId, existing } = target;
     const values = thermalLoadBag(space);
     const mark = buildSpaceMark(model, space.spaceId);
     const note = buildSpaceNote(space);
-    const existing = model.elements[loadId];
 
     if (existing?.kind === "load_point") {
       if (sameWritebackState(existing, values, source, mark, note, service)) continue;
