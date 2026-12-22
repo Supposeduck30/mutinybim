@@ -60,7 +60,7 @@ export function isFirstPartyPackId(id: string): id is FirstPartyPackId {
 type StoredNameKind = "command" | "claim" | "diagram" | "form" | "table" | "pipe_material" | "catalog" | "fitting_family";
 
 const STORED_OWNERS: Readonly<Record<StoredNameKind, ReadonlyMap<string, FirstPartyPackId>>> = {
-  command: new Map([["place_service_layout", E], ["copy_wall_face_device_with_branch", E], ["name_stacks", P], ["edit_stack", P], ["delete_stacks", P], ["set_stack_checks", P], ["set_run_insulation", M], ["set_pipe_insulation", M], ["set_terminal_cfm", M], [`${M}.configure_rtu`, M], [`${M}.record_rtu_test`, M]]),
+  command: new Map([["place_service_layout", E], ["copy_wall_face_device_with_branch", E], ["name_stacks", P], ["edit_stack", P], ["delete_stacks", P], ["set_stack_checks", P], ["set_run_insulation", M], ["set_pipe_insulation", M], ["set_terminal_cfm", M], [`${M}.configure_rtu`, M], [`${M}.create_sequence_steps`, M], [`${M}.record_sequence_test`, M]]),
   /** Kernel commands whose case for a kind a first-party add-on owns (`PackCommandDef.claims`): refused naming it when it isn't loaded. */
   claim: new Map([["slide_branch", M], ["resize_run", M], ["move_equipment", M]]),
   diagram: new Map([["one_line", E], ["electrical_riser", E], ["controls_diagram", E], ["plumbing_riser", P], ["plumbing_isometric", P], ["air_schematic", M], [`${M}.rtu_flow`, M], [`${M}.rtu_modes`, M], [`${M}.rtu_tests`, M], [`${M}.rtu_objects`, M]]),

@@ -1642,6 +1642,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["controls", "control points", "points list", "point schedule", "BAS", "BMS", "DDC", "sequence of operations", "economizer", "CO2 sensor", "demand control ventilation", "exhaust interlock", "occupancy sensor", "relay panel", "rooftop unit", "controls schematic", "signal lines"],
   },
   {
+    name: "sequence-of-operation",
+    title: "Sequence of operation: live steps from the unit and its control points",
+    builds: "A rooftop unit with electric heat, two compressor stages, hot gas reheat, an economizer and barometric relief, and the exhaust fan its fan proof starts. sequence.addStarter writes one step for each thing the unit has and a control point for each setpoint, sequence.addStep adds one more, and sheets BA-102 and BA-103 print the steps, the air balance, the alarms and the test plan. sequence.review lists what is still missing.",
+    topics: ["sequence of operation", "sequence of operations", "SOO", "controls", "BAS", "rooftop unit", "electric heat", "hot gas reheat", "economizer", "barometric relief", "demand control ventilation", "exhaust interlock", "air balance", "alarms", "commissioning", "BA-102", "BA-103"],
+  },
+  {
     name: "path-of-travel",
     title: "Path of travel from every seat of a full dining room",
     builds: "A 12 m by 8 m dining room with eight four-seat tables, a host stand and two 36 in. exit doors, routed from every seat to the nearest exit for a 36 in. body narrowing to 32 in. in a doorway (building.pathOfTravel): empty, then full, with each seated guest kept clear as a zone 19 in. out from the table's edge. Empty, every seat has a route; full, the side seats between tables and the back row's north seats are shut in. Reports each route's length, the 75 ft limit, the narrowest width and what bounds it, and puts the full room's routes on sheet A-901. A layout check, not a code determination: needs licensed review.",

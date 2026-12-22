@@ -4947,7 +4947,7 @@ export default defineScript({
   },
   {
     name: "automation.review",
-    summary: "Trace connected supply outlets and return grilles by level in airflow. Review integration.fanProof, exhaust airflow, DDC and equipment responsibilities, wired I/O and BACnet point ownership with CSV. Inspect operation.sequence, alarms, trends and functional tests, plus independent commissioning history. Use basis and version when recording an observation. No device access.",
+    summary: "Trace connected supply outlets and return grilles by level in airflow. Review integration.fanProof, exhaust airflow, DDC and equipment responsibilities, wired I/O and BACnet point ownership with CSV. `operation` is the offline simulation's own case, for automation.simulate; the unit's sequence, alarms and field tests are in sequence.review. No device access.",
     signature: "review(ctx: ScriptContext, spec: RtuReviewSpec): RtuReview",
     example: kitExampleSource("rtu-controls"),
     topics: ["building automation", "BAS", "HVAC controls", "DDC", "RTU", "points list", "fan proof", "mechanical.rtu_controls", "commissioning", "CSV", "BACnet points", "point mapping", "sequence of operations", "alarm matrix", "trends", "trend logs"],
@@ -4965,13 +4965,6 @@ export default defineScript({
     signature: "simulate(ctx: ScriptContext, spec: { equipmentId: string; scenarioId: string }): RtuSimulation",
     example: kitExampleSource("rtu-controls"),
     topics: ["HVAC controls", "sequence of operations", "alarm history", "alarms", "trends", "trend logs", "functional tests", "fan failure", "BAS simulation", "mechanical.rtu_simulation", "OA-LOW", "OA-TRACK", "RELIEF-TRACK", "EA-TRACK", "EF-FAIL", "EF-STS", "OA-CFM", "RELIEF-CFM", "EA-CFM", "oa-tracking", "exhaust-proof"],
-  },
-  {
-    name: "automation.recordTest",
-    summary: "Append one reported field observation or retest. Supply the test ID, witness, date (YYYY-MM-DD), result (pass or fail), observation, expectedBasis and expectedVersion from the design tested. Changed designs require retesting. Never enter simulated results as field evidence.",
-    signature: "recordTest(ctx: ScriptContext, spec: RtuTestRecord): void",
-    example: kitExampleSource("rtu-controls"),
-    topics: ["commissioning", "HVAC controls", "functional tests", "field evidence", "retest", "mechanical.record_rtu_test"],
   },
   {
     name: "mechanical.setSystemDesign",

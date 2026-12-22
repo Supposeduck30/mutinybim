@@ -3,8 +3,9 @@ import { emForCapHeight, layoutNote, textWidth, type OneLineItem, type PartInsta
 import type { UnitDescription } from "../units/unit-description";
 import type { UnitEnergyReport } from "./drawing-energy";
 import type { reviewRtu } from "./review";
+import type { SequenceProgram } from "../sequence/program";
 
-export type DrawingReview = NonNullable<ReturnType<typeof reviewRtu>> & { pages: string[]; def: PartTypeDefinition; unit: UnitDescription; values: PartInstance["values"]; energy: () => UnitEnergyReport };
+export type DrawingReview = NonNullable<ReturnType<typeof reviewRtu>> & { pages: string[]; def: PartTypeDefinition; unit: UnitDescription; values: PartInstance["values"]; energy: () => UnitEnergyReport; program: SequenceProgram | null };
 type Weight = "thin" | "medium" | "heavy";
 // The 36 x 24 border reserves a separate title strip. Allow 8 mm on
 // every edge for the native viewport frame, even when titles are hidden.
@@ -69,7 +70,8 @@ export class Drawing {
   }
   paragraph(x: number, y: number, w: number, text: string, size = 3.5, leading = 5) {
     let line = "";
-    for (const word of text.split(/\s+/)) {
+    // A value stays on one line with its unit.
+    for (const word of text.split(/(?<!\d)\s+|\s+(?!(?:°F|CFM|ppm|min|s)\b)/)) {
       if (line && width(line + " " + word, size, false) > w-1) {
         this.text(x, y, line, size, "left", w);
         line = "";

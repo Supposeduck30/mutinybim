@@ -9,6 +9,7 @@ import { OPT_IN_EXAMPLE_SOURCES } from "./examples.generated";
 import { namespacePage, type KitNamespaceQueryResult, type NamespacePageOptions } from "./namespace-page";
 import { stepRefusal } from "./output";
 import { CONTROL_DECLARATIONS, CONTROL_ENTRIES } from "./reference-controls";
+import { SEQUENCE_DECLARATIONS, SEQUENCE_ENTRIES } from "./reference-sequence";
 import { KIT_ENTRIES as BASE_KIT_ENTRIES, KIT_NAMESPACE_SEARCH_PREFIXES, KIT_RECIPES, type KitEntry, type KitRecipe } from "./reference-entries";
 
 /**
@@ -261,6 +262,7 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   ...EXTRA_BUILDING_ENTRIES,
   ...EXTRA_MECHANICAL_ENTRIES,
   ...CONTROL_ENTRIES,
+  ...SEQUENCE_ENTRIES,
   ...EXTRA_THERMAL_ENTRIES,
 ];
 
@@ -5546,17 +5548,6 @@ export interface RtuControlPoint {
   readonly check: string;
 }
 
-export interface RtuTestRecord {
-  readonly equipmentId: string;
-  readonly expectedVersion: number;
-  readonly expectedBasis: string;
-  readonly testId: string;
-  readonly witness: string;
-  readonly date: string;
-  readonly result: "pass" | "fail";
-  readonly observation: string;
-}
-
 export interface RtuSimulation {
   readonly steps: readonly { atSec: number; mode: string; outputs: Readonly<Record<string, number | boolean | string | null>> }[];
   readonly events: readonly { atSec: number; id: string; state: string }[];
@@ -5565,7 +5556,6 @@ export interface RtuSimulation {
 
 export interface RtuReview {
   readonly version: number | null;
-  readonly basis: string;
   readonly integration: {
     readonly fanProof: RtuFanProof;
     readonly exhaustMark: string;
@@ -5587,12 +5577,6 @@ export interface RtuReview {
     readonly trends: readonly { tag: string; method: string; intervalSec: number; retentionDays: number }[];
     readonly tests: readonly { id: string; title: string; procedure: string; expected: string; actual: string; passed: boolean }[];
   };
-  readonly commissioningCsv: string;
-  readonly commissioning: readonly {
-    category: "Readiness" | "Point check" | "Functional" | "Turnover"; title: string; procedure: string; expected: string;
-    id: string; status: "pending" | "pass" | "fail" | "retest";
-    history: readonly { witness: string; date: string; result: "pass" | "fail"; observation: string; current: boolean }[];
-  }[];
   readonly equipmentId: string;
   readonly mark: string;
   readonly controllerId: string | null;
@@ -7460,7 +7444,7 @@ export interface LinkMechanicalSystemsResult {
   readonly role?: string;
   readonly members: readonly { readonly elementId: string; readonly connector?: string }[];
 }
-${CONTROL_DECLARATIONS}export type MechanicalSchematicViewKind = "hydronic_schematic" | "hvac_system_schematic";
+${CONTROL_DECLARATIONS}${SEQUENCE_DECLARATIONS}export type MechanicalSchematicViewKind = "hydronic_schematic" | "hvac_system_schematic";
 export interface CreateMechanicalSchematicViewSpec {
   readonly kind: MechanicalSchematicViewKind;
   readonly name?: string;

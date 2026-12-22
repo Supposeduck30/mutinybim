@@ -1,8 +1,10 @@
 'use client'
 // SPDX-License-Identifier: Apache-2.0
 import { useId, useMemo, useState } from 'react'
-import { type reviewRtu, simulateRtu } from '@permitzip/bim-pack-mechanical'
-import { Badge, Button, Card, Field, FieldHint, Label, NativeSelect } from '@permitzip/bim-ui'
+import { asElementId } from '@permitzip/bim-kernel'
+import { type AlarmRow, type reviewRtu, type SequenceProgram, simulateRtu, STEP } from '@permitzip/bim-pack-mechanical'
+import { Alert, Badge, Button, Card, Field, FieldHint, Label, NativeSelect, Textarea } from '@permitzip/bim-ui'
+import type { RailSectionProps } from '../contributions/types'
 
 type Review = NonNullable<ReturnType<typeof reviewRtu>>
 type Operation = Review['operation']
@@ -17,42 +19,68 @@ function display(value: number | boolean | string | null, unit?: string): string
   return typeof value === 'number' && unit ? value + ' ' + unit : String(value)
 }
 
-export function SequenceReview({ operation, summary, schedule, onProof }: {
-  operation: Operation; summary: string; schedule: string; onProof: () => void
+/** The unit's steps as BA-102 prints them. The words are edited here; the values in them come from the model. */
+export function SequenceReview({ program, schedule, onProof, blocked, submit }: {
+  program: SequenceProgram | null; schedule: string; onProof: () => void
+  blocked: string | null; submit: RailSectionProps['onCommand']
 }) {
+  const id = useId()
+  const [draft, setDraft] = useState<{ stepId: string; text: string } | null>(null)
+  const [failure, setFailure] = useState<string | null>(null)
+  function save() {
+    if (!draft || !submit || blocked) return
+    const error = submit({ type: 'set_element_values', elementIds: [asElementId(draft.stepId)], values: { [STEP.text]: draft.text.trim() } }, 'Edit sequence step')
+    setFailure(error)
+    if (!error) setDraft(null)
+  }
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">Sequence of operation</h3>
         <Button variant="outline" size="sm" onClick={onProof}>Check fan proof</Button>
       </div>
-      <div>
-        <p className="whitespace-pre-line">{summary || 'No unit sequence supplied.'}</p>
-        <FieldHint>Operating schedule · {schedule || 'Unspecified'}</FieldHint>
-      </div>
+      <FieldHint>Operating schedule · {schedule || 'Unspecified'}</FieldHint>
+      {!program?.steps.length && <FieldHint>No sequence steps yet. Ask the assistant to add a starter sequence for this unit.</FieldHint>}
       <ol className="grid gap-3 @[580px]:grid-cols-2">
-        {operation.sequence.map(step => (
-          <li key={step.id} className="flex flex-col gap-1 border-t border-(--mutiny-border) pt-2 leading-relaxed">
-            <h4 className="font-semibold"><span className="mr-2 text-(--mutiny-muted)">{step.id}</span>{step.title}</h4>
-            <p>{step.text}</p>
-          </li>
-        ))}
+        {program?.steps.map(({ step, text, problems }, i) => {
+          const editing = draft?.stepId === step.id
+          return (
+            <li key={step.id} className="flex flex-col gap-1 border-t border-(--mutiny-border) pt-2 leading-relaxed">
+              <div className="flex items-start justify-between gap-2">
+                <h4 className="font-semibold"><span className="mr-2 text-(--mutiny-muted)">{String(i + 1).padStart(2, '0')}</span>{step.title}</h4>
+                {!editing && <Button variant="ghost" size="sm" disabled={!!blocked || !!draft} aria-label={'Edit ' + step.title}
+                  onClick={() => { setFailure(null); setDraft({ stepId: step.id, text: step.text }) }}>Edit</Button>}
+              </div>
+              {editing ? <>
+                <Label htmlFor={id + step.id} className="sr-only">Step text</Label>
+                <Textarea id={id + step.id} value={draft.text} maxLength={400} rows={6} className="text-xs"
+                  onChange={e => setDraft({ stepId: step.id, text: e.target.value })} />
+                <FieldHint>A name in braces reads the model, like {'{proof.setpoint}'}. Change the value itself on the points list.</FieldHint>
+                {failure && <Alert variant="destructive">{failure}</Alert>}
+                <div className="flex gap-2">
+                  <Button size="sm" disabled={!!blocked || !draft.text.trim()} onClick={save}>Save step</Button>
+                  <Button size="sm" variant="outline" onClick={() => { setFailure(null); setDraft(null) }}>Discard step</Button>
+                </div>
+              </> : <p>{text}</p>}
+              {problems.map(p => <FieldHint key={p.message}>{p.message}</FieldHint>)}
+            </li>
+          )
+        })}
       </ol>
     </>
   )
 }
 
-function AlarmSchedule({ rows }: { rows: Operation['alarms'] }) {
+function AlarmSchedule({ rows }: { rows: readonly AlarmRow[] }) {
   return (
     <div className="grid gap-2 @[580px]:grid-cols-2">
       {rows.map(a => (
-        <Card key={a.id} className="gap-1 p-2.5">
+        <Card key={a.key} className="gap-1 p-2.5">
           <div className="flex flex-wrap items-center justify-between gap-1">
             <strong>{a.tag}</strong>
-            <Badge variant="secondary">{a.priority} · {a.delaySec} s</Badge>
+            <Badge variant="secondary">{a.priority}</Badge>
           </div>
-          <span className="text-(--mutiny-muted)">{a.id} · {a.latched ? 'Manual reset' : 'Auto reset'}</span>
-          <p>{a.condition}</p>
+          <p>{a.trigger}</p>
           <p><strong>Response</strong> · {a.response}</p>
         </Card>
       ))}
@@ -152,8 +180,8 @@ function Steps({ scenario, steps, units }: { scenario: Scenario; steps: Simulati
 }
 
 /** All data here belongs to the chosen offline scenario, including alarm and trend history. */
-export function OperationReview({ review, mode, selectedId, onSelect }: {
-  review: Review; mode: Mode; selectedId: string; onSelect: (id: string) => void
+export function OperationReview({ review, program, mode, selectedId, onSelect }: {
+  review: Review; program: SequenceProgram | null; mode: Mode; selectedId: string; onSelect: (id: string) => void
 }) {
   const id = useId()
   const { operation, bacnet } = review
@@ -161,8 +189,10 @@ export function OperationReview({ review, mode, selectedId, onSelect }: {
   const scenario = operation.tests.find(t => t.id === selectedId) ?? operation.tests[0]
   const scenarioId = scenario?.id
   const result = useMemo(() => scenarioId && simulateRtu(scenarioId), [scenarioId])
+  const covered = program?.coverage.covered === true
   return (
     <>
+      {!covered && <FieldHint>Not simulated for {review.mark}. The scenarios below run one example unit{program?.coverage.reasons.length ? ': ' + program.coverage.reasons.slice(0, 3).join('; ') : ''}.</FieldHint>}
       {scenario && result && <>
         <Field>
           <Label htmlFor={id} className="text-xs font-semibold">Offline scenario</Label>
@@ -192,7 +222,7 @@ export function OperationReview({ review, mode, selectedId, onSelect }: {
       </>}
       {mode !== 'scenarios' && <>
         <h3 className="font-semibold">{mode === 'alarms' ? 'Alarm schedule' : 'Trend schedule'}</h3>
-        {mode === 'alarms' ? <AlarmSchedule rows={operation.alarms} /> : <TrendSchedule rows={operation.trends} />}
+        {mode === 'alarms' ? <AlarmSchedule rows={program?.alarms ?? []} /> : <TrendSchedule rows={operation.trends} />}
       </>}
     </>
   )
