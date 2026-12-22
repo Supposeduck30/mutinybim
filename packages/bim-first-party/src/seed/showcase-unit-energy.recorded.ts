@@ -2,7 +2,7 @@
 // Recorded from a real EnergyPlus run of the Showcase by the energyplus-smoke test. Don't edit it by hand.
 export const RECORDED_UNIT_ENERGY = {
   engineVersion: "26.1.0",
-  ranAt: "2026-12-22T14:50:58.125Z",
+  ranAt: "2026-12-22T15:36:17.157Z",
   units: [
     {
       ...{"equipmentId":"rtu-1","equipmentMark":"RTU-1","notSimulated":[{"sectionId":"return_air","reason":"EnergyPlus has no object for the return opening. Its air is read at the unit's return node."},{"sectionId":"ra_damper","reason":"EnergyPlus has no return damper. The return air is the supply air less the outdoor air."},{"sectionId":"relief","reason":"EnergyPlus lets out as much air as comes in. The relief damper and the building's pressure are not simulated."},{"sectionId":"filter","reason":"EnergyPlus has no filter object. Its pressure drop counts only when it is in the fan's pressure rise."}],"mismatches":[{"sectionId":"cooling_coil","message":"The unit has 2 cooling stages. It is simulated as one stage, at full airflow, because its data gives no capacity for each stage."}],"modes":[{"mode":"cooling","at":{"designDay":"SUMMER-0.4-ENTH - SUMMER 0.4_ PEAK ENTHALPY","time":"07/21 08:15"},"occupied":true,"settled":true},{"mode":"economizer","at":null,"reason":"Free cooling without the compressor did not happen in this simulation."},{"mode":"heating","at":{"designDay":"WINTER-99.6 - WINTER 99.6_ HEATING DB","time":"01/21 06:30"},"occupied":true,"settled":true}]},

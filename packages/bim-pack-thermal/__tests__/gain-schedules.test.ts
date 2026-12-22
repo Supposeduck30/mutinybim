@@ -17,8 +17,8 @@ describe("people, lights and equipment on a cooling design day", () => {
   it("follow the unit that serves the room, in the load calculation and in the export with real units", () => {
     const gains = roomGainSchedules(model);
     expect(gains.bySpace.get(asElementId("sp-104"))?.key).toBe("occ_showcase_office");
-    // RTU-81 states no schedule, so its room stays at full all day.
-    expect(gains.bySpace.has(asElementId("sp-218"))).toBe(false);
+    // The operations center states always_on.
+    expect([gains.bySpace.has(asElementId("sp-218")), gains.stated.has(asElementId("sp-218"))]).toEqual([false, true]);
     expect(gains.watchedElementIds).toEqual(expect.arrayContaining(["rtu-1", "zone-thermal-rtu1", "showcase:rtu-design-6t@1"]));
     const [loads, units] = (["ideal_loads", "auto"] as const).map((hvacMode) => {
       const compiled = compileModelToEpJson(model, { hvacMode });
@@ -72,6 +72,9 @@ describe("people, lights and equipment on a cooling design day", () => {
     expect([own.bySpace.get(sp104)?.key, own.stated.has(sp104), own.warnings]).toEqual(["occ_showcase_datacenter_24x7", true, []]);
     const server = roomGainSchedules(withHours("sp-104", GAINS_ALWAYS_ON));
     expect([server.bySpace.has(sp104), server.stated.has(sp104), server.warnings]).toEqual([false, true, []]);
+    // A split room speaks for its sub-rooms.
+    const split = roomGainSchedules(withHours("sp-219", "occ_showcase_office"));
+    expect(["sp-219a", "sp-219b"].map((id) => split.bySpace.get(asElementId(id))?.key)).toEqual(["occ_showcase_office", "occ_showcase_office"]);
     // The other rooms on the unit still follow it.
     expect(server.bySpace.get(asElementId("sp-103"))?.key).toBe("occ_showcase_office");
     const compiled = compileModelToEpJson(withHours("sp-104", "night_shift"), {});
