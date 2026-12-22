@@ -53,6 +53,22 @@ it("rejects a new finding in a clean file and in one with allowances, and says w
   expect(text).toContain("keep the result `unknown` and check its shape");
 });
 
+it("rejects dropped saves and async click handlers but accepts a handled rejection", () => {
+  write("packages/bim-clean/src/save.tsx", `
+    declare function save(): Promise<void>;
+    declare function showError(reason: unknown): void;
+    save();
+    export const dropped = <button onClick={save} />;
+    export const handled = <button onClick={() => { save().catch(showError); }} />;
+  `);
+  const { status, text } = lint();
+  expect(status).toBe(1);
+  expect(text).toContain("save().catch(showError)");
+  expect(text).toContain("1 found, 0 allowed for @typescript-eslint/no-floating-promises");
+  expect(text).toContain("1 found, 0 allowed for @typescript-eslint/no-misused-promises");
+  expect(text).toContain("2 new type-aware lint findings");
+});
+
 it("does not let --prune record a new finding, or take a rule name", () => {
   write(CLEAN, UNSAFE);
   write(DEBT, UNSAFE + SECOND);

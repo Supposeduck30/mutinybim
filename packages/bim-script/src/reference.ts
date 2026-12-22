@@ -6015,7 +6015,14 @@ export interface UnitSelectionSpec {
   /** Heat the return air picks up in a ceiling plenum (\`thermal_power\` measure or Btu/h). */
   readonly plenumHeat?: Measure | number;
   /** Indoor fan power into the airstream at full airflow, W, and which side of the cooling coil it is on. */
-  readonly fan: { readonly watts: number; readonly position: "blow_through" | "draw_through" };
+  readonly fan: {
+    readonly watts: number;
+    readonly position: "blow_through" | "draw_through";
+    /** Project fan heat in watts at other published stages. */
+    readonly stageWatts?: readonly { readonly stage: number; readonly watts: number }[];
+  };
+  /** Published pressure range of this exact capacity table. Supply already corrected capacities where required. */
+  readonly tablePressure?: { readonly minPa: number; readonly maxPa: number; readonly source: string };
   readonly heating?: {
     /** Omit to use the site's heating design condition. */
     readonly outdoorDryBulb?: Measure;

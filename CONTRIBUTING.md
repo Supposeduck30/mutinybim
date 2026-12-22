@@ -94,7 +94,7 @@ store, run `docker compose up --build` instead (see the README).
 npm test               # unit tests (Jest)
 npm run typecheck      # TypeScript for everything
 npm run lint           # TypeScript, React Hooks, boundaries and licenses
-npm run lint:types     # Values that silently became `any` (about 15 seconds)
+npm run lint:types     # Unsafe uses of `any` and unhandled promises
 ```
 
 For a short feedback loop, fetch `origin/main` and run `npm run check:changed`.
@@ -152,6 +152,12 @@ request that adds a rule to `eslint.config.mjs` can record counts for it.
 `npm run lint:types` runs the type-aware rules in `.oxlintrc.json` with
 Oxlint. They reject code that uses a value TypeScript has turned into `any`,
 such as the result of `JSON.parse`, because a misspelled field on it compiles.
+They also catch dropped promises and async callbacks where the caller ignores
+the return value. Await the operation or handle its rejection where you can
+report the failure, for example `onClick={() => { save().catch(showError); }}`.
+Use `void` only when the operation already handles its own errors. It marks
+intent and leaves rejections untouched.
+
 Install the model server's packages once with
 `npm ci --prefix services/bim-authority`. Existing findings are counted in
 `typed-lint-suppressions.json` under the same rules as above. After you fix
@@ -159,6 +165,15 @@ one, run `npm run lint:types -- --prune` and commit the lower count. To add a
 type-aware rule, fix what it finds, put it in `.oxlintrc.json` and add a line it
 rejects to `eslint/typed-lint-canary/canary.ts`. Rules apply to all production
 files, so the config takes no `overrides`, and CI rejects removing a rule.
+
+For a new model check, add a test that runs the lint engine on a model with
+the problem. Assert the finding names the right elements and check a nearby
+case that should pass. Add the rule ID under the suite's path in
+`tools/jest/rule-examples.json`. Each suite must produce its listed findings
+when run in full. A check that could not finish does not count.
+
+For a local ESLint rule, add an input that triggers it to the local rule
+test in `eslint/__tests__/product-source.test.ts`.
 
 Run one package's tests while you work, for example:
 

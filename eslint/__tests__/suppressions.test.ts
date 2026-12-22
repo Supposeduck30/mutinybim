@@ -1,7 +1,7 @@
 /** @jest-environment node */
 // @mutinybim-bare-kernel
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -115,6 +115,28 @@ it("holds type-aware allowances and rules to the base too", () => {
     save([], {});
     rmSync(join(cwd, "typed-lint-suppressions.json"));
     expect(check(base)).toMatchObject({ status: 1, stderr: expect.stringContaining(".oxlintrc.json: unsafe was removed") });
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+it("lets rule exceptions shrink but rejects swapping one unchecked rule for another", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "rule-exceptions-"));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  const check = (base: string) => spawnSync(process.execPath, [resolve("eslint/check-suppressions.mjs"), base], { cwd, encoding: "utf8" });
+  const save = (rules: Record<string, string>) => writeFileSync(join(cwd, "tools/jest/rule-exceptions.json"), JSON.stringify(rules));
+  try {
+    git("init", "-q");
+    mkdirSync(join(cwd, "tools/jest"), { recursive: true });
+    save({ old: "No example yet" });
+    expect(check(git("write-tree")).status).toBe(0);
+    git("add", ".");
+    const base = git("write-tree");
+    expect(check(base).status).toBe(0);
+    save({});
+    expect(check(base).status).toBe(0);
+    save({ replacement: "No example yet" });
+    expect(check(base)).toMatchObject({ status: 1, stderr: expect.stringContaining("add a failing model for replacement") });
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

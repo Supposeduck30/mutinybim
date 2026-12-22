@@ -497,6 +497,7 @@ describe("vent-drain-back (IPC 905.2)", () => {
     // A riser beside it, capped at the bottom and joined to nothing.
     b.ok({ type: "route_run", idPrefix: "orphan", levelId: "lvl-1", domain: "pipe", size: PVC(2), elevationMm: 9 * FT, system: VENT, points: [{ x: 20 * FT, y: -5 * FT, elevationMm: 9 * FT }, { x: 20 * FT, y: -5 * FT, elevationMm: 1 * FT }], capEnd: true });
     const found = of(checkVentLayout(b.head), "vent-drain-back");
+    expect(lint(b.head).find((f) => f.rule === "vent-drain-back")).toMatchObject({ subject: "vent_no_drain", elementIds: ["orphan-s1"] });
     expect(found.map((f) => f.code)).toEqual(["vent_no_drain"]);
     expect(found[0]?.elementIds).toEqual(["orphan-s1"]);
     expect(found[0]?.severity).toBe("error");
@@ -748,7 +749,9 @@ describe("vent-header-sizing (IPC 904.5 / Table 906.1)", () => {
   });
 
   it("a 1-1/2 in. header on two stacks is reported with the summed units and the longest length; 2 in. is left alone", () => {
-    const found = of(checkVentLayout(scene(1.5).head), "vent-header-sizing");
+    const model = scene(1.5).head;
+    const found = of(checkVentLayout(model), "vent-header-sizing");
+    expect(lint(model).find((f) => f.rule === "vent-header-sizing")?.subject).toBe("vent_header_undersized");
     expect(found.map((f) => f.code)).toEqual(["vent_header_undersized"]);
     expect(found[0]?.message).toMatch(/joins 2 stacks carrying 16 DFU/);
     expect(found[0]?.message).toMatch(/needs 2 in\. \(IPC 904\.5 \/ Table 906\.1\)/);

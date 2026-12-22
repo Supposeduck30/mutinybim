@@ -381,6 +381,11 @@ describe("Phase 3 (#318) Site Plan & Deliverables — Civil Pack", () => {
       ]).flat(),
     ]);
 
+    const withoutIsland = runCmds(m, [{ type: "delete_elements", ids: ["ls-int"], policy: "refuse" }]);
+    const landscape = (site: ModelState) => runPackLint(site, CIVIL_SET).filter((f) => f.rule === "civil.landscape_compliance");
+    expect(landscape(withoutIsland)).toMatchObject([{ elementIds: ["parcel-1"], message: expect.stringContaining("interior 0%") }]);
+    expect(landscape(m)).toEqual([]);
+
     const ls = evaluateLandscaping(m);
     expect(ls.totalTrees).toBe(11);
     expect(ls.plantSchedule).toHaveLength(1);

@@ -19,6 +19,18 @@ const base = process.argv[2] ?? branchBase();
 
 const inBase = (file) => git("ls-tree", "--name-only", base, "--", file).trim() !== "";
 
+// Compare IDs, not counts. Covering one check cannot excuse another.
+const exceptions = "tools/jest/rule-exceptions.json";
+if (inBase(exceptions) && existsSync(exceptions)) {
+  const previous = JSON.parse(git("show", `${base}:${exceptions}`));
+  const current = JSON.parse(readFileSync(exceptions, "utf8"));
+  for (const id of Object.keys(current)) {
+    if (Object.hasOwn(previous, id)) continue;
+    console.error(`${exceptions}: add a failing model for ${id} and list its suite in tools/jest/rule-examples.json instead of adding an exception.`);
+    process.exitCode = 1;
+  }
+}
+
 // Dropping a type-aware rule would also drop its counts.
 const oxlint = ".oxlintrc.json";
 if (inBase(oxlint)) {

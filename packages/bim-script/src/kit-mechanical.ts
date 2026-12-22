@@ -517,7 +517,14 @@ export interface UnitSelectionSpec {
   /** Heat the return air picks up in a ceiling plenum (`thermal_power` measure or Btu/h). */
   readonly plenumHeat?: Measure | number;
   /** Indoor fan power into the airstream at full airflow, W, and which side of the cooling coil it is on. */
-  readonly fan: { readonly watts: number; readonly position: "blow_through" | "draw_through" };
+  readonly fan: {
+    readonly watts: number;
+    readonly position: "blow_through" | "draw_through";
+    /** Project fan heat in watts at other published stages. */
+    readonly stageWatts?: readonly { readonly stage: number; readonly watts: number }[];
+  };
+  /** Published pressure range of this exact capacity table. Supply already corrected capacities where required. */
+  readonly tablePressure?: { readonly minPa: number; readonly maxPa: number; readonly source: string };
   readonly heating?: {
     /** Omit to use the site's heating design condition. */
     readonly outdoorDryBulb?: Measure;
@@ -1988,7 +1995,7 @@ export const mechanical = {
     const setpoint = spec.room.humiditySetpointPct;
     const res = ctx.calc({
       calc: "mech.unit_selection",
-      inputs: { unit: spec.unit, ...cooling, ...(setpoint !== undefined ? { humidity_setpoint_pct: setpoint } : {}), ...(heating ? { heating } : {}) },
+      inputs: { unit: spec.unit, ...cooling, ...(setpoint !== undefined ? { humidity_setpoint_pct: setpoint } : {}), ...(spec.fan.stageWatts ? { stage_fan_w: spec.fan.stageWatts } : {}), ...(spec.tablePressure ? { table_pressure: spec.tablePressure } : {}), ...(heating ? { heating } : {}) },
     });
     const detail = res.ok ? res.run.detail : null;
     if (!isSelectionDetail(detail)) {

@@ -99,6 +99,31 @@ describe("the verdict", () => {
     expect(r.stages.map((s) => s.stage)).toEqual([1, 2]);
   });
 
+  it.each(["blow_through", "draw_through"] as const)("uses the stated %s fan watts once at the selected stage", (fanPosition) => {
+    const at = (watts: number) => select({ fanPosition, stageFanWatts: [{ stage: 1, watts }] });
+    const a = at(0);
+    const b = at(200);
+    expect(b.stages[0]!.availableTotalBtuh).toBeGreaterThan(0);
+    expect(b.stages[0]!.requiredTotalBtuh! - a.stages[0]!.requiredTotalBtuh!).toBeCloseTo(convert(200, "W", "Btu/h"), 0);
+    expect(b.stages[1]).toEqual(select({ fanPosition }).stages[1]);
+    expect(() => at(-1)).toThrow(/fan power/i);
+  });
+
+  it("requires one unambiguous fan duty per published lower stage", () => {
+    for (const ids of [[1, 1], [2], [3]]) {
+      expect(() => select({ stageFanWatts: ids.map((stage) => ({ stage, watts: 50 })) })).toThrow(/stage fan power/i);
+    }
+  });
+
+  it("uses a pressure-specific table only inside its documented range, including both boundaries", () => {
+    const tablePressure = { source: plain.source, minPa: 96_000, maxPa: 97_000 };
+    const at = (barometricPressurePa: number) => select({}, { tablePressure, barometricPressurePa }).stages[1]!;
+    for (const p of [96_000, 97_000]) expect(at(p).availableTotalBtuh).toBeGreaterThan(0);
+    for (const p of [95_999, 97_001, SEA_LEVEL]) expect(at(p).availableTotalBtuh).toBeNull();
+    expect(() => select({}, { tablePressure: { ...tablePressure, source: "Other unit" } })).toThrow(/source/);
+    expect(() => select({}, { tablePressure: { ...tablePressure, minPa: SEA_LEVEL } })).toThrow(/range/);
+  });
+
   it("does not infer a project fan curve from the full-flow input or the rating fan deduction", () => {
     const ratedFan = convert(450, "W", "Btu/h");
     const spec = syntheticSpec();
@@ -274,7 +299,7 @@ describe("mech.unit_selection", () => {
   const registry = new CalcRegistry();
   for (const calc of UNIT_SELECTION_CALCS) registry.register(calc);
   const built = buildCoolingCapacityTables(syntheticSpec(true));
-  const type = { id: "type-rtu", kind: "part_type", definition: { familyName: "Rooftop unit", typeName: "Synthetic RTU", category: "mechanical_equipment", geometry: { kind: "empty" }, connectors: [], ...partTypeWith(built.curves, built.stageAirflowCfm) } } as unknown as BimElement;
+  const type = { id: "type-rtu", kind: "part_type", definition: { familyName: "Rooftop unit", typeName: "Synthetic RTU", category: "mechanical_equipment", geometry: { kind: "empty" }, connectors: [], ...partTypeWith(built.curves, built.stageAirflowCfm, reheat.source) } } as unknown as BimElement;
   const model: ModelState = { modelId: "unit-selection", revision: asRevision(0), elements: { [type.id]: type }, connections: [], settings: DEFAULT_SETTINGS };
   const args = { unit: "type-rtu", outdoor_db_f: 95, outdoor_wb_f: 75, room_db_f: 75, room_rh_pct: 50, max_room_rh_pct: 60, humidity_setpoint_pct: 55, outdoor_air_cfm: 200, room_sensible_btuh: 16_000, room_latent_btuh: 9_000, fan_w: 700, fan_position: "blow_through" };
   const run = (inputs: Record<string, unknown>) => {
@@ -282,6 +307,14 @@ describe("mech.unit_selection", () => {
     if (!got.ok) throw new Error(got.reason);
     return got.run;
   };
+
+  it("carries stage power and pressure evidence through the registered calculation", () => {
+    const got = run({ ...args, barometric_pressure_pa: 97_000, stage_fan_w: [{ stage: 1, watts: 125 }],
+      table_pressure: { source: reheat.source, minPa: 96_000, maxPa: 97_000 } });
+    expect(got.steps.map(s => s.detail)).toContain("125 W");
+    expect(got.steps.some(s => s.detail.includes("97000 Pa") && s.detail.includes(reheat.source))).toBe(true);
+    expect(got.detail).toMatchObject({ stages: [ { availableTotalBtuh: expect.any(Number) }, { availableTotalBtuh: expect.any(Number) } ] });
+  });
 
   it("reads the unit's own tables and gives the same answer as the function", () => {
     const got = run(args);

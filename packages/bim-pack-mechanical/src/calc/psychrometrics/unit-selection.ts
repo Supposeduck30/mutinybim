@@ -54,6 +54,8 @@ export interface UnitSelectionCooling {
   readonly plenumSensibleBtuh?: number;
   /** Indoor fan power into the airstream at full airflow, W. */
   readonly fanW: number;
+  /** Project duty at other stages. Independent of the fan deducted in a net capacity rating. */
+  readonly stageFanWatts?: readonly { readonly stage: number; readonly watts: number }[];
   readonly fanPosition: "blow_through" | "draw_through";
   /** Highest room humidity the design accepts, fraction. Without it the humidity the unit settles at is reported but not judged. */
   readonly maxRoomRelativeHumidity?: number;
@@ -77,6 +79,8 @@ export interface UnitSelectionHeating {
 export interface UnitSelectionInput {
   readonly tables: CoolingCapacityTables;
   readonly barometricPressurePa: number;
+  /** Published pressure range of this exact capacity table. Supply already corrected capacities where required. */
+  readonly tablePressure?: { readonly minPa: number; readonly maxPa: number; readonly source: string };
   readonly cooling: UnitSelectionCooling;
   readonly heating?: UnitSelectionHeating;
 }
@@ -330,25 +334,43 @@ function assertInput(input: UnitSelectionInput): void {
   if (!(c.roomSensibleBtuh > 0)) bad("Room sensible load must be more than zero.");
 }
 
+function tablePressureIssue({ tables, tablePressure, barometricPressurePa }: UnitSelectionInput): string | null {
+  if (!tablePressure) return barometricPressurePa < 97_700
+    ? "The site is above about 1,000 ft. The manufacturer's altitude correction for these sea-level tables has not been verified."
+    : null;
+  const { minPa, maxPa, source } = tablePressure;
+  if (!Number.isFinite(minPa) || !Number.isFinite(maxPa) || minPa <= 0 || maxPa < minPa) throw new RangeError("Invalid table pressure range.");
+  if (!source.trim() || source.trim() !== tables.source.trim()) throw new RangeError("Pressure range must cite the selected capacity table source.");
+  return barometricPressurePa < minPa || barometricPressurePa > maxPa
+    ? `Site pressure ${barometricPressurePa} Pa is outside the published range of ${minPa}–${maxPa} Pa for ${source}.`
+    : null;
+}
+
 /** Check a unit's published cooling (and stated heating) capacity against the design load. Pure: no model, no solver. */
 export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
   assertInput(input);
   const c = input.cooling;
   const top = topCoolingStage(input.tables);
-  const altitude = input.barometricPressurePa < 97_700
-    ? "The site is above about 1,000 ft. The manufacturer's altitude correction for these sea-level tables has not been verified."
-    : null;
+  const duties = new Map<number, number>();
+  for (const { stage, watts } of c.stageFanWatts ?? []) {
+    if (stage === top.stage || !input.tables.stages.some((s) => s.stage === stage)) throw new RangeError("Stage fan power must refer to a published stage below full duty.");
+    if (duties.has(stage)) throw new RangeError("Duplicate stage fan power.");
+    if (!Number.isFinite(watts) || watts < 0) throw new RangeError("Stage fan power must be zero or more.");
+    duties.set(stage, watts);
+  }
+  const altitude = tablePressureIssue(input);
   const issues: string[] = [];
   if (altitude) issues.push(altitude);
 
   const stages = input.tables.stages.map((stage): SelectionStage & { readonly pass: Pass | null } => {
     const none = { availableTotalBtuh: null, availableSensibleBtuh: null, availableLatentBtuh: null };
     // A published fan deduction converts net to gross. It is not the project's fan heat at a different airflow.
-    if (stage.airflowCfm !== top.airflowCfm) {
+    const fanW = duties.get(stage.stage) ?? (stage.airflowCfm === top.airflowCfm ? c.fanW : undefined);
+    if (fanW === undefined) {
       return { stage: stage.stage, airflowCfm: stage.airflowCfm, requiredTotalBtuh: null, requiredSensibleBtuh: null, requiredLatentBtuh: null,
         ...none, reason: "Project fan heat is only specified at full airflow. Verify fan duty at this stage.", pass: null };
     }
-    const pass = solvePass(input, stage.airflowCfm, c.fanW, c.roomRelativeHumidity);
+    const pass = solvePass(input, stage.airflowCfm, fanW, c.roomRelativeHumidity);
     if (typeof pass === "string") return { stage: stage.stage, airflowCfm: stage.airflowCfm, requiredTotalBtuh: null, requiredSensibleBtuh: null, requiredLatentBtuh: null, ...none, reason: pass, pass: null };
     const got = altitude ? { ok: false, reason: altitude } as const : readTable(stage, pass, c.outdoorDryBulbC);
     return {
