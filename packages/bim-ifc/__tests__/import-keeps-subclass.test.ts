@@ -19,7 +19,7 @@ import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { to } from "@permitzip/bim-units";
 import { withModelStatePacks } from "../../bim-kernel/src/packs/scope";
 import { Log, twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
-import { sectionById } from "../../bim-pack-structural/src/sections";
+import { sectionById, steelSectionNamed } from "../../bim-pack-structural/src/sections";
 import electricalRoom from "../../bim-script/examples/electrical-room";
 import { exportIfc, importIfc, readIfcSource } from "../src";
 import { IfcText } from "./i9-fixtures";
@@ -152,7 +152,8 @@ describe("an imported element keeps the add-on class it came in as (#286)", () =
           continue;
         }
         if (cls === "struct.column_steel") {
-          const section = sectionById(String(elementTypeValue(source.elements, el, "struct.section")));
+          // S-528's columns carry their own dimensions beside a section name the catalogue lacks.
+          const section = steelSectionNamed(String(elementTypeValue(source.elements, el, "struct.section")), elementTypeValue(source.elements, el, "struct.section_definition"));
           const box = elementsAabb(after, [got.id]);
           const turn = got.kind === "column" && got.placement?.kind === "point" ? (got.placement.rotationDeg ?? 0) : 0;
           expect(section).not.toBeNull();

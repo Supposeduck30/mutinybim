@@ -146,12 +146,12 @@ import {
   DOOR_OPERATION_KEY, DOOR_POCKET_KEY, POCKET_OPERATIONS, newCasedOpeningValues, GLAZED_LEAF_KEY, GLAZING_DIVIDERS_KEY,
   encodeGlazingDividers, readGlazingDividers, resolveDoorOperation, type GlazingDividers,
 } from "@permitzip/bim-pack-architecture";
-import { N_PER_KIP, straightBarMat, type RebarMatSpec, FOOTING_OUTLINE_KEY, outlineProblem, outlineText, BLOCKOUTS_KEY, blockoutsProblem, doubleTeeOfWidth, encodeBlockouts, isPrecastSection, memberSectionById, parseBlockouts, precastSectionOf, sectionProblem, STRUCTURAL_MATERIAL, type Blockout, type MemberSection, type PrecastSection } from "@permitzip/bim-pack-structural";
+import { N_PER_KIP, straightBarMat, type RebarMatSpec, FOOTING_OUTLINE_KEY, outlineProblem, outlineText, BLOCKOUTS_KEY, blockoutsProblem, doubleTeeOfWidth, encodeBlockouts, isPrecastSection, memberSectionById, parseBlockouts, precastSectionOf, SECTION_DEFINITION_KEY, sectionDefinitionText, sectionProblem, statedSectionNamed, STRUCTURAL_MATERIAL, type Blockout, type MemberSection, type PrecastSection, type WideFlangeDefinition } from "@permitzip/bim-pack-structural";
 import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
 import { resolveSurfaceThermalAssembly } from "@permitzip/bim-pack-thermal";
 import { emergencyModeOnEnable } from "@permitzip/bim-pack-electrical";
 import { spaceUseCatalog, spaceUseRateTargets } from "@permitzip/bim-library";
-import { convert, measure, measureIn, to as qtyIn, unitAllowed, type Measure, type UnitCode } from "@permitzip/bim-units";
+import { convert, measure, measureIn, qty, to as qtyIn, unitAllowed, type Measure, type UnitCode, type UnitFor } from "@permitzip/bim-units";
 import { placeAssetMembers } from "./asset-basis-placement";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { chunkElementIds, editElementValues } from "./output";
@@ -317,12 +317,84 @@ function planMm(p: PlanPoint, what: string): { x: number; y: number } {
   return { x: mm(p.x, `${what} x`), y: mm(p.y, `${what} y`) };
 }
 
-/** The catalogue row a member's `section` names (wide-flange steel or precast concrete); refused in words that list the families when neither catalogue has it. */
-function memberSection(name: string, member: "beam" | "column"): MemberSection {
-  const problem = typeof name === "string" ? sectionProblem(name, member) : `the section must be a designation such as "W16X26" or "12DT30"`;
-  const found = problem === null ? memberSectionById(name) : null;
-  if (!found) throw new ScriptRunError(`building.${member}: ${problem ?? `"${name}" isn't in the Structural catalogue.`}`);
-  return found;
+/**
+ * A wide flange the catalogue has no row for, given with its own published dimensions wherever a kit function takes a
+ * section name: `building.column`, `building.beam` and `building.setSection`. The member is drawn, tagged, scheduled,
+ * weighed and exported from these numbers as it would be from a catalogue row.
+ */
+export interface WideFlangeSpec {
+  /** Its designation as the drawing or table writes it. Not one the catalogue has: those are given by name alone. */
+  readonly name: string;
+  readonly depth: Measure;
+  readonly flangeWidth: Measure;
+  readonly webThickness: Measure;
+  readonly flangeThickness: Measure;
+  /** Published weight per length (`units.of("line_load", 40, "plf")`). A table in kg/m: multiply by 9.80665 for N/m. */
+  readonly weight: Measure;
+  /** Published area (`units.of("area", …, "in2")`). Without it the takeoff's steel volume is the drawn plates', without fillets. */
+  readonly area?: Measure;
+  /** Published strong-axis moment of inertia (`units.of("second_moment_of_area", …, "in4")`). Without it no deflection is worked out. */
+  readonly ix?: Measure;
+  /** Published strong-axis elastic section modulus (`units.of("section_modulus", …, "in3")`). */
+  readonly sx?: Measure;
+  /** Where the numbers were read: the handbook with its edition and page, or the drawing. */
+  readonly source: string;
+}
+
+const WIDE_FLANGE_OPTIONS = knownOptionKeys<WideFlangeSpec>({
+  name: true, depth: true, flangeWidth: true, webThickness: true, flangeThickness: true, weight: true, area: true, ix: true, sx: true, source: true,
+});
+
+/** A section given with its own dimensions, checked, and the text stored beside its name; refused in words. */
+function ownWideFlange(fn: string, spec: WideFlangeSpec): { readonly section: MemberSection; readonly definition: string } {
+  assertKnownOptions(spec, WIDE_FLANGE_OPTIONS, `${fn} section`);
+  if (typeof spec.name !== "string" || typeof spec.source !== "string") throw new ScriptRunError(`building.${fn}: a section given with its own dimensions needs its name and its source in words.`);
+  const read = <K extends "length" | "line_load" | "area" | "second_moment_of_area" | "section_modulus">(key: keyof WideFlangeSpec, kind: K, unit: UnitFor<K>, example: string) => {
+    const m = spec[key];
+    if (m === undefined || typeof m === "string") throw new ScriptRunError(`building.${fn}: "${spec.name}" is missing its ${key}. Give the published value (${example}).`);
+    if (m.kind !== kind) throw new ScriptRunError(`building.${fn}: "${spec.name}"'s ${key} is a ${kind.replace(/_/g, " ")} (${example}); the value given is a ${m.kind}.`);
+    return qty(kind, measureIn(m, unit), unit);
+  };
+  const def: WideFlangeDefinition = {
+    name: spec.name,
+    depth: read("depth", "length", "mm", "units.in(…)"),
+    flangeWidth: read("flangeWidth", "length", "mm", "units.in(…)"),
+    webThickness: read("webThickness", "length", "mm", "units.in(…)"),
+    flangeThickness: read("flangeThickness", "length", "mm", "units.in(…)"),
+    weight: read("weight", "line_load", "N/m", 'units.of("line_load", …, "plf")'),
+    ...(spec.area === undefined ? {} : { area: read("area", "area", "mm2", 'units.of("area", …, "in2")') }),
+    ...(spec.ix === undefined ? {} : { ix: read("ix", "second_moment_of_area", "mm4", 'units.of("second_moment_of_area", …, "in4")') }),
+    ...(spec.sx === undefined ? {} : { sx: read("sx", "section_modulus", "mm3", 'units.of("section_modulus", …, "in3")') }),
+    source: spec.source,
+  };
+  const stored = sectionDefinitionText(def);
+  if ("problem" in stored) throw new ScriptRunError(`building.${fn}: ${stored.problem}.`);
+  const section = statedSectionNamed(spec.name, stored.text);
+  if (!section) throw new ScriptRunError(`building.${fn}: "${spec.name}"'s dimensions can't be stored as a section.`);
+  return { section, definition: stored.text };
+}
+
+/** The section a member's `section` gives: a catalogue row by name, or a wide flange with its own dimensions; refused in words that list the families when neither catalogue has the name. */
+function memberSection(section: string | WideFlangeSpec, member: "beam" | "column", spec: { readonly width?: Measure; readonly depth?: Measure; readonly outline?: unknown; readonly classId?: string; readonly values?: Readonly<Record<string, unknown>> }): { readonly section: MemberSection; readonly definition?: string } {
+  if (spec.values?.[SECTION_DEFINITION_KEY] !== undefined) throw new ScriptRunError(`building.${member}: give a section's own dimensions as section, an object with its name, so they can be checked.`);
+  if (typeof section === "object" && section !== null) {
+    const own = ownWideFlange(member, section);
+    if (spec.width !== undefined || spec.depth !== undefined || spec.outline !== undefined) throw new ScriptRunError(`building.${member}: ${own.section.id}'s own dimensions set its shape; leave width, depth and outline out.`);
+    if (spec.classId !== undefined && spec.classId !== `struct.${member}_steel`) throw new ScriptRunError(`building.${member}: ${own.section.id} is a steel wide flange and needs class struct.${member}_steel.`);
+    return own;
+  }
+  const problem = typeof section === "string" ? sectionProblem(section, member) : `the section must be a designation such as "W16X26" or "12DT30", or a wide flange with its own dimensions`;
+  const found = problem === null ? memberSectionById(section) : null;
+  if (!found) throw new ScriptRunError(`building.${member}: ${problem ?? `"${section}" isn't in the Structural catalogue.`}`);
+  return { section: found };
+}
+
+/** The rectangle stored for a precast member, or a steel one given with its own dimensions: its overall section, for readers that only know width × depth. */
+function sectionBox(given: { readonly section: MemberSection; readonly definition?: string } | null): { readonly width: Measure; readonly depth: Measure } | null {
+  if (!given) return null;
+  const sec = given.section;
+  const width = isPrecastSection(sec) ? sec.width : given.definition !== undefined ? sec.flangeWidth : null;
+  return width === null ? null : { width: measure("length", qtyIn(width, "mm"), "mm"), depth: measure("length", qtyIn(sec.depth, "mm"), "mm") };
 }
 
 /**
@@ -2413,7 +2485,7 @@ export const building = {
     ctx.edit(command);
     return command.elementId;
   },
-  /** A structural or architectural column at a plan point with fixed `height` or level-tied `topLevel`/`topOffset`, optional wide-flange or precast (`PC24X24`) `section`; returns its id. An unknown section is refused. */
+  /** A structural or architectural column at a plan point with fixed `height` or level-tied `topLevel`/`topOffset`, optional wide-flange or precast (`PC24X24`) `section`; returns its id. An unknown section is refused; a wide flange the catalogue lacks is given with its own dimensions (`WideFlangeSpec`). */
   column(
     ctx: ScriptContext,
     spec: {
@@ -2428,7 +2500,8 @@ export const building = {
       readonly rotationDeg?: number;
       readonly typeId?: string;
       readonly classId?: string;
-      readonly section?: string;
+      /** A catalogue designation, or a wide flange the catalogue lacks with its own published dimensions. */
+      readonly section?: string | WideFlangeSpec;
       readonly grade?: string;
       readonly mark?: string;
       readonly columnMaterial?: string;
@@ -2442,13 +2515,15 @@ export const building = {
       readonly id?: string;
     },
   ): string {
-    const sec = spec.section !== undefined ? memberSection(spec.section, "column") : null;
+    const given = spec.section !== undefined ? memberSection(spec.section, "column", spec) : null;
+    const sec = given?.section ?? null;
     if (spec.outline && (spec.width !== undefined || spec.depth !== undefined)) throw new ScriptRunError("building.column: an outline sets the column's width and depth; leave width and depth out.");
     checkPrecastSize(ctx, sec, spec);
     const precast = isPrecastSection(sec) ? sec : null;
+    const box = sectionBox(given);
     const size = sizeMm({
-      width: spec.width ?? (precast ? measure("length", qtyIn(precast.width, "mm"), "mm") : undefined),
-      depth: spec.depth ?? (precast ? measure("length", qtyIn(precast.depth, "mm"), "mm") : undefined),
+      width: spec.width ?? box?.width,
+      depth: spec.depth ?? box?.depth,
       height: spec.height,
     });
     const material = spec.material ?? (precast ? STRUCTURAL_MATERIAL.precastConcrete : undefined);
@@ -2458,6 +2533,7 @@ export const building = {
             ...(spec.values ?? {}),
             ...(material ? { [MATERIAL_ID_KEY]: material } : {}),
             ...(sec ? { "struct.section": sec.id } : {}),
+            ...(given?.definition !== undefined ? { [SECTION_DEFINITION_KEY]: given.definition } : {}),
             ...(spec.grade ? { "struct.grade": spec.grade } : {}),
             ...(spec.mark ? { mark: spec.mark } : {}),
           }
@@ -2494,7 +2570,7 @@ export const building = {
     } as unknown as Command);
     return id;
   },
-  /** A structural beam from `from` to `to` (top aligned to `level` + optional `baseOffset`), with optional rectangular `width`/`depth`, AISC `section` or precast concrete `section` (`12DT30`, field-topped `12DT34+3`, `IT32/20`, `L32/20`, `RB36/24`, `SP72/8`; a double tee's `width` is its flange width), `grade`, `elasticModulus` (E), `camber`, and `mark`; returns its id. An unknown section is refused. A sloped beam (a parking ramp's double tee): `startOffset` and `endOffset`, each end's top above the level (ends plumb, depth vertical, at most 45°). Its own section (an angle, a lintel, an I from a file): `outline`, across its line (x to its left looking from `from` to `to`, y up, its top placed on the line); it sets the width and depth. */
+  /** A structural beam from `from` to `to` (top aligned to `level` + optional `baseOffset`), with optional rectangular `width`/`depth`, AISC `section` or precast concrete `section` (`12DT30`, field-topped `12DT34+3`, `IT32/20`, `L32/20`, `RB36/24`, `SP72/8`; a double tee's `width` is its flange width), `grade`, `elasticModulus` (E), `camber`, and `mark`; returns its id. An unknown section is refused; a wide flange the catalogue lacks is given with its own dimensions (`WideFlangeSpec`). A sloped beam (a parking ramp's double tee): `startOffset` and `endOffset`, each end's top above the level (ends plumb, depth vertical, at most 45°). Its own section (an angle, a lintel, an I from a file): `outline`, across its line (x to its left looking from `from` to `to`, y up, its top placed on the line); it sets the width and depth. */
   beam(
     ctx: ScriptContext,
     spec: {
@@ -2503,7 +2579,8 @@ export const building = {
       readonly to: PlanPoint;
       readonly width?: Measure;
       readonly depth?: Measure;
-      readonly section?: string;
+      /** A catalogue designation, or a wide flange the catalogue lacks with its own published dimensions. */
+      readonly section?: string | WideFlangeSpec;
       readonly grade?: string;
       readonly elasticModulus?: Measure;
       readonly camber?: Measure;
@@ -2533,7 +2610,8 @@ export const building = {
     if (spec.outline && (spec.width !== undefined || spec.depth !== undefined)) throw new ScriptRunError("building.beam: an outline sets the beam's width and depth; leave width and depth out.");
     if (spec.values?.["struct.flange_width"] !== undefined) throw new ScriptRunError("building.beam: set a double tee's flange width with width and section so its dimensions can be checked.");
     if (spec.values?.[BLOCKOUTS_KEY] !== undefined) throw new ScriptRunError("building.beam: give a precast beam's blockouts as blockouts so they can be checked against it.");
-    const sec = spec.section !== undefined ? memberSection(spec.section, "beam") : null;
+    const given = spec.section !== undefined ? memberSection(spec.section, "beam", spec) : null;
+    const sec = given?.section ?? null;
     const precast = checkPrecastSize(ctx, sec, spec);
     // A double tee at other than its nominal width keeps the width as its flange width.
     const flangeWidthMm = precast && precast.family === "double_tee" && precast !== sec ? mm(measure("length", qtyIn(precast.width, "mm"), "mm"), "Flange width") : undefined;
@@ -2555,6 +2633,7 @@ export const building = {
             ...(spec.values ?? {}),
             ...(material ? { [MATERIAL_ID_KEY]: material } : {}),
             ...(sec ? { "struct.section": sec.id } : {}),
+            ...(given?.definition !== undefined ? { [SECTION_DEFINITION_KEY]: given.definition } : {}),
             ...(flangeWidthMm !== undefined ? { "struct.flange_width": flangeWidthMm } : {}),
             ...(spec.grade ? { "struct.grade": spec.grade } : {}),
             ...(spec.elasticModulus ? { "struct.elastic_modulus": ksi(spec.elasticModulus, "Elastic modulus (E)") } : {}),
@@ -2563,9 +2642,9 @@ export const building = {
             ...(blockouts !== undefined ? { [BLOCKOUTS_KEY]: blockouts } : {}),
           }
         : undefined;
-    // A precast member's rectangle is its overall section, for readers that only know width × depth.
-    const width = spec.width ?? (precast ? measure("length", qtyIn(precast.width, "mm"), "mm") : undefined);
-    const depth = spec.depth ?? (precast ? measure("length", qtyIn(precast.depth, "mm"), "mm") : undefined);
+    const box = sectionBox(given && precast ? { section: precast } : given);
+    const width = spec.width ?? box?.width;
+    const depth = spec.depth ?? box?.depth;
     const size =
       width !== undefined || depth !== undefined
         ? {
@@ -2694,16 +2773,19 @@ export const building = {
    * name) and keeps its id, placement, mark, phase and construction stage. An unknown section, a beam section on a
    * column, or steel on a precast member (or precast on a steel one) is refused in words listing what it can take.
    * A double tee keeps its flange width when given another tee, or takes `width`; any other section drops it.
+   * A wide flange the catalogue lacks is given with its own published dimensions (`WideFlangeSpec`).
    */
-  setSection(ctx: ScriptContext, memberIds: string | readonly string[], section: string, opts: { readonly width?: Measure } = {}): void {
+  setSection(ctx: ScriptContext, memberIds: string | readonly string[], section: string | WideFlangeSpec, opts: { readonly width?: Measure } = {}): void {
     const ids = typeof memberIds === "string" ? [memberIds] : [...memberIds];
     if (ids.length === 0) throw new ScriptRunError("building.setSection: name the columns or beams to re-section.");
-    const sec = typeof section === "string" ? memberSectionById(section) : null;
+    const own = typeof section === "object" && section !== null ? ownWideFlange("setSection", section) : null;
+    const sec = own ? own.section : typeof section === "string" ? memberSectionById(section) : null;
     for (const id of ids) {
       const el = ctx.model.find(id);
       if (el && el.kind !== "column" && el.kind !== "beam") throw new ScriptRunError(`building.setSection: ${id} is a ${el.kind.replace(/_/g, " ")}, not a column or beam.`);
       const member = el?.kind === "beam" || el?.kind === "column" ? el.kind : isPrecastSection(sec) ? sec.member : "column";
-      const problem = typeof section === "string" ? sectionProblem(section, member) : `the section must be a designation such as "PC24X36" or "W16X26"`;
+      if (own && el?.classId === `struct.${member}_precast`) throw new ScriptRunError(`building.setSection: ${id} is a precast concrete ${member}, and ${own.section.id} is a steel section.`);
+      const problem = own ? null : typeof section === "string" ? sectionProblem(section, member) : `the section must be a designation such as "PC24X36" or "W16X26"`;
       if (problem) throw new ScriptRunError(`building.setSection: ${id}: ${problem}`);
     }
     if (!sec) throw new ScriptRunError(`building.setSection: "${section}" isn't a section in the Structural catalogue.`);
@@ -2711,6 +2793,8 @@ export const building = {
     if (opts.width !== undefined && !tee) throw new ScriptRunError(`building.setSection: ${sec.id} isn't a double tee, so it takes no flange width; leave width out.`);
     editElementValues(ctx, ids, {
       "struct.section": sec.id,
+      // Dimensions of its own go in with the name; a catalogue section drops any it had.
+      [SECTION_DEFINITION_KEY]: own ? own.definition : null,
       ...(opts.width !== undefined ? { "struct.flange_width": mm(opts.width, "Flange width") } : tee ? {} : { "struct.flange_width": null }),
     });
   },

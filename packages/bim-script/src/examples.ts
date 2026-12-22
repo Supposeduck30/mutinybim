@@ -973,6 +973,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["re-section", "resection", "change section", "column section", "beam section", "struct.section", "resize column", "PC24X36", "IT42/24", "precast column", "building.setSection"],
   },
   {
+    name: "own-wide-flange-section",
+    title: "Use a wide flange the catalogue lacks",
+    builds: "Draws two columns and a beam with made-up wide-flange sections given by name with their own dimensions, weight and source, then re-sections a W8X31 column to one with building.setSection. Reports each member's section, size and takeoff weight, the deflection left out because the beam's section has no ix, and the words that refuse a weight in the wrong unit.",
+    topics: ["custom section", "own section", "wide flange", "section not in catalogue", "historic steel", "steel column", "steel beam", "struct.section", "WideFlangeSpec", "building.column", "building.setSection"],
+  },
+  {
     name: "column-head-contact",
     title: "Column head contact",
     builds: "A flat post head meets a sloping underside at its centre. Separate markers show the gap and overlap at opposite edges.",

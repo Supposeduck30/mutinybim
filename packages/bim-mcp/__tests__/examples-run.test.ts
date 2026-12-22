@@ -1320,6 +1320,19 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(c2[0]).toMatchObject({ size: { x: 609.6, y: 914.4 } });
   }, 120_000);
 
+  it("own-wide-flange-section draws, weighs and re-sections members from sections given with their own dimensions", async () => {
+    const { model, report } = await run("own-wide-flange-section");
+    const value = report?.[0]?.value as { columns: { id: string; section: string; sizeIn: number[] }[]; beam: { id: string; section: string; sizeIn: number[] }; weightLb: number; deflection: number | null; missing: string[]; refused: string };
+    expect(value.columns.map((c) => [c.section, c.sizeIn])).toEqual([["DW13X58", [10, 13]], ["DW13X58", [10, 13]]]);
+    expect(value.beam).toMatchObject({ section: "DW15X39", sizeIn: [7, 15] });
+    // Two 9 ft 9 in. columns at 58 lb/ft and a 20 ft beam at 39 lb/ft.
+    expect(value.weightLb).toBe(Math.round(2 * 9.75 * 58 + 20 * 39));
+    expect(value.deflection).toBeNull();
+    expect(value.missing).toEqual([expect.stringContaining('deflection omitted: section "DW15X39" was given without its moment of inertia')]);
+    expect(value.refused).toContain("check the dimensions, the weight and their units");
+    expect((model.elements[value.columns[1]!.id] as { values?: Record<string, unknown> }).values?.["struct.section_definition"]).toEqual(expect.stringContaining("Made-up demonstration section"));
+  }, 120_000);
+
   it("civil-spot-elevations builds a TIN from three spots and prints them on C-111", async () => {
     const { model, report } = await run("civil-spot-elevations");
     expect(report).toEqual([{ label: "Spot TIN", value: { tin: "gs-spot-demo", spots: ["spot-demo-tc", "spot-demo-fg", "spot-demo-me"], centroidElevationMm: 30653 } }]);

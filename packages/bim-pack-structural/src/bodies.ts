@@ -1,18 +1,20 @@
-import { beamTopZ, columnVerticalSpan, convexSections as kernelConvexSections, extrudeSection, memberSectionOutline, sweptSectionPieces, type BimElement, type ClassSolidPart, type ClassSolidsRow, type ConvexLoft, type Vec2 } from "@permitzip/bim-kernel";
+import { beamTopZ, columnVerticalSpan, convexSections as kernelConvexSections, extrudeSection, memberSectionOutline, sweptSectionPieces, type BimElement, type CatalogueProfile, type ClassSolidPart, type ClassSolidsRow, type ConvexLoft, type Vec2 } from "@permitzip/bim-kernel";
 import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { to } from "@permitzip/bim-units";
-import { pedestalHeightMm, pedestalIsRound, sectionNameOf, STRUCT_KEYS } from "./frame";
+import { pedestalHeightMm, pedestalIsRound, sectionNameOf, steelSectionOf as sectionOf, STRUCT_KEYS } from "./frame";
 import { STRUCTURAL_MATERIAL } from "./materials";
-import { sectionById } from "./sections";
+import { steelSectionNamed } from "./sections";
 import { BLOCKOUTS_KEY, blockedOutSweep, readBlockouts, type Blockout } from "./blockouts";
 import { computeButt, readFootingButts, type ButtResult } from "./footing-butt";
 import { polygonArea, readFootingOutline, readFootingSteps, stepsVolumeMm3, toWorld, unionRegion } from "./footing-outline";
 import { precastSectionById, withFlangeWidth, type PrecastSection, type ProfilePoint } from "./sections-precast";
+import { wideFlangeOutline } from "./sections-stated";
 
 /**
  * Structural 3D & section solids (`kernel.class_solids`):
  * - Steel beams (`struct.beam_steel`): 3-part AISC wide-flange I-beam (top
- *   flange, web, bottom flange) using exact section dimensions from `sections.ts`.
+ *   flange, web, bottom flange) using exact section dimensions from `sections.ts`,
+ *   or the ones given with the member (`sections-stated.ts`).
  * - Steel columns (`struct.column_steel`): 3-part AISC wide-flange H-column
  *   spanning exact `columnVerticalSpan` (`topLevelId`/`topOffsetMm`/`height`)
  *   and rotated by `placement.rotationDeg`.
@@ -56,33 +58,22 @@ function rectPoly(c: Vec2, x0: number, x1: number, y0: number, y1: number, cos: 
   return [rotPoint(c, x0, y0, cos, sin), rotPoint(c, x1, y0, cos, sin), rotPoint(c, x1, y1, cos, sin), rotPoint(c, x0, y1, cos, sin)];
 }
 
-function sectionOf(elements: Elements, el: BimElement) {
-  const name = sectionNameOf(elements, el);
-  return name ? sectionById(name) : null;
-}
-
-/** Physical catalogue dimensions, independent of the minimum thickness used for display. */
-function steelProfile(name: string, column = false) {
-  const sec = sectionById(name);
+/** Physical dimensions of the named section, independent of the minimum thickness used for display. */
+function steelProfile(name: string, valueOf: (field: string) => unknown, column = false): CatalogueProfile | null {
+  const sec = steelSectionNamed(name, valueOf(STRUCT_KEYS.sectionDefinition));
   if (!sec) return null;
-  const b = to(sec.flangeWidth, "mm") / 2;
-  const w = to(sec.webThickness, "mm") / 2;
+  const outline = wideFlangeOutline(sec);
   const d = to(sec.depth, "mm");
-  const t = to(sec.flangeThickness, "mm");
-  const outline = [
-    { x: -b, y: 0 }, { x: -b, y: -t }, { x: -w, y: -t }, { x: -w, y: t - d },
-    { x: -b, y: t - d }, { x: -b, y: -d }, { x: b, y: -d }, { x: b, y: t - d },
-    { x: w, y: t - d }, { x: w, y: -t }, { x: b, y: -t }, { x: b, y: 0 },
-  ];
   return {
-    areaMm2: to(sec.area, "m2") * 1e6,
+    ...(sec.area === null ? {} : { areaMm2: to(sec.area, "m2") * 1e6 }),
+    ...("stated" in sec ? { stated: true as const } : {}),
     outline: column ? outline.map(({ x, y }) => ({ x, y: y + d / 2 })) : outline,
   };
 }
 
 export const STEEL_BEAM_BODY: ClassSolidsRow = {
   classId: "struct.beam_steel",
-  sectionCatalogue: { kind: "beam", field: STRUCT_KEYS.section, lookup: steelProfile },
+  sectionCatalogue: { kind: "beam", field: STRUCT_KEYS.section, detailFields: [STRUCT_KEYS.sectionDefinition], lookup: steelProfile },
   label: "Wide-flange steel beam",
   solids(el, ctx) {
     // A beam with its own outline (from an IFC file) is drawn by the kernel from it, whatever section it names.
@@ -139,7 +130,7 @@ export const STEEL_BEAM_BODY: ClassSolidsRow = {
 
 export const STEEL_COLUMN_BODY: ClassSolidsRow = {
   classId: "struct.column_steel",
-  sectionCatalogue: { kind: "column", field: STRUCT_KEYS.section, lookup: (name) => steelProfile(name, true) },
+  sectionCatalogue: { kind: "column", field: STRUCT_KEYS.section, detailFields: [STRUCT_KEYS.sectionDefinition], lookup: (name, valueOf) => steelProfile(name, valueOf, true) },
   label: "Wide-flange steel column",
   solids(el, ctx) {
     if (el.kind !== "column" || memberSectionOutline(el)) return null;

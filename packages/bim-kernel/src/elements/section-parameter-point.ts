@@ -16,6 +16,10 @@ import type { ParamValue } from "../types";
  * member or its class can't take). A cleared value leaves the member drawn
  * as it is. Element types are not redrawn: a type's value is read through.
  *
+ * A row can name other parameters that say what the section is (`detailKeys`,
+ * the dimensions of one the catalogue lacks). `resolve` gets them from the
+ * member or its type, and setting one alone asks the row again.
+ *
  * Code only (a function the kernel calls), so a data add-on can't contribute one.
  */
 
@@ -25,7 +29,7 @@ export interface SectionParameterInput {
   readonly classId: string | undefined;
   /** The value being set (never null: a clear is not asked). */
   readonly value: ParamValue;
-  /** The member's values after the edit (its other values, a double tee's flange width). */
+  /** The member's values after the edit (its other values, a double tee's flange width), with each detail key it takes from its type. */
   readonly values: Readonly<Record<string, ParamValue>>;
   /** The member in words, for a refusal ("column C1"). */
   readonly name: string;
@@ -45,6 +49,8 @@ export interface SectionParameterRow {
   /** The pack parameter (`<pack>.<name>`) that names the section. One row per key. */
   readonly key: string;
   readonly label: string;
+  /** Other parameters that say what the named section is. An edit of one alone redraws the member too. */
+  readonly detailKeys?: readonly string[];
   /** The section the value names, or a refusal in words that lists what the member can take. */
   readonly resolve: (input: SectionParameterInput) => SectionParameterResult | string;
 }
@@ -70,6 +76,11 @@ export function sectionParameterRowProblems(rows: readonly SectionParameterRow[]
 }
 
 const tables = new WeakMap<PackSet, ReadonlyMap<string, SectionParameterRow>>();
+
+/** The row a parameter is a detail of, in the active pack set. */
+export function sectionParameterDetailedBy(key: string, set: PackSet = activePackSet()): SectionParameterRow | undefined {
+  return set.items(SECTION_PARAMETER_POINT).find((r) => r.detailKeys?.includes(key));
+}
 
 /** The row for a parameter key in the active pack set, if a pack declares one. */
 export function sectionParameterFor(key: string, set: PackSet = activePackSet()): SectionParameterRow | undefined {

@@ -139,7 +139,10 @@ describe("exportIfc: a level beam's body runs along the beam (#258 item 11)", ()
     expect(example.map((beam) => beam.id).sort()).toEqual(["s509-g1", "s509-g2", "s509-g3", "s509-g4"]);
     const edited = level.filter((beam) => beam.id.startsWith("s522-"));
     expect(edited.map((beam) => beam.id).sort()).toEqual(["s522-girder", "s522-joist-long", "s522-joist-short"]);
-    expect(level.length - example.length - edited.length).toBe(84);
+    // S-528's beam has a section the catalogue lacks, given with its own dimensions.
+    const own = level.filter((beam) => beam.id.startsWith("s528-"));
+    expect(own.map((beam) => beam.id)).toEqual(["s528-beam-1"]);
+    expect(level.length - example.length - edited.length - own.length).toBe(84);
     const { back, of, out, file } = roundTrip(model);
     // Match by GlobalId. A tee that vanished or was replaced by a box must fail even if another mesh took its place.
     const meshes = beams(model).filter((b) => b.classId === "struct.beam_precast");
@@ -180,7 +183,7 @@ describe("exportIfc: a level beam's body runs along the beam (#258 item 11)", ()
       expect(bodyItems(file, product).map((item) => item.type)).toEqual(["IFCTRIANGULATEDFACESET"]);
       expect(of(beam)).toBeUndefined();
     }
-    expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: 78, linked: [] });
+    expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: 79, linked: [] });
     // The tie beams come back as precast beams: the importer reads the catalogue section they name.
     expect(back.report.classes.find((c) => c.label === "Precast concrete beams")).toMatchObject({ converted: 2, linked: [{ reason: "its shape is a mesh", count: 16 }, { reason: "it slopes", count: 1 }] });
     for (const el of level) {

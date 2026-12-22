@@ -5,6 +5,7 @@ import { ANCHOR_ASSEMBLY_CLASS, PATTERN_MAX_LENGTH, RODS_MAX_LENGTH } from "./an
 import { BLOCKOUTS_MAX_LENGTH } from "./blockouts";
 import { WIDE_FLANGE_SECTIONS } from "./sections";
 import { PRECAST_SECTIONS } from "./sections-precast";
+import { SECTION_DEFINITION_KEY, SECTION_DEFINITION_MAX_LENGTH } from "./sections-stated";
 
 /**
  * The pack's classes, parameters and service row, as data.
@@ -92,7 +93,8 @@ export const STRUCT_PARAMETER_SET: PackParameterSet = {
   id: "struct.framing",
   label: "Structural framing",
   parameters: [
-    { key: "struct.section", label: "Section", classes: SECTIONED, valueType: "choice", choices: [...WIDE_FLANGE_SECTIONS.map((s) => s.id), ...PRECAST_SECTIONS.map((s) => s.id)], group: "Structural", description: "A wide-flange steel or precast concrete section from the Structural pack's catalogues.", ifc: { pset: "MutinyBIM_Structural", property: "Section" } },
+    { key: "struct.section", label: "Section", classes: SECTIONED, valueType: "choice", choices: [...WIDE_FLANGE_SECTIONS.map((s) => s.id), ...PRECAST_SECTIONS.map((s) => s.id)], group: "Structural", description: "A wide-flange steel or precast concrete section from the Structural pack's catalogues, or the name of a wide flange given with its own dimensions.", ifc: { pset: "MutinyBIM_Structural", property: "Section" } },
+    { key: SECTION_DEFINITION_KEY, label: "Section dimensions", classes: MEMBERS, valueType: "text", maxLength: SECTION_DEFINITION_MAX_LENGTH, group: "Structural", description: "The published dimensions, weight and source of a wide flange the catalogue lacks, as compact JSON in mm, N/m, mm², mm⁴ and mm³. It counts only for the section name it carries. Set with building.column, building.beam or building.setSection by giving section as an object.", ifc: { pset: "MutinyBIM_Structural", property: "SectionDefinition" } },
     { key: "struct.flange_width", label: "Flange width", classes: ["struct.beam_precast"], valueType: "quantity", kind: "length", unit: "mm", group: "Structural", description: "A double tee's flange width where it is cut down or cast wider than its section's nominal width; the stems stay where they are.", ifc: { pset: "MutinyBIM_Structural", property: "FlangeWidth" } },
     { key: "struct.blockouts", label: "Blockouts", classes: ["struct.beam_precast"], valueType: "text", maxLength: BLOCKOUTS_MAX_LENGTH, group: "Structural", description: "Rectangular cuts down through a precast beam from one side face (a double tee's flange blocked out round a column at a tee joint), as compact JSON in mm: along (start to centre), side (left or right looking from start to end), length and depth. Set with building.beam blockouts or building.setBeamBlockouts.", ifc: { pset: "MutinyBIM_Structural", property: "Blockouts" } },
     { key: "struct.grade", label: "Steel grade", classes: MEMBERS, valueType: "choice", choices: ["A992", "A36", "A572 Gr. 50"], group: "Structural", ifc: { pset: "MutinyBIM_Structural", property: "Grade" } },

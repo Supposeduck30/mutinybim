@@ -117,7 +117,7 @@ export interface LoadPathResult {
   readonly basis: string;
 }
 
-export const LOAD_PATH_BASIS = "One service-level case (dead + live + equipment, unfactored). Dead load includes self-weight only for beams and columns with catalogue sections. Deck and footing self-weight are excluded. Pedestal self-weight is also excluded. Live load by use from ASCE 7-22 Table 4.3-1, unreduced. Only equipment with a modeled weight and a load path contributes. Load combinations are not applied. A licensed structural engineer must check the loads and supports before design use.";
+export const LOAD_PATH_BASIS = "One service-level case (dead + live + equipment, unfactored). Dead load includes self-weight only for beams and columns with catalogue sections or sections given with their own weight. Deck and footing self-weight are excluded. Pedestal self-weight is also excluded. Live load by use from ASCE 7-22 Table 4.3-1, unreduced. Only equipment with a modeled weight and a load path contributes. Load combinations are not applied. A licensed structural engineer must check the loads and supports before design use.";
 
 /** A beam end this far beyond a column's half-size, in plan, still bears on it. */
 export const BEARING_SLACK_MM = 50;
@@ -519,7 +519,9 @@ function build(model: ModelState): Built {
       if (w.beam.elasticModulus !== null && w.beam.section !== null) {
         const E = w.beam.elasticModulus;
         const I = w.beam.section.ix;
-        if (!(Number.isFinite(E) && E > 0)) {
+        if (I === null) {
+          problems.push(`${w.beam.label}: deflection omitted: section "${w.beam.sectionName}" was given without its moment of inertia. Add its published ix to the section's dimensions`);
+        } else if (!(Number.isFinite(E) && E > 0)) {
           const message = "The modulus of elasticity (E) must be a finite number greater than zero";
           console.error("[struct.load_path] deflection omitted", { beamId: w.beam.id, message });
           problems.push(`${w.beam.label}: deflection omitted: ${message}`);

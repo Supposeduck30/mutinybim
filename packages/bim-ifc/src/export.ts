@@ -696,10 +696,10 @@ export function exportIfc4Architecture(opts: IfcExportOptions): IfcExportResult<
   return writeIfc(opts, IFC4_ARCHITECTURE_SCHEMA);
 }
 
-/** A rolled profile's nominal area can include fillets the corner model omits. Keep the two bases explicit. */
+/** A rolled profile's nominal area can include fillets the corner model omits. Keep the two bases explicit, and say when the section was given with the member instead of taken from the catalogue. */
 function recordCatalogue(bag: PropertyBag, profile: NonNullable<ReturnType<typeof catalogueSectionOf>>): void {
-  bag.set("MutinyBIM_Placement", { kind: "text", name: "SectionSource", value: "Catalogue" });
-  bag.set("MutinyBIM_Placement", { kind: "number", name: "CatalogueSectionArea", value: profile.areaMm2 / 1e6, unit: "m2" });
+  bag.set("MutinyBIM_Placement", { kind: "text", name: "SectionSource", value: profile.stated ? "Stated" : "Catalogue" });
+  if (profile.areaMm2 !== undefined) bag.set("MutinyBIM_Placement", { kind: "number", name: profile.stated ? "StatedSectionArea" : "CatalogueSectionArea", value: profile.areaMm2 / 1e6, unit: "m2" });
   bag.set("MutinyBIM_Placement", { kind: "number", name: "DrawnSectionArea", value: sectionProperties(profile.outline).areaMm2 / 1e6, unit: "m2" });
 }
 

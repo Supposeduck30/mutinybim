@@ -177,9 +177,12 @@ describe("a level beam keeps its height through an IFC round trip (#258)", () =>
     // alone cannot detect an old endpoint or a section changed on import.
     const stretched = originals.filter((beam) => beam.id.startsWith("s522-"));
     expect(stretched.map((beam) => beam.id).sort()).toEqual(["s522-girder", "s522-joist-long", "s522-joist-short"]);
-    expect(originals.length - example.length - stretched.length).toBe(85);
+    // S-528's beam has a section the catalogue lacks, given with its own dimensions.
+    const own = originals.filter((beam) => beam.id.startsWith("s528-"));
+    expect(own.map((beam) => beam.id)).toEqual(["s528-beam-1"]);
+    expect(originals.length - example.length - stretched.length - own.length).toBe(85);
     const { back, after, of, isLinked } = landed(showcase, exported(showcase));
-    expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: 78, linked: [] });
+    expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: 79, linked: [] });
     expect(back.report.classes.find((c) => c.label === "Precast concrete beams")).toMatchObject({ converted: 2, linked: [{ reason: "its shape is a mesh", count: 16 }, { reason: "it slopes", count: 1 }] });
     for (const before of originals) {
       if (before.id === "pc-edge") {
@@ -201,6 +204,10 @@ describe("a level beam keeps its height through an IFC round trip (#258)", () =>
           expect(actual[end].y).toBeCloseTo(want[end].y, 1);
           expect(actual[end].z).toBeCloseTo(want[end].z, 1);
         }
+      }
+      if (own.includes(before)) {
+        expect(got.values?.["struct.section_definition"]).toBe(before.values?.["struct.section_definition"]);
+        expect(got.sectionOutline).toBeUndefined();
       }
       if (bay.includes(before)) {
         expect(got.widthMm).toBe(before.widthMm);

@@ -43,7 +43,8 @@ export type { StructuralLoadCriterionKey, StructuralLoadCriteriaReadResult, Stru
 export { STRUCTURAL_LOADING_STANDARD_DOMAIN, STRUCTURAL_LOADING_STANDARD_KEY, structuralLoadingStandardOfRecord } from "./governing-loading-standard";
 export type { StructuralLoadingStandardRead } from "./governing-loading-standard";
 export { STRUCTURAL_CATALOG_ENTRY_ROWS } from "./catalog/entry-rows";
-export { WIDE_FLANGE_SECTIONS, sectionById, memberSectionById, isPrecastSection, sectionProblem, type MemberSection, type WideFlangeSection } from "./sections";
+export { WIDE_FLANGE_SECTIONS, sectionById, memberSectionById, memberSectionNamed, isPrecastSection, sectionDefinitionText, sectionProblem, steelSectionNamed, type MemberSection, type SteelSection, type WideFlangeSection } from "./sections";
+export { SECTION_DEFINITION_KEY, readSectionDefinition, statedSectionNamed, wideFlangeOutline, type StatedWideFlangeSection, type WideFlangeDefinition } from "./sections-stated";
 export { STRUCT_SECTION_PARAMETER } from "./section-parameter";
 export * from "./steel-catalogue";
 export * from "./steel-catalogue/lookup-table";

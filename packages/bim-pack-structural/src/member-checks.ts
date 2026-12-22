@@ -1,10 +1,10 @@
 import { clipPolygonToConvex, convexHullCcw, fineLengthText, assignedMaterialId, isAnalyticalStandIn, lengthText, signedPolygonArea, unitSystemOf, type UnitSystem } from "@permitzip/bim-kernel";
 import type { BimElement } from "@permitzip/bim-kernel/types";
 import { deepestOverlap, distance, effectiveRuleParams, engagedInterval, frameBox, framePoint, frameStations, growAabb, memberFrame, penetration, solidInWallOpening, stationRange, type BodyRecord, type Convex, type MemberAxis, type MemberFrame, type MemberRanges, type MissedWallOpening, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
-import { sectionNameOf, type FrameSupportColumn } from "./frame";
+import { memberSectionOf, type FrameSupportColumn } from "./frame";
 import { beamEndColumn, BEARING_SLACK_MM } from "./load-path";
 import { STRUCTURAL_MATERIAL } from "./materials";
-import { isPrecastSection, memberSectionById, sectionById } from "./sections";
+import { isPrecastSection, sectionById } from "./sections";
 
 /**
  * Structure against structure (#1226): the coordination check's clash rules
@@ -301,7 +301,7 @@ function seatReview(ctx: RuleContext, el: Extract<BimElement, { kind: "beam" }>)
   const elements = ctx.model.elements;
   // A partial script read can omit the type that supplies the section or material.
   if (el.typeId && !elements[el.typeId]) return "type";
-  const section = memberSectionById(sectionNameOf(elements, el) ?? "");
+  const section = memberSectionOf(elements, el);
   if (isPrecastSection(section)) return null;
   const material = assignedMaterialId(elements, el);
   if (section || isRolledSteel(el) || material === "steel" || material === "architecture.steel" ||

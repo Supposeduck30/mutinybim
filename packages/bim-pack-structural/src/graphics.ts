@@ -1,11 +1,10 @@
 import { componentPlanOutline, columnSectionPlan, lengthText, paperTextWidth, memberSectionOutline, sectionOutlineBox, type BimElement, type ClassPlanGraphicsRow, type PlanGraphic, type PlanGraphicsContext, type Vec2 } from "@permitzip/bim-kernel";
 import { to } from "@permitzip/bim-units";
-import { sectionNameOf, STRUCT_KEYS } from "./frame";
+import { sectionNameOf, steelSectionOf, STRUCT_KEYS } from "./frame";
 import { liveLoadRate } from "./live-loads";
 import { outlineExtent } from "./footing-outline";
 import { drawnFootingThicknessMm, footingPlanFootprint, pedestalHeightMm, pedestalIsRound, pedestalOutline, precastBlockoutsOf, precastSectionOf } from "./bodies";
 import { blockedOutPlanOutline, keptAlong } from "./blockouts";
-import { sectionById } from "./sections";
 import { structuralAnnotationOf, relativeOffsetText, tosOffsetFor, type StructuralAnnotationViewProps, type TosReference } from "./annotation-model";
 import { beamCamberInches, camberInchesText, kipsText } from "./tag-fields";
 import { foundationCallout } from "./foundation-annotation";
@@ -87,7 +86,7 @@ export const STEEL_COLUMN_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
     const cos = Math.cos(rad);
     const sin = Math.sin(rad);
     const secName = sectionNameOf(ctx.elements, el);
-    const sec = secName ? sectionById(secName) : null;
+    const sec = steelSectionOf(ctx.elements, el);
     const dMm = sec ? to(sec.depth, "mm") : el.size.y;
     const bfMm = sec ? to(sec.flangeWidth, "mm") : el.size.x;
     // Keep thin flanges legible at 1/8" and 3/16" framing scales while staying inside the column footprint.
@@ -316,7 +315,7 @@ export const STEEL_BEAM_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
     const a = add(el.start, mul(u, setback));
     const b = add(el.end, mul(u, -setback));
     const secName = sectionNameOf(ctx.elements, el);
-    const sec = secName ? sectionById(secName) : null;
+    const sec = steelSectionOf(ctx.elements, el);
     const out: PlanGraphic[] = [{ form: "line", a, b, pen: "wide" }];
     if (ctx.detail === "fine") {
       // Its own outline's sides (from an IFC file, maybe off the line), else the named section's flange.
