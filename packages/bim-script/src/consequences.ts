@@ -117,7 +117,7 @@ export const OPERATION_FAMILIES: Readonly<Record<string, OperationFamily>> = {
   "edit_service_link": "property", "edit_space": "property", "edit_stack": "property", "edit_text_note": "property",
   "edit_underlay": "property", "edit_zone": "property", "forward_question": "property", "link_records": "property",
   "name_stacks": "property", "pin_firm_discipline": "property", "remove_link_members": "property",
-  "rename_view": "property", "reorder_construction_stages": "property", "replace_reference_pdf": "property",
+  "rename_view": "property", "save_analysis_result": "property", "reorder_construction_stages": "property", "replace_reference_pdf": "property",
   "reply_question": "property", "review_reference_measurement": "property", "set_3d_crop_box": "property",
   "set_3d_view_camera": "property", "set_active_group": "property", "set_active_phase": "property",
   "set_classification": "property", "set_construction_stage": "property", "set_element_class": "property",
