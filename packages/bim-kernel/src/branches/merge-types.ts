@@ -96,6 +96,9 @@ export function hasMergeResolutionValue(r: Pick<MergeResolution, "choose" | "val
   return r.choose !== "custom" || r.value !== undefined;
 }
 
+/** A rebase or branch merge needs every choice in one request. Keep the list bounded independently of edit batches. */
+export const MAX_MERGE_RESOLUTIONS = 2000;
+
 /** Same wire contract for raw script actions and hosted branch messages. */
 export const mergeResolutionInputSchema = z.object({
   elementId: z.string().min(1).max(200),
@@ -103,6 +106,8 @@ export const mergeResolutionInputSchema = z.object({
   choose: z.enum(["ours", "theirs", "custom"]),
   value: z.unknown().optional(),
 }).strict().refine(hasMergeResolutionValue, { path: ["value"], message: "A custom resolution requires an explicit value." });
+
+export const mergeResolutionsInputSchema = z.array(mergeResolutionInputSchema).max(MAX_MERGE_RESOLUTIONS);
 
 /**
  * What became of one supplied resolution. `applied`: it settled a conflict,

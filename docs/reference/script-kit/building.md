@@ -4325,8 +4325,11 @@ Topics: phase, phasing, create phase, construction phase, phase 1, phase 2, exis
  * `building.setPhases`. Phase 1 and Phase 2 go after Existing with
  * `building.createPhase`; when a new phase lands before phases that already hold
  * work, the preview reports what its views won't draw. One existing wall is
- * demolished in Phase 1, the addition is built in Phase 2, and a plan per phase
- * shows each step. `building.phaseStatus` reads what each plan draws.
+ * demolished in Phase 1, the addition and a door through the existing south wall are
+ * built in Phase 2, and a plan per phase shows each step. `building.phaseStatus` reads
+ * what each plan draws. Walls join, and doors cut them, only where both stand in the
+ * plan's phase: the Existing plan has no gap where the addition will meet, and no hole
+ * for the new door.
  *
  * Run: npm run example -- phasing
  */
@@ -4341,7 +4344,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     ctx.label("Phase a renovation: existing, demolition in Phase 1, addition in Phase 2");
-    ctx.note({ publicNote: "Put the site and existing walls in Existing, demolish one wall in Phase 1, build an addition in Phase 2, and add a plan per phase." });
+    ctx.note({ publicNote: "Put the site and existing walls in Existing, demolish one wall in Phase 1, build an addition and a new door in Phase 2, and add a plan per phase." });
     const level = building.level(ctx, { name: "Renovation L1", elevation: ft(0) });
 
     // Site context: created in Existing (the first phase) by the civil add-on's existing-conditions row.
@@ -4369,21 +4372,23 @@ export default defineScript({
     building.setPhases(ctx, [partition], { demolished: phase1 });
     const addEast = wall("reno-add-east", { x: 60, y: 0 }, { x: 60, y: 30 });
     const addition = [wall("reno-add-south", { x: 40, y: 0 }, { x: 60, y: 0 }), addEast, wall("reno-add-north", { x: 60, y: 30 }, { x: 40, y: 30 })];
-    building.setPhases(ctx, addition, { created: phase2 });
+    // A new door in an existing wall: the wall is drawn whole until Phase 2.
+    const newDoor = building.door(ctx, { id: "reno-new-door", wall: south, along: ft(8), width: ft(3), height: ft(7) });
+    building.setPhases(ctx, [...addition, newDoor], { created: phase2 });
 
-    // A plan per phase: Existing shows the building as found, Phase 1 the demolition dashed, Phase 2 the addition.
+    // A plan per phase: Existing shows the building as found, Phase 1 the demolition dashed, Phase 2 the addition and door.
     for (const [phase, name] of [["phase-existing", "Existing"], [phase1, "Phase 1 - demolition"], [phase2, "Phase 2 - addition"]] as const) {
       const view = documents.planView(ctx, { level, name: `Renovation plan - ${name}`, scale: 96 });
       ctx.edit({ type: "set_view_properties", viewId: view, props: { phaseId: phase, phaseFilterId: "pf-all" } });
     }
 
-    const ids = [parcel, south, partition, addEast];
+    const ids = [parcel, south, partition, addEast, newDoor];
     const byPhase = {
       existing: building.phaseStatus(ctx, ids, "Existing"),
       phase1: building.phaseStatus(ctx, ids, phase1),
       phase2: building.phaseStatus(ctx, ids, phase2),
     };
-    if (byPhase.phase2[parcel] !== "existing" || byPhase.phase1[partition] !== "demolished" || byPhase.phase2[partition] !== "gone" || byPhase.phase1[addEast] !== "future" || byPhase.phase2[addEast] !== "new") {
+    if (byPhase.phase2[parcel] !== "existing" || byPhase.phase1[partition] !== "demolished" || byPhase.phase2[partition] !== "gone" || byPhase.phase1[addEast] !== "future" || byPhase.phase2[addEast] !== "new" || byPhase.phase1[newDoor] !== "future") {
       throw new Error(`Unexpected phase statuses: ${JSON.stringify(byPhase)}`);
     }
     ctx.report("What each phase's plan draws", byPhase);
@@ -4395,7 +4400,7 @@ export default defineScript({
 
 ## building.setPhases
 
-Sets the phase elements are created in and, optionally, demolished in (phase ids or names; `demolished: null` clears it) as one set_element_phases edit. Put existing walls in "Existing", demolish in "Phase 1", build in "Phase 2". A demolition before creation is refused in words. Include organization in reads.kinds along with the target elements to use the saved phase order.
+Sets the phase elements are created in and, optionally, demolished in (phase ids or names; `demolished: null` clears it) as one set_element_phases edit. Put existing walls in "Existing", demolish in "Phase 1", build in "Phase 2". A demolition before creation is refused in words. In a view's phase, walls join and openings cut them only where both stand: work built later or demolished earlier leaves no gap, corner or hole, and walls being demolished stop on the ones that stay. Include organization in reads.kinds along with the target elements to use the saved phase order.
 
 ```ts
 setPhases(ctx: ScriptContext, ids: readonly string[], spec: { created?: string; demolished?: string | null }): void
@@ -4415,8 +4420,11 @@ Topics: phase, phasing, existing, demolish, demolition, phase created, phase dem
  * `building.setPhases`. Phase 1 and Phase 2 go after Existing with
  * `building.createPhase`; when a new phase lands before phases that already hold
  * work, the preview reports what its views won't draw. One existing wall is
- * demolished in Phase 1, the addition is built in Phase 2, and a plan per phase
- * shows each step. `building.phaseStatus` reads what each plan draws.
+ * demolished in Phase 1, the addition and a door through the existing south wall are
+ * built in Phase 2, and a plan per phase shows each step. `building.phaseStatus` reads
+ * what each plan draws. Walls join, and doors cut them, only where both stand in the
+ * plan's phase: the Existing plan has no gap where the addition will meet, and no hole
+ * for the new door.
  *
  * Run: npm run example -- phasing
  */
@@ -4431,7 +4439,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     ctx.label("Phase a renovation: existing, demolition in Phase 1, addition in Phase 2");
-    ctx.note({ publicNote: "Put the site and existing walls in Existing, demolish one wall in Phase 1, build an addition in Phase 2, and add a plan per phase." });
+    ctx.note({ publicNote: "Put the site and existing walls in Existing, demolish one wall in Phase 1, build an addition and a new door in Phase 2, and add a plan per phase." });
     const level = building.level(ctx, { name: "Renovation L1", elevation: ft(0) });
 
     // Site context: created in Existing (the first phase) by the civil add-on's existing-conditions row.
@@ -4459,21 +4467,23 @@ export default defineScript({
     building.setPhases(ctx, [partition], { demolished: phase1 });
     const addEast = wall("reno-add-east", { x: 60, y: 0 }, { x: 60, y: 30 });
     const addition = [wall("reno-add-south", { x: 40, y: 0 }, { x: 60, y: 0 }), addEast, wall("reno-add-north", { x: 60, y: 30 }, { x: 40, y: 30 })];
-    building.setPhases(ctx, addition, { created: phase2 });
+    // A new door in an existing wall: the wall is drawn whole until Phase 2.
+    const newDoor = building.door(ctx, { id: "reno-new-door", wall: south, along: ft(8), width: ft(3), height: ft(7) });
+    building.setPhases(ctx, [...addition, newDoor], { created: phase2 });
 
-    // A plan per phase: Existing shows the building as found, Phase 1 the demolition dashed, Phase 2 the addition.
+    // A plan per phase: Existing shows the building as found, Phase 1 the demolition dashed, Phase 2 the addition and door.
     for (const [phase, name] of [["phase-existing", "Existing"], [phase1, "Phase 1 - demolition"], [phase2, "Phase 2 - addition"]] as const) {
       const view = documents.planView(ctx, { level, name: `Renovation plan - ${name}`, scale: 96 });
       ctx.edit({ type: "set_view_properties", viewId: view, props: { phaseId: phase, phaseFilterId: "pf-all" } });
     }
 
-    const ids = [parcel, south, partition, addEast];
+    const ids = [parcel, south, partition, addEast, newDoor];
     const byPhase = {
       existing: building.phaseStatus(ctx, ids, "Existing"),
       phase1: building.phaseStatus(ctx, ids, phase1),
       phase2: building.phaseStatus(ctx, ids, phase2),
     };
-    if (byPhase.phase2[parcel] !== "existing" || byPhase.phase1[partition] !== "demolished" || byPhase.phase2[partition] !== "gone" || byPhase.phase1[addEast] !== "future" || byPhase.phase2[addEast] !== "new") {
+    if (byPhase.phase2[parcel] !== "existing" || byPhase.phase1[partition] !== "demolished" || byPhase.phase2[partition] !== "gone" || byPhase.phase1[addEast] !== "future" || byPhase.phase2[addEast] !== "new" || byPhase.phase1[newDoor] !== "future") {
       throw new Error(`Unexpected phase statuses: ${JSON.stringify(byPhase)}`);
     }
     ctx.report("What each phase's plan draws", byPhase);
@@ -4505,8 +4515,11 @@ Topics: phase, phase status, phasing, future, hidden by phase, not shown, missin
  * `building.setPhases`. Phase 1 and Phase 2 go after Existing with
  * `building.createPhase`; when a new phase lands before phases that already hold
  * work, the preview reports what its views won't draw. One existing wall is
- * demolished in Phase 1, the addition is built in Phase 2, and a plan per phase
- * shows each step. `building.phaseStatus` reads what each plan draws.
+ * demolished in Phase 1, the addition and a door through the existing south wall are
+ * built in Phase 2, and a plan per phase shows each step. `building.phaseStatus` reads
+ * what each plan draws. Walls join, and doors cut them, only where both stand in the
+ * plan's phase: the Existing plan has no gap where the addition will meet, and no hole
+ * for the new door.
  *
  * Run: npm run example -- phasing
  */
@@ -4521,7 +4534,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     ctx.label("Phase a renovation: existing, demolition in Phase 1, addition in Phase 2");
-    ctx.note({ publicNote: "Put the site and existing walls in Existing, demolish one wall in Phase 1, build an addition in Phase 2, and add a plan per phase." });
+    ctx.note({ publicNote: "Put the site and existing walls in Existing, demolish one wall in Phase 1, build an addition and a new door in Phase 2, and add a plan per phase." });
     const level = building.level(ctx, { name: "Renovation L1", elevation: ft(0) });
 
     // Site context: created in Existing (the first phase) by the civil add-on's existing-conditions row.
@@ -4549,21 +4562,23 @@ export default defineScript({
     building.setPhases(ctx, [partition], { demolished: phase1 });
     const addEast = wall("reno-add-east", { x: 60, y: 0 }, { x: 60, y: 30 });
     const addition = [wall("reno-add-south", { x: 40, y: 0 }, { x: 60, y: 0 }), addEast, wall("reno-add-north", { x: 60, y: 30 }, { x: 40, y: 30 })];
-    building.setPhases(ctx, addition, { created: phase2 });
+    // A new door in an existing wall: the wall is drawn whole until Phase 2.
+    const newDoor = building.door(ctx, { id: "reno-new-door", wall: south, along: ft(8), width: ft(3), height: ft(7) });
+    building.setPhases(ctx, [...addition, newDoor], { created: phase2 });
 
-    // A plan per phase: Existing shows the building as found, Phase 1 the demolition dashed, Phase 2 the addition.
+    // A plan per phase: Existing shows the building as found, Phase 1 the demolition dashed, Phase 2 the addition and door.
     for (const [phase, name] of [["phase-existing", "Existing"], [phase1, "Phase 1 - demolition"], [phase2, "Phase 2 - addition"]] as const) {
       const view = documents.planView(ctx, { level, name: `Renovation plan - ${name}`, scale: 96 });
       ctx.edit({ type: "set_view_properties", viewId: view, props: { phaseId: phase, phaseFilterId: "pf-all" } });
     }
 
-    const ids = [parcel, south, partition, addEast];
+    const ids = [parcel, south, partition, addEast, newDoor];
     const byPhase = {
       existing: building.phaseStatus(ctx, ids, "Existing"),
       phase1: building.phaseStatus(ctx, ids, phase1),
       phase2: building.phaseStatus(ctx, ids, phase2),
     };
-    if (byPhase.phase2[parcel] !== "existing" || byPhase.phase1[partition] !== "demolished" || byPhase.phase2[partition] !== "gone" || byPhase.phase1[addEast] !== "future" || byPhase.phase2[addEast] !== "new") {
+    if (byPhase.phase2[parcel] !== "existing" || byPhase.phase1[partition] !== "demolished" || byPhase.phase2[partition] !== "gone" || byPhase.phase1[addEast] !== "future" || byPhase.phase2[addEast] !== "new" || byPhase.phase1[newDoor] !== "future") {
       throw new Error(`Unexpected phase statuses: ${JSON.stringify(byPhase)}`);
     }
     ctx.report("What each phase's plan draws", byPhase);

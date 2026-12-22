@@ -32,7 +32,7 @@ import {
   detectCameraInteriorEnclosure,
   type CameraEnclosureState,
 } from "./enclosed-interior";
-import { liveDisplayOf, liveViewRangeExcludes, type CategoryView } from "./live-display";
+import { liveDisplayOf, liveStandingOf, liveViewRangeExcludes, type CategoryView } from "./live-display";
 import { livePlanSymbols, symbolPositions, type LivePlanText } from "./live-plan-graphics";
 import { buildVectorUnderlayBatches, mountVectorUnderlays } from "./vector-underlays";
 import { buildScalarHeatmapGroup, type ScalarHeatmapOverlay } from "./scalar-heatmap";
@@ -1451,7 +1451,7 @@ export class ModelViewer3D {
     this.instanceSlotsByElement.clear();
     this.batchedIds = new Set();
 
-    const solids = modelSolids(view, this.elevations, levels ?? undefined);
+    const solids = modelSolids(view, this.elevations, levels ?? undefined, liveStandingOf(view, this.displayContext));
     this.lastSolids = solids;
     // Keep the ground shadow catcher cleanly below the lowest foundation slab in any model.
     if (this.groundShadowPlane && solids.length > 0) {

@@ -106,6 +106,21 @@ describe("branches kit: branch to branch (#1339)", () => {
     expect(await run((ctx) => branches.rebaseFromMain(ctx))).toMatchObject({ branchAction: { action: "rebase_from_main" } });
   });
 
+  it("keeps reviewed choices together across rebase, its alias and merge up to 2000", async () => {
+    const resolutions = Array.from({ length: 2000 }, (_, i) => ({ elementId: `item-${i}`, choose: "ours" as const }));
+    for (const send of [branches.rebase, branches.rebaseFromMain, branches.mergeInto]) {
+      const batch = resolutions.slice(0, 1250);
+      const sample = await run((ctx) => send(ctx, { target: "Unified set", resolutions: batch }));
+      expect(parseScriptOutput(sample)).toMatchObject({ branchAction: { resolutions: batch } });
+      const out = await run((ctx) => send(ctx, { target: "Unified set", resolutions }));
+      if (out.kind !== "branch_action") throw new Error("Expected one branch action");
+      expect(parseScriptOutput(out)).toMatchObject({ branchAction: { resolutions } });
+      const extra = [...resolutions, { elementId: "extra", choose: "theirs" as const }];
+      await expect(run((ctx) => send(ctx, { target: "Unified set", resolutions: extra }))).rejects.toThrow(/2000/);
+      expect(() => parseScriptOutput({ ...out, branchAction: { ...out.branchAction, resolutions: extra } })).toThrow();
+    }
+  });
+
   it("emits ours on a whole element (a pinned element, or any change without a conflict) unchanged", async () => {
     const out = await run((ctx) => branches.mergeInto(ctx, { source: "Facade", target: "Unified set", resolutions: [{ elementId: "wall-storefront", choose: "ours" }] }));
     expect(out).toMatchObject({ branchAction: { action: "merge_into", source: "Facade", target: "Unified set", resolutions: [{ elementId: "wall-storefront", choose: "ours" }] } });

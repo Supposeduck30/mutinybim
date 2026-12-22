@@ -5,6 +5,7 @@ import { modelLevels, viewFloorMm, viewLevelNames, viewModelLevel } from "../lev
 import { levelOf } from "../fields/providers/level-room";
 import { forEachPartitionMember, partitionMembers, partitionOf } from "../partition";
 import { displayContextOf, displayResolver, type DisplayResolver } from "../organization/model";
+import { phaseStandingOf, type PhaseStanding } from "../organization/standing";
 import { elementValues, elementsOfKind, recordsOfKinds } from "../store";
 import { type BimElement, type Level, type ModelState, type ViewElement } from "../types";
 import { kindRowOf, storedField } from "../kinds";
@@ -17,6 +18,11 @@ import { columnVerticalSpan } from "../placement/top-tie";
 /** The view's group and phase display for each element. */
 export function organizationDisplay(model: ModelState, view: ViewElement): DisplayResolver {
   return displayResolver(model, displayContextOf(view));
+}
+
+/** What stands in the view's phase, for the joins and cuts it draws. */
+export function organizationStanding(model: ModelState, view: ViewElement): PhaseStanding {
+  return phaseStandingOf(model, displayContextOf(view));
 }
 
 /**

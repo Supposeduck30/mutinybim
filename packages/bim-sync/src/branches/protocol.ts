@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { mergeResolutionInputSchema } from "@permitzip/bim-kernel";
+import { mergeResolutionInputSchema, mergeResolutionsInputSchema } from "@permitzip/bim-kernel";
 import type { BimElement, BranchBase, BranchRef, Changeset, HistoryCommitSummary, MergeConflict, MergeResolutionOutcome, SavedVersion } from "@permitzip/bim-kernel";
 import { coverageCheckSchema, type CoverageResult } from "./coverage";
 import { STATE_AT_MAX_IDS, UNDO_HISTORY_MAX_CHANGESETS } from "./limits";
@@ -74,7 +74,7 @@ export const branchClientMessageSchemas = [
   z.object({
     type: z.literal("branch_rebase"),
     requestId,
-    resolutions: z.array(branchRebaseResolutionSchema).max(500).optional(),
+    resolutions: mergeResolutionsInputSchema.optional(),
     /** #1339: "parent" (the default) or "main". A branch whose parent is Main rebases onto Main either way. */
     onto: z.enum(["parent", "main"]).optional(),
   }),
@@ -90,7 +90,7 @@ export const branchClientMessageSchemas = [
     target: branchRef,
     preview: z.boolean().optional(),
     summary: z.string().trim().min(1).max(400).optional(),
-    resolutions: z.array(branchRebaseResolutionSchema).max(500).optional(),
+    resolutions: mergeResolutionsInputSchema.optional(),
     closeSource: z.boolean().optional(),
     expect: z.object({ sourceHead: revision, targetHead: revision }).strict().optional(),
   }),

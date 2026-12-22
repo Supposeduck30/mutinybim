@@ -45,9 +45,10 @@ function greyToHex(grey: number): string {
  * voids and tee/cross meetings, jamb caps at openings, and end caps where free.
  */
 export const lineJoinPlanGraphics: KindPlanGraphicsFace = (el, ctx) => {
-  const j = lineJoinsOf(ctx.elements, el.id);
+  const standing = ctx.standing ?? null;
+  const j = lineJoinsOf(ctx.elements, el.id, undefined, standing);
   if (!j) return null;
-  const gaps = planGapsOf(ctx.elements, el.id);
+  const gaps = planGapsOf(ctx.elements, el.id, undefined, standing);
   const at = (d: number, side: 1 | -1): Vec2 => pointOn(j, d, side);
   const out: PlanGraphic[] = [];
 
@@ -146,10 +147,10 @@ export const lineJoinPlanGraphics: KindPlanGraphicsFace = (el, ctx) => {
   };
   const leftBreaks: Span[] = [...gaps];
   const rightBreaks: Span[] = [...gaps];
-  const meetings = lineMeetingsOf(ctx.elements, el.id);
+  const meetings = lineMeetingsOf(ctx.elements, el.id, undefined, standing);
   const addBreakFrom = (otherId: string, otherEnd: "start" | "end" | null): void => {
     if (isGlazedId(otherId)) return;
-    const other = lineJoinsOf(ctx.elements, otherId);
+    const other = lineJoinsOf(ctx.elements, otherId, undefined, standing);
     if (!other) return;
     // Skip collinear continuations (they meet end-to-end, not on left/right faces)
     if (Math.abs(j.u.x * other.u.y - j.u.y * other.u.x) < 0.05) return;

@@ -171,6 +171,7 @@ export * from "./drawing/detail-check";
 export * from "./drawing/detail-staleness";
 export { NOTE_FONT_FACES, NOTE_FONT_FILES } from "./annotation/font-metrics.generated";
 export * from "./organization/model";
+export { phaseStandingOf, type PhaseStanding, type Standing } from "./organization/standing";
 export { explicitGroupMemberIds } from "./organization/members";
 export * from "./organization/rules";
 export * from "./organization/existing-conditions";
@@ -233,6 +234,7 @@ export * from "./graph";
 export * from "./graph/sensitivity";
 export * from "./ceilings/types";
 export * from "./ceilings";
+export { ceilingBody } from "./drawing/layer-bodies";
 export * from "./commands/copy-to-levels";
 export * from "./qto/types";
 export * from "./qto";
@@ -363,7 +365,7 @@ export * from "./coordination/technical-room-fit";
 export * from "./coordination/element-removals";
 export * from "./coordination/register-crosswalk";
 // Field-level 3-way merge, conflict resolution & command/proposal rebase primitives.
-export { hasMergeResolutionValue, mergeResolutionInputSchema } from "./branches/merge-types";
+export { hasMergeResolutionValue, MAX_MERGE_RESOLUTIONS, mergeResolutionInputSchema, mergeResolutionsInputSchema } from "./branches/merge-types";
 export { threeWayMerge, resolveThreeWayMerge, landMergePart, mergeParts, partDeltaDigest } from "./branches/merge";
 export type {
   ConnectionChanges,

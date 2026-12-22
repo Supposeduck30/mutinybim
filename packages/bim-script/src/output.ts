@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { scriptPullCommentSchema, type ScriptPullComment } from "./pull-requests";
-import { MAX_EDIT_BATCH_STEPS, mergeResolutionInputSchema, MAX_ELEMENT_IDS_PER_EDIT, SHEET_SETS_NOT_BUILT, type BranchBase, type Changeset, type Command, type CommandContext, commandIssueMessage, commandSchema, isEditBatchCommand, isServerOnlyCommand, isSheetSetCommand, localRuleElementId, partTypeDefinitionSchema, type EditBatchCommand, type ParamValue, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { MAX_EDIT_BATCH_STEPS, mergeResolutionInputSchema, mergeResolutionsInputSchema, MAX_ELEMENT_IDS_PER_EDIT, SHEET_SETS_NOT_BUILT, type BranchBase, type Changeset, type Command, type CommandContext, commandIssueMessage, commandSchema, isEditBatchCommand, isServerOnlyCommand, isSheetSetCommand, localRuleElementId, partTypeDefinitionSchema, type EditBatchCommand, type ParamValue, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import { presentationRenderSchema, renderExportIssue, type PresentationRenderJob } from "./render-job";
 
@@ -364,7 +364,7 @@ export const scriptBranchActionSchema = z.discriminatedUnion("action", [
     .object({
       action: z.literal("rebase_from_main"),
       summary: branchSummaryText,
-      resolutions: z.array(scriptBranchRebaseResolutionSchema).max(500).optional(),
+      resolutions: mergeResolutionsInputSchema.optional(),
     })
     .strict(),
   z
@@ -372,7 +372,7 @@ export const scriptBranchActionSchema = z.discriminatedUnion("action", [
       action: z.literal("rebase"),
       onto: z.enum(["parent", "main"]).optional(),
       summary: branchSummaryText,
-      resolutions: z.array(scriptBranchRebaseResolutionSchema).max(500).optional(),
+      resolutions: mergeResolutionsInputSchema.optional(),
     })
     .strict(),
   z
@@ -381,7 +381,7 @@ export const scriptBranchActionSchema = z.discriminatedUnion("action", [
       source: branchLabelText.optional(),
       target: branchLabelText.refine((v) => v.toLowerCase() !== "main", "Main only changes through branches.proposeMerge; name a branch"),
       summary: branchSummaryText,
-      resolutions: z.array(scriptBranchRebaseResolutionSchema).max(500).optional(),
+      resolutions: mergeResolutionsInputSchema.optional(),
       closeSource: z.boolean().optional(),
     })
     .strict(),

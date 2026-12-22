@@ -1163,6 +1163,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1100",
       "A-1101",
       "A-1102",
+      "A-1103",
       "A-1110",
       "A-151",
       "A-201",
@@ -1481,6 +1482,10 @@ describe("createShowcaseDemoModel", () => {
         for (const mark of ["D-HOLE-A", "D-HOLE-B", "D-HOLE-C"]) expect(text).toContain(mark);
         expect(text).toContain("1045 x 2190");
         expect(text).toContain("1130 x 2100");
+      } else if (sh.number === "A-1103") {
+        const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const mark of ["D-RENO-A", "D-RENO-B", "D-RENO-C"]) expect(text).toContain(mark);
+        expect(text).toContain("WALLS JOIN BY WHAT STANDS");
       } else if (sh.number === "A-1096") {
         // A 3D view of a sunken basin and its sump pit beside a section through them, with the note: a sparse sheet.
         expect(scene.primitives.length).toBeGreaterThan(100);

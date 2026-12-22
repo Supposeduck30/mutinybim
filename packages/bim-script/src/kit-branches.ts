@@ -1,6 +1,6 @@
 import type { ScriptContext } from "./context";
 import type { ScriptBranchRebaseResolution } from "./output";
-import { isReadonlyArray, branchApprovalsOf, hasMergeResolutionValue, undoneRevisions, type BranchApprovals } from "@permitzip/bim-kernel";
+import { isReadonlyArray, branchApprovalsOf, hasMergeResolutionValue, MAX_MERGE_RESOLUTIONS, undoneRevisions, type BranchApprovals } from "@permitzip/bim-kernel";
 import type { ScriptUndoHistory, SliceBranchInfo } from "./slice";
 import { ScriptBuildError, onWorkingIfAny, recordBranchAction, workingSlice } from "./working";
 
@@ -145,7 +145,7 @@ function validateBranchText(raw: unknown, label: string, maxLen: number): string
 function validateResolutions(raw: readonly BranchRebaseResolution[] | undefined): BranchRebaseResolution[] | undefined {
   if (raw === undefined) return undefined;
   if (!isReadonlyArray(raw)) throw new ScriptBuildError("resolutions must be an array of { elementId, field?, choose, value? }.");
-  if (raw.length > 500) throw new ScriptBuildError(`resolutions supports at most 500 entries (got ${raw.length}).`);
+  if (raw.length > MAX_MERGE_RESOLUTIONS) throw new ScriptBuildError(`A branch merge or rebase accepts at most ${MAX_MERGE_RESOLUTIONS} resolutions (got ${raw.length}).`);
   return raw.map((entry, idx) => {
     if (!entry || typeof entry !== "object") throw new ScriptBuildError(`resolutions[${idx}] must be an object.`);
     const elementId = validateBranchText(entry.elementId, `resolutions[${idx}].elementId`, 200);

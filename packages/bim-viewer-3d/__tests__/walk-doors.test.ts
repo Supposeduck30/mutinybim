@@ -3,7 +3,8 @@ import * as THREE from "three";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { ColliderSpatialIndex, GameWalkController, resolveHorizontalSlide } from "../src/game-walk";
-import { elementSolids } from "../src/native-geometry";
+import { liveStandingOf } from "../src/live-display";
+import { elementSolids, modelSolids, type Solid } from "../src/native-geometry";
 import { DrawMeshes } from "../src/draw-meshes";
 import { registerWalkLeaf, WalkDoors } from "../src/walk-doors";
 
@@ -219,13 +220,8 @@ it("shares closed buffers but opens only the addressed instance, even after a re
   expect(through(3.6)).toBeGreaterThan(0);
 });
 
-it("cuts the storefront at each door's own base on a rising host", () => {
-  const m = twoDoors();
-  const wall = m.elements.wall;
-  if (wall?.kind !== "wall") throw Error("missing host");
-  const rising = { ...wall, bodyProfile: [{ atMm: 0, baseMm: 0, topMm: 3000 }, { atMm: 4800, baseMm: 600, topMm: 3600 }] };
-  const view = { ...m, elements: { ...m.elements, wall: rising } };
-  const curtain = elementSolids(rising, undefined, view).map(s => {
+function storefrontBlocked(solids: readonly Solid[]) {
+  const curtain = solids.map(s => {
     if (!s.mesh) throw Error("missing strip");
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(s.mesh.positions, 3));
@@ -235,9 +231,35 @@ it("cuts the storefront at each door's own base on a rising host", () => {
     mesh.updateMatrixWorld(true);
     return mesh;
   });
-  const blocked = (x: number, y: number) => new THREE.Raycaster(new THREE.Vector3(x, y, 2), new THREE.Vector3(0, 0, -1)).intersectObjects(curtain, false).length > 0;
+  return (x: number, y: number) => new THREE.Raycaster(new THREE.Vector3(x, y, 2), new THREE.Vector3(0, 0, -1)).intersectObjects(curtain, false).length > 0;
+}
+
+it("cuts the storefront at each door's own base on a rising host", () => {
+  const m = twoDoors();
+  const wall = m.elements.wall;
+  if (wall?.kind !== "wall") throw Error("missing host");
+  const rising = { ...wall, bodyProfile: [{ atMm: 0, baseMm: 0, topMm: 3000 }, { atMm: 4800, baseMm: 600, topMm: 3600 }] };
+  const view = { ...m, elements: { ...m.elements, wall: rising } };
+  const blocked = storefrontBlocked(elementSolids(rising, undefined, view));
   // The heads stand at 2.25 and 2.55 m. Neither stands at the midpoint's 2.4 m.
   expect(blocked(1.2, 2.30)).toBe(true);
   expect(blocked(3.6, 2.50)).toBe(false);
   expect(blocked(3.6, 0.40)).toBe(true);
+});
+
+it("leaves the existing storefront solid at a future door, including on return to that phase", () => {
+  const m = twoDoors();
+  const wall = m.elements.wall, first = m.elements["door-1200"], later = m.elements["door-3600"];
+  if (!wall || !first || !later) throw Error("missing storefront");
+  const model = { ...m, elements: { ...m.elements,
+    wall: { ...wall, phaseCreated: "phase-existing" },
+    "door-1200": { ...first, phaseCreated: "phase-existing" },
+    "door-3600": { ...later, phaseCreated: "phase-new" },
+  } };
+  for (const phaseId of ["phase-existing", "phase-new", "phase-existing"]) {
+    const solids = modelSolids(model, undefined, undefined, liveStandingOf(model, { phaseId }));
+    const blocked = storefrontBlocked(solids.filter(s => s.elementId === "wall"));
+    expect(blocked(1.2, 1.6)).toBe(false);
+    expect(blocked(3.6, 1.6)).toBe(phaseId === "phase-existing");
+  }
 });

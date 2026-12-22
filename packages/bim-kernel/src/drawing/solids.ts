@@ -3,7 +3,8 @@ import { statedBeamDimensions } from "../elements/read";
 import { rectangularBeamPrism, rolledBeamMesh } from "../elements/beam-prism";
 import { perp, sub, tiltedZ, unit, type Tilt } from "../geometry";
 import { kindRowOf } from "../kinds/rows";
-import type { KindSolidShape } from "../registry/kind-row-faces";
+import type { KindSolidContext, KindSolidShape } from "../registry/kind-row-faces";
+import type { PhaseStanding } from "../organization/standing";
 import { activeClassRegistry } from "../registry";
 import { classSolidsOf, hasClassSolids, type ClassSolidPart, type ClassSolidPurpose } from "../kinds/class-solids-point";
 import { localBounds, partToWorld, resolveGeometry, type Vec3 } from "../parts";
@@ -134,14 +135,16 @@ export function hull2(points: readonly Vec2[]): Vec2[] {
 /**
  * The element as a solid, or null when it has no body (annotations,
  * documents, systems). `floorMm` places legacy elements that carry no level
- * elevation (the drawing view's level).
+ * elevation (the drawing view's level). `standing`: the body in that view's
+ * phase, joined and cut only by what stands in it.
  */
-export function elementSolid(model: ModelState, el: BimElement, floorMm: number, purpose: ClassSolidPurpose = "display"): ElementSolid | null {
-  const byClass = hasClassSolids() ? classSolidsOf(el, { elements: model.elements, floorMm }, activeClassRegistry(), purpose) : null;
+export function elementSolid(model: ModelState, el: BimElement, floorMm: number, purpose: ClassSolidPurpose = "display", standing?: PhaseStanding): ElementSolid | null {
+  const ctx: KindSolidContext = { elements: model.elements, floorMm, ...(standing ? { standing } : {}) };
+  const byClass = hasClassSolids() ? classSolidsOf(el, ctx, activeClassRegistry(), purpose) : null;
   if (byClass) return solidOfParts(el.id, byClass);
   const face = kindRowOf(el.kind)?.solid;
   if (face) {
-    const shape = face(el, { elements: model.elements, floorMm });
+    const shape = face(el, ctx);
     return shape ? solidOfShape(el.id, shape) : null;
   }
   switch (el.kind) {
@@ -313,7 +316,7 @@ export function elementSolid(model: ModelState, el: BimElement, floorMm: number,
       ];
       // A wall whose top or base follows a surface (or stands off its level) is drawn from its body profile: sloped under a pitched roof, stepped under two floors.
       const profile = wallBodyProfile(el);
-      const blocks = hostSolidBlocks(model.elements, el, height, profile);
+      const blocks = hostSolidBlocks(model.elements, el, height, profile, standing);
       return { owner: el.id, category: "walls", role: BUILDING_ROLE, pieces: blocks?.map((b) => prism(b.outline, floorMm + b.z0, floorMm + b.z1, b.tilt0, b.tilt1)) ?? [prism(outline, floorMm, floorMm + height)] };
     }
     case "column": {
@@ -413,9 +416,9 @@ function solidOfParts(owner: string, parts: readonly ClassSolidPart[]): ElementS
  * they keep `elementSolid`; a printed 3D view needs the body to draw the
  * floor and to hide what is behind it.
  */
-export function viewSolid3d(model: ModelState, el: BimElement, floorMm: number): ElementSolid | null {
+export function viewSolid3d(model: ModelState, el: BimElement, floorMm: number, standing?: PhaseStanding): ElementSolid | null {
   if (el.kind === "run_fitting" && isFaceConnection(model.elements, el)) return null;
-  const solid = elementSolid(model, el, floorMm);
+  const solid = elementSolid(model, el, floorMm, "display", standing);
   if (solid && el.kind === "run_segment" && el.branches.length) {
     const cut = faceOpeningMesh(model.elements, el, { floorMm: levelElevation(model, el.levelId) });
     if (cut) {

@@ -567,7 +567,7 @@ export const ROOF_KIND_ROW: ElementKindItem = {
     const r = asRoof(el);
     if (!r || r.levelId !== ctx.levelId) return null;
     const out: PlanGraphic[] = [{ form: "polyline", points: r.outline, closed: true, pen: "medium" }];
-    for (const points of planHostHoles(ctx.elements, el)) out.push({ form: "polyline", points, closed: true, pen: "thin" });
+    for (const points of planHostHoles(ctx.elements, el, ctx.standing)) out.push({ form: "polyline", points, closed: true, pen: "thin" });
     const form = roofFormOf(r);
     if (form === "gable" && r.slope) {
       const g = gableSpec(r);
@@ -603,7 +603,7 @@ export const ROOF_KIND_ROW: ElementKindItem = {
     if (!r) return null;
     const z0 = (elevationOf(ctx.elements, r.levelId) ?? ctx.floorMm) + r.baseOffsetMm;
     const form = roofFormOf(r);
-    const holes = planHostHoles(ctx.elements, el);
+    const holes = planHostHoles(ctx.elements, el, ctx.standing);
     if (form === "gable" && r.slope) {
       const g = gableSpec(r);
       if (g) {
