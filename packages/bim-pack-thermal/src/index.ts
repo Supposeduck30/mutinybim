@@ -22,6 +22,7 @@ export * from "./solver/http-worker";
 export * from "./solver/native-design-day";
 export * from "./solver/analytical-design-day";
 export * from "./solver/room-airflow";
+export * from "./solver/unit-peak";
 export * from "./load-record";
 export * from "./writeback";
 export * from "./pack";
