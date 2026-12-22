@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import {
+  SPACE_ROLE_KEY,
   asElementId,
+  elementsOfKind,
   organizationOf,
   siteOf,
   type ElementId,
@@ -13,6 +15,8 @@ import {
 import {
   BUILT_IN_WEATHER_STATIONS,
   EPJSON_VERSION,
+  RETURN_AIR_PATH_PARAM,
+  SPACE_THERMAL_PARAM,
   buildApplyScenarioCommands,
   compareScenarios,
   compileModelToEpJson,
@@ -51,7 +55,10 @@ import {
   type ThermalLoadBasis,
   type ThermalMassMode,
 } from "@permitzip/bim-pack-thermal";
+import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
+import { units } from "./define";
+import { building, type PlanPoint } from "./kit-building";
 import type { ScriptAnalysisRequest, ScriptExportRequest } from "./output";
 import { onWorking, onWorkingIfAny } from "./working";
 
@@ -218,6 +225,32 @@ export interface CompileEpJsonResult {
   readonly warnings: readonly string[];
   readonly surfaceThermalAssemblies: Readonly<Record<string, CompiledSurfaceThermalAssemblySummary>>;
   readonly buildingNorthAxisDeg: number;
+}
+
+/** A ceiling return plenum over rooms on one level (`thermal.returnPlenum`). */
+export interface ReturnPlenumSpec {
+  /** The rooms under it, all on one level. Each takes `ceilingHeight` as its ceiling. */
+  readonly rooms: readonly string[];
+  /** The plenum's plan outline: the outside of the rooms it covers. */
+  readonly outline: readonly PlanPoint[];
+  /** Height of the ceiling above the rooms' floor. The plenum starts here. */
+  readonly ceilingHeight: Measure;
+  /** From the ceiling to the underside of the roof or floor above. */
+  readonly depth: Measure;
+  /** Room number for the plenum space, such as "PL-1". */
+  readonly number: string;
+  /** Default "Return plenum". */
+  readonly name?: string;
+  /** Rooms under it that return their air in duct instead. */
+  readonly ductedRooms?: readonly string[];
+  /** Share of the rooms' lighting heat the return air carries off at the lights, percent, from the light's data. Leave it out when it isn't known: all of it stays in the room. */
+  readonly lightingToReturnPct?: number;
+}
+
+export interface ReturnPlenumPlaced {
+  readonly spaceId: string;
+  /** The ceiling level it stands on: made here unless one was already at that height. */
+  readonly levelId: string;
 }
 
 export interface ExportEpJsonSpec {
@@ -444,6 +477,47 @@ function ensureEpJsonFileName(raw: string): string {
 }
 
 export const thermal = {
+  /**
+   * Draws a ceiling return plenum over rooms: a space on a ceiling level, with
+   * the role `"plenum"`. In the energy model it is an unconditioned zone the
+   * rooms' return air passes through on its way to the unit
+   * (`AirLoopHVAC:ReturnPlenum`), so the unit sees the roof's heat, and the
+   * lights' share of it when that is given. A run reports the heat picked up
+   * (`hvacSystems[].returnPlenums`); pass it to `mechanical.selectUnit` as
+   * `plenumHeat`. EnergyPlus gives a plenum one air loop, so draw one per unit.
+   * Read all elements (`reads: { all: true }`).
+   */
+  returnPlenum(ctx: ScriptContext, spec: ReturnPlenumSpec): ReturnPlenumPlaced {
+    const what = "thermal.returnPlenum";
+    const pct = spec.lightingToReturnPct;
+    if (pct !== undefined && !(pct >= 0 && pct <= 100)) throw new ScriptRunError(`${what}: lightingToReturnPct is a percent from 0 to 100, such as 30.`);
+    if (spec.ceilingHeight.kind !== "length" || spec.depth.kind !== "length") throw new ScriptRunError(`${what}: ceilingHeight and depth are lengths, such as units.ft(9).`);
+    const ceilingMm = measureIn(spec.ceilingHeight, "mm");
+    if (!(ceilingMm > 0) || !(measureIn(spec.depth, "mm") > 0)) throw new ScriptRunError(`${what}: ceilingHeight and depth must both be more than zero.`);
+    const stray = (spec.ductedRooms ?? []).filter((id) => !spec.rooms.includes(id));
+    if (stray.length > 0) throw new ScriptRunError(`${what}: ${stray.join(", ")} is in ductedRooms but not in rooms.`);
+    const { floor, ceiling } = onWorking(ctx, what, (model) => {
+      const levels = spec.rooms.map((id) => {
+        const room = model.elements[asElementId(id)];
+        if (room?.kind !== "space") throw new ScriptRunError(`${what}: "${id}" isn't a room this script read or made.`);
+        const on = room.levelId ? model.elements[room.levelId] : undefined;
+        if (on?.kind !== "level") throw new ScriptRunError(`${what}: room "${id}" is on no level.`);
+        return on;
+      });
+      const [first] = levels;
+      if (!first) throw new ScriptRunError(`${what}: name at least one room.`);
+      if (levels.some((l) => l.id !== first.id)) throw new ScriptRunError(`${what}: the rooms are on more than one level. Draw one plenum for each level.`);
+      const top = first.elevationMm + ceilingMm;
+      return { floor: first, ceiling: elementsOfKind(model.elements, "level").find((l) => Math.abs(l.elevationMm - top) < 1)?.id };
+    });
+    const levelId = ceiling ?? building.level(ctx, { name: `${floor.name} ceiling`, elevation: units.mm(floor.elevationMm + ceilingMm), buildingStory: false });
+    for (const id of spec.rooms) building.editSpace(ctx, id, { ceilingHeight: spec.ceilingHeight });
+    const spaceId = building.space(ctx, { level: levelId, number: spec.number, name: spec.name ?? "Return plenum", outline: spec.outline, ceilingHeight: spec.depth });
+    ctx.edit({ type: "set_element_values", elementIds: [asElementId(spaceId)], values: { [SPACE_ROLE_KEY]: "plenum" } });
+    if (spec.ductedRooms?.length) ctx.edit({ type: "set_element_values", elementIds: spec.ductedRooms.map(asElementId), values: { [RETURN_AIR_PATH_PARAM]: "ducted" } });
+    if (pct !== undefined) ctx.edit({ type: "set_element_values", elementIds: spec.rooms.map(asElementId), values: { [SPACE_THERMAL_PARAM.lightingToReturnPct]: pct } });
+    return { spaceId, levelId };
+  },
   /**
    * Pure synchronous in-script EnergyPlus 26.1 epJSON compilation on the script's
    * working model. Supports `hvacMode` (`"ideal_loads" | "auto" | "detailed"`),

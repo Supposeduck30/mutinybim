@@ -220,6 +220,7 @@ import { showcaseDesignDayLoads } from "./showcase-design-day-loads";
 import { showcaseHeatingDutyNote } from "./showcase-heating-duty";
 import { showcaseHvacZonesSheet } from "./showcase-hvac-zones";
 import { showcaseUnitSelectionSheet } from "./showcase-unit-selection";
+import { showcaseReturnPlenum, showcaseReturnPlenumSheet } from "./showcase-return-plenum";
 import { NECK_SWAP_GROUP, NECK_SWAP_SYSTEM, showcaseTerminalNeckSwap, showcaseTerminalNeckSwapRuns, showcaseTerminalNeckSwapSheet } from "./showcase-terminal-neck-swap";
 import { AIRFLOW_GROUP, AIRFLOW_SYSTEM, showcaseAirTerminalAirflowRuns, showcaseAirTerminalAirflowSheet } from "./showcase-air-terminal-airflow";
 import {
@@ -8933,6 +8934,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseThermalShellSheet(m));
   // M-308: a rooftop unit type with published capacity tables, checked at three humidity setpoints. The type is saved, not placed.
   m = runCmds(m, showcaseUnitSelectionSheet());
+  // M-309: the ceiling space over rooms 102 and 103 as RTU-1's return plenum, and its return path in the energy export.
+  m = runCmds(m, showcaseReturnPlenum());
+  m = runCmds(m, showcaseReturnPlenumSheet(m));
   // Read the finished campus so all placed fixtures participate, including later studies.
   const check = requiredFixturesOf(m, {
     occupantLoad: 20, occupantLoadSource: "Synthetic exercise G-001",

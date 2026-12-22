@@ -494,6 +494,8 @@ export function evaluateAnalyticalDesignDaySpaces(options: EvaluateAnalyticalDes
 
   for (const sp of boundaries.spaces) {
     if (options.allowedSpaceIds && !options.allowedSpaceIds.has(sp.spaceId)) continue;
+    // A return plenum is no room: its heat reaches the unit in the return air, not as a room load.
+    if (sp.spaceRole === "plenum") continue;
     const zoneName = options.spaceToZoneName?.get(sp.spaceId) ?? `Zone_${sp.spaceId}`;
     if (options.spaceToZoneName && !options.spaceToZoneName.has(sp.spaceId)) continue;
     const spaceEl = options.model.elements[sp.spaceId];
