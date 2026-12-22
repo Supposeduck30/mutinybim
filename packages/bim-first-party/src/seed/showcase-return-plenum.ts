@@ -95,8 +95,8 @@ export function showcaseReturnPlenumSheet(model: ModelState): readonly Command[]
     ]),
     note("path", 45, 80, 280, `RETURN PATH OF ${study.airLoopName.replace(/^RTU_/, "")}`, ["Room | Return air goes", ...study.rooms.map((r) => `${r.label} | ${r.through === "plenum" ? "through PL-1" : r.through}`)]),
     note("sides", 345, 80, 410, "THE PLENUM'S SIDES", [
-      "No. | Side | Area | Faces | Boundary | Assembly in the export",
-      ...study.sides.map((s, i) => `${i + 1} | ${s.side} | ${s.areaFt2.toFixed(0)} ft² | ${s.faces} | ${s.boundary} | ${s.assembly}`),
+      "No. | Side | Area, ft² (m²) | Faces | Boundary | Assembly in the export",
+      ...study.sides.map((s, i) => `${i + 1} | ${s.side} | ${s.areaFt2.toFixed(0)} (${convert(s.areaFt2, "ft2", "m2").toFixed(1)}) | ${s.faces} | ${s.boundary} | ${s.assembly}`),
       "The floor is each room's own ceiling and the top is each upper room's own floor, so heat crosses to the right room. An outside wall takes the assembly of the solid room wall it continues. Over a partition no heat is taken to cross.",
     ]),
     note("run", 45, 212, 710, "WHAT A NATIVE RUN REPORTS", [
