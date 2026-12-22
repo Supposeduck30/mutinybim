@@ -7711,7 +7711,7 @@ function buildShowcase(modelId: string): ModelState {
   const rtuTypeEl = m.elements[SHOWCASE_RTU.id];
   if (rtuTypeEl?.kind === "part_type") {
     // One list of sections: the cutaway, BA-101 and the energy model all read it.
-    const rtuPath = unitAirPath({ fan: "draw_through", economizer: true, damperActuators: "linked", relief: "barometric", heat: "gas", coolingStages: 2, connectors: { supply: "supply", return: "return" } });
+    const rtuPath = unitAirPath({ fan: "draw_through", economizer: true, economizerHighLimitF: 70, damperActuators: "linked", relief: "barometric", heat: "gas", coolingStages: 2, connectors: { supply: "supply", return: "return" } });
     const rtuSectionData: Readonly<Record<string, Partial<PartSection>>> = {
       filter: { params: { merv: 13, cleanPdInWc: 0.08 } },
       cooling_coil: { params: { medium: "dx", stages: 2, cooling_tons: 6 } },

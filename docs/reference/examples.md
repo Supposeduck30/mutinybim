@@ -19899,6 +19899,30 @@ export default defineScript({
 });
 ```
 
+## Resolve sheet numbers before titles
+
+Previews two temporary sheets. DEMO-B selects the numbered sheet even when the first title matches.
+
+Run it: `npm run example -- resolve-sheet-number --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/resolve-sheet-number.ts`](../../packages/bim-script/examples/resolve-sheet-number.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Demonstrate sheet lookup with two temporary sheets." },
+  run(ctx) {
+    const title = documents.sheet(ctx, { number: "DEMO-A", name: "DEMO-B" });
+    const number = documents.sheet(ctx, { number: "DEMO-B", name: "Number wins" });
+    const selected = documents.renderSheet(ctx, " demo-b ");
+    ctx.report("Sheet number before title", { title, number, selected: selected.targetId });
+  },
+});
+```
+
 ## Wall-to-roof junctions
 
 Checks an uncovered span in plan with checks.clashReport({ types: ["junctions"] }) and verifies the repair, then shows a wall bound to a gable roof peaking under its off-centre ridge.
@@ -23192,7 +23216,7 @@ function rooftopUnit(ctx: ScriptContext): string {
     category: "mechanical_equipment",
     assembly: {
       sections: [
-        { id: "oa_damper", name: "Outdoor air damper", role: "damper", params: { control: "modulating" }, schematic: { label: "OAD" } },
+        { id: "oa_damper", name: "Outdoor air damper", role: "damper", params: { control: "modulating", economizer: true, economizer_high_limit_f: 65 }, schematic: { label: "OAD" } },
         { id: "ra_damper", name: "Return damper", role: "damper", params: { control: "modulating" }, schematic: { label: "RAD" } },
         { id: "relief", name: "Barometric relief", role: "relief" },
         { id: "co2", name: "Return CO2", role: "sensor", params: { sensor_kind: "co2" }, schematic: { label: "C" } },
@@ -23259,7 +23283,7 @@ export default defineScript({
     const added = sequence.addStarter(ctx, unit, {
       setpoints: {
         ovr: "30", uhsp: "60", ucsp: "82", lead: "30", chg: "60", proof: "10", sfon: "30", sfoff: "15", hdif: "1", hoff: "90", sathi: "110", satlo: "45", cdif: "1", cs2d: "2", con: "60", coff: "180",
-        co2sp: "1,100", co2rel: "950", boost: "650", ehi: "65", edly: "120", rhsp: "60", rhrel: "55", efdly: "30",
+        co2sp: "1,100", co2rel: "950", boost: "650", edly: "120", rhsp: "60", rhrel: "55", efdly: "30",
       },
     });
     const purge = controls.addPoints(ctx, { device: unit, points: [{ key: "purge", name: "Morning purge time", tag: "PRG-T", type: "AV", units: "min", setpoint: "15", group: "settings" }] }).byKey.purge!;

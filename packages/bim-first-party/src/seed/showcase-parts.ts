@@ -82,6 +82,7 @@ export const SHOWCASE_RTU: { readonly id: string; readonly definition: PartTypeD
       num("input_mbh", "Gas input (MBH)", "none"),
       num("supply_cfm", "Supply airflow", "cfm"),
       num("outdoor_cfm", "Outdoor airflow", "cfm"),
+      num("economizer_high_limit_f", "Economizer high limit, outdoor dry bulb (°F)", "none"),
       num("hp", "Blower motor HP", "none"),
       num("voltage", "Voltage", "v"),
       num("mca", "MCA", "a"),

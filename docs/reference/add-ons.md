@@ -134,7 +134,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Form schedules | 7 |
 | Linked model categories in plans | 5 |
 | Linked model elements as reference geometry | 4 |
-| Lint rules | 19 |
+| Lint rules | 20 |
 | Load sections | 1 |
 | Materials | 7 |
 | Measure rules | 1 |

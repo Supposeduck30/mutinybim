@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { CREATE_CONTROL_POINTS, CREATE_SEQUENCE_STEPS, rtuDrawingCommands, starterPointsOf, starterSequenceOf, type ControlPointInput } from "@permitzip/bim-pack-mechanical";
-import { unitAirPath } from "@permitzip/bim-pack-thermal";
+import { DEHUMIDIFICATION_SETPOINT_PARAM, unitAirPath } from "@permitzip/bim-pack-thermal";
+import { syntheticCapacity } from "./showcase-unit-selection";
 import { signal } from "./showcase-coordination";
 import { asElementId, parseCommand, type Command, type ModelState, type PartSection, type PartTypeDefinition } from "@permitzip/bim-kernel";
 
@@ -53,7 +54,7 @@ function definition(typeName: string, familyName: string, size: readonly [number
 }
 
 const airPath = unitAirPath({
-  fan: "draw_through", economizer: true, damperActuators: "separate", relief: "barometric", filterMerv: 13, reheat: "hot_gas", heat: "electric",
+  fan: "draw_through", economizer: true, economizerHighLimitF: 65, damperActuators: "separate", relief: "barometric", filterMerv: 13, reheat: "hot_gas", heat: "electric",
   coolingStages: 2, smokeDetectors: ["return"], connectors: { supply: "supply", return: "return" },
 });
 /** Factory sensors in the airstream, so the drawings can show each where it is: two in the return, one in the supply. */
@@ -71,13 +72,19 @@ const DATA: Readonly<Record<string, PartSection["params"]>> = { cooling_coil: { 
 const RECT = { width: 24 * IN, height: 8 * IN };
 const port = (id: string, label: string, systemKind: string, x: number, flowDirection: "in" | "out"): Connector => ({ ...duct(id, label, systemKind, x, flowDirection), ...RECT, widthAxis: [0, 1, 0] });
 
+const ROOFTOP_BODY = definition("Electric heat, hot gas reheat", "Rooftop unit", [96, 60, 42], { supply_cfm: ["Supply airflow", 1600], outdoor_cfm: ["Outdoor airflow", 500] }, [], [
+  port("return", "Return", "return_air", -24, "in"), port("supply", "Supply", "supply_air", 24, "out"),
+  { ...signal("bas", "Room sensor and network", [-48 * IN, 0, 24 * IN], [-1, 0, 0]), role: "load", flowDirection: "in" },
+]);
+/** A made-up 4 ton table, so the energy model has a real coil and reheat to run. */
+const CAPACITY = syntheticCapacity("Synthetic table SYN-RTU-4R, not a manufacturer's data", [{ cfm: 1100, btuh: 30_000 }, { cfm: 1600, btuh: 48_000 }]);
+/** The room humidity that starts dehumidification: one number for the sequence and the energy model. */
+const HUMIDITY_SETPOINT_PCT = 60;
 const ROOFTOP_UNIT: PartTypeDefinition = {
-  ...definition("Electric heat, hot gas reheat", "Rooftop unit", [96, 60, 42], {
-    supply_cfm: ["Supply airflow", 1600], outdoor_cfm: ["Outdoor airflow", 500], cooling_stage_1_airflow_cfm: ["Stage 1 airflow", 1100], cooling_stage_2_airflow_cfm: ["Stage 2 airflow", 1600],
-  }, [], [
-    port("return", "Return", "return_air", -24, "in"), port("supply", "Supply", "supply_air", 24, "out"),
-    { ...signal("bas", "Room sensor and network", [-48 * IN, 0, 24 * IN], [-1, 0, 0]), role: "load", flowDirection: "in" },
-  ]),
+  ...ROOFTOP_BODY,
+  curves: CAPACITY.curves,
+  typeParams: [...ROOFTOP_BODY.typeParams, ...CAPACITY.params, { name: DEHUMIDIFICATION_SETPOINT_PARAM, label: "Dehumidification setpoint, room RH", kind: "number", unit: "%", min: 1, max: 99 }],
+  typeValues: { ...ROOFTOP_BODY.typeValues, ...CAPACITY.values, [DEHUMIDIFICATION_SETPOINT_PARAM]: HUMIDITY_SETPOINT_PCT },
   sectionLinks: AIR_LINKS,
   schematic: airPath.schematic,
   sections: [
@@ -193,7 +200,7 @@ const RTU_1: Program = {
     { purpose: "space.co2", hostId: "zts-1", servesId: "rtu-1", sectionId: "room", name: "Space CO2", tag: "ZCO2", type: "AI", units: "ppm", trend: true },
     { purpose: "space.humidity", hostId: "zts-1", servesId: "rtu-1", sectionId: "room", name: "Space humidity", tag: "ZRH", type: "AI", units: "% RH", trend: true },
   ],
-  setpoints: { ...SHARED, "unit.heating_setpoint": "68", "unit.cooling_setpoint": "74", "space.co2_setpoint": "1,000", "space.co2_release": "900", "outdoor.co2_airflow": "700", "economizer.high_limit": "70" },
+  setpoints: { ...SHARED, "unit.heating_setpoint": "68", "unit.cooling_setpoint": "74", "space.co2_setpoint": "1,000", "space.co2_release": "900", "outdoor.co2_airflow": "700" },
   alarmLimits: { "space.co2": "1,200 ppm for 2 min", "space.humidity": "60% RH for 10 min" },
 };
 
@@ -205,7 +212,7 @@ const RTU_81: Program = {
   ],
   setpoints: {
     ...SHARED, "unit.heating_setpoint": "70", "unit.cooling_setpoint": "75", "heating.fan_off_delay": "90", "space.co2_setpoint": "1,100", "space.co2_release": "950", "outdoor.co2_airflow": "650",
-    "space.humidity_setpoint": "60", "space.humidity_release": "55", "economizer.high_limit": "65",
+    "space.humidity_setpoint": String(HUMIDITY_SETPOINT_PCT), "space.humidity_release": "55",
   },
   alarmLimits: { "co2.value": "1,300 ppm for 10 min", "humidity.value": "65% RH for 30 min" },
   tags: { "co2.value": "CO2", "return_smoke.alarm": "SMK" },

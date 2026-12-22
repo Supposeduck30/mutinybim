@@ -184,7 +184,17 @@ describe("the air each section leaves, by mode", () => {
 
   it("says when a unit with two cooling stages is simulated as one", () => {
     const { system: staged } = compile({ ...FULL, coolingStages: 2 });
-    expect(staged.sections!.mismatches).toEqual([{ sectionId: "cooling_coil", message: expect.stringMatching(/2 cooling stages. It is simulated as one stage/) }]);
+    expect(staged.sections!.mismatches).toEqual([{ sectionId: "cooling_coil", message: expect.stringMatching(/2 cooling stages. It is simulated as one stage, at full airflow, because EnergyPlus's reheat coil runs at one stage only/) }]);
+  });
+
+  it("reads hot gas reheat as the refrigerant's, never as a gas burner", () => {
+    const heatIn = (spec: UnitAirPathSpec) => compile(spec, { heating_type: undefined, heating_capacity_btuh: undefined }).objects;
+    const electric = heatIn(FULL);
+    expect(Object.keys(electric["Coil:Heating:Electric"] ?? {})).toHaveLength(1);
+    expect(electric["Coil:Heating:Fuel"]).toBeUndefined();
+    const noHeat: UnitAirPathSpec = { fan: "blow_through", economizer: true, reheat: "hot_gas" };
+    // With no heater listed the export asks for the type; it does not add a furnace.
+    expect(() => heatIn(noHeat)).toThrow(/heating type unknown/);
   });
 
   it("gives no number between coils EnergyPlus models as one, nor for a mode that did not run", () => {

@@ -185,7 +185,7 @@ export function unitSimulationMap(objects: EpJsonObjects, airLoopName: string, d
   const stages = Number(s.coolingCoil?.params?.stages);
   const simulatedStages = coolingSpeeds(objects, got);
   if (s.coolingCoil && stages > 1 && simulatedStages !== undefined && simulatedStages < stages) {
-    mismatches.push({ sectionId: s.coolingCoil.id, message: `The unit has ${stages} cooling stages. It is simulated as ${simulatedStages === 1 ? "one stage" : `${simulatedStages} stages`}, at full airflow${reheats ? "" : ", because its data gives no capacity for each stage"}.` });
+    mismatches.push({ sectionId: s.coolingCoil.id, message: `The unit has ${stages} cooling stages. It is simulated as ${simulatedStages === 1 ? "one stage" : `${simulatedStages} stages`}, at full airflow, because ${reheats ? "EnergyPlus's reheat coil runs at one stage only" : "its data gives no capacity for each stage"}.` });
   }
   if (s.heatRecovery && !hx) mismatches.push({ sectionId: s.heatRecovery.id, message: "The part has heat recovery; the simulation has none." });
 

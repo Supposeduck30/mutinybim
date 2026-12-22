@@ -98,7 +98,7 @@ describe("the state point sheet", () => {
   it("keeps every line of text clear of the next", () => {
     const p = new Drawing("rtu");
     drawEnergy(p, report(saved()));
-    const texts = p.items.flatMap((i) => (i.shape === "text" ? [{ text: i.lines.map((l) => l.text).join(" "), x: i.at.x, y: i.at.y, w: i.widthMm, h: i.textSizeMm * 1.5 }] : []));
+    const texts = p.items.flatMap((i) => (i.shape === "text" ? [{ text: i.lines.map((l) => l.text).join(" "), x: i.at.x, y: i.at.y, w: i.widthMm, h: (i.textSizeMm ?? 0) * 1.5 }] : []));
     const over = texts.flatMap((a, i) => texts.slice(i + 1).filter((b) => a.x < b.x + b.w && b.x < a.x + a.w && Math.abs(a.y - b.y) < Math.max(a.h, b.h)).map((b) => [a.text, b.text]));
     expect(over).toEqual([]);
   });
