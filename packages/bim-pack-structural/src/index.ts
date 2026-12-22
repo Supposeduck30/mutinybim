@@ -78,7 +78,8 @@ export { PRESTRESSED_MEMBER_CALC, PRESTRESSED_MEMBER_EXAMPLE, PRESTRESSED_CITES,
 export { PRESTRESSED_MEMBER_SHEET, PRESTRESSED_MEMBER_SHEET_ID, prestressedMemberSheetSpec } from "./prestressed-sheet";
 export { tributaryStrips, carriesDeck, deckPointShares, type DeckSpan, type SpanSupport, type TributaryStrip, type DeckPointShare } from "./tributary";
 export { TRIBUTARY_RULE, TRIBUTARY_RULE_ID, TRIBUTARY_PURPOSE, beamStrips, deckStrips } from "./tributary-zone";
-export { frameOf, frameSupportsOf, STRUCT_KEYS, OPERATING_WEIGHT_STORAGE, STANDARD_GRAVITY, type Frame, type FrameBeam, type FrameColumn, type FrameDeck, type FrameEquipment, type FrameFooting, type FrameSupportColumn, type FrameSupports } from "./frame";
+export { equipmentWeight, type EquipmentWeightInput, type EquipmentWeightResult } from "./equipment-weight";
+export { equipmentOperatingMass, frameOf, frameSupportsOf, STRUCT_KEYS, OPERATING_WEIGHT_STORAGE, STANDARD_GRAVITY, type Frame, type FrameBeam, type FrameColumn, type FrameDeck, type FrameEquipment, type FrameFooting, type FrameSupportColumn, type FrameSupports } from "./frame";
 export {
   LOAD_PATH_READ_KINDS,
   structuralLoadPath,

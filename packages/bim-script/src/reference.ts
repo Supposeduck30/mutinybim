@@ -46,6 +46,20 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["service_catalog", "determination", "slab", "architecture.roof"] },\n  parameters: {},\n  run(ctx) {\n    const criteria = structural.loadCriteria(ctx);\n    ctx.report("Structural load criteria and recorded loading standard", criteria);\n  },\n});\n`,
   },
   {
+    name: "structural.equipmentMass",
+    summary: "Read the effective operating mass of one modeled part using the structural frame's parameter rules. Read both part and part_type. Missing inputs or an invalid mass return null. Confirm which extras are already included before using this as the base for equipmentWeight.",
+    topics: ["structural", "equipment", "operating mass", "base weight", "RTU", "instance"],
+    signature: "equipmentMass(ctx: ScriptContext, partId: string): Measure | null",
+    example: kitExampleSource("structural-equipment-weight"),
+  },
+  {
+    name: "structural.equipmentWeight",
+    summary: "Unfactored rooftop equipment gravity load. Supply distinct operating base, curb and accessory masses, plus net concrete fill area after voids, depth and density. Explicit zero masses for absent extras and 'none' for no fill. Use null for unknowns to hold the total. No reactions, capacity checks or model changes.",
+    topics: ["structural", "equipment weight", "rooftop unit", "RTU load", "curb weight", "net concrete fill", "accessories", "gravity load", "dead weight"],
+    signature: "equipmentWeight(input: EquipmentWeightInput): EquipmentWeightResult",
+    example: kitExampleSource("structural-equipment-weight"),
+  },
+  {
     name: "structural.simpleBeamFromCriteria",
     summary: "After an explicit user/agent request, read one saved level criterion and a supported horizontal model beam, convert psf to plf using the required explicit tributary width, require an explicit simply-supported assertion, and call the existing `struct.simple_beam` calc. Optional E and I must be supplied together; absent stiffness yields statics only. No load combination, self-weight, other criterion, automatic assignment or model mutation is performed. Refuses unset/mismatched criteria, unsupported geometry, equipment allowances and incomplete stiffness. The read scope must include levels, beam, service_catalog and determination.",
     topics: ["structural", "simple beam", "load criteria", "ASCE 7", "tributary width", "statics", "beam span", "E", "I", "explicit calculation", "read only", "no load combinations"],
@@ -1794,6 +1808,32 @@ export interface StructuralLoadCriteriaReadResult {
     readonly levelId: string; readonly classification: "floor" | "roof"; readonly values: StructuralLoadCriteriaLevel["values"];
   }[];
 }
+export interface EquipmentWeightInput {
+  /** Operating mass. Exclude items counted below. */
+  readonly base: Measure | null;
+  /** Additional masses. Supply explicit zero only for confirmed exclusions. */
+  readonly curb: Measure | null;
+  readonly accessories: Measure | null;
+  /** Uniform depth over actual filled area after openings and voids. */
+  readonly fill: "none" | {
+    readonly netArea: Measure | null;
+    readonly depth: Measure | null;
+    readonly density: Measure | null;
+  } | null;
+}
+
+export interface EquipmentWeightResult {
+  readonly status: "hold" | "weight_only";
+  readonly missing: readonly string[];
+  readonly base: Measure | null;
+  readonly curb: Measure | null;
+  readonly accessories: Measure | null;
+  readonly fillVolume: Measure | null;
+  readonly fillMass: Measure | null;
+  readonly totalMass: Measure | null;
+  readonly gravityForce: Measure | null;
+}
+
 export interface StructuralSimpleBeamFromCriteriaResult {
   readonly calc: "struct.simple_beam"; readonly beamId: string; readonly levelId: string; readonly levelName: string;
   readonly criterion: Exclude<StructuralLoadCriterionKey, "equipmentAllowance">; readonly criterionSource: string | null;
