@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { runInNewContext } from "node:vm";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import {
@@ -752,6 +753,8 @@ describe("@permitzip/bim-pack-thermal Track B1: offline 8,760-hr EPW catalog, an
     const resolver = createDefaultWeatherAssetResolver({
       "custom:site": nyA.epwText,
     });
+    const otherRealm = createDefaultWeatherAssetResolver(runInNewContext('new Map([["custom:site", text]])', { text: nyA.epwText }));
+    expect((await otherRealm.resolve("custom:site"))?.digest).toBe(nyA.digest);
     const available = await resolver.listAvailable!();
     expect(available.length).toBe(9);
     expect((await resolver.resolve("6A"))?.stationMeta?.city).toBe("Minneapolis");
@@ -913,6 +916,10 @@ describe("@permitzip/bim-pack-thermal Track B1: offline 8,760-hr EPW catalog, an
     const withWorker = compareScenarios(model, [highPerfOverlay], {
       annualReportsByScenarioId: { "opt-high-perf-envelope": workerOverride },
     });
+    const fromMap = compareScenarios(model, [highPerfOverlay], {
+      annualReportsByScenarioId: runInNewContext('new Map([["opt-high-perf-envelope", report]])', { report: workerOverride }),
+    });
+    expect(fromMap.scenarios[0]?.annualEnergy).toEqual(withWorker.scenarios[0]?.annualEnergy);
     expect(withWorker.scenarios[0]?.annualEnergy.totalSiteKwh).toBe(12_000);
     expect(withWorker.scenarios[0]?.annualEnergy.source).toBe("energyplus_json");
 

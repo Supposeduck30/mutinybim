@@ -1017,6 +1017,7 @@ const SWEEPS_KEPT_PER_TYPE = 256;
 
 const modelParamNames = new WeakMap<PartTypeDefinition, readonly string[]>();
 const shapeParamNames = new WeakMap<PartTypeDefinition, ReadonlySet<string>>();
+const drawnParamNames = new WeakMap<PartTypeDefinition, readonly string[]>();
 
 /** Every parameter `dims` read, directly or transitively through parameter formulas. */
 export function paramsOfDims(def: PartTypeDefinition, dims: readonly Dim[]): ReadonlySet<string> {
@@ -1064,6 +1065,17 @@ export function modelShapeParams(def: PartTypeDefinition): ReadonlySet<string> {
   const names = def.model && isPartModel3(def.model) ? paramsOfDims(def, modelDims2(def.model)) : new Set<string>();
   shapeParamNames.set(def, names);
   return names;
+}
+
+/** The parameters a type's drawn shape and plan symbol read, in a fixed order: two parts of the type that agree on these are the same size. */
+export function drawnShapeParams(def: PartTypeDefinition): readonly string[] {
+  const hit = drawnParamNames.get(def);
+  if (hit) return hit;
+  const names = new Set(paramsOfDims(def, [...(def.model ? modelDims(def.model) : []), ...drawingDimensions(def)]));
+  for (const s of def.symbol) if (s.when) names.add(s.when.param);
+  const out = [...names].sort();
+  drawnParamNames.set(def, out);
+  return out;
 }
 
 /** Check that written values can make every travel, including closure feasibility. */

@@ -4836,6 +4836,34 @@ export default defineScript({
 });
 ```
 
+## Check diffusers against modeled ceilings
+
+Compares four M-101 supply diffusers with the A-104 ceiling plan. The studio cloud covers two. Check the other two for missing ceiling coverage.
+
+Run it: `npm run example -- native-ceiling-hosts --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/native-ceiling-hosts.ts`](../../packages/bim-script/examples/native-ceiling-hosts.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Compare the four supply diffusers on Showcase M-101 with the ceilings on A-104. */
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "report", reads: { all: true }, parameters: {},
+  run(ctx) {
+    const ids = ["sd-1", "sd-2", "sd-3", "sd-4"];
+    if (!ctx.model.find("clg-l1-studio") || !ids.every(id => ctx.model.find(id))) {
+      ctx.report("Open Showcase", "Use the Level 1 diffusers on M-101 and the ceiling plan on A-104.");
+      return;
+    }
+    // The studio cloud covers the first two diffusers. A room height alone cannot host the other two.
+    const report = checks.clashReport(ctx, {
+      onlyRules: ["no-host"], scope: "all", ids, involving: true, includeLinked: false, detail: "full",
+    });
+    ctx.report("M-101 diffusers without a modeled ceiling", report);
+  },
+});
+```
+
 ## Check a duct crossing a native roof
 
 Preview two trial ducts at the wing roof on M-212. Only the duct crossing the roof material should clash. Discard the preview.
@@ -6713,6 +6741,70 @@ export default defineScript({
 });
 ```
 
+## Schedule of stored values
+
+Three beams, each with a source, a lead time and a release flag stored in `values` under the script's own names, and a schedule that shows, filters and sorts by them. Changing a stored value on a beam changes its row.
+
+Run it: `npm run example -- schedule-stored-values`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/schedule-stored-values.ts`](../../packages/bim-script/examples/schedule-stored-values.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A schedule of values a script stored on its own elements.
+ *
+ * Give an element `values` under a name of your own (`<your word>.<name>`) and
+ * name it in a schedule's `columns`, `filters`, `sort`, `groups` or a formula.
+ * The schedule reads the elements, so it follows them when a value changes;
+ * a typed table (`documents.staticTable`) doesn't.
+ *
+ * - Text, numbers and true/false keep their type: numbers sort and compare as
+ *   numbers. A number has no unit on record, so put the unit in the heading.
+ * - A name no listed element stores is refused, so a misspelling is caught.
+ * - A name of your own is one no class or add-on uses: `struct.` and `mep.`
+ *   are taken. A cell under your own name can be typed over in the grid.
+ * - `documents.scheduleFields(ctx, "struct.beam")` lists the names in use.
+ * - Walls, openings, slabs, beams and columns take such values. A placed part
+ *   takes its own through its type: declare one with `b.instanceParam`.
+ *
+ * Adds three beams, 12 ft up, and a schedule of them.
+ * Run it: `npm run example -- schedule-stored-values`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const BEAMS = [
+  { mark: "SB-1", values: { "demo.source": "Shop", "demo.lead_weeks": 10, "demo.released": true } },
+  { mark: "SB-2", values: { "demo.source": "Field", "demo.lead_weeks": 2.5, "demo.released": false } },
+  { mark: "SB-3", values: { "demo.source": "Shop", "demo.lead_weeks": 8, "demo.released": false } },
+];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Add three beams with a source, a lead time and a release flag, and a schedule that reads them." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const ids = BEAMS.map((b, i) =>
+      building.beam(ctx, { level, from: { x: units.ft(-40), y: units.ft(-20 - 5 * i) }, to: { x: units.ft(-20), y: units.ft(-20 - 5 * i) }, width: units.in(6), depth: units.in(12), baseOffset: units.ft(12), values: { mark: b.mark, ...b.values } }),
+    );
+    const schedule = documents.schedule(ctx, {
+      id: "sched-stored-values",
+      name: "Beam Release Schedule",
+      classes: ["struct.beam"],
+      columns: ["mark", "demo.source", { id: "lead", kind: "field", path: "demo.lead_weeks", heading: "LEAD (WEEKS)" }, "demo.released"],
+      filters: [{ path: "demo.source", op: "present" }],
+      sort: [{ path: "demo.lead_weeks", direction: "desc" }],
+    });
+    const read = () => documents.scheduleRows(ctx, schedule).rows.map((r) => Object.values(r.cells));
+    ctx.report("As stored", read());
+    // Change the element, not the schedule: the row follows.
+    ctx.edit({ type: "set_element_values", elementIds: [ids[1]!], values: { "demo.lead_weeks": 12, "demo.released": true } });
+    ctx.report("After SB-2 changed", read());
+    ctx.label("Beams with stored values and a schedule of them");
+  },
+});
+```
+
 ## Pipe square to a turned unit
 
 Places a synthetic fan coil unit on a 7 ft stand, turned 6° off the model's axes, reads its condensate connector with parts.connectorAt (plan x and y, z above the level, elevation, facing and heading, size and the unit's base height) and routes the drain out along the facing and 90° square to the unit with points from ahead(), every leg on the unit's own frame.
@@ -7410,6 +7502,41 @@ export default defineScript({
     ctx.report("Travel of the saved slider", { placement: r.status.state,
       check: a && { answer: { state: a.state, firstContactMm: a.firstContactMm,
         contacts: a.contacts.slice(0, 8), contactCount: a.contacts.length, unresolvedCount: a.unresolved.length } } });
+  },
+});
+```
+
+## Storefront with a door and a window
+
+A storefront wall with a double door and a window. Its mullions land at each jamb, bars at each head and raised sill, and the bays between are even.
+
+Run it: `npm run example -- storefront-door`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/storefront-door.ts`](../../packages/bim-script/examples/storefront-door.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A storefront with a double door and a window in it. The wall places its own frame round them: a mullion at each
+ * jamb, a bar at each head and raised sill, and even bays of 1200 mm or less between.
+ *
+ * Run it with `npm run example -- storefront-door`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "element_type"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    // Clear of the Showcase's own storefront (A-1111), so a preview there adds a second one beside it.
+    const at = (x: number) => ({ x: units.mm(250_000 + x), y: units.mm(300_000) });
+    const storefront = building.curtainWall(ctx, { level, from: at(0), to: at(9000), height: units.mm(3300), thickness: units.mm(127) });
+    // `along` is the middle of the opening. Move or resize either one and the frame follows.
+    const door = building.door(ctx, { wall: storefront, along: units.mm(3300), width: units.mm(1830), height: units.mm(2134), mark: "SF-1", operation: "double" });
+    const window = building.window(ctx, { wall: storefront, along: units.mm(6900), width: units.mm(1500), height: units.mm(1200), sill: units.mm(900) });
+    ctx.report("Storefront", { storefront, door, window });
+    ctx.note({ publicNote: "A storefront with a double door and a window framed into it." });
+    ctx.label("Storefront with a door and a window");
   },
 });
 ```
@@ -11036,6 +11163,9 @@ Run it: `npm run example -- branch-merge-into`, or paste it to an assistant conn
  * ] });
  * This keeps the parent's first element and this branch's second element.
  *
+ * A merge considers the whole branch. There is no `onlyIds` filter. The kit
+ * refuses unknown merge options. Review all changes before approving.
+ *
  * Step "onto-main" is for a branch whose parent already merged into Main
  * (re-parent on merge): it rebases the current branch onto Main with
  * `branches.rebase(ctx, { onto: "main" })`. The merge base is where the branch
@@ -13324,7 +13454,8 @@ Run it: `npm run example -- structural-load-path`, or paste it to an assistant c
  * between the beams. Then it reads the Structural add-on's gravity load path
  * with ctx.read("struct.load_path") and reports each beam's end reactions
  * and deflection and each footing's load, the same numbers the beam, column
- * and footing fields show. One service-level case (dead + live + equipment,
+ * and footing fields show. A member with no counted load reports null, not a
+ * zero nobody calculated. One service-level case (dead + live + equipment,
  * unfactored): a licensed engineer checks it before anyone relies on it.
  *
  * Set `showcase` to true to read the Showcase frame instead (sheet S-301's
@@ -13340,8 +13471,9 @@ const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
 
 interface Loads { readonly total: number }
 interface LoadPath {
-  readonly beams: readonly { readonly id: string; readonly label: string; readonly startReaction: Loads; readonly endReaction: Loads; readonly maxDeflection?: number }[];
-  readonly footings: readonly { readonly id: string; readonly label: string; readonly load: Loads | null }[];
+  readonly beams: readonly { readonly id: string; readonly label: string; readonly loadCounted: boolean; readonly startReaction: Loads; readonly endReaction: Loads; readonly maxDeflection?: number }[];
+  /** `load` is null when no column bears on the footing, or none that does carries a counted load. */
+  readonly footings: readonly { readonly id: string; readonly label: string; readonly columnIds: readonly string[]; readonly load: Loads | null }[];
   readonly unsupportedBeamEnds: readonly unknown[];
   readonly problems: readonly string[];
   readonly basis: string;
@@ -13361,11 +13493,21 @@ export default defineScript({
 
     // The gravity load path of the working model: the Showcase as saved, or the bay the script just built.
     const lp = ctx.read<LoadPath>("struct.load_path");
-    ctx.report("Beam reactions (kips)", lp.beams.map((b) => ({ beam: b.label, id: b.id, start: kips(b.startReaction.total), end: kips(b.endReaction.total), maxDeflectionIn: b.maxDeflection === undefined ? null : Math.round((b.maxDeflection / 0.0254) * 1000) / 1000 })));
-    ctx.report("Footing loads (kips)", lp.footings.map((f) => f.load === null
-      ? { footing: f.label, id: f.id, total: null, reason: "No bearing column" }
-      : { footing: f.label, id: f.id, total: kips(f.load.total) }));
-    ctx.report("Load path notes", { unsupportedBeamEnds: lp.unsupportedBeamEnds.length, problems: lp.problems, basis: lp.basis });
+    ctx.report("Beam reactions (kips)", lp.beams.map((b) => ({
+      beam: b.label,
+      id: b.id,
+      start: b.loadCounted ? kips(b.startReaction.total) : null,
+      end: b.loadCounted ? kips(b.endReaction.total) : null,
+      ...(b.maxDeflection === undefined ? {} : { maxDeflectionIn: Math.round((b.maxDeflection / 0.0254) * 1000) / 1000 }),
+    })));
+    ctx.report("Footing loads (kips)", lp.footings.flatMap((f) => f.load === null ? [] : [{ footing: f.label, id: f.id, total: kips(f.load.total) }]));
+    // One run's reports share 16 KB and those past it are left out, so list these once by id and show only the first problems.
+    const unloaded = lp.footings.filter((f) => f.load === null);
+    ctx.report("Footings with no load to report", {
+      "No bearing column": unloaded.filter((f) => f.columnIds.length === 0).map((f) => f.id),
+      "Its column carries no counted load": unloaded.filter((f) => f.columnIds.length > 0).map((f) => f.id),
+    });
+    ctx.report("Load path notes", { unsupportedBeamEnds: lp.unsupportedBeamEnds.length, problemCount: lp.problems.length, firstProblems: lp.problems.slice(0, 10), basis: lp.basis });
     if (showcase) return;
 
     const reactions = lp.beams.map((b) => kips(b.startReaction.total + b.endReaction.total));
@@ -15846,6 +15988,88 @@ export default defineScript({
       column,
       allPass: [...footings, wall, column].every((c) => c.passes),
     });
+  },
+});
+```
+
+## Wood header size check (NDS 2018)
+
+Tries a two-ply wood header at four depths with struct.wood_beam (bending with beam stability, shear, bearing, live and total deflection by allowable stress design), reports what governs each, draws the shallowest one within its limits and places its live calculation on a new sheet. The loads and design values are sample numbers: replace them with the values for your species and grade. A licensed engineer must review the result.
+
+Run it: `npm run example -- wood-header-check`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wood-header-check.ts`](../../packages/bim-script/examples/wood-header-check.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Sizes a two-ply wood header with struct.wood_beam (allowable stress design,
+ * 2018 NDS): tries each depth from the shallowest, reports every check, draws
+ * the first one within its limits and puts its live calculation on a sheet.
+ *
+ * The loads and design values below are round SAMPLE numbers. Replace Fb, Fv,
+ * Fc-perp, E, Emin and CF with the values for your species and grade, and say
+ * where they come from: the calc has no built-in table and refuses if one is
+ * missing. A licensed engineer must review any result before it is used.
+ *
+ * Run it: `npm run example -- wood-header-check`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const PLIES = 2;
+const PLY_IN = 1.5;
+/** Top of the header above the floor. */
+const TOP_FT = 8;
+/** Actual (dressed) depths, each with the size factor CF from the same table as Fb. Sample factors. */
+const DEPTHS = [{ depth_in: 5.5, size_factor: 1 }, { depth_in: 7.25, size_factor: 1 }, { depth_in: 9.25, size_factor: 1 }, { depth_in: 11.25, size_factor: 1 }];
+const HEADER = {
+  mark: "H-1",
+  material: "sawn_lumber",
+  plies: PLIES,
+  dead_plf: 180, // includes the header's own weight
+  live_plf: 320,
+  fb_psi: 1000,
+  fv_psi: 150,
+  fc_perp_psi: 500,
+  e_psi: 1_500_000,
+  emin_psi: 550_000,
+  design_value_source: "SAMPLE NUMBERS, not a real species or grade",
+  compression_edge: "unbraced", // over its whole span
+  bearing_length_in: 3,
+  live_deflection_limit: 360,
+  total_deflection_limit: 240,
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  notes: { publicNote: "Header H-1 sized with a wood beam check on sample loads and design values. A licensed engineer must review it." },
+  parameters: { span_ft: { type: "number", label: "Header design span, ft", default: 6 } },
+  run(ctx, { span_ft }) {
+    const tried = DEPTHS.map((size) => {
+      const answer = ctx.calc({ calc: "struct.wood_beam", inputs: { ...HEADER, ...size, thickness_in: PLY_IN, span_ft } });
+      if (!answer.ok) throw new Error(answer.reason);
+      const value = (key: string) => answer.run.values.find((v) => v.key === key)?.value ?? null;
+      return {
+        ...size,
+        within: value("passes") === true,
+        governing: value("governing"),
+        demandOverLimit: value("max_utilisation"),
+        over: answer.run.issues.filter((i) => i.severity === "error").map((i) => i.message),
+        notices: answer.run.issues.filter((i) => i.severity !== "error").map((i) => i.message),
+      };
+    });
+    const pick = tried.find((t) => t.within);
+    ctx.report("H-1 wood header sizes tried", { tried: tried.map(({ notices: _, ...t }) => t), notices: tried[0]?.notices });
+    if (!pick) {
+      ctx.label(`No depth tried is within its limits at ${span_ft} ft`);
+      return;
+    }
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const header = building.beam(ctx, { level, from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(span_ft), y: units.ft(0) }, width: units.in(PLIES * PLY_IN), depth: units.in(pick.depth_in), baseOffset: units.ft(TOP_FT), mark: HEADER.mark });
+    // The live block reads the span, size and mark from the header. The other inputs are its options.
+    const { mark: _mark, ...options } = HEADER;
+    const sheet = documents.sheet(ctx, { number: "S-CALC-H1", name: "WOOD HEADER CALCULATION" });
+    documents.placeCalcBlock(ctx, sheet, "struct.wood_beam", { x: units.mm(40), y: units.mm(40) }, { subjectId: header, title: "H-1 WOOD HEADER CHECK", options: { ...options, size_factor: pick.size_factor } });
+    ctx.label(`H-1: ${PLIES} plies x ${pick.depth_in} in. is the shallowest within its limits. Engineer to confirm`);
   },
 });
 ```

@@ -15,6 +15,7 @@ import { PortalContainerProvider } from '@permitzip/bim-editor/ui/overlay-bounda
 import { TooltipProvider } from '@permitzip/bim-editor/ui/tooltip'
 import { BuildingModelSurface, type BuildingModelView } from '@permitzip/bim-editor/editor/BuildingModelSurface'
 import { mutinyToShadcnVars } from './theme'
+import { pageBuildPort } from './page-build'
 import { MODEL_PATH } from './paths'
 import { nativeSignIn, readNativeCallback } from './native-signin'
 import { nativeRevocation, NativeSignedOut } from './native-signout'
@@ -93,6 +94,7 @@ function render(config: Exclude<DemoConfig, { authority: 'native' }>, nativeMemb
     firmParts,
     drawingSets: config.authority === 'in-process' && config.drawingSets ? createDemoDrawingSets(displayName) : undefined,
     ifcExport: editorIfcExport(displayName),
+    pageBuild: pageBuildPort,
     underlays: config.authority === 'in-process' && projectId === 'showcase-demo' ? createDemoReferenceUnderlays() : undefined,
     linked: config.authority === 'in-process' && config.linkedModels
       ? { ...createDemoLinkedModels(displayName), ifcImport: createDemoProposals({ userId, displayName }) } : undefined,

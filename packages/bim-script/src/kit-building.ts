@@ -3283,7 +3283,7 @@ export const building = {
       ctx.edit({ type: "set_element_placement", elementId: id, placement: withLineBase(line, next) });
     }
   },
-  /** A glazed architectural storefront / curtain wall from `from` to `to`; returns its id. */
+  /** A glazed architectural storefront / curtain wall from `from` to `to`; returns its id. It frames the doors and windows hosted in it: mullions at each jamb, a bar at each head and raised sill. */
   curtainWall(ctx: ScriptContext, spec: WallSpec & { readonly mullionMaterial?: string }): string {
     const { from, to, values, material, mullionMaterial, ...rest } = spec;
     return chain(ctx, "wall", {

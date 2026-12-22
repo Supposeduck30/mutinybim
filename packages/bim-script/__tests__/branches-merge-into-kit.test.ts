@@ -47,6 +47,15 @@ describe("branches kit: branch to branch (#1339)", () => {
     ]);
   });
 
+  it("refuses unsupported merge options before a limited request can become a full merge", async () => {
+    // A variable passes TypeScript's structural check, so the kit itself must check the keys.
+    const scoped = { target: "Unified set", onlyIds: ["item-1"] };
+    await expect(run(ctx => branches.mergeInto(ctx, scoped))).rejects.toThrow(/Unknown branches\.mergeInto option "onlyIds".*target/);
+    const typo = { target: "Unified set", resolutons: [{ elementId: "item-1", choose: "ours" }] };
+    await expect(run(ctx => branches.mergeInto(ctx, typo))).rejects.toThrow(/resolutons.*did you mean "resolutions"/);
+    expect(() => parseScriptOutput({ kind: "branch_action", label: "Review", branchAction: { action: "merge_into", ...scoped } })).toThrow();
+  });
+
   it("emits merge_into with resolutions and closeSource; it parses and checks", async () => {
     const out = await run((ctx) =>
       branches.mergeInto(ctx, { target: " Unified set ", summary: "Condensate interface", resolutions: [{ elementId: "lvl-1", field: "name", choose: "theirs" }], closeSource: true }),

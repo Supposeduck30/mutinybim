@@ -276,6 +276,7 @@ import {
   scheduleProfile,
   scheduleV1ToV2,
   ScheduleDefinitionError,
+  storedScheduleFields,
   type ActivityStageMap,
   type ColumnValues,
   type NativeStageDateRebaseReview,
@@ -2397,12 +2398,18 @@ function storedDefinition(view: ViewElement): ScheduleDefinitionV2 {
   throw new ScriptRunError(`Schedule view "${view.name}" has no definition yet.`);
 }
 
-function openRows(model: ModelState, def: ScheduleDefinitionV2, viewId: string, slice?: ModelSlice) {
+/** True when the script read only part of the model, so a value elements already store can be missing from it. */
+const readsPart = (slice: ModelSlice | undefined): boolean => slice !== undefined && !slice.complete && !slice.reads.all;
+
+function openRows(model: ModelState, def: ScheduleDefinitionV2, viewId: string, slice?: ModelSlice, partial = readsPart(slice)) {
   let session: ReturnType<typeof openScheduleWithFallback>;
   try {
     session = openScheduleWithFallback(model, def, { viewId, revision: model.revision });
   } catch (err) {
-    if (err instanceof ScheduleDefinitionError) throw new ScriptRunError(`This schedule can't be built: ${err.problems.map((p) => p.message).join(" ")}`);
+    if (err instanceof ScheduleDefinitionError) {
+      const unread = partial && err.problems.some((p) => p.code === "unknown_field") ? " This script reads only part of the model: if elements already store that value, add their kind to reads." : "";
+      throw new ScriptRunError(`This schedule can't be built: ${err.problems.map((p) => p.message).join(" ")}${unread}`);
+    }
     throw err;
   }
   const issue = slice ? scheduleReadIssue(slice, def.name, session.reads?.()) : null;
@@ -4033,7 +4040,7 @@ export const documents = {
               ...(spec.footerNotes && spec.footerNotes.length > 0 ? { footerNotes: [...spec.footerNotes] } : {}),
             };
           })();
-    if ("classes" in spec || "template" in spec) onWorking(ctx, "documents.schedule", (model) => openRows(model, definition, viewId));
+    if ("classes" in spec || "template" in spec) onWorking(ctx, "documents.schedule", (model) => openRows(model, definition, viewId, undefined, readsPart(sliceOf(ctx))));
     ctx.edit({ type: "create_view", viewId, name: spec.name, viewType: "schedule", props: { scheduleV2: definition } });
     return viewId;
   },
@@ -4622,10 +4629,11 @@ export const documents = {
       });
     });
   },
-  /** What a schedule can list and show: every class (no argument), or one/more named classes, always including each class's fields and relationships. */
+  /** What a schedule can list and show: every class (no argument), or one/more named classes, always including each class's fields and relationships, and the values this script can read on its elements that no field declares (`values: { "demo.source": "A" }`). */
   scheduleFields(ctx: ScriptContext, classes?: string | readonly string[]): readonly ScheduleClassFields[] {
-    return onWorking(ctx, "documents.scheduleFields", () => {
+    return onWorking(ctx, "documents.scheduleFields", (model) => {
       const registry = fieldProviderRegistry();
+      const stored = storedScheduleFields(model, registry);
       const requested = typeof classes === "string" ? [classes] : classes;
       const ids = requested && requested.length > 0 ? requested : registry.listClasses().map((c) => c.id);
       return ids.map((id) => {
@@ -4634,7 +4642,10 @@ export const documents = {
         return {
           id,
           label: cls.label,
-          fields: registry.fieldsFor(id).map((f) => ({ path: f.path, label: f.label, valueType: String(f.valueType), ...(f.kind ? { kind: String(f.kind) } : {}), ...(f.unit ? { unit: String(f.unit) } : {}), ...(f.aggregation && f.aggregation !== "none" ? { totals: String(f.aggregation) } : {}) })),
+          fields: [
+            ...registry.fieldsFor(id).map((f) => ({ path: f.path, label: f.label, valueType: String(f.valueType), ...(f.kind ? { kind: String(f.kind) } : {}), ...(f.unit ? { unit: String(f.unit) } : {}), ...(f.aggregation && f.aggregation !== "none" ? { totals: String(f.aggregation) } : {}) })),
+            ...stored([id]).map(({ path, label, valueType, kind, unit }) => ({ path, label, valueType, ...(kind ? { kind } : {}), ...(unit ? { unit } : {}) })),
+          ],
           relationships: registry.relationshipsFor(id).map((r) => ({ id: r.id, label: r.label, to: String(r.to) })),
         };
       });

@@ -4,6 +4,7 @@ import {
   asElementId,
   bagMeasure,
   elementsOfKind,
+  isReadonlyArray,
   leafSpaceIndex,
   leafSpaces,
   loadIndexOf,
@@ -31,6 +32,7 @@ import {
   type Space,
   type Zone,
 } from "@permitzip/bim-kernel";
+import { lookupInLibrary } from "./library";
 import { canonicalizeEpJson } from "./canonicalize";
 import {
   compileOperatingScheduleToEpJson,
@@ -351,15 +353,6 @@ function makeUnique(preferred: string, used: Set<string>): string {
 
 function readNum(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-
-function lookupRecord<T>(
-  source: ReadonlyMap<string, T> | Readonly<Record<string, T>> | undefined,
-  key: string,
-): T | undefined {
-  if (!source) return undefined;
-  if (source instanceof Map) return source.get(key);
-  return (source as Readonly<Record<string, T>>)[key];
 }
 
 function putObj(
@@ -756,7 +749,7 @@ function resolveScheduleFromModel(
     ctx.watchedIds.add(embeddedRec.id);
   }
   const embedded = embeddedRec?.entry.schedule;
-  const fromOpt = lookupRecord(ctx.options.scheduleLibrary, scheduleKey);
+  const fromOpt = lookupInLibrary(ctx.options.scheduleLibrary, scheduleKey);
   const sched = embedded ?? fromOpt;
 
   if (!sched) {
@@ -781,7 +774,7 @@ function lookupCurveByKey(ctx: LibraryResolverContext, key: string): Performance
     }
     return embeddedRec.entry.curve;
   }
-  return lookupRecord(ctx.options.curveLibrary, key);
+  return lookupInLibrary(ctx.options.curveLibrary, key);
 }
 
 /**
@@ -947,8 +940,8 @@ function findSpaceContainingPart(
 function normalizeZoneInputs(
   zones: readonly HvacTopologyZoneInput[] | ReadonlyMap<ElementId, string>,
 ): readonly HvacTopologyZoneInput[] {
-  if (!Array.isArray(zones)) {
-    return [...(zones as ReadonlyMap<ElementId, string>).entries()]
+  if (!isReadonlyArray(zones)) {
+    return [...zones.entries()]
       .map(([spaceId, zoneName]) => ({ spaceId, zoneName }))
       .sort((a, b) => byLex(a.zoneName, b.zoneName));
   }

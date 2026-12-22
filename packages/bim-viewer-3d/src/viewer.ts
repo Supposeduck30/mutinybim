@@ -43,6 +43,7 @@ import { renderBackendFactory, type RenderBackend, type RenderBackendProgress } 
 import type { RenderStyleDef } from "./render-style-point";
 import type { VisualAssetDecoderConfig, VisualAssetManager } from "./visual-assets";
 import type { PhysicalSkyController, SunCsmController } from "./realistic-pipeline";
+import { tieOffset, tieStepPx } from "./depth-ties";
 import { updateDeviceGpuProfile, type DeviceResourceBudgets } from "./device-profile";
 import { PlanFootprintGrid } from "./plan-near-miss";
 import { kernelToScene, MM, sceneToKernel, type Mat4Rows, type Vec3Tuple } from "./coords";
@@ -403,6 +404,7 @@ export class ModelViewer3D {
   private shadowsEnabled = true;
   private renderQuality: "draft" | "standard" | "high" = "standard";
   private readonly deviceBudgets: DeviceResourceBudgets;
+  private readonly tieStep: number;
   private studioEnv: THREE.Texture | null = null;
   /** Lazily loaded physical sky + post-process / progressive studio render backends (`realistic` style). */
   private realisticStyle: RenderStyleDef | null = null;
@@ -675,6 +677,7 @@ export class ModelViewer3D {
     }
     const gpu = probeWebGLGpu(this.renderer);
     const softwareGpu = gpu.isSoftwareGpu;
+    this.tieStep = tieStepPx(gpu.renderer);
     this.deviceBudgets = updateDeviceGpuProfile(gpu);
     if (softwareGpu) {
       this.renderQuality = "draft";
@@ -2111,6 +2114,7 @@ export class ModelViewer3D {
       const roughness = matDef?.roughness ?? style.roughness;
       const metalness = matDef?.metalness ?? style.metalness;
       const opacity = matDef?.opacity ?? style.opacity;
+      const tie = tieOffset(group, this.tieStep);
       const mat = buildPbrMaterial({
         group,
         color,
@@ -2122,12 +2126,7 @@ export class ModelViewer3D {
         physical,
         ...(depthM !== undefined ? { depthM } : {}),
         doubleSide: group === "duct" || group === "duct_fitting" || group === "pipe" || group === "insulation",
-        // Push coplanar slab edges and roof/column faces subtly behind exterior wall cladding so flush wall-to-slab/parapet joints never z-fight.
-        ...(group === "slab"
-          ? { polygonOffset: { factor: 2, units: 2 } }
-          : group === "structure"
-            ? { polygonOffset: { factor: 1, units: 1 } }
-            : {}),
+        ...(tie ? { polygonOffset: tie } : {}),
         onTextureLoaded: () => {
           this.renderDirty = true;
         },

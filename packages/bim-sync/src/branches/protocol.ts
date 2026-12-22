@@ -83,7 +83,8 @@ export const branchClientMessageSchemas = [
    * reviewed merge. `preview`: plan only, nothing saved. To apply, send the heads the preview was read at;
    * a moved branch is refused so a person never approves a merge they didn't see.
    */
-  z.object({
+  // Dropping an unsupported filter here could turn a limited request into a full merge.
+  z.strictObject({
     type: z.literal("branch_merge_into"),
     requestId,
     source: branchRef,

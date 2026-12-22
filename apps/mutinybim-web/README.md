@@ -934,6 +934,11 @@ marking the model ready. A failed flush leaves the reservation pending for
 retry. The Windows path does not guarantee directory metadata survives a
 power loss. Use a persistent Linux volume for the hosted server.
 
+An editor tab left open across a deploy keeps running the page it loaded. When
+it reconnects it reads `/dist/build.json`, a digest of the served editor files,
+and if that differs it offers to reload. A deploy that leaves the editor's
+files unchanged shows nothing.
+
 The image starts as root only to give the mounted `/data` to its own user
 (`docker-entrypoint.sh`), then runs the app as that user.
 

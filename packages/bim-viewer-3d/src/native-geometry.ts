@@ -69,6 +69,7 @@ import {
   levelOf as kernelLevelOf,
   asCeiling,
   ceilingBody,
+  framedLayoutOf,
   hostSolidBlocks,
   lineJoinsOf,
   wallBaseAtMm,
@@ -707,34 +708,21 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
           z1,
         });
         const halfD = Math.max(el.thickness / 2, 55);
-        const mulW = 55;
-        const h = el.height;
         const zBot = floor + wallBaseAtMm(el, len / 2);
-        const zTop = zBot + h;
-        const frameBlocks: PrismBlock[] = [
-          // Bottom sill track & top head track
-          boxBlock(0, len, -halfD, halfD, zBot, zBot + 70),
-          boxBlock(0, len, -halfD, halfD, zTop - 70, zTop),
-        ];
-        // Horizontal transom rail at 2400 mm (8'-0") when wall is tall enough
-        if (h > 2700) {
-          frameBlocks.push(boxBlock(0, len, -halfD, halfD, zBot + 2400 - 30, zBot + 2400 + 30));
-        }
-        // Rhythmic vertical mullions every ~1200 mm (4'-0")
-        const bays = Math.max(1, Math.round(len / 1200));
-        for (let k = 0; k <= bays; k++) {
-          const s = (len * k) / bays;
-          const s0 = Math.max(0, s - mulW / 2);
-          const s1 = Math.min(len, s + mulW / 2);
-          frameBlocks.push(boxBlock(s0, s1, -halfD, halfD, zBot, zTop));
-        }
+        const elements = model?.elements ?? { [el.id]: el };
+        // The bars and panes the plan draws too, stopped at every hosted opening.
+        const layout = framedLayoutOf(elements, el, el.height, standing);
+        if (!layout) return [];
+        // At a corner the frame runs on to the wall's own end, so two storefronts leave no gap between them.
+        const along = (s: number) => (s <= layout.start + 0.5 ? Math.min(0, s) : s >= layout.end - 0.5 ? Math.max(len, s) : s);
+        const frameBlocks = layout.frame.map((p) => boxBlock(along(p.a), along(p.b), -halfD, halfD, zBot + p.lo, zBot + p.hi));
         const out: Solid[] = [];
         const rawMulMat = model ? elementTypeValue(model.elements, el, "architecture.mullion_material") : el.values?.["architecture.mullion_material"];
         const mullionMat = typeof rawMulMat === "string" ? rawMulMat : "architecture.bronze_mullion";
         const frameSolid = prismsSolid(el.id, el.version, "filler", frameBlocks);
         if (frameSolid) out.push({ ...frameSolid, materialId: mullionMat });
-        // Recessed continuous glazing pane inside the bronze mullion grid
-        const glassSolid = prismsSolid(el.id, el.version, "glazing", [boxBlock(mulW / 2, len - mulW / 2, -9, 9, zBot + 70, zTop - 70)]);
+        // Recessed glazing inside the bronze mullion grid
+        const glassSolid = prismsSolid(el.id, el.version, "glazing", layout.glass.map((p) => boxBlock(p.a, p.b, -9, 9, zBot + p.lo, zBot + p.hi)));
         if (glassSolid) out.push(glassSolid);
         return out;
       }

@@ -3102,9 +3102,6 @@
   "packages/bim-sheets/src/issue-variants.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 3
-    },
-    "no-restricted-syntax": {
-      "count": 1
     }
   },
   "packages/bim-sheets/src/pdf-core.ts": {

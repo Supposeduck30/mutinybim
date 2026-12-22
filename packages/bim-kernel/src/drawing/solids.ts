@@ -574,7 +574,7 @@ export function kindHasBody(kind: string): boolean {
 
 const KERNEL_BODY_KINDS: ReadonlySet<string> = new Set(["run_segment", "run_fitting", "part"]);
 
-/** Plan points of an element, for the quick reject before building its solid. */
+/** The points an element was placed by. How far it reaches from them is `reachesPlanBox` (plan-bounds.ts). */
 export function planPointsOf(el: BimElement): Vec2[] {
   if ("start" in el && "end" in el) return [el.start, el.end];
   if (el.kind === "run_fitting") return [el.position, ...el.ports.map((p) => p.position)];

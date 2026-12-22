@@ -1,4 +1,5 @@
 import type { ScriptContext } from "./context";
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import type { ScriptBranchRebaseResolution } from "./output";
 import { isReadonlyArray, branchApprovalsOf, hasMergeResolutionValue, MAX_MERGE_RESOLUTIONS, undoneRevisions, type BranchApprovals } from "@permitzip/bim-kernel";
 import type { ScriptUndoHistory, SliceBranchInfo } from "./slice";
@@ -96,6 +97,10 @@ export interface BranchMergeIntoSpec {
   /** Close the source after the merge lands (its history is kept). Requires edit access to the source. */
   readonly closeSource?: boolean;
 }
+
+const MERGE_INTO_OPTIONS = knownOptionKeys<BranchMergeIntoSpec>({
+  source: true, target: true, summary: true, resolutions: true, closeSource: true,
+});
 
 /** Said when `branches.mergeInto` names Main as its target. */
 export const MERGE_INTO_MAIN_SCRIPT_ERROR =
@@ -318,6 +323,7 @@ export const branches = {
    */
   mergeInto(ctx: ScriptContext, spec: BranchMergeIntoSpec): void {
     const target = validateBranchText(spec?.target, "Merge target", 80);
+    assertKnownOptions(spec, MERGE_INTO_OPTIONS, "branches.mergeInto");
     if (target.toLowerCase() === "main") throw new ScriptBuildError(MERGE_INTO_MAIN_SCRIPT_ERROR);
     const source = spec.source !== undefined ? validateBranchText(spec.source, "Merge source", 80) : undefined;
     if (source !== undefined && source.toLowerCase() === "main") {

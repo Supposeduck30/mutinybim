@@ -6,6 +6,7 @@ import { STEM_WALLS_GROUP } from "./showcase-stem-walls";
 import { EXCLUDE_RISER_DATUM } from "./showcase-riser-datum";
 import { EXCLUDE_FOOTING_BODIES } from "./showcase-footing-bodies";
 import { EXCLUDE_RENOVATION_PHASES } from "./showcase-renovation-phases";
+import { EXCLUDE_STOREFRONT } from "./showcase-storefront";
 import { EXCLUDE_FOUNDATION_ANCHORS } from "./showcase-foundation-anchors";
 import { EXCLUDE_STRUCTURAL_ANNOTATION } from "./showcase-structural-annotation";
 import { EXCLUDE_ANCHORAGE } from "./showcase-anchorage";
@@ -39,6 +40,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     EXCLUDE_ANCHORAGE.value,
     EXCLUDE_GENERIC_IMPORT_STUDY.value,
     EXCLUDE_RENOVATION_PHASES.value,
+    EXCLUDE_STOREFRONT.value,
   ],
 } as const;
 

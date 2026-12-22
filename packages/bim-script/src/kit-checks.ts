@@ -246,6 +246,7 @@ export interface ClashCheckSpec {
    * Run these rules and no others (their ids, as `checks.rules` lists them). The check then costs
    * what those rules cost, so a code check on a large model fits inside a script run. With no
    * `ruleset` given, every rule set is searched ("issue"). A misspelt id is refused.
+   * Use ["no-host"] for ceiling air terminals. Native ceilings are checked at the terminal centre.
    */
   readonly onlyRules?: readonly string[];
   /**

@@ -525,6 +525,19 @@ Check a simply supported pretensioned precast member (double tee, inverted tee, 
 
 Uses: `ctx.calc`, `building.beam`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
 
+## Wood beam, header or joist check (NDS 2018)
+
+Task: wood beam
+
+Check a simply supported wood header, joist, beam or girder with `struct.wood_beam`: sawn lumber (one or more plies) or structural composite lumber (LVL, PSL, LSL), by allowable stress design to the 2018 NDS. Bending with beam stability, shear, bearing, live and total deflection. There are no built-in species, grade or product values: state Fb, Fv, Fc-perp, E and Emin and their source. An aid for a licensed engineer, not a code compliance finding.
+
+1. ctx.calc({ calc: "struct.wood_beam", inputs }) with the actual (dressed) size of one ply (thickness_in, depth_in), plies, span_ft, dead_plf (own weight included), live_plf, point_loads [{ dead_lbf, live_lbf, at_ft }], the design values (fb_psi, fv_psi, fc_perp_psi, e_psi, emin_psi, design_value_source), compression_edge (continuously_braced or unbraced), bearing_length_in, live_deflection_limit and total_deflection_limit (360 for L/360).
+2. Factors: size_factor (CF, lumber under 5 in. nominal) or volume_factor (CV, composite lumber) is needed; load_duration_factor (default 1.0; dead load alone is always checked too, at 0.9), repetitive_member, incised, wet_service with its cm_ values, and sustained_temperature_f when they apply. Several plies buckle one at a time unless plies_buckle_as_one is true.
+3. Read run.values by key (passes, governing, max_utilisation, utilisation_<check>) and run.issues: every check over its limit is an error. Not covered: load combinations, uplift, posts, notches, holes, connections, ply fastening, and sloped, continuous or overhanging members.
+4. On a sheet: documents.placeCalcBlock(ctx, sheet, "struct.wood_beam", at, { subjectId: beamId, options }) reads span, size and mark from the beam. Options are flat, so write one point load as point_dead_lbf, point_live_lbf, point_at_ft and point_label.
+
+Uses: `ctx.calc`, `building.beam`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
 ## Receptacles by code spacing
 
 Task: receptacles

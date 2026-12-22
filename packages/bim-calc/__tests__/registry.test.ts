@@ -171,6 +171,7 @@ describe("the catalogue", () => {
       "struct.simple_beam",
       "struct.spread_footing",
       "struct.wall_footing",
+      "struct.wood_beam",
     ]);
     for (const c of list) {
       // The version is fingerprinted into every runKey. The simple-beam

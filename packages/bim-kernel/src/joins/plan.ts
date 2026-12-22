@@ -1,3 +1,4 @@
+import { framedLayoutOf } from "../hosting/framed-layout";
 import { outsideWallCut, PLAN_CUT_HEIGHT_MM, planGapsOf } from "../hosting/voids";
 import { resolveElementMaterial } from "../materials";
 import type { KindPlanGraphicsFace, PlanGraphic } from "../registry/kind-row-faces";
@@ -60,47 +61,36 @@ export const lineJoinPlanGraphics: KindPlanGraphicsFace = (el, ctx) => {
   const mat = resolveElementMaterial({ elements: ctx.elements }, el);
   const isCurtain = mat?.pattern === "glass" || mat?.category === "glazing";
   if (isCurtain) {
-    // Storefront / glazed assembly in plan (AIA / ISO 128):
-    // crisp white backing mask + thin outer frame rails + thin double glazing pane + clean hollow mullions.
+    // Storefront / glazed assembly in plan (AIA / ISO 128): backing mask, thin frame rails, double glazing pane and
+    // hollow mullions from the layout the 3D view draws, broken at hosted openings.
     // Returns early so opaque solid-wall cut lines never draw over the glazing or create blobs at wall joins.
-    const d0 = Math.max(j.faces.startLeft, j.faces.startRight);
-    const d1 = Math.min(j.faces.endLeft, j.faces.endRight);
-    if (d1 > d0 + 10) {
+    const layout = framedLayoutOf(ctx.elements, el, "height" in el && typeof el.height === "number" ? el.height : 0, standing);
+    if (layout) {
       const frameHalf = Math.min(j.widthMm * 0.42, 48);
       const glassHalf = Math.min(j.widthMm * 0.14, 14);
       const panePt = (d: number, off: number): Vec2 => ({
         x: j.start.x + j.u.x * d + j.n.x * off,
         y: j.start.y + j.u.y * d + j.n.y * off,
       });
-      // White backing mask across the curtain wall footprint
-      out.push({
+      const box = (s: Span, pen: "none" | "thin"): PlanGraphic => ({
         form: "polyline",
-        points: [panePt(d0, frameHalf), panePt(d1, frameHalf), panePt(d1, -frameHalf), panePt(d0, -frameHalf)],
+        points: [panePt(s.a, frameHalf), panePt(s.b, frameHalf), panePt(s.b, -frameHalf), panePt(s.a, -frameHalf)],
         closed: true,
-        pen: "none",
+        pen,
         fill: "#ffffff",
       });
-      // Thin outer aluminum frame rails & double glazing lines
-      out.push({ form: "line", a: panePt(d0, frameHalf), b: panePt(d1, frameHalf), pen: "thin" });
-      out.push({ form: "line", a: panePt(d0, -frameHalf), b: panePt(d1, -frameHalf), pen: "thin" });
-      out.push({ form: "line", a: panePt(d0, glassHalf), b: panePt(d1, glassHalf), pen: "thin" });
-      out.push({ form: "line", a: panePt(d0, -glassHalf), b: panePt(d1, -glassHalf), pen: "thin" });
-      // Rhythmic 1200 mm anodized mullion boxes (crisp hollow squares with thin ink)
-      const bayMm = 1200;
-      const bays = Math.max(1, Math.round((d1 - d0) / bayMm));
-      const mulHalf = 22;
-      for (let k = 0; k <= bays; k++) {
-        const s = d0 + ((d1 - d0) * k) / bays;
-        const a0 = Math.max(d0, s - mulHalf);
-        const a1 = Math.min(d1, s + mulHalf);
-        out.push({
-          form: "polyline",
-          points: [panePt(a0, frameHalf), panePt(a1, frameHalf), panePt(a1, -frameHalf), panePt(a0, -frameHalf)],
-          closed: true,
-          pen: "thin",
-          fill: "#ffffff",
-        });
+      let from = layout.start;
+      const runs: Span[] = [];
+      for (const g of mergeSpans(gaps)) {
+        if (g.a > from) runs.push({ a: from, b: Math.min(g.a, layout.end) });
+        from = Math.max(from, g.b);
       }
+      if (layout.end > from) runs.push({ a: from, b: layout.end });
+      for (const run of runs) {
+        out.push(box(run, "none"));
+        for (const off of [frameHalf, -frameHalf, glassHalf, -glassHalf]) out.push({ form: "line", a: panePt(run.a, off), b: panePt(run.b, off), pen: "thin" });
+      }
+      for (const u of layout.uprights) if (runs.some((r) => u.a >= r.a - 0.5 && u.b <= r.b + 0.5)) out.push(box(u, "thin"));
     }
     return out;
   }

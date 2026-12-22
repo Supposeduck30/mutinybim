@@ -207,10 +207,10 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | What it contributes | Items |
 | --- | --- |
 | Add-on library rows | 16 |
-| Block dependencies | 1 |
+| Block dependencies | 2 |
 | Bodies by class | 10 |
-| Calculation sheets | 3 |
-| Calculations | 7 |
+| Calculation sheets | 4 |
+| Calculations | 8 |
 | Catalog record types | 1 |
 | Commands | 3 |
 | Derived-zone rules | 1 |
