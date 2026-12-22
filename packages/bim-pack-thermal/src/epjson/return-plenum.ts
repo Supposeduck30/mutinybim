@@ -2,6 +2,8 @@
 
 import {
   lengthText,
+  signedPolygonArea,
+  uncoveredPolygonPieces,
   unitSystemOf,
   type AnalyticalSurface,
   type ElementId,
@@ -103,6 +105,48 @@ function wallBelow(wall: AnalyticalSurface, below: readonly AnalyticalSurface[])
     .sort((a, b) => a.gap - b.gap || a.offset - b.offset)[0]?.s;
 }
 
+/**
+ * Each side of a slab is on its own plane. The floor above can be higher
+ * than the underside at the top of this zone. Keep the plenum wall heights
+ * and close the unpaired strips above partitions without inventing heat flow.
+ */
+function closedFace(
+  plenum: SpaceAnalyticalBoundaries,
+  side: "floor" | "ceiling",
+  paired: readonly AnalyticalSurface[],
+  warnings: string[],
+): AnalyticalSurface[] | null {
+  const bases = plenum.surfaces.filter((s) => side === "floor" ? s.category.startsWith("floor_") : s.category === "ceiling");
+  const base = bases[0];
+  const flat = (s: AnalyticalSurface) => Math.abs(s.normal[2]) > 1 - 1e-9;
+  const xy = (s: AnalyticalSurface) => s.verticesMm.map(([x, y]) => ({ x, y }));
+  const gaps = base && bases.length === 1 && flat(base) && paired.every(flat) ? uncoveredPolygonPieces(xy(base), paired.map(xy)) : null;
+  if (!gaps || gaps.some((ring) => signedPolygonArea(ring) < 100)) {
+    warnings.push(`Check the ${side} of return plenum ${label(plenum)}. The room faces do not form a valid subdivision. The model omits plenum airflow and heat transfer through that face.`);
+    return null;
+  }
+  const down = side === "floor";
+  const z = down ? plenum.verticalBounds.baseElevationMm : plenum.verticalBounds.topElevationMm;
+  const faces = paired.map((face) => ({ ...face, verticesMm: face.verticesMm.map(([x, y]): Vec3 => [x, y, z]) }));
+  for (const [i, ring] of gaps.entries()) {
+    const area = signedPolygonArea(ring) / 1e6;
+    faces.push({
+      id: `${plenum.spaceId}:${side}:unpaired:${i}`,
+      spaceId: plenum.spaceId,
+      category: down ? "floor_interior" : "ceiling",
+      adjacency: { kind: "adiabatic" },
+      verticesMm: (down ? ring.reverse() : ring).map(({ x, y }): Vec3 => [x, y, z]),
+      normal: [0, 0, down ? -1 : 1],
+      grossAreaM2: area,
+      netAreaM2: area,
+      tiltDeg: down ? 180 : 0,
+      azimuthDeg: 0,
+      subSurfaces: [],
+    });
+  }
+  return faces;
+}
+
 /** Rewrites each plenum space's floor as the ceilings of the rooms under it, and its top as the floors of the rooms over it. */
 export function plenumGeometry(model: ModelState, boundaries: ModelAnalyticalBoundaries): PlenumGeometry {
   const { spaces } = boundaries;
@@ -164,13 +208,17 @@ export function plenumGeometry(model: ModelState, boundaries: ModelAnalyticalBou
       warnings.push(`Return plenum ${label(plenum)} is only partly under the rooms of the level above. Draw one plenum under them and one under the rest, so each has its own top.`);
     }
     const splitTop = top.length > 0 && !underRoof;
+    const floorFaces = closedFace(plenum, "floor", floor, warnings);
+    const topFaces = splitTop ? closedFace(plenum, "ceiling", top, warnings) : [];
+    if (!floorFaces || !topFaces) roomsUnder.set(plenum.spaceId, []);
     const below = [...new Set(floor.map((s) => s.adjacency.kind === "surface" ? s.adjacency.adjacentSpaceId : undefined))]
       .flatMap((id) => id ? byId.get(id)?.surfaces ?? [] : [])
       .filter((f) => f.category === "exterior_wall" || f.category === "interior_wall" || f.category === "air_wall");
     let unmatched = 0;
     const others = plenum.surfaces
-      .filter((s) => s.category !== "floor_interior" && s.category !== "floor_exterior" && s.category !== "floor_ground" && !(splitTop && s.category === "ceiling"))
+      .filter((s) => !(floorFaces && s.category.startsWith("floor_")) && !(splitTop && topFaces && s.category === "ceiling"))
       .map((s) => {
+        if ((!floorFaces && s.category.startsWith("floor_")) || (!topFaces && s.category === "ceiling")) return { ...s, adjacency: { kind: "adiabatic" as const } };
         if (s.category !== "exterior_wall" || s.sourceElementId) return s;
         const from = wallBelow(s, below);
         if (from && from.category !== "exterior_wall") return { ...s, category: "interior_wall" as const, adjacency: { kind: "adiabatic" as const } };
@@ -184,7 +232,7 @@ export function plenumGeometry(model: ModelState, boundaries: ModelAnalyticalBou
     if (unmatched > 0) warnings.push(`${unmatched} outside wall${unmatched === 1 ? "" : "s"} of return plenum ${label(plenum)} continue${unmatched === 1 ? "s" : ""} no solid room wall below, so the default exterior wall is used there.`);
     const outside = others.reduce((sum, s) => sum + (s.category === "exterior_wall" ? s.grossAreaM2 : 0), 0);
     const inner = plenum.exteriorWallGrossAreaM2 - outside;
-    return { ...plenum, exteriorWallGrossAreaM2: outside, exteriorWallNetAreaM2: plenum.exteriorWallNetAreaM2 - inner, surfaces: [...others, ...(splitTop ? top : []), ...floor] };
+    return { ...plenum, exteriorWallGrossAreaM2: outside, exteriorWallNetAreaM2: plenum.exteriorWallNetAreaM2 - inner, surfaces: [...others, ...(topFaces ?? []), ...(floorFaces ?? [])] };
   });
   const sum = (of: (s: SpaceAnalyticalBoundaries) => number): number => out.reduce((total, s) => total + of(s), 0);
   const exteriorWallGrossAreaM2 = sum((s) => s.exteriorWallGrossAreaM2);

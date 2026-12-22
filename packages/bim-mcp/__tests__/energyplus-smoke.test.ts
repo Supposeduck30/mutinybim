@@ -127,6 +127,7 @@ describe("energyplus-smoke", () => {
       const err = readFileSync(join(out, "eplusout.err"), "utf8");
       const severe = err.split("\n").filter((l) => /\*\* (Severe|\s*Fatal)/.test(l));
       expect({ status: run.status, severe }).toEqual({ status: 0, severe: [] });
+      expect(err).not.toMatch(/not fully enclosed|entered zone volumes differ/i);
       expect(err).toMatch(/EnergyPlus Completed Successfully-- \d+ Warning; 0 Severe Errors/);
     }, 600_000);
 
@@ -304,6 +305,7 @@ describe("energyplus-smoke", () => {
         const run = spawnSync(BIN, ["--design-day", "-d", out, input], { encoding: "utf8", timeout: 300_000 });
         const err = readFileSync(join(out, "eplusout.err"), "utf8");
         expect({ status: run.status, severe: err.split("\n").filter((l) => /\*\* (Severe|\s*Fatal)/.test(l)) }).toEqual({ status: 0, severe: [] });
+        expect(err).not.toMatch(/not fully enclosed|entered zone volumes differ/i);
         const systems = parseEnergyPlusSummaryOutput(compiled, undefined, readFileSync(join(out, "eplustbl.csv"), "utf8"), readFileSync(join(out, "eplusout.eso"), "utf8")).hvacSystems;
         expect(systems).toHaveLength(1);
         return systems![0]!;
