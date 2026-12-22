@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import { defineCalc, type CalcIssue, type CalcStep, type CalcValue } from "@permitzip/bim-calc";
-import { siteOf, spacesOfZone, zonesServedBy, type ElementId } from "@permitzip/bim-kernel";
+import { asElementId, leafSpaceIndex, siteOf, spacesOfZone, zonesServedBy, type ElementId } from "@permitzip/bim-kernel";
 import { convert } from "@permitzip/bim-units";
 import {
   DEFAULT_COOLING_SUPPLY_DELTA_T_C,
@@ -156,20 +156,21 @@ export const thermalDesignDayLoadsCalc = defineCalc({
     const site = siteOf(model);
     const allConds = site.designConditions ?? [];
 
+    // An explicit empty selection must not turn into a whole-model write.
+    // Use the same leaf rooms as the boundary extractor and sheet schedules.
+    const leaves = leafSpaceIndex(model.elements);
     let allowedIds: Set<string> | null = null;
-    if (args.space_ids && args.space_ids.length > 0) {
-      allowedIds = new Set(args.space_ids);
-    } else if (args.unit_id) {
-      const served = zonesServedBy(model.elements, args.unit_id as ElementId);
-      allowedIds = new Set(served.flatMap((z) => spacesOfZone(model.elements, z.id).map((s) => s.id)));
-    } else if (!args.include_unconditioned) {
-      const zonedSpaces = new Set<string>();
-      for (const el of Object.values(model.elements)) {
-        if (el.kind === "zone" && (el.purpose === "thermal" || el.purpose === "ventilation")) {
-          for (const sp of spacesOfZone(model.elements, el.id)) zonedSpaces.add(sp.id);
-        }
-      }
-      if (zonedSpaces.size > 0) allowedIds = zonedSpaces;
+    if (args.space_ids !== undefined) {
+      allowedIds = new Set(args.space_ids.flatMap((id) => leaves(asElementId(id))));
+    }
+    if (args.unit_id !== undefined || (!allowedIds && !args.include_unconditioned)) {
+      const zones = args.unit_id !== undefined
+        ? zonesServedBy(model.elements, asElementId(args.unit_id))
+        : Object.values(model.elements).filter((el) => el.kind === "zone" && (el.purpose === "thermal" || el.purpose === "ventilation"));
+      const zonedSpaces = new Set(zones.flatMap((z) => spacesOfZone(model.elements, z.id).flatMap((s) => leaves(s.id))));
+      if (allowedIds) {
+        for (const id of allowedIds) if (!zonedSpaces.has(asElementId(id))) allowedIds.delete(id);
+      } else if (args.unit_id !== undefined || zonedSpaces.size > 0) allowedIds = zonedSpaces;
     }
 
     const evaluated = evaluateAnalyticalDesignDaySpaces({

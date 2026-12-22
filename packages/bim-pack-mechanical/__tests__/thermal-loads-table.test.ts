@@ -136,7 +136,11 @@ describe("Sheet M-301 HVAC Loads & Psychrometric Coil block tables (#307)", () =
       run({ type: "edit_load_point", loadId: old.id, values, source: { kind: "calc", ref: "thermal:ashrae_design_day_reference:abc" } });
       const partType: PartTypeDefinition = {
         familyName: "Rooftop unit", typeName: "900 cfm", category: "mechanical_equipment",
-        typeParams: [{ name: "supply_cfm", label: "Supply airflow", kind: "number", unit: "cfm" }], typeValues: { supply_cfm: 900 },
+        typeParams: [
+          { name: "supply_cfm", label: "Supply airflow", kind: "number", unit: "cfm" },
+          { name: "outdoor_cfm", label: "Outdoor airflow", kind: "number", unit: "cfm" },
+          { name: "cooling_tons", label: "Rated tons", kind: "number" },
+        ], typeValues: { supply_cfm: 900, outdoor_cfm: 120, cooling_tons: 5 },
         instanceParams: [], geometry: [{ kind: "box", center: [0, 0, 500], size: [1000, 1000, 1000] }], connectors: [], symbol: [{ kind: "rect", center: [0, 0], size: [1000, 1000] }], tagFields: [], source: { kind: "builtin", libraryVersion: "test" },
       };
       run({ type: "place_part", partId: asElementId("rtu"), typeId: asElementId("test:rtu@1"), levelId: asElementId("L1"), position: { x: 20_000, y: 0 }, mark: "RTU-9", partType });
@@ -160,15 +164,69 @@ describe("Sheet M-301 HVAC Loads & Psychrometric Coil block tables (#307)", () =
     it("does not substitute a stale airflow or assume an unmodeled coil path", () => {
       const stale = renderPsychrometricCoilTable(saved(false), { kind: "model" });
       expect(stale.text).not.toContain("640");
-      expect(stale.text).toContain("Vps = 900 CFM");
-      expect(stale.text).toContain("CAN'T CHECK: ASHRAE 62.1 with the rooms' saved airflows, so they are left out. 1 of 1 room airflow is out of date");
+      expect(stale.text).not.toMatch(/Vps =|DOAS alternate|PASS:|FAIL:/);
+      expect(stale.text).toContain("CAN'T CHECK: the coil load or intake. 1 of 1 room airflow is out of date");
       expect(stale.unresolved).toContain("hvac_loads.supply_airflow");
       expect(stale.text).not.toContain("Coil Total Load");
       expect(stale.text).toMatch(/^Rooms at one hour \| [\d,]+ \| Btu\/h \| /m);
 
       const current = renderPsychrometricCoilTable(saved(true), { kind: "model" });
       expect(current.text).toContain("Vps = 640 CFM");
-      expect(current.text).not.toContain("out of date");
+      expect(current.text).toContain("DOAS alternate");
+      expect(current.text).toContain("120 CFM OA only • Do not add to coil");
+      expect(current.text).not.toMatch(/out of date|PASS:|FAIL:|MEETS|EXCEEDS|Cooling Capacity Check/);
+    });
+
+    it("ignores a nonthermal airflow and refuses duplicate design-day records", () => {
+      const model = saved(true);
+      const load = model.elements["lp-104"];
+      if (load?.kind !== "load_point") throw new Error("missing load");
+      const id = asElementId("other");
+      const other = { ...load, id, source: { kind: "calc" as const, ref: "outside:test" }, values: { cfm: 900 } };
+      const mixed = { ...model, elements: { ...model.elements, [id]: other } };
+      expect(renderHvacLoadsTable(mixed).text).toContain("| 640 |");
+      expect(renderPsychrometricCoilTable(mixed).text).toContain("@ 640 CFM");
+      const duplicate = { ...model, elements: { ...model.elements, [id]: { ...load, id } } };
+      expect(renderHvacLoadsTable(duplicate).text).toContain("reconcile duplicate room load records");
+      const coil = renderPsychrometricCoilTable(duplicate);
+      expect(coil.text).toContain("Scenario total | —");
+      expect(coil.text).not.toMatch(/PASS:|Vot \/ Scheduled/);
+      // A second empty calculated record also blocks writeback. Do not
+      // present this room as resolved until the duplicate is reconciled.
+      const empty = { ...model, elements: { ...model.elements, [id]: { ...load, id, values: {} } } };
+      expect(renderPsychrometricCoilTable(empty).text).toContain("Scenario total | —");
+    });
+
+    it("never counts one room twice in the same unit's ventilation scenario", () => {
+      const model = saved(true);
+      const zone = model.elements["z-104"];
+      if (zone?.kind !== "zone") throw new Error("missing zone");
+      const overlap = { ...model, elements: { ...model.elements, second: { ...zone, id: asElementId("second") } } };
+      const block = renderPsychrometricCoilTable(overlap);
+      expect(block.unresolved).toContain("multi_zone_ventilation");
+      expect(block.text).toContain("@ 640 CFM");
+      expect(block.text).not.toMatch(/Vps =|Vot \/ Scheduled/);
+    });
+
+    it("holds a partial or ambiguous system instead of choosing the first unit", () => {
+      const model = saved(true);
+      const zone = model.elements["z-104"], room = model.elements["sp-104"], unit = model.elements.rtu;
+      if (zone?.kind !== "zone" || room?.kind !== "space" || unit?.kind !== "part") throw new Error("missing system");
+      const second = asElementId("second"), extra = asElementId("extra");
+      const another = { ...zone, id: second, servedBy: extra };
+      const ambiguous = { ...model, elements: { ...model.elements, [second]: another, [extra]: { ...unit, id: extra } } };
+      const missing = { ...model, elements: { ...model.elements, [second]: { ...zone, id: second, spaceIds: [extra], bounds: { kind: "spaces" as const, spaceIds: [extra] } }, [extra]: { ...room, id: extra } } };
+      // The only complete match is still ambiguous if another unit also serves this studio.
+      const overlap = { ...model, elements: {
+        ...ambiguous.elements, [second]: { ...another, spaceIds: [room.id, asElementId("suite")], bounds: { kind: "spaces" as const, spaceIds: [room.id, asElementId("suite")] } },
+        suite: { ...room, id: asElementId("suite") },
+      } };
+      for (const m of [ambiguous, missing, overlap]) {
+        const block = renderPsychrometricCoilTable(m);
+        expect(block.unresolved).toContain("hvac_loads.supply_airflow");
+        expect(block.text).toContain("all rooms served by one unit");
+        expect(block.text).not.toMatch(/Mixed Air|Vot \/ Scheduled|PASS:/);
+      }
     });
 
     it("prints the supply air a current airflow assumes, in the model's units", () => {

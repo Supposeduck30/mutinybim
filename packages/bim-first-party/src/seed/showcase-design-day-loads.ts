@@ -13,8 +13,8 @@ import { convert } from "@permitzip/bim-units";
  * M-301: the design-day loads and airflows of the seven rooms RTU-1 serves,
  * worked at seed time by the engine behind `mechanical.designDayLoads` and
  * saved the way any load run saves them. The basis note works one room's
- * airflow by hand from its own load: the outdoor air is on the coil, not in
- * the room, so it does not add to the room's supply air.
+ * airflow from its own sensible load. Outdoor air sets a minimum flow. The
+ * load calculation does not determine how that air is delivered or treated.
  */
 export const SHOWCASE_LOAD_ROOMS = ["sp-102", "sp-103", "sp-104", "sp-105", "sp-201", "sp-202", "sp-203"].map(asElementId);
 export const SHOWCASE_WORKED_ROOM = asElementId("sp-201");
@@ -67,5 +67,8 @@ function workedAirflow(room: AnalyticalSpaceLoadResult, label: string): string {
   const deltaF = Math.round((DEFAULT_COOLING_SUPPLY_DELTA_T_C * 9) / 5);
   const factor = convert(b.roomCoolingSensibleW, "W", "Btu/h") / (convert(b.coolingM3PerS, "m3/s", "cfm") * deltaF);
   const warmer = (b.coolingM3PerS * deltaF) / (roomF - WARMER_SUPPLY_F);
-  return `${label.toUpperCase()} COOLING AIRFLOW: ROOM SENSIBLE ${btuh(b.roomCoolingSensibleW)} BTU/H ÷ (${factor.toFixed(2)} × ${deltaF}°F) = ${cfm(b.coolingM3PerS)} CFM WITH ${roomF - deltaF}°F SUPPLY AIR, OR ${cfm(warmer)} CFM WITH ${WARMER_SUPPLY_F}°F. ITS ${cfm(b.ventilationM3PerS)} CFM OF OUTDOOR AIR IS COOLED AT THE COIL.`;
+  // Use both contributions at the combined peak hour. The room's sensible
+  // airflow peak can occur at a different time.
+  const outdoorW = room.components.ventilationSensibleW + room.components.ventilationLatentW;
+  return `${label.toUpperCase()} COOLING AIRFLOW: ROOM SENSIBLE ${btuh(b.roomCoolingSensibleW)} BTU/H ÷ (${factor.toFixed(2)} × ${deltaF}°F) = ${cfm(b.coolingM3PerS)} CFM WITH ${roomF - deltaF}°F SUPPLY AIR, OR ${cfm(warmer)} CFM WITH ${WARMER_SUPPLY_F}°F. COMBINED PEAK: ${((room.coolingTotalW - outdoorW) / 1000).toFixed(2)} KW ROOM + ${(outdoorW / 1000).toFixed(2)} KW OUTDOOR AIR (${cfm(b.ventilationM3PerS)} CFM).`;
 }

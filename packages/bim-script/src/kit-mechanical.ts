@@ -1,5 +1,6 @@
 import { DAMPER_LABELS, roundDamperType, type DamperKind } from "@permitzip/bim-library";
 import {
+  asElementId,
   builtinPartType,
   elementsOfKind,
   insertPartOnRun,
@@ -35,14 +36,14 @@ import {
   type SystemKind,
   type UnitSystem,
 } from "@permitzip/bim-kernel";
-import { thermalLoadBag } from "@permitzip/bim-pack-thermal";
+import { DEFAULT_COOLING_SUPPLY_DELTA_T_C, DEFAULT_HEATING_SUPPLY_DELTA_T_C, thermalLoadBag, thermalLoadTargets } from "@permitzip/bim-pack-thermal";
 import { convert, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { editElementValues } from "./output";
 import type { PlacedPart } from "./kit-building";
 import { levelOf } from "./levels";
 import { airLinkMembers } from "./link-members";
-import { onWorking, sliceOf } from "./working";
+import { onCompleteWorking, onWorking, sliceOf } from "./working";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { ductAcoustics, roomCrosstalk, type DuctAcousticsResult, type DuctAcousticsSpec, type RoomCrosstalkResult, type RoomCrosstalkSpec } from "./kit-duct-acoustics";
 import { unitFlows, type UnitFlowsOptions, type UnitFlowsReport } from "./kit-unit-flow";
@@ -1800,7 +1801,7 @@ export const mechanical = {
   designDayLoads(ctx: ScriptContext, spec: DesignDayLoadsSpec = {}): DesignDayLoadsResult {
     const inputs: Record<string, unknown> = {
       ...(spec.spaceIds ? { space_ids: [...spec.spaceIds] } : {}),
-      ...(spec.unitId ? { unit_id: spec.unitId } : {}),
+      ...(spec.unitId !== undefined ? { unit_id: spec.unitId } : {}),
       ...(spec.indoorCoolingF !== undefined ? { indoor_cooling_f: spec.indoorCoolingF } : {}),
       ...(spec.indoorHeatingF !== undefined ? { indoor_heating_f: spec.indoorHeatingF } : {}),
       ...(spec.indoorRhPct !== undefined ? { indoor_rh_pct: spec.indoorRhPct } : {}),
@@ -1844,15 +1845,7 @@ export const mechanical = {
     const ok = spaceRows.length > 0 && !res.run.issues.some((i) => i.severity === "error");
     let appliedLoadPoints = 0;
     if (spec.apply && ok) {
-      const existingBySpace = onWorking(ctx, "mechanical.designDayLoads:existing", (m) => {
-        const out = new Map<string, string>();
-        for (const el of Object.values(m.elements)) {
-          if (el.kind === "load_point" && el.anchor?.kind === "space" && el.basis === "calc" && (el.service === "heat_gain" || (el.service === undefined && el.id.startsWith("lp")))) {
-            out.set(el.anchor.id, el.id);
-          }
-        }
-        return out;
-      });
+      const targetFor = onCompleteWorking(ctx, "mechanical.designDayLoads:apply", (m) => thermalLoadTargets(m));
       const toCreate: Array<{
         readonly id: string;
         readonly anchor: { readonly kind: "space"; readonly id: string };
@@ -1880,19 +1873,20 @@ export const mechanical = {
           airflowBasis: {
             roomCoolingSensibleW: watts("roomCoolingSensibleBtuh"),
             roomHeatingW: watts("roomHeatingBtuh"),
-            coolingSupplyDeltaTC: (val("supply_delta_t_f") * 5) / 9,
-            heatingSupplyDeltaTC: (val("heating_supply_delta_t_f") * 5) / 9,
+            coolingSupplyDeltaTC: spec.supplyDeltaTF === undefined ? DEFAULT_COOLING_SUPPLY_DELTA_T_C : (spec.supplyDeltaTF * 5) / 9,
+            heatingSupplyDeltaTC: spec.heatingSupplyDeltaTF === undefined ? DEFAULT_HEATING_SUPPLY_DELTA_T_C : (spec.heatingSupplyDeltaTF * 5) / 9,
           },
         });
         const source = { kind: "calc" as const, ref: "thermal:ashrae_design_day_reference:script" };
         const note = `Design-day HVAC loads (${String(row.peakCoolingConditionId ?? "summer")}): ${Math.round(coolT)} Btu/h cool / ${Math.round(heatT)} Btu/h heat`.slice(0, 200);
-        const existingId = existingBySpace.get(spaceId);
-        if (existingId) {
-          ctx.edit({ type: "edit_load_point", loadId: existingId, basis: "calc", source, values, note } as never);
+        const target = targetFor(asElementId(spaceId));
+        if ("reason" in target) throw new ScriptRunError(target.reason);
+        if (target.existing) {
+          ctx.edit({ type: "edit_load_point", loadId: target.id, basis: "calc", source, values, note } as never);
           appliedLoadPoints += 1;
         } else {
           toCreate.push({
-            id: `lp:thermal:${spaceId}`,
+            id: target.id,
             anchor: { kind: "space", id: spaceId },
             service: "heat_gain",
             basis: "calc",
