@@ -296,6 +296,7 @@ describe("set_element_placement on an add-on kind", () => {
     m.ok(shaped);
     m.ok({ type: "set_element_placement", elementId: "roof-1", placement: { ...withHole, levelId: "L2", offsetMm: 0, vertical: "bottom" } });
     expect(asRoof(element(m.head, "roof-1"))).toMatchObject({ form, holes, slope: { rise: 0.5 } });
+    expect(measuredPlanRings(element(m.head, "roof-1"))?.netAreaMm2).toBe(19_000_000);
     m.ok({ ...roof, kind: "slab", elementId: "slab-1", placement: { ...withHole, spanDirectionDeg: 0 }, size: { thicknessMm: 150 } });
     expect(element(m.head, "slab-1")).toMatchObject({ placement: { holes, spanDirectionDeg: 0 } });
   });

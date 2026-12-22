@@ -1759,11 +1759,18 @@ export default defineScript({
     topics: ["room coverage", "unclaimed slab area", "room overlap", "plan check", "space coverage"],
   },
   {
+    name: "building.roofType",
+    summary: "Make a shared roof assembly (an `element_type` for `architecture.roof`) and return its id. Pass it as `typeId` to building.roof, or to building.setType to retype a roof: the roof takes the type's thickness and inherits its values, and keeps its slopes and openings. Clearing the type keeps the thickness.",
+    signature: "roofType(ctx: ScriptContext, spec: RoofTypeSpec): string",
+    example: kitExampleSource("typed-roof"),
+    topics: ["roof type", "roof assembly", "typed roofs", "roof types", "retype a roof", "architecture"],
+  },
+  {
     name: "building.roof",
-    summary: "A flat, single-slope shed, two-slope gable, or four-slope hip roof (`architecture.roof`) returns its id. Any form accepts `holes`, one ring of plan points per opening. Cut a roof already drawn with `building.roofOpening`. Read the net plan area with `building.planArea`. Recreate the roof to change form, slope or base offset. Roof materials include `architecture.clay_barrel_tile` (half-round clay courses in 3D, running along plan y; set `material.uv_rotation_deg` 90 for a roof sloping east-west), `architecture.asphalt_shingle` and `architecture.standing_seam_metal`; a ridge cap is a `building.sweep` with a `\"half_round\"` section.",
+    summary: "A flat, single-slope shed, two-slope gable, or four-slope hip roof (`architecture.roof`) returns its id. Any form accepts `holes`, one ring of plan points per opening strictly inside the outline. Cut a roof already drawn with `building.roofOpening`. Pass `typeId` from `building.roofType`. Read the net plan area with `building.planArea`. Recreate the roof to change form, slope or base offset. Roof materials include `architecture.clay_barrel_tile` (half-round clay courses in 3D, running along plan y; set `material.uv_rotation_deg` 90 for a roof sloping east-west), `architecture.asphalt_shingle` and `architecture.standing_seam_metal`; a ridge cap is a `building.sweep` with a `\"half_round\"` section.",
     signature: "roof(ctx: ScriptContext, spec: Omit<ChainSpec, \"closed\" | \"topLevel\" | \"topOffset\" | \"top\" | \"base\"> & { readonly holes?: readonly (readonly PlanPoint[])[]; readonly form?: \"flat\" | \"shed\" | \"gable\" | \"hip\"; readonly slopeRise?: number; readonly slopeDirectionDeg?: number; readonly baseOffset?: Measure }): string",
     example: layout(`    building.roof(ctx, { level: "L2", form: "gable", slopeRise: 0.5, slopeDirectionDeg: 90, points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], thickness: units.in(8), material: "architecture.asphalt_shingle" });`),
-    topics: ["roof", "roof openings", "gable", "hip", "shed", "slope", "metal roof", "tile roof", "barrel tile", "clay tile", "mission tile", "spanish tile", "architecture", "material"],
+    topics: ["roof", "roof openings", "roof holes", "roof type", "gable", "hip", "shed", "slope", "metal roof", "tile roof", "barrel tile", "clay tile", "mission tile", "spanish tile", "architecture", "material"],
   },
   {
     name: "building.rafterInsulation",
@@ -2253,10 +2260,10 @@ export default defineScript({
   },
   {
     name: "building.setType",
-    summary: "Give elements a type (a custom type in the model or a starter type an add-on ships), or clear it with null. Any typed element (wall, slab, beam, column, component, opening) takes its new type's name and stated drawn size: e.g. a 4 7/8 in partition retyped to the 8 in CMU becomes 7 5/8 in (194 mm).",
+    summary: "Give elements a type (a custom type in the model or a starter type an add-on ships), or clear it with null. Any typed element (wall, slab, beam, column, component, opening, or a roof with a `building.roofType`) takes its new type's name and stated drawn size: e.g. a 4 7/8 in partition retyped to the 8 in CMU becomes 7 5/8 in (194 mm).",
     signature: "setType(ctx: ScriptContext, elementIds: string | readonly string[], typeId: string | null): void",
     example: layout(`    const wall = building.wall(ctx, { level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) }, typeId: "architecture.type.interior_partition" });\n    building.setType(ctx, wall, "architecture.type.exterior_cmu_8");\n    const after = ctx.model.get(wall);\n    ctx.report("Retyped wall", { thicknessMm: after.kind === "wall" ? after.thickness : null });`),
-    topics: ["type", "wall type", "retype", "swap", "thickness", "cmu", "partition", "architecture"],
+    topics: ["type", "wall type", "roof type", "retype", "swap", "thickness", "cmu", "partition", "architecture"],
   },
   {
     name: "building.lock",

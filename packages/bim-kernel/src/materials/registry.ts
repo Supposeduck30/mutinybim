@@ -2,7 +2,7 @@ import { parseHexColor } from "./luminance";
 import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
 import type { BimElement, MaterialLayerSet, ModelState } from "../types";
-import { isCoreElement } from "../elements/feature";
+import { hasElementTypeFields, isCoreElement } from "../elements/feature";
 import { elementTypeValue } from "../elements/types";
 import {
   DEFAULT_MATERIAL_UV_TRANSFORM,
@@ -207,7 +207,7 @@ export function resolveElementMaterial(
       if (found) return found;
     }
   }
-  if (isCoreElement(el) && el.typeId !== undefined) {
+  if (hasElementTypeFields(el) && el.typeId !== undefined) {
     let ref = elementTypeValue(model.elements, el, MATERIAL_ID_KEY);
     if (ref === undefined) {
       const type = model.elements[el.typeId];
@@ -247,7 +247,7 @@ export function resolveElementSurfaceMaterial(
   if (primary) return primary;
   const directValues = (el as { readonly values?: Readonly<Record<string, unknown>> }).values;
   let ref: unknown = directValues?.[MATERIAL_LAYER_SET_KEY];
-  if (ref === undefined && isCoreElement(el) && el.typeId !== undefined) {
+  if (ref === undefined && hasElementTypeFields(el) && el.typeId !== undefined) {
     ref = elementTypeValue(model.elements, el, MATERIAL_LAYER_SET_KEY);
     if (ref === undefined) {
       const type = model.elements[el.typeId];
@@ -298,7 +298,7 @@ function resolveTypeKeyedMaterial(
   key: string,
   packSet: PackSet,
 ): MaterialDef | null {
-  if (isCoreElement(el) && el.typeId !== undefined) {
+  if (hasElementTypeFields(el) && el.typeId !== undefined) {
     let ref = elementTypeValue(model.elements, el, key);
     if (ref === undefined) {
       const type = model.elements[el.typeId];
@@ -385,7 +385,7 @@ export function resolveElementFaceMaterials(
   if (!bottom) bottom = resolveTypeKeyedMaterial(model, el, MATERIAL_BOTTOM_ID_KEY, packSet);
 
   // Tier 5: Type layered assembly default
-  if (isCoreElement(el)) {
+  if (hasElementTypeFields(el)) {
     let typeSetRef: unknown = elementTypeValue(model.elements, el, "material.layer_set");
     if (typeSetRef === undefined && el.typeId !== undefined) {
       const type = model.elements[el.typeId];
@@ -418,7 +418,7 @@ function resolveNumericKey(
   const directValues = (el as { readonly values?: Readonly<Record<string, unknown>> }).values;
   const direct = directValues?.[key];
   if (typeof direct === "number" && Number.isFinite(direct)) return direct;
-  if (isCoreElement(el) && el.typeId !== undefined) {
+  if (hasElementTypeFields(el) && el.typeId !== undefined) {
     let ref = elementTypeValue(model.elements, el, key);
     if (ref === undefined) {
       const type = model.elements[el.typeId];
@@ -484,7 +484,7 @@ export function resolveElementPlanarReflection(
 ): ElementPlanarReflection {
   const directValues = (el as { readonly values?: Readonly<Record<string, unknown>> }).values;
   let explicitFlag: unknown = directValues?.[MATERIAL_PLANAR_REFLECTION_KEY];
-  if (explicitFlag === undefined && isCoreElement(el) && el.typeId !== undefined) {
+  if (explicitFlag === undefined && hasElementTypeFields(el) && el.typeId !== undefined) {
     explicitFlag = elementTypeValue(model.elements, el, MATERIAL_PLANAR_REFLECTION_KEY);
     if (explicitFlag === undefined) {
       const type = model.elements[el.typeId];

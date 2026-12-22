@@ -1,4 +1,4 @@
-import { areaConvexPieces, elementsOfKind, isConvexRing, nextStoryLevel, planHostHoles, planRings, segmentSpansInOutline, signedPolygonArea, type TrackKindRead, type BimElement, type ElementKindItem, type FacePair, type KindSolidContext, type KindSolidShape, type PlanGraphic, type SectionGraphic, type SurfaceFaceRow, type Vec2 } from "@permitzip/bim-kernel";
+import { areaConvexPieces, elementsOfKind, isConvexRing, nextStoryLevel, planHostHoles, planRings, pointInOutline, segmentSpansInOutline, signedPolygonArea, type TrackKindRead, type BimElement, type ElementKindItem, type FacePair, type KindSolidContext, type KindSolidShape, type PlanGraphic, type SectionGraphic, type SurfaceFaceRow, type Vec2 } from "@permitzip/bim-kernel";
 import { creationOnlyValueRefusal } from "./creation-only";
 
 /**
@@ -43,6 +43,8 @@ export interface RoofRecord {
   readonly levelId: string;
   readonly outline: readonly Vec2[];
   readonly holes?: readonly (readonly Vec2[])[];
+  /** The shared roof type (`element_type` for `architecture.roof`) it takes its thickness and assembly values from. */
+  readonly typeId?: string;
   readonly thicknessMm: number;
   /** Bottom above the level, mm. */
   readonly baseOffsetMm: number;
@@ -143,7 +145,7 @@ export function asRoof(el: BimElement): RoofRecord | null {
   const okSlope = typeof slope === "object" && slope !== null && num((slope as { directionDeg?: unknown }).directionDeg) !== null && num((slope as { rise?: unknown }).rise) !== null;
   const rawForm = typeof r.form === "string" ? r.form.toLowerCase() : undefined;
   const form = rawForm && ROOF_FORM_SET.has(rawForm) ? (rawForm as RoofForm) : undefined;
-  return { id: el.id, kind: ROOF_KIND, levelId: r.levelId, outline: rings.outline, ...(rings.holes.length ? { holes: rings.holes } : {}), thicknessMm: num(r.thicknessMm) ?? 0, baseOffsetMm: num(r.baseOffsetMm) ?? 0, ...(form ? { form } : {}), ...(okSlope ? { slope: slope as RoofSlope } : {}) };
+  return { id: el.id, kind: ROOF_KIND, levelId: r.levelId, outline: rings.outline, ...(rings.holes.length ? { holes: rings.holes } : {}), ...(typeof r.typeId === "string" ? { typeId: r.typeId } : {}), thicknessMm: num(r.thicknessMm) ?? 0, baseOffsetMm: num(r.baseOffsetMm) ?? 0, ...(form ? { form } : {}), ...(okSlope ? { slope: slope as RoofSlope } : {}) };
 }
 
 /** A stored record as a stair, or null. */
@@ -521,15 +523,28 @@ function outsideRings(a: Vec2, b: Vec2, rings: readonly (readonly Vec2[])[]): (r
 
 const centroid = (pts: readonly Vec2[]): Vec2 => ({ x: pts.reduce((s, p) => s + p.x, 0) / Math.max(1, pts.length), y: pts.reduce((s, p) => s + p.y, 0) / Math.max(1, pts.length) });
 
+/** Where a roof's pitch is written: its middle, or the middle of the largest piece of roof left when that is over an opening. */
+function calloutPoint(outline: readonly Vec2[], holes: readonly (readonly Vec2[])[]): Vec2 {
+  const middle = centroid(outline);
+  if (!holes.some((hole) => pointInOutline(middle, hole))) return middle;
+  const pieces = roofBlocks(outline, holes);
+  return pieces.length ? centroid(pieces.reduce((largest, piece) => (area(piece) > area(largest) ? piece : largest))) : middle;
+}
+
 // ── rows ────────────────────────────────────────────────────────────────────
 
 export const ROOF_KIND_ROW: ElementKindItem = {
   kind: ROOF_KIND,
   label: "Roof",
+  // A roof takes a shared roof type (set_element_type): the type's thickness comes with it.
+  applyTypeSize(el, size) {
+    if (size.thicknessMm === undefined || size.thicknessMm === asRoof(el)?.thicknessMm) return el;
+    return { ...el, thicknessMm: size.thicknessMm } as BimElement;
+  },
   nature: "physical",
   newForOlderPeers: true,
   hiddenAboveCut: true,
-  shape: { fields: [{ name: "levelId", form: "id" }, { name: "outline", form: "points" }, { name: "holes", form: "architecture.rings", optional: true }, { name: "thicknessMm", form: "number" }, { name: "baseOffsetMm", form: "number", optional: true }, { name: "form", form: "string", optional: true }, { name: "slope", form: "architecture.slope", optional: true }], points: (el) => asRoof(el)?.outline ?? [] },
+  shape: { fields: [{ name: "levelId", form: "id" }, { name: "outline", form: "points" }, { name: "holes", form: "architecture.rings", optional: true }, { name: "typeId", form: "id", optional: true }, { name: "thicknessMm", form: "number" }, { name: "baseOffsetMm", form: "number", optional: true }, { name: "form", form: "string", optional: true }, { name: "slope", form: "architecture.slope", optional: true }], points: (el) => asRoof(el)?.outline ?? [] },
   validateValues: (el, incoming) => creationOnlyValueRefusal(el, incoming, "roof"),
   anchor: (el) => {
     const r = asRoof(el);
@@ -586,21 +601,20 @@ export const ROOF_KIND_ROW: ElementKindItem = {
     // A ridge or hip line stops at an opening and carries on past it: there is no roof in between.
     const ridge = (a: Vec2, b: Vec2): PlanGraphic[] => outsideRings(a, b, holes).map(([from, to]) => ({ form: "line", a: from, b: to, pen: "medium" }));
     const form = roofFormOf(r);
+    const c = calloutPoint(r.outline, holes);
     if (form === "gable" && r.slope) {
       const g = gableSpec(r);
       if (g) {
         out.push(...ridge(g.ridgeA, g.ridgeB));
-        const c = centroid(r.outline);
         out.push({ form: "text", at: c, text: `${Math.round(r.slope.rise * 12 * 10) / 10} in 12`, heightMm: 2, rotationDeg: 0, anchor: "middle" });
       }
     } else if (form === "hip" && r.slope) {
       const hp = hipPlanes(r);
       if (hp) {
         for (const edge of hp.ridges) out.push(...ridge(edge[0], edge[1]));
-        out.push({ form: "text", at: centroid(r.outline), text: `${Math.round(r.slope.rise * 12 * 10) / 10} in 12`, heightMm: 2, rotationDeg: 0, anchor: "middle" });
+        out.push({ form: "text", at: c, text: `${Math.round(r.slope.rise * 12 * 10) / 10} in 12`, heightMm: 2, rotationDeg: 0, anchor: "middle" });
       }
     } else if (r.slope) {
-      const c = centroid(r.outline);
       const a = (r.slope.directionDeg * Math.PI) / 180;
       const dx = Math.cos(a);
       const dy = Math.sin(a);
