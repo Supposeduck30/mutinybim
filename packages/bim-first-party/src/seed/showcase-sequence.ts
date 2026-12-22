@@ -38,8 +38,8 @@ const TYPES = { unit: "showcase.ba201.rooftop-unit", fan: "showcase.ba201.exhaus
 const section = (id: string, name: string, role: PartSection["role"], params?: PartSection["params"]) => ({ id, name, role, ...(params ? { params } : {}) });
 const cfm = (name: string, label: string) => ({ name, label, kind: "number" as const, unit: "cfm" as const });
 type Connector = PartTypeDefinition["connectors"][number];
-const below = (id: string, label: string, systemKind: string, x: number, flowDirection: "in" | "out") => ({
-  id, label, domain: "duct" as const, systemKind, position: [Math.round(x * IN), 0, 0] as const, direction: [0, 0, -1] as const, flowDirection,
+const below = (id: string, label: string, systemKind: Connector["systemKind"], x: number, flowDirection: "in" | "out") => ({
+  id, label, domain: "duct" as const, systemKind, position: [Math.round(x * IN), 0, 0] as [number, number, number], direction: [0, 0, -1] as [number, number, number], flowDirection,
 });
 
 function definition(typeName: string, familyName: string, size: readonly [number, number, number], params: Readonly<Record<string, readonly [string, number]>>, sections: readonly Omit<PartSection, "order">[], connectors: PartTypeDefinition["connectors"]): PartTypeDefinition {
@@ -72,7 +72,7 @@ const AIR_LINKS = airPath.sectionLinks.flatMap((l) =>
 /** What the product data says about sections the air path only names. */
 const DATA: Readonly<Record<string, PartSection["params"]>> = { cooling_coil: { cooling_tons: 4 }, heating_section: { stages: 2 }, supply_fan: { supply_cfm: 1600 } };
 const RECT = { width: 24 * IN, height: 8 * IN };
-const port = (id: string, label: string, systemKind: string, x: number, flowDirection: "in" | "out"): Connector => ({ ...below(id, label, systemKind, x, flowDirection), shape: "rect", ...RECT, widthAxis: [1, 0, 0] });
+const port = (id: string, label: string, systemKind: Connector["systemKind"], x: number, flowDirection: "in" | "out"): Connector => ({ ...below(id, label, systemKind, x, flowDirection), shape: "rect", ...RECT, widthAxis: [1, 0, 0] });
 
 const ROOFTOP_UNIT: PartTypeDefinition = {
   ...definition("Electric heat, hot gas reheat", "Rooftop unit", [96, 60, 42], {
