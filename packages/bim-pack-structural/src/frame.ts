@@ -21,6 +21,9 @@ import { withFlangeWidth } from "./sections-precast";
 /** Parameter keys the pack reads and writes. */
 export const STRUCT_KEYS = {
   section: "struct.section",
+  /** Instance-level explicit support references for the beam's two ends. */
+  startSupport: "struct.start_support",
+  endSupport: "struct.end_support",
   /** A double tee's flange width, mm, where it isn't its section's nominal width. */
   flangeWidth: "struct.flange_width",
   /** A precast beam's blockouts: compact JSON in mm on the beam itself (`blockouts.ts`). */
@@ -58,6 +61,14 @@ export interface FrameBeam {
   readonly section: MemberSection | null;
   /** Explicit modulus of elasticity E read from the beam or its type (`struct.elastic_modulus`, ksi); null when absent (never defaulted). */
   readonly elasticModulus: Quantity<"stress"> | null;
+  /** True when E was explicitly supplied but was not a finite positive number. */
+  readonly invalidElasticModulus: boolean;
+  /** Explicit receiving member id, stored on the beam instance; absent means no named girder support. */
+  readonly startSupportId: string | null;
+  readonly endSupportId: string | null;
+  /** True when a present support reference is not a non-empty string. */
+  readonly invalidStartSupport: boolean;
+  readonly invalidEndSupport: boolean;
 }
 
 /** A column as a support: where it stands and what it reaches, without its section. */
@@ -288,7 +299,27 @@ function read(elements: Elements): Frame {
     const sectionName = sectionNameOf(elements, b) ?? "";
     const rawE = elementTypeValue(elements, b, STRUCT_KEYS.elasticModulus);
     const elasticModulus = typeof rawE === "number" && Number.isFinite(rawE) && rawE > 0 ? qty("stress", rawE, "ksi") : null;
-    beams.push({ id: b.id, label: nameOf(b, b.id), levelId: p.levelId, start: b.start, end: b.end, startZMm: at.z0 + p.startOffsetMm, endZMm: at.z0 + p.endOffsetMm, sectionName, section: sectionAt(memberSectionById(sectionName), elementTypeValue(elements, b, STRUCT_KEYS.flangeWidth)), elasticModulus });
+    const invalidElasticModulus = rawE !== undefined && rawE !== null && elasticModulus === null;
+    const startRaw = b.values?.[STRUCT_KEYS.startSupport];
+    const endRaw = b.values?.[STRUCT_KEYS.endSupport];
+    const supportId = (v: unknown): string | null => typeof v === "string" && v.trim() ? v.trim() : null;
+    beams.push({
+      id: b.id,
+      label: nameOf(b, b.id),
+      levelId: p.levelId,
+      start: b.start,
+      end: b.end,
+      startZMm: at.z0 + p.startOffsetMm,
+      endZMm: at.z0 + p.endOffsetMm,
+      sectionName,
+      section: sectionAt(memberSectionById(sectionName), elementTypeValue(elements, b, STRUCT_KEYS.flangeWidth)),
+      elasticModulus,
+      invalidElasticModulus,
+      startSupportId: supportId(startRaw),
+      endSupportId: supportId(endRaw),
+      invalidStartSupport: startRaw !== undefined && startRaw !== null && typeof startRaw !== "string",
+      invalidEndSupport: endRaw !== undefined && endRaw !== null && typeof endRaw !== "string",
+    });
   }
 
   for (const c of elementsOfKind(elements, "column")) {

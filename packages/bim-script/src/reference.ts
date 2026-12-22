@@ -2047,6 +2047,11 @@ export interface BeamAnnotationSpec {
 export interface ColumnAnnotationSpec {
   readonly footing?: string | null; readonly basePlate?: string | null; readonly basePlateSize?: string | null; readonly note?: string | null; readonly gradeNote?: string | null;
 }
+export interface GridHeadsSpec {
+  readonly auto?: boolean;
+  readonly place?: readonly { readonly grid: string; readonly end: "start" | "end"; readonly offset: Measure }[];
+  readonly clear?: readonly string[] | "all";
+}
 export interface FoundationTypeSpec {
   readonly family: "pad" | "continuous" | "pedestal" | "pier"; readonly mark?: string;
   readonly width?: Measure; readonly depth?: Measure; readonly thickness?: Measure; readonly height?: Measure; readonly penetration?: Measure;
