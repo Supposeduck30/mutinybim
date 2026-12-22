@@ -4507,7 +4507,7 @@ function buildShowcase(modelId: string): ModelState {
       paragraphs: [
         { runs: [{ text: "RTU-1    /    EQUIPMENT REVIEW    •    HOLD FOR SELECTION", bold: true }] },
         { runs: [{ text: "Trane Precedent YHK072A4S0M, six tons nominal. This candidate needs a factory selection at the building peak and at part load. Confirm sensible cooling, moisture removal, fan heat and available external static pressure before release." }] },
-        { runs: [{ text: "BA-101 through BA-104 use the proposed terminal flows for balance and controls. Compare each outlet with the calculated room airflow above. Verify supply temperature, ventilation and transfer paths before final balancing." }] },
+        { runs: [{ text: "BA-101 through BA-105 use the proposed terminal flows for balance and controls. Compare each outlet with the calculated room airflow above. Verify supply temperature, ventilation and transfer paths before final balancing." }] },
       ],
     },
     {
@@ -4828,7 +4828,7 @@ function buildShowcase(modelId: string): ModelState {
           sort: [], groups: [], itemize: true, grandTotals: false,
           presentation: { kind: "list" },
           display: { textSizeMm: 2.3, emptyText: "—" },
-          footerNotes: ["Connectivity only. For individual loads, run electrical-outage and standby-sources with showcase = true."],
+          footerNotes: ["Connectivity only. Check the standby role on UPS-A1. Run electrical-outage and standby-sources with showcase = true."],
         },
       },
     },
@@ -7589,7 +7589,7 @@ function buildShowcase(modelId: string): ModelState {
     type: "create_text_note", itemId: "note-g025-script-reads", ownerId: "sheet-g025-title", at: { x: 28, y: 154.5 }, width: 290, textSize: 3.4,
     paragraphs: [
       { runs: [{ text: "CHECK A SAVED SCRIPT EDIT", bold: true }] },
-      { runs: [{ text: "Preview verify-saved-edit on a disposable copy. It adds one draft note below and a Storybook entry. After approval, compare the response’s saved and read revisions, inspect any differences and reopen this sheet to check the note." }] },
+      { runs: [{ text: "Run verify-saved-edit on a disposable copy. Preview one draft note or set largeEdit to true for 60 notes. After approval, compare revisions and reopen G-025. Check all 60 numbers if the agent could only verify part of the edit." }] },
       { runs: [{ text: "If code creates an ID already in the model, the check leaves the model unchanged. Read that ID before you reuse, edit or replace it. Run refusal-repair-hints or follow-next-step to see the next call and the revision it read." }] },
     ],
   }]);

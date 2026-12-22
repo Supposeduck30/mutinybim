@@ -22,7 +22,7 @@ export default defineScript({
     }
     const set = automation.drawings(ctx, { equipmentId, start });
     if (set.created) {
-      ctx.note({ publicNote: "Create four coordinated Building Automation sheets for " + equipmentId + "." });
+      ctx.note({ publicNote: "Create five coordinated Building Automation sheets for " + equipmentId + "." });
     }
     ctx.report("Building Automation drawings", set);
     ctx.report("Printed frames", set.sheets.map(({ number, viewId }) => {

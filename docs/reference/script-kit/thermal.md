@@ -200,6 +200,11 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     ctx.label("Set the hours of two rooms");
+    const rooms = new Set(thermal.compileEpJson(ctx, { includeEpJson: false }).summary.designOutdoorAir.map((z) => z.spaceId));
+    if (![PRINT_ROOM, CONFERENCE, OFFICE].every((id) => rooms.has(id))) {
+      ctx.report("Not the Showcase", { note: "Name your own rooms at the top of this script, then run it again." });
+      return;
+    }
     const evening = thermal.upsertSchedule(ctx, {
       id: "occ_evening_meetings", name: "Evening meetings", valueType: "fraction",
       rules: [{ dayTypes: ["all_days"], periods: [{ untilHour: 13, value: 0 }, { untilHour: 21, value: 1 }, { untilHour: 24, value: 0 }] }],

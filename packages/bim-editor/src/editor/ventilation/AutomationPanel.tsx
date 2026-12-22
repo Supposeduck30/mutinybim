@@ -1,7 +1,7 @@
 'use client'
 // SPDX-License-Identifier: Apache-2.0
 
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { CircuitBoard, Download, LocateFixed, Maximize2, X } from 'lucide-react'
 import { asElementId, elementsOfKind } from '@permitzip/bim-kernel'
 import { controlEquipment, exhaustFans, fieldLogCsv, reviewRtu, sequenceProgramOf, type FanProofInput, type RtuChanges } from '@permitzip/bim-pack-mechanical'
@@ -15,7 +15,7 @@ import type { RailSectionProps } from '../contributions/types'
 import { AutomationDrawings } from './AutomationDrawings'
 import { BacnetMapping, validInstance } from './AutomationBacnet'
 import { CommissioningReview, type FieldDraft } from './AutomationCommissioning'
-import { OperationReview, SequenceReview } from './AutomationOperations'
+import { OperationReview, SequenceReview, type StepDraft } from './AutomationOperations'
 
 const sections = {
   system: 'System', points: 'Points', bacnet: 'BACnet', sequence: 'Sequence',
@@ -24,6 +24,8 @@ const sections = {
 type Section = keyof typeof sections
 type Review = NonNullable<ReturnType<typeof reviewRtu>>
 const initialProof: FanProofInput = { request: true, feedback: 'unknown', delayElapsed: false }
+/** The unit last viewed in each open model. Closing the panel unmounts it. */
+const lastViewed = new Map<string, string>()
 const flow = (cfm: number | null) => cfm == null ? '—' : cfm.toLocaleString('en-US', { maximumFractionDigits: 1 })
 
 function downloadCsv(review: Review, kind: 'points' | 'bacnet' | 'field-log', csv = kind === 'bacnet' ? review.bacnet.csv : review.csv) {
@@ -36,15 +38,17 @@ function downloadCsv(review: Review, kind: 'points' | 'bacnet' | 'field-log', cs
 }
 
 /** The rail edits the same assignments as scripts. Proof inputs only feed the offline read. */
-export function AutomationPanel({ model, error, onClose, onCommand, canEdit, blockedReason, onSelectSpace, onOpenView, initial = 'system' }:
+export function AutomationPanel({ model, error, onClose, onCommand, canEdit, blockedReason, selectedIds, onSelectSpace, onOpenView, initial = 'system' }:
   RailSectionProps & { initial?: Section }) {
   const id = useId()
   const [section, setSection] = useState<Section>(initial)
-  const [selection, setSelection] = useState('')
+  const [viewing, setViewing] = useState('')
+  const [followed, setFollowed] = useState<string | undefined>()
   const [expanded, setExpanded] = useState(false)
   const [scenario, setScenario] = useState('')
   const [fieldTest, setFieldTest] = useState('')
   const [fieldDraft, setFieldDraft] = useState<FieldDraft>(null)
+  const [stepDraft, setStepDraft] = useState<StepDraft>(null)
   const [quick, setQuick] = useState(true)
   const [proof, setProof] = useState(initialProof)
   const [draft, setDraft] = useState<{ equipmentId: string; controllerId: string; expectedVersion: number | null; changes: RtuChanges } | null>(null)
@@ -52,7 +56,28 @@ export function AutomationPanel({ model, error, onClose, onCommand, canEdit, blo
   const elements = model?.elements
   const units = useMemo(() => elements ? controlEquipment(elements) : [], [elements])
   const fans = useMemo(() => elements ? exhaustFans(elements) : [], [elements])
-  const equipmentId = units.find(u => u.id === selection)?.id ?? units[0]?.id
+  const modelId = model?.modelId
+  const equipmentId = [viewing, modelId && lastViewed.get(modelId)].flatMap(key => units.find(u => u.id === key)?.id ?? [])[0] ?? units[0]?.id
+  useEffect(() => {
+    if (modelId && equipmentId) lastViewed.set(modelId, equipmentId)
+  }, [modelId, equipmentId])
+  const program = elements && equipmentId ? sequenceProgramOf(elements, equipmentId) : null
+  const openStep = program?.steps.some(s => s.step.id === stepDraft?.stepId) ? stepDraft : null
+  const editing = !!draft || !!fieldDraft || !!openStep
+  function view(unitId: string) {
+    setViewing(unitId)
+    setProof(initialProof)
+    setFailure(null)
+    setFieldTest('')
+    setScenario('')
+  }
+  // The panel follows the unit selected in the model, once nothing unsaved holds it. Several units selected say nothing.
+  const chosen = units.filter(u => selectedIds?.includes(u.id))
+  const selectedUnit = chosen.length === 1 ? chosen[0]?.id : undefined
+  if (!editing && selectedUnit !== followed) {
+    setFollowed(selectedUnit)
+    if (selectedUnit) view(selectedUnit)
+  }
   const review = useMemo(() => elements && equipmentId ? reviewRtu(elements, equipmentId, proof) : null,
     [elements, equipmentId, proof])
   const views = useMemo(() => !elements || !equipmentId || !onOpenView ? [] : elementsOfKind(elements, 'view').filter(view => {
@@ -84,7 +109,6 @@ export function AutomationPanel({ model, error, onClose, onCommand, canEdit, blo
 
   const { airflow, controllerId, controllerMark, points, sensors } = review
   const version = review.version
-  const program = sequenceProgramOf(elements, review.equipmentId)
   const stale = draft && (draft.equipmentId !== equipmentId || draft.controllerId !== controllerId || draft.expectedVersion !== version)
   const changes = stale ? {} : draft?.changes ?? {}
   // Steps and field tests are the unit's own records: they need no linked controller.
@@ -131,15 +155,14 @@ export function AutomationPanel({ model, error, onClose, onCommand, canEdit, blo
   const workspace = (
     <div className="@container flex min-h-0 min-w-0 flex-col gap-2 text-xs">
       <div className="flex min-w-0 shrink-0 items-center gap-2">
-        <NativeSelect className="h-8 @[400px]:max-w-48" aria-label="Supply unit" value={equipmentId} disabled={!!draft || !!fieldDraft}
-          onChange={e => { setSelection(e.target.value); setProof(initialProof); setFailure(null); setFieldTest(''); setScenario('') }}>
+        <NativeSelect className="h-8 @[400px]:max-w-48" aria-label="Supply unit" value={equipmentId} disabled={editing} onChange={e => view(e.target.value)}>
           {units.map(u => <option key={u.id} value={u.id}>{u.mark || u.id}</option>)}
         </NativeSelect>
         <Badge variant="outline" className="shrink-0">{assigned}/{points.length} assigned</Badge>
         {controllerId && <span className="ml-auto hidden truncate @[480px]:block">{controllerMark} · {review.network}</span>}
       </div>
       <ToggleGroup type="single" value={section} aria-label="Automation sections" className="grid shrink-0 grid-cols-[1fr_1fr_1fr_1.22fr] @[660px]:grid-cols-[repeat(7,1fr)_1.6fr]"
-        onValueChange={value => { if (value) setSection(value as Section) }}>
+        onValueChange={value => { if (value) { setSection(value as Section); setStepDraft(null) } }}>
         {Object.entries(sections).map(([key, title]) => {
           const toggle = (
             <ToggleGroupItem key={key} value={key} className="w-auto min-w-0 text-[11px] @[320px]:text-xs" aria-label={title}>
@@ -279,7 +302,7 @@ export function AutomationPanel({ model, error, onClose, onCommand, canEdit, blo
             disabled={!!blocked} download={draft ? undefined : () => downloadCsv(review, 'bacnet')} />}
           {section === 'sequence' && <SequenceReview key={review.equipmentId} program={program} schedule={review.schedule}
             blocked={draft ? 'Save or discard the pending configuration first.' : editBlocked} submit={onCommand}
-            onProof={() => { setQuick(true); setSection('proof') }} />}
+            draft={openStep} onEdit={setStepDraft} onProof={() => { setQuick(true); setSection('proof'); setStepDraft(null) }} />}
           {section === 'commissioning' && <CommissioningReview program={program} selectedId={fieldTest} onSelect={setFieldTest}
             blocked={draft ? 'Save or discard the pending configuration first.' : editBlocked}
             submit={onCommand} draft={fieldDraft} onEdit={setFieldDraft} download={() => { if (program) downloadCsv(review, 'field-log', fieldLogCsv(program)) }} />}

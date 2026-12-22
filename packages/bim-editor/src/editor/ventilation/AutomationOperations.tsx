@@ -19,13 +19,16 @@ function display(value: number | boolean | string | null, unit?: string): string
   return typeof value === 'number' && unit ? value + ' ' + unit : String(value)
 }
 
+/** A step's words while they are edited. */
+export type StepDraft = { readonly stepId: string; readonly text: string } | null
+
 /** The unit's steps as BA-102 prints them. The words are edited here; the values in them come from the model. */
-export function SequenceReview({ program, schedule, onProof, blocked, submit }: {
+export function SequenceReview({ program, schedule, onProof, blocked, submit, draft, onEdit: setDraft }: {
   program: SequenceProgram | null; schedule: string; onProof: () => void
   blocked: string | null; submit: RailSectionProps['onCommand']
+  draft: StepDraft; onEdit: (draft: StepDraft) => void
 }) {
   const id = useId()
-  const [draft, setDraft] = useState<{ stepId: string; text: string } | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   function save() {
     if (!draft || !submit || blocked) return

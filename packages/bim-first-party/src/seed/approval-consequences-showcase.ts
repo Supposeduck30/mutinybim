@@ -36,7 +36,7 @@ export function approvalConsequencesShowcaseCommands(): readonly Command[] {
         paragraph("READ THE CONSEQUENCES, NOT THE LABEL", true),
         paragraph("1. Run the apply-consequences example on this Showcase with showcase on. It is labelled \"Tidy Level 1\"."),
         paragraph("2. The preview's consequences list DELETES first: wall w-l1-n-main and its door D105 (A-101)."),
-        paragraph("3. The move of wall w-l1-print-w shows under Moves, reshapes or resizes, with its start and end before and after."),
+        paragraph("3. The move of wall w-l1-print-w shows under Moves, reshapes or resizes, along x in the model’s units."),
         paragraph("4. The approval shows the label as the agent's description and these consequences under it, flagged Deletes."),
         paragraph("5. Decline it. Nothing changes: Level 1 keeps both walls and door D105."),
         paragraph(""),
