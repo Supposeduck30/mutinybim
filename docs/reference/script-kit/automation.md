@@ -8,7 +8,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 - [`automation.drawings`](#automationdrawings): Preview four live Building Automation sheets for one rooftop unit with DX cooling and gas heat.
 - [`automation.review`](#automationreview): Trace connected supply outlets and return grilles by level in airflow.
-- [`automation.configure`](#automationconfigure): Preview a rooftop unit's control assignments using its linked controller.
+- [`automation.configure`](#automationconfigure): Preview a rooftop unit's control assignments using its linked controller. changes.channels sets controller terminals and changes.bacnet.instances sets object instances (0 to 4194302), each by a control point's mark or id; both are saved on the control points themselves, so the drawings, the points list and the BACnet list show the same ones.
 - [`automation.simulate`](#automationsimulate): Run a built-in RTU sequence scenario offline using an ID from automation.review(ctx, spec).operation.tests.
 
 ## automation.drawings
@@ -33,7 +33,7 @@ export default defineScript({
   reads: {
     levels: true,
     kinds: [
-      "part", "part_type", "service_link", "mechanical.rtu_controls", "space", "room", "zone",
+      "part", "part_type", "service_link", "mechanical.rtu_controls", "mechanical.control_point", "space", "room", "zone",
       "mep_system", "run_segment", "run_fitting", "load_point", "view", "sheet", "viewport",
     ],
   },
@@ -85,7 +85,7 @@ export default defineScript({
     kinds: ["part", "part_type", "service_link", "mechanical.rtu_controls", "mechanical.control_point", "mechanical.sequence_step", "mechanical.sequence_test", "space", "room", "zone", "mep_system", "run_segment", "run_fitting", "load_point"],
   },
   parameters: {
-    assignCo2: { type: "boolean", label: "Move zone CO2 to AI4 on DDC-1", default: false },
+    assignCo2: { type: "boolean", label: "Move zone CO2 to AI8 on DDC-1", default: false },
     remap: { type: "boolean", label: "Move the ZCO2 BACnet object to analog input 103", default: false },
     scenario: { type: "text", label: "Offline scenario", default: "fan-failure", maxLength: 40 },
     test: { type: "text", label: "Field test key", default: "fan_failure", maxLength: 140 },
@@ -112,12 +112,12 @@ export default defineScript({
     if (assignCo2 || remap) {
       const notes = [];
       if (remap) notes.push("Change the proposed ZCO2 object on DDC-1 to analog input 103.");
-      if (assignCo2) notes.push("Assign the RTU-1 zone CO2 point to AI4 on DDC-1 so the point schedule identifies the room sensor termination.");
+      if (assignCo2) notes.push("Assign the RTU-1 zone CO2 point to AI8 on DDC-1 so the point schedule identifies the room sensor termination.");
       ctx.note({ publicNote: notes.join(" ") });
       automation.configure(ctx, {
         equipmentId, controllerId: "ddc-1",
         changes: {
-          ...(assignCo2 ? { sensorId: "zts-1", spaceId: "sp-104", channels: { ZCO2: "AI4" } } : {}),
+          ...(assignCo2 ? { sensorId: "zts-1", spaceId: "sp-104", channels: { ZCO2: "AI8" } } : {}),
           ...(remap ? { bacnet: { instances: { ZCO2: 103 } } } : {}),
         },
       });
@@ -160,7 +160,7 @@ export default defineScript({
 
 ## automation.configure
 
-Preview a rooftop unit's control assignments using its linked controller. Set changes.bacnet.deviceId and changes.bacnet.instances by tag (0 to 4194302). Set changes.fanProof to differential-pressure, airflow-switch or unassigned and changes.exhaustId to the exhaust fan ID. Change network, sensor, served space or channels. Use an empty channel to clear an assignment. Call automation.review to inspect the result before approval.
+Preview a rooftop unit's control assignments using its linked controller. changes.channels sets controller terminals and changes.bacnet.instances sets object instances (0 to 4194302), each by a control point's mark or id; both are saved on the control points themselves, so the drawings, the points list and the BACnet list show the same ones. A mark two points share is refused: use the id. Set changes.bacnet.deviceId for the controller. Set changes.fanProof to differential-pressure, airflow-switch or unassigned and changes.exhaustId to the exhaust fan ID. Change network, sensor or served space. An empty channel clears a terminal. A unit with its own factory controller is its own controllerId. Call automation.review to inspect the result before approval.
 
 ```ts
 configure(ctx: ScriptContext, spec: RtuConfigureSpec): void
@@ -182,7 +182,7 @@ export default defineScript({
     kinds: ["part", "part_type", "service_link", "mechanical.rtu_controls", "mechanical.control_point", "mechanical.sequence_step", "mechanical.sequence_test", "space", "room", "zone", "mep_system", "run_segment", "run_fitting", "load_point"],
   },
   parameters: {
-    assignCo2: { type: "boolean", label: "Move zone CO2 to AI4 on DDC-1", default: false },
+    assignCo2: { type: "boolean", label: "Move zone CO2 to AI8 on DDC-1", default: false },
     remap: { type: "boolean", label: "Move the ZCO2 BACnet object to analog input 103", default: false },
     scenario: { type: "text", label: "Offline scenario", default: "fan-failure", maxLength: 40 },
     test: { type: "text", label: "Field test key", default: "fan_failure", maxLength: 140 },
@@ -209,12 +209,12 @@ export default defineScript({
     if (assignCo2 || remap) {
       const notes = [];
       if (remap) notes.push("Change the proposed ZCO2 object on DDC-1 to analog input 103.");
-      if (assignCo2) notes.push("Assign the RTU-1 zone CO2 point to AI4 on DDC-1 so the point schedule identifies the room sensor termination.");
+      if (assignCo2) notes.push("Assign the RTU-1 zone CO2 point to AI8 on DDC-1 so the point schedule identifies the room sensor termination.");
       ctx.note({ publicNote: notes.join(" ") });
       automation.configure(ctx, {
         equipmentId, controllerId: "ddc-1",
         changes: {
-          ...(assignCo2 ? { sensorId: "zts-1", spaceId: "sp-104", channels: { ZCO2: "AI4" } } : {}),
+          ...(assignCo2 ? { sensorId: "zts-1", spaceId: "sp-104", channels: { ZCO2: "AI8" } } : {}),
           ...(remap ? { bacnet: { instances: { ZCO2: 103 } } } : {}),
         },
       });
@@ -279,7 +279,7 @@ export default defineScript({
     kinds: ["part", "part_type", "service_link", "mechanical.rtu_controls", "mechanical.control_point", "mechanical.sequence_step", "mechanical.sequence_test", "space", "room", "zone", "mep_system", "run_segment", "run_fitting", "load_point"],
   },
   parameters: {
-    assignCo2: { type: "boolean", label: "Move zone CO2 to AI4 on DDC-1", default: false },
+    assignCo2: { type: "boolean", label: "Move zone CO2 to AI8 on DDC-1", default: false },
     remap: { type: "boolean", label: "Move the ZCO2 BACnet object to analog input 103", default: false },
     scenario: { type: "text", label: "Offline scenario", default: "fan-failure", maxLength: 40 },
     test: { type: "text", label: "Field test key", default: "fan_failure", maxLength: 140 },
@@ -306,12 +306,12 @@ export default defineScript({
     if (assignCo2 || remap) {
       const notes = [];
       if (remap) notes.push("Change the proposed ZCO2 object on DDC-1 to analog input 103.");
-      if (assignCo2) notes.push("Assign the RTU-1 zone CO2 point to AI4 on DDC-1 so the point schedule identifies the room sensor termination.");
+      if (assignCo2) notes.push("Assign the RTU-1 zone CO2 point to AI8 on DDC-1 so the point schedule identifies the room sensor termination.");
       ctx.note({ publicNote: notes.join(" ") });
       automation.configure(ctx, {
         equipmentId, controllerId: "ddc-1",
         changes: {
-          ...(assignCo2 ? { sensorId: "zts-1", spaceId: "sp-104", channels: { ZCO2: "AI4" } } : {}),
+          ...(assignCo2 ? { sensorId: "zts-1", spaceId: "sp-104", channels: { ZCO2: "AI8" } } : {}),
           ...(remap ? { bacnet: { instances: { ZCO2: 103 } } } : {}),
         },
       });
