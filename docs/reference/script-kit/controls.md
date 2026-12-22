@@ -12,18 +12,18 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`controls.moveLink`](#controlsmovelink): Move a control link, and every point on it, to another controller.
 - [`controls.setPoint`](#controlssetpoint): Change one point or several: their own values, their device, their control link, what they serve or their interlock. `null` clears a value.
 - [`controls.removePoints`](#controlsremovepoints): Delete control points.
-- [`controls.points`](#controlspoints): Every control point as the schematic and the points list read it: device, section, system, controller, interlock and `problems` (device gone, section gone, no controller, a terminal used twice, an interlock source gone), plus `devicesWithoutPoints`: sensors and wired devices no point names.
-- [`controls.pointsList`](#controlspointslist): The points list as a live schedule, one row per control point under its system: mark, point, device, type, controller, terminal, network object, signal, units, setpoint, range, alarm, trend, furnished, interlock and notes.
+- [`controls.points`](#controlspoints): Every control point as the schematic and the points list read it: device, section, system, controller, interlock and `problems` (device gone, section gone, no controller, a terminal or network object used twice, an interlock source gone), plus `devicesWithoutPoints`: sensors and wired devices no point names.
+- [`controls.pointsList`](#controlspointslist): The points list as a live schedule, one row per control point under its system: mark, point, device, type, wired or network, controller, terminal, network object, signal, units, setpoint, range, normal or fail position, alarm and its limits, trend (its interval, or on change), graphics, furnished, interlock, field check and notes.
 
 ## controls.addPoints
 
-Add control points (inputs, outputs, network values) to a placed device or unit as model records. The HVAC system schematic tags each wired point at its device with a signal line to its controller, and every points list shows it. A point names its device and, for a unit, the section it belongs to ("supply_fan"). Its controller and system are read from the control link and the equipment, so nothing is typed twice: rename, relink or delete a device and the drawing, the list and the checks follow. `interlock` names the points that start, stop or release it.
+Add control points (inputs, outputs, network values) to a placed device or unit as model records. The HVAC system schematic tags each wired point at its device with a signal line to its controller, and every points list shows it. A point names its device and, for a unit, the section it belongs to ("supply_fan"). Its controller and system are read from the control link and the equipment, so nothing is typed twice: rename, relink or delete a device and the drawing, the list and the checks follow. `interlock` names the points that start, stop or release it. Deleting a device with `delete_elements` reports its points in the preview: `cascade` deletes them too, `disconnect` keeps them to give to another device, `refuse` stops and names them.
 
 ```ts
 addPoints(ctx: ScriptContext, spec: AddControlPointsSpec): AddedControlPoints
 ```
 
-Topics: controls, control point, points list, BAS, BMS, DDC, sequence of operations, mechanical, sensor, CO2 sensor, damper actuator, analog input, binary output, AI, AO, BI, BO, BACnet, interlock, fan proof, terminal, setpoint, alarm, trend
+Topics: controls, control point, points list, BAS, BMS, DDC, sequence of operations, mechanical, sensor, CO2 sensor, damper actuator, analog input, binary output, AI, AO, BI, BO, BACnet, interlock, fan proof, terminal, setpoint, alarm, alarm limits, fail position, graphics, trend
 
 <details><summary>Example script</summary>
 
@@ -287,13 +287,13 @@ export default defineScript({
 
 ## controls.points
 
-Every control point as the schematic and the points list read it: device, section, system, controller, interlock and `problems` (device gone, section gone, no controller, a terminal used twice, an interlock source gone), plus `devicesWithoutPoints`: sensors and wired devices no point names. The same problems show in the checks as control-point-no-device, control-point-no-controller, control-terminal-used-twice, control-interlock-source-missing and control-device-no-point.
+Every control point as the schematic and the points list read it: device, section, system, controller, interlock and `problems` (device gone, section gone, no controller, a terminal or network object used twice, an interlock source gone), plus `devicesWithoutPoints`: sensors and wired devices no point names. The same problems show in the checks as control-point-no-device, control-point-no-controller, control-terminal-used-twice, control-object-used-twice (a warning), control-interlock-source-missing and control-device-no-point.
 
 ```ts
 points(ctx: ScriptContext): ControlPointsReport
 ```
 
-Topics: controls, control point, points list, BAS, BMS, DDC, sequence of operations, mechanical, check points, missing controller, duplicate terminal, control-point-no-device, control-point-no-controller, control-terminal-used-twice, control-interlock-source-missing, control-device-no-point
+Topics: controls, control point, points list, BAS, BMS, DDC, sequence of operations, mechanical, check points, missing controller, duplicate terminal, control-point-no-device, control-point-no-controller, control-terminal-used-twice, control-object-used-twice, control-interlock-source-missing, control-device-no-point
 
 <details><summary>Example script</summary>
 
@@ -334,7 +334,7 @@ export default defineScript({
 
 ## controls.pointsList
 
-The points list as a live schedule, one row per control point under its system: mark, point, device, type, controller, terminal, network object, signal, units, setpoint, range, alarm, trend, furnished, interlock and notes. A column no point fills is left out. For several sheets pass `split: "system"`: one schedule per system, plus one for every system without its own, each to place with `documents.place`. Narrow it with `systems` or `group`, or drop columns with `omit`. For the tags beside it, place `mechanical.createSchematicView({ kind: "hvac_system_schematic" })` on the sheet.
+The points list as a live schedule, one row per control point under its system: mark, point, device, type, wired or network, controller, terminal, network object, signal, units, setpoint, range, normal or fail position, alarm and its limits, trend (its interval, or on change), graphics, furnished, interlock, field check and notes. A column no point fills is left out. For several sheets pass `split: "system"`: one schedule per system, plus one for every system without its own, each to place with `documents.place`. Narrow it with `systems` or `group`, or drop columns with `omit`. For the tags beside it, place `mechanical.createSchematicView({ kind: "hvac_system_schematic" })` on the sheet.
 
 ```ts
 pointsList(ctx: ScriptContext, spec?: PointsListSpec): PointsListViews

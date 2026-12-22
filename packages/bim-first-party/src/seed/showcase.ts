@@ -256,6 +256,7 @@ import { showcaseSectionOutlines, showcaseSectionOutlinesSheet } from "./showcas
 import { showcaseTypicalDetailSheet, showcaseTypicalDetailSource } from "./showcase-typical-details";
 import { showcaseBeamEndStretch, showcaseBeamEndStretchMembers, showcaseBeamEndStretchSheet } from "./showcase-beam-end-stretch";
 import { showcaseSlabTypes } from "./showcase-slab-types";
+import { FOUNDATION_TYPES_GROUP, showcaseFoundationTypes } from "./showcase-foundation-types";
 import { showcasePlanSymbolSlab, showcasePlanSymbols } from "./showcase-plan-symbols";
 import { showcaseColumnResection, showcaseColumnResectionMembers, showcaseColumnResectionSheet } from "./showcase-column-resection";
 import { POST_ON_BEAM_GROUP, showcasePostOnBeam } from "./showcase-post-on-beam";
@@ -1051,6 +1052,11 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_element_type", typeId: "type-ftg-6x6", name: `Pad Footing — 6'-0" × 6'-0" × 20" (4000 PSI)`, forKinds: ["component"], values: { "struct.footing_thickness_mm": Math.round(20 * IN), "material.id": "architecture.concrete_slab" } },
     { type: "create_element_type", typeId: "type-ftg-5x5", name: `Pad Footing — 5'-0" × 5'-0" × 18" (4000 PSI)`, forKinds: ["component"], values: { "struct.footing_thickness_mm": Math.round(18 * IN), "material.id": "architecture.concrete_slab" } },
     { type: "create_element_type", typeId: "type-ftg-4x4", name: `Pad Footing — 4'-0" × 4'-0" × 16" (4000 PSI)`, forKinds: ["component"], values: { "struct.footing_thickness_mm": Math.round(16 * IN), "material.id": "architecture.concrete_slab" } },
+
+    // Studio 104 sample finish is a separate authored patch, not the structural slab material.
+    { type: "create_element", elementId: "studio-finish-sample", levelId: "L1", kind: "component", category: "floor_finish",
+      label: "Studio 104 sheet vinyl finish sample", values: { "material.id": "architecture.sheet_vinyl", "material.layer_set": "showcase:studio-vinyl" },
+      placement: { kind: "point", position: pt(44 * FT, 12 * FT) }, size: { widthMm: 1800, depthMm: 1200 } },
 
     // Floor Slabs
     {
@@ -3646,6 +3652,16 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-plan-l1", sheetId: "sheet-a101", viewId: "view-plan-l1", center: { x: 410, y: 305 } },
 
     {
+      type: "create_text_note", itemId: "note-a101-studio-finish", ownerId: "sheet-a101",
+      at: { x: 220, y: 144 }, width: 160, textSize: 2.5,
+      paragraphs: [
+        { runs: [{ text: "DESIGN STUDIO 104 / FLOOR SAMPLE", bold: true }] },
+        { runs: [{ text: "Registered slab build-up: terrazzo on concrete." }] },
+        { runs: [{ text: "Sample catalogue: 3 mm sheet vinyl over 25 mm levelling screed." }] },
+        { runs: [{ text: "Run zone-ceiling-evidence with showcase=true to trace both sources." }] },
+      ],
+    },
+    {
       type: "create_text_note", itemId: "note-a101-print-corner", ownerId: "sheet-a101",
       at: { x: 520, y: 144 }, width: 130, textSize: 2.5,
       paragraphs: [
@@ -3874,7 +3890,7 @@ function buildShowcase(modelId: string): ModelState {
       type: "create_view", viewId: "view-sched-footings", name: "Footing and Pile Cap Schedule", viewType: "schedule",
       props: {
         discipline: "structure",
-        // Keep the S-601, S-505, S-508, S-603, S-520 and S-521 studies off S-101 even if their footing marks change.
+        // Keep separate study groups off S-101 regardless of their footing marks or types.
         scheduleV2: {
           ...FOOTING_SCHEDULE,
           filters: [
@@ -3886,6 +3902,7 @@ function buildShowcase(modelId: string): ModelState {
             { path: "group_id", op: "not_equals", value: DOUBLE_TEE_TROUGH_GROUP },
             { path: "group_id", op: "not_equals", value: FOUNDATION_ANCHORS_GROUP },
             { path: "group_id", op: "not_equals", value: ANCHORAGE_GROUP },
+            { path: "group_id", op: "not_equals", value: FOUNDATION_TYPES_GROUP },
           ],
         },
       },
@@ -8268,6 +8285,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseAnchorageSheet(m));
   // S-524: slab types (mark, thickness, reinforcement), model-linked slab notes or a type key, the legend and thickness detail by type.
   m = runCmds(m, showcaseSlabTypes());
+  // S-527: foundation construction types, one schedule row per type, the type marks on the plan, and the concrete quantity summary.
+  m = runCmds(m, showcaseFoundationTypes());
   // S-525: deck and reinforcement plan symbols (bare deck, composite deck, negative-moment note), one linked to a slab and one manual.
   m = runCmds(m, showcasePlanSymbolSlab());
   m = runCmds(m, showcasePlanSymbols(m));

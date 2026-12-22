@@ -426,6 +426,54 @@ export default defineScript({
 });
 ```
 
+## Foundation types, type-based schedules and concrete quantity summary
+
+Defines pad types F5.0 and F5.0A (same plan, different thickness and bars), a continuous footing type and a pier type as element types of class struct.foundation_type, places footings and a pier that name them, and creates the tag style that prints the type mark. The Pad, Continuous, Pedestal and Pier schedules show one row per type; the Concrete Quantity Summary sums every placed instance.
+
+Run it: `npm run example -- foundation-types`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/foundation-types.ts`](../../packages/bim-script/examples/foundation-types.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Foundation types: one schedule row per construction type, however many footings, pedestals or piers name it.
+// A type is an element type that names the class "struct.foundation_type". Its mark, dimensions and reinforcement
+// are the engineer's entries and are kept exactly as typed; nothing is designed or completed. A footing that names
+// the type prints the type's mark on the plan, and a mark change reaches all of them. Concrete quantities sum every
+// placed footing, so the Concrete Quantity Summary counts instances, not types.
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+/** Kernel commands take plain millimetres. */
+const mm = (inches: number) => Math.round(units.in_(units.in(inches), "mm") * 1000) / 1000;
+const at = (xFt: number, yFt: number) => ({ x: mm((2600 + xFt) * 12), y: mm((1800 + yFt) * 12) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["component", "element_type"] },
+  parameters: {},
+  notes: { publicNote: "Demonstrate type-based foundation schedules on synthetic footings: F5.0 and its alternate F5.0A, one continuous footing and one pier." },
+  run(ctx) {
+    const level = building.level(ctx, { id: "EXAMPLE-FND-L1", name: "Foundation types example", elevation: units.ft(0) });
+    // F5.0 and its alternate F5.0A share a plan size and differ in thickness and bottom bars: two types, so two rows.
+    const f5 = building.foundationType(ctx, { id: "EXAMPLE-FND-F5", family: "pad", width: units.ft(5), depth: units.ft(5), thickness: units.in(18), topReinf: '#6 @ 12" OC EW', bottomReinf: '#6 @ 12" OC EW' });
+    const f5a = building.duplicateFoundationType(ctx, f5.id);
+    // The copy is a new type with the next alternate mark: change it, then assign it. The original is untouched.
+    ctx.edit({ type: "set_element_values", elementIds: [f5a.id], values: { "struct.footing_thickness_mm": mm(24), "struct.fnd_bottom_reinf": '#7 @ 12" OC EW' } });
+    const cf = building.foundationType(ctx, { id: "EXAMPLE-FND-CF", family: "continuous", width: units.ft(3), thickness: units.in(18), topReinf: '#6 @ 12" T&B EW', bottomReinf: '#6 @ 12" T&B EW' });
+    const p1 = building.foundationType(ctx, { id: "EXAMPLE-FND-P1", family: "pier", width: units.in(24), penetration: units.ft(3), height: units.in(36), vertReinf: "(6) #6", ties: '#3 AT 12" OC' });
+    const footing = (id: string, x: number, y: number, wIn: number, dIn: number, typeId: string, classId = "struct.footing_pad") =>
+      ctx.edit({ type: "create_element", elementId: id, kind: "component", category: "footing", classId, levelId: level, typeId, placement: { kind: "point", position: at(x, y) }, size: { widthMm: mm(wIn), depthMm: mm(dIn) } });
+    footing("EXAMPLE-FND-A", 0, 0, 60, 60, f5.id);
+    footing("EXAMPLE-FND-B", 12, 0, 60, 60, f5.id);
+    footing("EXAMPLE-FND-C", 24, 0, 60, 60, f5a.id);
+    footing("EXAMPLE-FND-S", 0, 14, 240, 36, cf.id, "struct.footing");
+    ctx.edit({ type: "create_element", elementId: "EXAMPLE-FND-PIER", kind: "component", category: "pedestal", classId: "struct.pedestal", levelId: level, typeId: p1.id, placement: { kind: "point", position: at(36, 0) }, size: { widthMm: mm(24), depthMm: mm(24) } });
+    // One tag style for every foundation element: the type's mark, or the mark typed on an element with no type.
+    ctx.edit({ type: "create_tag_style", styleId: "EXAMPLE-FND-TAG", name: "Foundation type mark", box: "none", lines: ["{fnd.tag_mark}"] });
+    ctx.report("Foundation types", { note: "Footings A and B print F5.0 and C prints F5.0A. Renaming the type F5.0 renames both tags. The Pad Footing Schedule has two rows for three footings." });
+    ctx.label("Define foundation types, place footings that name them and add the mark tag style");
+  },
+});
+```
+
 ## Slab types, legend and top of structural concrete notes
 
 Defines slab type S1 (thickness, bar size, spacing, direction, layer) as an element type, draws two S1 slabs at different elevations, and creates the one tag style that prints either the model-linked slab note or the type key. The legend reads the same type data; a slab concrete schedule can add the type column beside its quantities.
@@ -9197,6 +9245,62 @@ export default defineScript({
 });
 ```
 
+## Zone ceilings
+
+Sets up a saved three-room zone with authored hosted ceilings in two rooms. A second read contrasts modeled ceiling heights, native type and material references, and the room with no host assignment. An optional Showcase read compares Studio 104's separately authored floor finish, read through a supplied catalogue entry because no pack registers its layer set, with the slab's registered terrazzo layer set.
+
+Run it: `npm run example -- zone-ceiling-evidence`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/zone-ceiling-evidence.ts`](../../packages/bim-script/examples/zone-ceiling-evidence.ts).
+
+```ts
+/** Approve the synthetic setup once, then run with review=true. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+// Keep the synthetic zone clear of the Showcase building.
+const at = (x: number, y: number) => ({ x: units.m(x - 45), y: units.m(y - 48) });
+const rectangle = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    review: { type: "boolean", label: "Review the saved zone", default: false },
+    showcase: { type: "boolean", label: "Read the Studio 104 floor finish on Showcase A-101", default: false },
+  },
+  run(ctx, { review, showcase }) {
+    if (showcase) {
+      ctx.report("Studio 104 finish at the probe", building.roomAssemblyProvenance(ctx, {
+        spaceId: "sp-104", at: { x: units.ft(44), y: units.ft(12) }, floorSlabId: "slab-l1-main",
+        ceilingId: "clg-l1-studio", floorFinishId: "studio-finish-sample",
+        finishLayerCatalogue: { source: "Showcase sample finishes, revision 1", entry: { id: "showcase:studio-vinyl", layers: [
+          { materialId: "architecture.sheet_vinyl", thicknessMm: 3, function: "finish" },
+          { materialId: "showcase:levelling-screed", thicknessMm: 25, function: "substrate" },
+        ] } },
+      }));
+      return;
+    }
+    if (review) {
+      ctx.report("Zone ceiling evidence", building.zoneCeilingAssembly(ctx, { zoneId: "sample-ceiling-zone" }));
+      return;
+    }
+    const level = building.level(ctx, { name: "Level 1", elevation: units.m(0) });
+    const wall = { level, thickness: units.mm(200), height: units.m(3.2) };
+    building.walls(ctx, { ...wall, closed: true, points: rectangle(0, 0, 12, 4) });
+    for (const x of [4, 8]) building.wall(ctx, { ...wall, from: at(x, 0), to: at(x, 4) });
+    const rooms = ["zone-alpha", "zone-beta", "zone-gamma"];
+    for (const [i, id] of rooms.entries()) building.spaceInWalls(ctx, { id, level, number: `Z-${1 + i}`, name: `Example room ${i + 1}`, inside: at(4 * i + 2, 2) });
+    building.editSpace(ctx, rooms[0]!, { ceilingHeight: units.m(2.6) });
+    ctx.edit({ type: "create_element_type", typeId: "example-ceiling-type", name: "Example tile type", forKinds: ["ceiling"],
+      values: { "material.id": "architecture.act_ceiling", "material.layer_set": "firm:example-tile-layers" } });
+    building.ceiling(ctx, { id: "alpha-ceiling", level, space: rooms[0], typeId: "example-ceiling-type", outline: rectangle(0.5, 0.5, 3.5, 3.5), height: units.m(2.7) });
+    building.ceiling(ctx, { id: "beta-ceiling", level, space: rooms[1], typeId: "example-ceiling-type", outline: rectangle(4.5, 0.5, 7.5, 3.5), height: units.m(2.7) });
+    building.ceiling(ctx, { id: "unassigned-ceiling", level, outline: rectangle(8.5, 0.5, 11.5, 3.5), height: units.m(2.9) });
+    ctx.edit({ type: "create_zone", zoneId: "sample-ceiling-zone", purpose: "thermal", name: "Example zone", spaceIds: rooms });
+    ctx.note({ publicNote: "Create three sample rooms with two hosted ceilings and one detached ceiling for zone review." });
+    ctx.label("Draw three synthetic rooms and author a native ceiling zone");
+  },
+});
+```
+
 ## Review a room-hosted finish under a saved slab
 
 Creates a synthetic space, upper slab and section on G-915. A second run reviews one independent rectangular finish, with exact headroom, slab gap and no support assumption, and a reviewed digest proposes the native ceiling.
@@ -16795,6 +16899,44 @@ export default defineScript({
 });
 ```
 
+## Export the model as IFC 4.3
+
+Write the saved model as one IFC 4.3 file, with what it holds and each kind of record it left out, and why, in metadata.skipped.
+
+Run it: `npm run example -- export-ifc`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/export-ifc.ts`](../../packages/bim-script/examples/export-ifc.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Write the saved model as one IFC 4.3 file for Revit, Navisworks and
+ * contractors: levels, spaces, zones, systems, circuits and every building
+ * element with its parameters.
+ *
+ * The answer's `exported_files[0].metadata` says what is in the file
+ * (`counts`, `summary`) and what is not: `skipped` lists each kind of record
+ * left out (views, sheets, types, decisions...), how many and why, and
+ * `warnings` names elements written as generic proxies. The editor's Export IFC
+ * (Sheets rail › Issue) shows the same list before the download.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- export-ifc --showcase`.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    if (ctx.model.ofKind("level").length === 0) {
+      ctx.report("IFC export", "Save at least one level to try this example.");
+      return;
+    }
+    documents.exportModel(ctx, { format: "ifc", fileName: "model.ifc" });
+  },
+});
+```
+
 ## Export 3D object
 
 Air handler in a room with fine GLB/OBJ exports (isolated unit + room).
@@ -19195,7 +19337,7 @@ const BEAM_DEPTH = 240;
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["beam", "column", "component", "construction_stage", "wall", "slab"] },
+  reads: { levels: true, kinds: ["beam", "column", "component", "construction_stage", "wall", "slab", "element_type"] },
   parameters: {},
   notes: { publicNote: "A two-storey timber frame in four stages, with a list of what each upper post stands on." },
   run(ctx) {
@@ -21318,19 +21460,21 @@ export default defineScript({
         points: controls.starterPoints(ctx, unit, {
           skip: ["unit.alarm"],
           set: {
-            "co2.value": { terminal: "AI-1", signal: "4-20 mA", range: "0 to 2,000", tag: "CO2" },
+            "co2.value": { terminal: "AI-1", signal: "4-20 mA", range: "0 to 2,000", alarm: true, alarmLimits: "Above 1,200", tag: "CO2" },
             "humidity.value": { terminal: "AI-2", signal: "4-20 mA", tag: "RH" },
             "return_temp.value": { terminal: "AI-3", signal: "10k thermistor", tag: "RAT" },
-            "supply_temp.value": { terminal: "AI-4", signal: "10k thermistor", tag: "SAT" },
+            "supply_temp.value": { terminal: "AI-4", signal: "10k thermistor", tag: "SAT", trendInterval: 300 },
             "smoke.alarm": { terminal: "BI-1", tag: "SMK", notes: "Stops the unit" },
-            "supply_fan.proof": { terminal: "BI-2" },
-            "oa_damper.command": { signal: "2-10 V", notes: "Economizer, with CO2 reset of the minimum position" },
-            "unit.cooling_setpoint": { setpoint: "75" },
-            "unit.heating_setpoint": { setpoint: "70" },
+            "supply_fan.proof": { terminal: "BI-2", trendChange: 0, fieldCheck: "Compare with airflow" },
+            "oa_damper.command": { signal: "2-10 V", failPosition: "Fails closed", notes: "Economizer, with CO2 reset of the minimum position" },
+            // Network values: a network object, never a terminal.
+            "unit.occupied": { network: "BV:1" },
+            "unit.cooling_setpoint": { setpoint: "75", network: "AV:1" },
+            "unit.heating_setpoint": { setpoint: "70", network: "AV:2" },
           },
-        }),
+        }).map((point) => ({ ...point, graphic: true })),
       });
-      controls.addPoints(ctx, { device: sensor, serves: unit, points: [{ name: "Space temperature", tag: "ZAT", type: "AI", terminal: "AI-5", signal: "10k thermistor", units: "°F", trend: true, furnished: "Field", sectionId: "element" }] });
+      controls.addPoints(ctx, { device: sensor, serves: unit, points: [{ name: "Space temperature", tag: "ZAT", type: "AI", terminal: "AI-5", signal: "10k thermistor", units: "°F", trendInterval: 300, furnished: "Field", sectionId: "element" }] });
       return controls.addPoints(ctx, {
         device: unit, link: panelLink,
         points: [{ key: "proof", sectionId: "supply_fan", name: "Supply fan proof to relay panel", tag: `SF${i + 1}-R`, type: "BI", terminal: `IN-${i + 1}`, signal: "Dry contact", range: "Off / running", furnished: "Field" }],
@@ -21339,12 +21483,12 @@ export default defineScript({
     const occupied = controls.addPoints(ctx, { device: occupancy, serves: toiletFan, points: [{ key: "occupied", name: "Toilet room occupancy", tag: "OCC-T", type: "BI", terminal: "IN-3", signal: "Dry contact", range: "Vacant / occupied", furnished: "Field" }] }).byKey.occupied!;
 
     // Both fans start from the panel: one while either unit's fan is proven on, one while the room is occupied.
-    controls.addPoints(ctx, { device: sharedFan, points: [{ sectionId: "fan", name: "Exhaust fan start/stop", tag: "EF1-C", type: "BO", terminal: "OUT-1", signal: "24 VAC relay", range: "Off / on", furnished: "Field", interlock: { any: proofs } }] });
-    controls.addPoints(ctx, { device: toiletFan, points: [{ sectionId: "fan", name: "Toilet fan start/stop", tag: "EF2-C", type: "BO", terminal: "OUT-2", signal: "24 VAC relay", range: "Off / on", furnished: "Field", interlock: { any: [occupied] } }] });
+    controls.addPoints(ctx, { device: sharedFan, points: [{ sectionId: "fan", name: "Exhaust fan start/stop", tag: "EF1-C", type: "BO", terminal: "OUT-1", signal: "24 VAC relay", failPosition: "Normally open", graphic: true, range: "Off / on", furnished: "Field", interlock: { any: proofs } }] });
+    controls.addPoints(ctx, { device: toiletFan, points: [{ sectionId: "fan", name: "Toilet fan start/stop", tag: "EF2-C", type: "BO", terminal: "OUT-2", signal: "24 VAC relay", failPosition: "Normally open", graphic: true, range: "Off / on", furnished: "Field", interlock: { any: [occupied] } }] });
 
     // The two outputs, both live from those points.
     const schematic = mechanical.createSchematicView(ctx, { kind: "hvac_system_schematic", name: "Controls schematic" });
-    const list = controls.pointsList(ctx);
+    const list = controls.pointsList(ctx, { omit: ["WIRING", "GRAPHIC", "NOTES"] }); // so both fit one sheet
     const drawing = documents.printedSize(ctx, schematic.viewId);
     const table = documents.printedSize(ctx, list.viewIds[0]!);
     const sheet = documents.sheet(ctx, { number: "M-701", name: "CONTROLS SCHEMATIC AND POINTS LIST", discipline: "mechanical" });

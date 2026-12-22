@@ -11,6 +11,7 @@ import { controlName, controlsIndexOf, type ControlPointProblemKind } from "./re
  *   control-point-no-device            its device, or that device's section, is gone
  *   control-point-no-controller        no control link carries it to a controller
  *   control-terminal-used-twice        two points on one controller terminal
+ *   control-object-used-twice          two points naming one network object on a controller (a warning)
  *   control-interlock-source-missing   the point it is interlocked to is gone
  *   control-device-no-point            a sensor or a device on a control link that no point names
  */
@@ -30,12 +31,12 @@ const partialModelReadIssue: RuleDef["partialModelReadIssue"] = (_model, scope) 
   return missing.length > 0 ? `To check control points, include ${missing.join(", ")} in reads.kinds or set reads.all to true.` : null;
 };
 
-function pointRule(id: string, title: string, kinds: readonly ControlPointProblemKind[], hint: string): RuleDef {
+function pointRule(id: string, title: string, kinds: readonly ControlPointProblemKind[], hint: string, severity: RuleDef["severity"] = "error"): RuleDef {
   return {
     id,
     version: 1,
     pack: "systems",
-    severity: "error",
+    severity,
     title,
     scope: "element",
     kinds: POINT_KINDS,
@@ -45,9 +46,9 @@ function pointRule(id: string, title: string, kinds: readonly ControlPointProble
       const r = controlsIndexOf(ctx.model.elements).byId.get(el.id);
       for (const p of r?.problems ?? []) {
         if (!kinds.includes(p.kind)) continue;
-        // Both points on a shared terminal find each other: say it once, on the first.
-        if (p.kind === "terminal_used_twice" && p.withIds.some((other) => other < el.id)) continue;
-        ctx.emit({ rule: id, severity: "error", elementIds: [el.id, ...p.withIds, ...(r?.host ? [r.host.id] : [])], at: at(ctx, r?.host ?? null), message: clip(p.message), fix: { tool: "bim_run_script", hint } });
+        // Both points on a shared terminal or object find each other: say it once, on the first.
+        if ((p.kind === "terminal_used_twice" || p.kind === "object_used_twice") && p.withIds.some((other) => other < el.id)) continue;
+        ctx.emit({ rule: id, severity, elementIds: [el.id, ...p.withIds, ...(r?.host ? [r.host.id] : [])], at: at(ctx, r?.host ?? null), message: clip(p.message), fix: { tool: "bim_run_script", hint } });
       }
     },
   };
@@ -57,6 +58,7 @@ export const controlPointRules: readonly RuleDef[] = [
   pointRule("control-point-no-device", "A control point whose device or equipment section is gone", ["no_host", "no_section"], "delete the point, or give it a device with controls.setPoint"),
   pointRule("control-point-no-controller", "A control point with no controller", ["no_controller"], "link its device to a controller with controls.link"),
   pointRule("control-terminal-used-twice", "Two control points on one controller terminal", ["terminal_used_twice"], "give one of them another terminal"),
+  pointRule("control-object-used-twice", "Two control points on one network object", ["object_used_twice"], "give one of them another network object", "warning"),
   pointRule("control-interlock-source-missing", "A control point interlocked to a point that is gone", ["interlock_missing"], "set its interlock again with controls.setPoint"),
   {
     id: "control-device-no-point",

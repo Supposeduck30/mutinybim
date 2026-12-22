@@ -47,6 +47,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "structural-member-settings", title: "Structural member design settings",
     builds: "Creates one synthetic W16×26 beam, sets explicit type defaults and a member-level Cb override through set_element_values, and reports both. Values are illustrative; the script runs no design calculation.",
     topics: ["structural", "member settings", "struct.section_behavior", "struct.boundary_condition", "unbraced length", "Lb", "Cb", "serviceability", "type defaults", "member override", "set_element_values"] },
+  { name: "foundation-types", title: "Foundation types, type-based schedules and concrete quantity summary",
+    builds: "Defines pad types F5.0 and F5.0A (same plan, different thickness and bars), a continuous footing type and a pier type as element types of class struct.foundation_type, places footings and a pier that name them, and creates the tag style that prints the type mark. The Pad, Continuous, Pedestal and Pier schedules show one row per type; the Concrete Quantity Summary sums every placed instance.",
+    topics: ["foundation type", "pad footing schedule", "continuous footing schedule", "pier schedule", "pedestal schedule", "concrete quantity summary", "struct.foundation_type", "struct.fnd_mark", "struct.fnd_top_reinf", "fnd.tag_mark", "alternate type", "F5.0A", "create_element_type"] },
   { name: "slab-types", title: "Slab types, legend and top of structural concrete notes",
     builds: "Defines slab type S1 (thickness, bar size, spacing, direction, layer) as an element type, draws two S1 slabs at different elevations, and creates the one tag style that prints either the model-linked slab note or the type key. The legend reads the same type data; a slab concrete schedule can add the type column beside its quantities.",
     topics: ["slab type", "slab legend", "slab note", "TOSC", "top of structural concrete", "struct.slab_mark", "slab reinforcement", "slab quantities", "create_element_type", "tag style", "struct.slab_tag_note"] },
@@ -633,6 +636,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["group", "selection", "bulk edit", "lock", "partial"],
   },
   {
+    name: "zone-ceiling-evidence",
+    title: "Zone ceilings",
+    builds: "Sets up a saved three-room zone with authored hosted ceilings in two rooms. A second read contrasts modeled ceiling heights, native type and material references, and the room with no host assignment. An optional Showcase read compares Studio 104's separately authored floor finish, read through a supplied catalogue entry because no pack registers its layer set, with the slab's registered terrazzo layer set.",
+    topics: ["zone", "ceiling", "room", "type", "assembly", "provenance"],
+  },
+  {
     name: "hosted-finish",
     title: "Review a room-hosted finish under a saved slab",
     builds: "Creates a synthetic space, upper slab and section on G-915. A second run reviews one independent rectangular finish, with exact headroom, slab gap and no support assumption, and a reviewed digest proposes the native ceiling.",
@@ -1175,6 +1184,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Print a sheet to PDF",
     builds: "Save a native paper-size review PDF from Showcase M-101 or a saved sheet in your own model.",
     topics: ["pdf", "print pdf", "sheet pdf", "print sheet", "review print", "export pdf", "vector pdf"],
+  },
+  {
+    name: "export-ifc",
+    title: "Export the model as IFC 4.3",
+    builds: "Write the saved model as one IFC 4.3 file, with what it holds and each kind of record it left out, and why, in metadata.skipped.",
+    topics: ["ifc", "export ifc", "ifc 4.3", "ifc4x3", "openbim", "revit", "navisworks", "coordination", "skipped", "left out", "download"],
   },
   {
     name: "export-3d-object",

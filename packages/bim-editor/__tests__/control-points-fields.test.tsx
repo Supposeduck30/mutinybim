@@ -6,6 +6,9 @@ import { FT, K15Model } from '../../bim-kernel/__tests__/k15-fixtures'
 import { DeleteConfirmDialog } from '../src/editor/DeleteConfirmDialog'
 import { ControlPointSection, ControlPointsFields } from '../src/editor/ventilation/ControlPointsFields'
 
+// jsdom has none; the shared Switch measures itself with it.
+if (typeof globalThis.ResizeObserver === 'undefined') globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+
 const definition: PartTypeDefinition = {
   familyName: 'Rooftop unit', typeName: 'Standard', category: 'mechanical_equipment', typeParams: [], typeValues: {}, instanceParams: [], connectors: [],
   geometry: [{ kind: 'box', center: [0, 0, 300], size: [900, 600, 600] }], symbol: [{ kind: 'rect', center: [0, 0], size: [900, 600] }], tagFields: ['mark'],

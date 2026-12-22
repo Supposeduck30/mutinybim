@@ -7,6 +7,7 @@ import {
   CONTROL_POINT_PARAMETER_SET,
   CONTROL_POINT_TYPES,
   CREATE_CONTROL_POINTS,
+  POINT,
   controlName,
   controlsIndexOf,
   deviceText,
@@ -22,6 +23,9 @@ import { Input } from '../../ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
 import { Switch } from '../../ui/switch'
 import { newElementId } from '../placement'
+
+/** Setting either says the point is trended. */
+const SAMPLING: ReadonlySet<string> = new Set([POINT.trendInterval, POINT.trendChange])
 
 type Submit = (command: Command, label?: string) => string | null
 
@@ -44,13 +48,21 @@ export function ControlPointEditor({ model, resolved, canEdit, onCommand }: { re
   const [draft, setDraft] = useState<Readonly<Record<string, string | boolean>>>({})
   const [error, setError] = useState<string | null>(null)
   const parameters = CONTROL_POINT_PARAMETER_SET.parameters
-  const now = (key: string): string | boolean => draft[key] ?? (typeof stored[key] === 'boolean' || typeof stored[key] === 'string' ? stored[key] : '')
-  const set = (key: string, v: string | boolean) => setDraft((d) => ({ ...d, [key]: v }))
-  const changes = Object.entries(draft).filter(([key, v]) => v !== (stored[key] ?? (typeof v === 'boolean' ? false : '')))
+  const was = (key: string): string | boolean => {
+    const v = stored[key]
+    return typeof v === 'number' ? String(v) : typeof v === 'boolean' || typeof v === 'string' ? v : ''
+  }
+  const now = (key: string): string | boolean => draft[key] ?? was(key)
+  const set = (key: string, v: string | boolean) => setDraft((d) => ({ ...d, [key]: v, ...(SAMPLING.has(key) && v !== '' ? { [POINT.trend]: true } : {}) }))
+  const changes = Object.entries(draft).filter(([key, v]) => v !== (typeof v === 'boolean' && was(key) === '' ? false : was(key)))
   const save = (e: React.FormEvent) => {
     e.preventDefault()
     const values: Record<string, ParamValue | null> = {}
-    for (const [key, v] of changes) values[key] = typeof v === 'string' && v.trim() === '' ? null : typeof v === 'string' ? v.trim() : v
+    for (const [key, v] of changes) {
+      const text = typeof v === 'string' ? v.trim() : null
+      const isNumber = parameters.some((p) => p.key === key && p.valueType === 'quantity')
+      values[key] = text === null ? v : text === '' ? null : isNumber ? Number(text) : text
+    }
     const refusal = onCommand({ type: 'set_element_values', elementIds: [point.id], values }, `change control point ${point.tag}`)
     setError(refusal)
     if (refusal === null) setDraft({})
@@ -65,6 +77,7 @@ export function ControlPointEditor({ model, resolved, canEdit, onCommand }: { re
             <Field key={p.key}>
               <FieldLabel htmlFor={id} className="text-xs" title={p.description}>
                 {p.label}
+                {p.unit === 's' ? ' (s)' : ''}
               </FieldLabel>
               {p.valueType === 'boolean' ? (
                 <Switch id={id} checked={value === true} onCheckedChange={(on) => set(p.key, on)} disabled={!canEdit} />
@@ -85,7 +98,7 @@ export function ControlPointEditor({ model, resolved, canEdit, onCommand }: { re
                   </SelectContent>
                 </Select>
               ) : (
-                <Input id={id} value={String(value)} maxLength={p.maxLength} onChange={(e) => set(p.key, e.target.value)} disabled={!canEdit} />
+                <Input id={id} type={p.valueType === 'quantity' ? 'number' : 'text'} min={0} step="any" value={String(value)} maxLength={p.maxLength} onChange={(e) => set(p.key, e.target.value)} disabled={!canEdit} />
               )}
             </Field>
           )
@@ -254,7 +267,7 @@ export function ControlPointsFields({ model, part, type, canEdit, onCommand }: {
               </Field>
             )}
           </FieldGroup>
-          <FieldDescription className="text-xs">AI, AO, BI and BO are wired to a terminal. AV, BV and MV come over the network.</FieldDescription>
+          <FieldDescription className="text-xs">AI, AO, BI and BO are wired to a terminal. AV, BV and MSV come over the network.</FieldDescription>
           <div className="flex gap-2">
             <Button type="submit" size="sm" disabled={!canEdit || name.trim() === ''}>
               Add
