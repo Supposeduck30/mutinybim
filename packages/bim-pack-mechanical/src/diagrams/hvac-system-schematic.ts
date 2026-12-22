@@ -36,7 +36,8 @@ import {
   type RunSegment,
   type Vec2,
 } from "@permitzip/bim-kernel";
-import type { DiagramBuildContext } from "@permitzip/bim-kernel";
+import type { DiagramBuildContext, UnitSystem } from "@permitzip/bim-kernel";
+import { convert } from "@permitzip/bim-units";
 import type { PackRefusal } from "@permitzip/bim-kernel/packs";
 import {
   coilConnectorGpm,
@@ -48,6 +49,7 @@ import {
   isSchematicCategory,
   mechanicalLogicalLinks,
 } from "../connections/couplings";
+import { isReturnAirStream } from "../connections/air-link-flow";
 import { drawnRunSelects } from "./air-schematic";
 import {
   EDGE_LABEL_CHAR_MM,
@@ -149,16 +151,13 @@ function streamCode(systemKind: string): string {
   return STREAM_CODE[systemKind] ?? systemKind.toUpperCase().slice(0, 4);
 }
 
-function cfmText(cfm: number): string {
-  return `${Math.round(cfm).toLocaleString("en-US")} CFM`;
+function airflowText(cfm: number, units: UnitSystem): string {
+  const [value, unit] = units === "metric" ? [convert(cfm, "cfm", "L/s"), "L/s"] : [cfm, "CFM"];
+  return `${Math.round(value).toLocaleString("en-US")} ${unit}`;
 }
 
 function gpmText(gpm: number): string {
   return `${Math.round(gpm * 10) / 10} GPM`;
-}
-
-function isReturnAirStream(kind: string): boolean {
-  return kind === "return_air" || kind === "exhaust_air" || kind === "relief_air";
 }
 
 function partDefOf(elements: Elements, part: PartInstance): PartTypeDefinition | null {
@@ -226,7 +225,7 @@ function isPartHvacRelevant(elements: Elements, part: PartInstance): boolean {
   );
 }
 
-function buildHvacEquipmentLines(elements: Elements, part: PartInstance, liveCfm: number, liveGpm: number): OneLineTextLine[] {
+function buildHvacEquipmentLines(elements: Elements, part: PartInstance, liveCfm: number, liveGpm: number, units: UnitSystem): OneLineTextLine[] {
   const name = partLabelOf(elements, part);
   const def = partDefOf(elements, part);
   const lines: OneLineTextLine[] = [{ text: name, bold: true }];
@@ -240,14 +239,14 @@ function buildHvacEquipmentLines(elements: Elements, part: PartInstance, liveCfm
     paramValue(def, part.values, "max_cfm");
   const ratedCfm = typeof ratedCfmRaw === "number" && Number.isFinite(ratedCfmRaw) && ratedCfmRaw > 0 ? ratedCfmRaw : 0;
   if (liveCfm > 0 && ratedCfm > 0 && Math.abs(liveCfm - ratedCfm) >= 1) {
-    metrics.push(`${cfmText(liveCfm)} / ${cfmText(ratedCfm)}`);
+    metrics.push(`${airflowText(liveCfm, units)} / ${airflowText(ratedCfm, units)}`);
   } else if (liveCfm > 0 || ratedCfm > 0) {
-    metrics.push(cfmText(liveCfm > 0 ? liveCfm : ratedCfm));
+    metrics.push(airflowText(liveCfm > 0 ? liveCfm : ratedCfm, units));
   }
 
   const oaCfm = paramValue(def, part.values, "outdoor_cfm");
   if (typeof oaCfm === "number" && Number.isFinite(oaCfm) && oaCfm > 0) {
-    metrics.push(`OA ${cfmText(oaCfm)}`);
+    metrics.push(`OA ${airflowText(oaCfm, units)}`);
   }
 
   let gpm = liveGpm;
@@ -601,8 +600,7 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
       }
       const firstSeg = re.segments[0];
       const lastSeg = re.segments[re.segments.length - 1];
-      // Air edges carry stream + flow only: their sizes already print on the air schematic and the
-      // plans, and diagrams have no unit system yet, so a metric model would print them in inches.
+      // Air edges carry stream + flow only: their sizes already print on the air schematic and the plans.
       // Hydronic edges keep the nominal pipe size, which reads the same in both unit systems.
       const sizeStr =
         !isAir && firstSeg && lastSeg
@@ -612,7 +610,7 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
           : "";
       const code = streamCode(sys.systemKind);
       const label = sizeStr ? `${code} ${sizeStr}` : code;
-      const load = re.flow > 0 ? (isAir ? cfmText(re.flow) : gpmText(re.flow)) : undefined;
+      const load = re.flow > 0 ? (isAir ? airflowText(re.flow, context.units) : gpmText(re.flow)) : undefined;
       const isReturn = isHydronicReturnKind(sys.systemKind) || isReturnAirStream(sys.systemKind);
       const isDashed = isReturn || sys.systemKind === "outside_air";
       const selects = drawnRunSelects(re.segments);
@@ -695,17 +693,18 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
     partIds.add(entry.sourceId);
     partIds.add(entry.targetId);
 
-    const dupKey = `${entry.sourceId}#${entry.sourcePort}->${entry.targetId}#${entry.targetPort}:${entry.service}`;
+    const { from, to } = entry.flow;
+    const dupKey = `${from.id}#${from.port ?? ""}->${to.id}#${to.port ?? ""}:${entry.service}`;
     if (!isCtrl && routedKeySet.has(dupKey)) return;
 
     const code = isCtrl ? "CTL" : streamCode(entry.service);
     const label = entry.label ? (isCtrl ? entry.label : `${code} ${entry.label}`) : code;
     rawEdges.push({
       id: `edge:link:${entry.link.id}:${idx}`,
-      fromNodeId: entry.sourceId,
-      fromPortId: entry.sourcePort,
-      toNodeId: entry.targetId,
-      toPortId: entry.targetPort,
+      fromNodeId: from.id,
+      ...(from.port !== undefined ? { fromPortId: from.port } : {}),
+      toNodeId: to.id,
+      ...(to.port !== undefined ? { toPortId: to.port } : {}),
       service: entry.service,
       kind: entry.kind,
       label,
@@ -807,6 +806,7 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
         part,
         liveCfmByPart.get(part.id) ?? 0,
         liveGpmByPart.get(part.id) ?? 0,
+        context.units,
       ),
       levelId: part.levelId,
       service: primaryService,
