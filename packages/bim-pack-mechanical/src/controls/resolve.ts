@@ -10,7 +10,8 @@ import { isHardwarePoint, readControlPoints, type ControlPoint } from "./points"
  * list and the checks all read this one index, so they can't disagree.
  *
  * The controller comes from the control link (`mechanical.linkSystems` with
- * `design: { kind: "control" }`): the link's source. A unit whose type has a
+ * `design: { kind: "control" }`): the link's source, or the controller a
+ * sensor's own link runs to. A unit whose type has a
  * `controls` section carries its own controller and needs no link. Moving the
  * link to another controller moves every point on it.
  */
@@ -76,14 +77,33 @@ const isEquipment = (elements: Elements, part: PartInstance): boolean => {
   return sections.length === 0 || sections.some((s) => s.role !== "controls" && s.role !== "sensor");
 };
 
-/** Every control link in the model with what it serves: `design.kind` control or signal, from any controller to any part. */
-export function controlLinks(elements: Elements): ReadonlyMap<ElementId, { readonly link: ServiceLink; readonly memberIds: ReadonlySet<string> }> {
-  const out = new Map<ElementId, { link: ServiceLink; memberIds: Set<string> }>();
+interface ControlLink {
+  readonly link: ServiceLink;
+  readonly controllerId: string;
+  /** Every other part on the link. */
+  readonly deviceIds: ReadonlySet<string>;
+}
+
+/** Every control link in the model (`design.kind` control or signal) with its controller and the devices on it. */
+export function controlLinks(elements: Elements): ReadonlyMap<ElementId, ControlLink> {
+  const members = new Map<ElementId, { link: ServiceLink; ids: Set<string> }>();
   for (const l of mechanicalLogicalLinks(elements)) {
     if (l.kind !== "control" && l.kind !== "signal") continue;
-    const entry = out.get(l.link.id) ?? { link: l.link, memberIds: new Set<string>() };
-    entry.memberIds.add(l.targetId);
-    out.set(l.link.id, entry);
+    const entry = members.get(l.link.id) ?? { link: l.link, ids: new Set<string>() };
+    entry.ids.add(l.targetId);
+    members.set(l.link.id, entry);
+  }
+  const sectionsAt = (id: string): readonly PartSection[] => {
+    const el = elements[id];
+    return el?.kind === "part" ? sectionsOf(elements, el) : [];
+  };
+  const out = new Map<ElementId, ControlLink>();
+  for (const [id, { link, ids }] of members) {
+    // A link may run either way: a controller out to its devices, or a sensor in to the one controller it reports to.
+    const from = sectionsAt(link.source.elementId);
+    const controllers = from.length > 0 && from.every((s) => s.role === "sensor") ? [...ids].filter((m) => sectionsAt(m).some((s) => s.role === "controls")) : [];
+    const controllerId = (controllers.length === 1 ? controllers[0] : undefined) ?? link.source.elementId;
+    out.set(id, { link, controllerId, deviceIds: new Set([link.source.elementId, ...ids].filter((m) => m !== controllerId)) });
   }
   return out;
 }
@@ -106,8 +126,8 @@ function buildIndex(elements: Elements): ControlsIndex {
   const points = readControlPoints(elements);
   if (points.length === 0) return EMPTY;
   const links = controlLinks(elements);
-  const linksTo = new Map<string, ServiceLink[]>();
-  for (const { link, memberIds } of links.values()) for (const id of memberIds) linksTo.set(id, [...(linksTo.get(id) ?? []), link]);
+  const linksTo = new Map<string, ControlLink[]>();
+  for (const entry of links.values()) for (const id of entry.deviceIds) linksTo.set(id, [...(linksTo.get(id) ?? []), entry]);
   const partAt = (id: string): PartInstance | null => {
     const el = elements[id];
     return el?.kind === "part" ? el : null;
@@ -119,16 +139,16 @@ function buildIndex(elements: Elements): ControlsIndex {
     if (point.linkId !== undefined) {
       const entry = links.get(point.linkId as ElementId);
       if (!entry) return { controller: null, link: null, onboard: false, why: `the control link it was on is gone` };
-      const controller = partAt(entry.link.source.elementId);
-      const joins = entry.memberIds.has(host.id) || controller?.id === host.id;
+      const controller = partAt(entry.controllerId);
+      const joins = entry.deviceIds.has(host.id) || controller?.id === host.id;
       if (!controller || !joins) return { controller: null, link: null, onboard: false, why: `${name} is not on its control link any more` };
       return { controller, link: entry.link, onboard: false, why: "" };
     }
     if (ownControllerSection(elements, host)) return { controller: host, link: null, onboard: true, why: "" };
     const serving = linksTo.get(host.id) ?? [];
     const only = serving.length === 1 ? (serving[0] ?? null) : null;
-    const controller = only ? partAt(only.source.elementId) : null;
-    if (only && controller) return { controller, link: only, onboard: false, why: "" };
+    const controller = only ? partAt(only.controllerId) : null;
+    if (only && controller) return { controller, link: only.link, onboard: false, why: "" };
     return { controller: null, link: null, onboard: false, why: serving.length > 1 ? `${name} is on ${serving.length} control links; name the one this point uses` : `no control link serves ${name}` };
   };
 

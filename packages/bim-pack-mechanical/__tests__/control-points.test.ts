@@ -288,6 +288,18 @@ describe("control points", () => {
   });
 });
 
+it("reads the controller from a sensor's own link, which runs the other way", () => {
+  const m = plant();
+  m.place("ts9", STAT, 0, 40 * FT, 4 * FT, "TS-9");
+  // The sensor is the link's source, the controller what it runs to.
+  m.ok({ type: "create_service_link", linkId: "signal-ts9", adapter: "controls", sourceId: "ts9", sourcePort: "controls", role: "control_signal", members: [{ elementId: "panel2", connector: "controls" }], design: { mechanical: { kind: "signal" } } } as unknown as Command);
+  m.ok(create({ id: "p-ts9", hostId: "ts9", name: "Space temperature", tag: "ZT9", type: "AI", terminal: "AI-1" }));
+  expect(listed(m.head).get("p-ts9")).toMatchObject({ DEVICE: "TS-9", CONTROLLER: "RP-2" });
+  m.ok(set("p-ts9", { [POINT_REF.link]: "signal-ts9" }));
+  expect(listed(m.head).get("p-ts9")).toMatchObject({ CONTROLLER: "RP-2" });
+  expect(findings(m.head).filter(([, , message]) => /ZT9|TS-9/.test(message ?? ""))).toEqual([]);
+});
+
 describe("starter points", () => {
   it("come from the sections the unit has, counted from its own data, and claim no setpoint or terminal", () => {
     const m = plant();

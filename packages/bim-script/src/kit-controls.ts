@@ -217,6 +217,15 @@ export const controls = {
 
   /** Moves a control link, and every point on it, to another controller. */
   moveLink(ctx: ScriptContext, linkId: string, controller: ControlDevice): void {
+    const fromSensor = onWorkingIfAny(ctx, (model) => {
+      const link = model.elements[linkId];
+      const source = link?.kind === "service_link" ? model.elements[link.source.elementId] : undefined;
+      const type = source?.kind === "part" ? model.elements[source.typeId] : undefined;
+      const sections = type?.kind === "part_type" ? (type.definition.sections ?? []) : [];
+      return sections.length > 0 && sections.every((s) => s.role === "sensor");
+    });
+    // Its source is the sensor itself: changing that would swap the sensor for the controller.
+    if (fromSensor) throw new ScriptRunError(`controls.moveLink: ${linkId} runs from a sensor to its controller. Delete it and wire the sensor to the new controller with controls.link.`);
     ctx.edit({ type: "edit_service_link", linkId, sourceId: idOf(controller) });
   },
 

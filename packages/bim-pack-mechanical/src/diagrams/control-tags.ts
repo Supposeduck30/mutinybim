@@ -214,10 +214,13 @@ export function railNotesHeight(rail: TagRail | undefined): number {
   return rail && rail.notes.length > 0 ? oneLineTextHeight(rail.notes, 400) : 0;
 }
 
-/** Control links the tags' signal lines stand for, as `<link id>#<device id>`: the schematic draws those once. */
+/** Control links the tags' signal lines stand for, as `<link id>#<the part it runs to>`: the schematic draws those once. */
 export function linksDrawnByTags(elements: Elements, nodeIds: ReadonlySet<string>): ReadonlySet<string> {
   const out = new Set<string>();
-  for (const r of taggedPoints(elements)) if (r.link && nodeIds.has(r.host.id) && r.controller && nodeIds.has(r.controller.id)) out.add(`${r.link.id}#${r.host.id}`);
+  for (const r of taggedPoints(elements)) {
+    if (!r.link || !r.controller || !nodeIds.has(r.host.id) || !nodeIds.has(r.controller.id)) continue;
+    out.add(`${r.link.id}#${r.link.source.elementId === r.host.id ? r.controller.id : r.host.id}`);
+  }
   return out;
 }
 
