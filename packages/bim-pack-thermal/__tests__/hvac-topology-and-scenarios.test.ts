@@ -23,6 +23,7 @@ import {
   type Zone,
 } from "@permitzip/bim-kernel";
 import { buildCoolingCapacityTables, compileModelToEpJson, validateEpJsonDocument } from "../src";
+import { readHvacProductData } from "../src/epjson/hvac-product-data";
 import { sectionEconomizer, sectionFanPosition, unitSections } from "../src/epjson/unit-sections";
 import { partTypeWith, syntheticSpec } from "./synthetic-unit-table";
 import {
@@ -1218,6 +1219,32 @@ describe("@permitzip/bim-pack-thermal HVAC systems from product data", () => {
     expect(res.summary.equipment.find((e) => e.equipmentMark === "ERV-1")?.zoneNames.length).toBeGreaterThan(0);
     const [, fuel] = one(objects, "Coil:Heating:Fuel");
     expect(fuel).toMatchObject({ nominal_capacity: expect.closeTo(54000 * BTUH, 0), burner_efficiency: expect.closeTo(54 / 67, 3) });
+  });
+
+  describe("legacy economizer declarations on units without sections", () => {
+    const declared = (typeValues: PartTypeDefinition["typeValues"], description?: string) => {
+      const { definition } = makePartType("pt-legacy", { familyName: "Rooftop unit", typeName: "5 ton", category: "mechanical_equipment", typeValues });
+      return readHvacProductData({ def: { ...definition, description }, sections: [], values: {} }).economizer?.value;
+    };
+
+    it("accepts installed equipment in descriptions, custom fields and explicit flags", () => {
+      expect(declared({}, "Gas heat, factory economizer")).toBe(true);
+      expect(declared({ oem_features: "Factory-installed air-side economiser" })).toBe(true);
+      expect(declared({ custom_package: "Economizer included" })).toBe(true);
+      expect(declared({ sequence_of_operation: "Occupied 68F/74F w/ economizer, CO2 DCV & night setback" })).toBe(true);
+      expect(declared({ economizer: true })).toBe(true);
+    });
+
+    it("rejects commercial, optional, unrelated and negative text including conflicting fields", () => {
+      for (const text of [
+        "Economizer price $400", "Economizer available as an option", "Optional factory economizer",
+        "No economizer", "Unit without economizer", "Economizer not installed", "Economizer bypass",
+        "Bypassed factory economizer", "Economizer disabled", "Economizer access clearance", "Water-side economizer",
+      ]) expect(declared({ custom_package: text })).toBeUndefined();
+      expect(declared({ price: "Factory economizer" })).toBeUndefined();
+      expect(declared({ economizer: false }, "Unit with economizer")).toBeUndefined();
+      expect(declared({ controls: "Economizer disabled" }, "Unit with economizer")).toBeUndefined();
+    });
   });
 
   describe("a packaged unit whose part shows its sections", () => {
