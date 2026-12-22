@@ -1538,7 +1538,15 @@ export function searchReference(query: string, requestedLimit?: number): readonl
   if (q.length === 0 && !nsPrefix) return [];
   const hits: { hit: ReferenceHit; score: number }[] = [];
   const recipes = allKitRecipes();
+  // When the query names a recipe, prefer the helpers that recipe uses
+  // over equally tagged functions that only mention the same subject.
+  // Match after removing filler words, never on a single broad noun.
+  const recipeName = q.length > 1 && !nsPrefix ? q.join(" ") : "";
+  const recipeUses = new Set<string>();
   for (const r of recipes) {
+    if (recipeName && words(r.name).join(" ") === recipeName) {
+      for (const name of r.uses) recipeUses.add(name);
+    }
     const s = score(q, phrase, [{ text: r.topics.join(" "), weight: 4 }, { text: r.task, weight: 4 }, { text: r.name, weight: 3 }, { text: r.summary, weight: 1 }]);
     if (s > 0) hits.push({ hit: { kind: "recipe", name: r.name, task: r.task, summary: r.summary, steps: r.steps, uses: r.uses, example: r.example }, score: s + 1 });
   }
@@ -1551,7 +1559,8 @@ export function searchReference(query: string, requestedLimit?: number): readonl
     const inNs = nsPrefix !== null && e.name.toLowerCase().startsWith(nsPrefix);
     const options = kitOptions(e);
     const baseScore = score(q, phrase, [{ text: searchTopics(e, phrase), weight: 3 }, { text: e.name, weight: 3 }, { text: e.summary, weight: 1 }, { text: options.join(" "), weight: 2 }]);
-    const s = baseScore + (inNs ? 25 : 0);
+    const directTopic = recipeUses.has(e.name) && e.topics.some((topic) => words(topic).join(" ") === recipeName);
+    const s = baseScore + (inNs ? 25 : 0) + (directTopic ? 4 : 0);
     if (inNs) nsMatches += 1;
     const matched = matchedOptions(q, options);
     if (s > 0) hits.push({ hit: { kind: "function", name: e.name, summary: e.summary, signature: e.signature, example: e.example, ...(matched.length > 0 ? { options: matched } : {}) }, score: s });
