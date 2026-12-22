@@ -44,9 +44,9 @@ describe("Building automation in the script kit", () => {
     expect(declarations).toContain("readonly expectedBasis: string");
   });
 
-  it("previews four live views with their own cross-references and leaves a repeated set alone", async () => {
-    const numbers = ["BA-201", "BA-202", "BA-203", "BA-204"];
-    const kinds = ["mechanical.rtu_flow", "mechanical.rtu_modes", "mechanical.rtu_tests", "mechanical.rtu_objects"];
+  it("previews five live views with their own cross-references and leaves a repeated set alone", async () => {
+    const numbers = ["BA-201", "BA-202", "BA-203", "BA-204", "BA-205"];
+    const kinds = ["mechanical.rtu_flow", "mechanical.rtu_modes", "mechanical.rtu_tests", "mechanical.rtu_objects", "mechanical.rtu_energy"];
     const result = await run(model, drawings);
     expect(report(result, "Building Automation drawings")).toMatchObject({
       created: true, sheets: numbers.map(number => ({ number })),
@@ -68,7 +68,7 @@ describe("Building automation in the script kit", () => {
       });
       expect(checked.elements["view-" + id]).toMatchObject({
         kind: "view", viewType: "detail", props: { discipline: "mechanical.automation", diagram: {
-          kind: kinds[index], hints: { roots: ["rtu-1"], sheetNumbers: numbers, sheetIndex: index + 1, sheetCount: 4 },
+          kind: kinds[index], hints: { roots: ["rtu-1"], sheetNumbers: numbers, sheetIndex: index + 1, sheetCount: 5 },
         } },
       });
       expect(checked.elements["vp-" + id]).toMatchObject({
