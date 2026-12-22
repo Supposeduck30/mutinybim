@@ -10,6 +10,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`thermal.returnPlenum`](#thermalreturnplenum): Draws an unconditioned ceiling space above rooms on one level.
 - [`thermal.exportEpJson`](#thermalexportepjson): Queue a downloadable EnergyPlus 26.1 `.epjson` file export via `EXPORT_TARGET_POINT` (`target: "epjson"`) for the whole model or a single level.
 - [`thermal.runEnergyPlus`](#thermalrunenergyplus): Pass infiltrationAch (0–50) to replace space rates for this run, with zero for interior zones.
+- [`thermal.unitAirStates`](#thermalunitairstates): Read the saved EnergyPlus result of one packaged unit. `values` has the air leaving each section (dry bulb, wet bulb, humidity ratio, relative humidity, airflow), coil total and sensible, and fan power, by section id and mode: cooling, subcooling, hot_gas_reheat, economizer, heating.
 - [`thermal.verifyEquipmentCutSheet`](#thermalverifyequipmentcutsheet): Synchronously verify every `PerformanceCurve` authored on a `part_type` and its composable `sections` (structural validity, physical bounds, monotonicity, and optional manufacturer cut-sheet operating points).
 - [`thermal.listWeatherStations`](#thermallistweatherstations): Return the 8 built-in offline ASHRAE 169 climate-zone EPW starter weather station descriptors (`ref`, `climateZone`, `city`, `region`, `wmoStation`, `latitudeDeg`, `longitudeDeg`).
 - [`thermal.siteClimate`](#thermalsiteclimate): The climate zone every thermal read uses for this model's site, and where it came from: `authored` (site.climate.climateZone), `weather_station` (the pinned built-in station), `nearest_reference_station` (estimated from the site's latitude/longitude, within 150 km), or `assumed_default` (4A, with a loud CLIMATE ZONE NOT SET warning).
@@ -205,6 +206,37 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     thermal.runEnergyPlus(ctx, { label: "Zero infiltration trial", infiltrationAch: 0, hvacMode: "auto", annual: true, writeback: false });
+  },
+});
+```
+
+</details>
+
+## thermal.unitAirStates
+
+Read the saved EnergyPlus result of one packaged unit. `values` has the air leaving each section (dry bulb, wet bulb, humidity ratio, relative humidity, airflow), coil total and sensible, and fan power, by section id and mode: cooling, subcooling, hot_gas_reheat, economizer, heating. Units are SI. A value or mode the run did not give is `null` with its `reason`, never zero. `parts` names the EnergyPlus object behind each section, read from the exported document. `status` is `current`, `out_of_date` (an input changed after the run) or `not_simulated`. Save one with `thermal.runEnergyPlus(ctx, { hvacMode: "auto", writeback: true })`. The part type needs its sections (`parts.unitAirPath`). The same record fills the state point sheet.
+
+```ts
+unitAirStates(ctx: ScriptContext, unit: string | { id: string }): UnitAirStatesSummary
+```
+
+Topics: thermal, energyplus, state points, air states, rooftop unit, packaged unit, coil, reheat, economizer, fan power, out of date, saved result, simulation result
+
+Search phrases: state point table, leaving air temperature by mode, which energyplus object is the coil, is the simulation out of date, dehumidification with reheat results
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, thermal } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "route",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const unit = ctx.model.parts().find((p) => p.mark === "RTU-1");
+    if (!unit) throw new Error("Place RTU-1 first.");
+    const { status, run, values } = thermal.unitAirStates(ctx, unit.id);
+    ctx.report("RTU-1 air states", { status, run, cooling: values.filter((v) => v.mode === "cooling") });
   },
 });
 ```

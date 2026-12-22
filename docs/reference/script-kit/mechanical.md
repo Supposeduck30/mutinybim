@@ -171,7 +171,7 @@ export default defineScript({
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
 
     // 1. The unit and the diffuser the trunk ends on.
-    const rtu = equipment.place(ctx, { level, type: "builtin:rtu-5-ton@2", at: at(0, 0), height: ft(12), mark: "RTU-1" });
+    const rtu = equipment.place(ctx, { level, type: "builtin:rtu-5-ton@3", at: at(0, 0), height: ft(12), mark: "RTU-1" });
     const diffuser = equipment.place(ctx, { level, type: "builtin:supply-diffuser-24@1", at: at(40, 0), height: ft(8), mark: "S-101", values: { airflow: SUPPLY_CFM } });
 
     // 2. The supply trunk, 18x12 at 10 ft 6 in., from the unit to the diffuser's neck.
@@ -514,7 +514,7 @@ export default defineScript({
 
 ## mechanical.selectUnit
 
-Screens a stated mixed-air scenario against published capacity (`PartBuilder.coolingCapacityTables`). Verify the air route and fan duty separately. `verdict` is `pass`, `fail` or `not_verified`. `checks` compares thermal loads with available capacity. `states` shows design air conditions. No fan heat is inferred at other airflows. Exclude outdoor air, plenum and fan heat from `roomLoad`. Give `plenumHeat` once as a thermal_power measure or Btu/h. `balance` reports room humidity. With reheat tables, `dehumidification` reports hourly mode shares, leaving air, whether both targets hold and `roomDrift` when prioritizing humidity. A relaxed moisture target uses its own operating point. `outdoor` and `heating.outdoorDryBulb` default to site design conditions. `saveToUnit: true` also keeps the cooling conditions and loads on the placed unit (`design_*` values), so an `hvac_system_schematic` draws its numbered air states and airflows, solved again each time it is drawn. Needs licensed review.
+Screens a stated mixed-air scenario against published capacity (`PartBuilder.coolingCapacityTables`). Verify the air route and fan duty separately. `verdict` is `pass`, `fail` or `not_verified`. `checks` compares thermal loads with available capacity. `states` shows design air conditions. Give `fan.stageWatts` at other airflows. For altitude-specific tables give `tablePressure` with the exact published source and range in Pa. Exclude outdoor air, plenum and fan heat from `roomLoad`. Give `plenumHeat` once as a thermal_power measure or Btu/h. `balance` reports room humidity. With reheat tables, `dehumidification` reports hourly mode shares, leaving air, whether both targets hold and `roomDrift` when prioritizing humidity. A relaxed moisture target uses its own operating point. `outdoor` and `heating.outdoorDryBulb` default to site design conditions. `saveToUnit: true` also keeps the cooling conditions and loads on the placed unit (`design_*` values), so an `hvac_system_schematic` draws its numbered air states and airflows, solved again each time it is drawn. `fan.stageWatts` and `tablePressure` are not kept there. Needs licensed review.
 
 ```ts
 selectUnit(ctx: ScriptContext, spec: UnitSelectionSpec): UnitSelectionReport
@@ -649,7 +649,7 @@ export default defineScript({
     const rtu = parts.part("Packaged rooftop unit", {
       type: "5 ton two-stage with reheat (synthetic)",
       category: "mechanical_equipment",
-      assembly: parts.unitAirPath({ fan: "blow_through", economizer: true, relief: "barometric", filterMerv: 13, reheat: "hot_gas", heat: "electric", smokeDetectors: ["supply", "return"] }),
+      assembly: parts.unitAirPath({ fan: "blow_through", economizer: true, damperActuators: "separate", relief: "barometric", filterMerv: 13, reheat: "hot_gas", heat: "electric", smokeDetectors: ["supply", "return"] }),
     });
     rtu.box({ length: inch(84), width: inch(48), height: inch(42) });
     rtu.connector("bottom", { id: "sa", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: inch(20), height: inch(14), offset: [inch(-24), inch(0)], flowDirection: "out" });
@@ -1191,15 +1191,13 @@ export default defineScript({
 
 ## mechanical.createSchematicView
 
-Create a live composable mechanical schematic view (`"hydronic_schematic"` or `"hvac_system_schematic"`) via `create_view` with `showInternalSections`, `showControls`, and `systemScope` diagram hints. The HVAC system schematic also tags the model's control points (`controls.addPoints`) at their devices, with a signal line to each controller.
-Create a live composable mechanical schematic view (`"hydronic_schematic"` or `"hvac_system_schematic"`) via `create_view` with `showInternalSections`, `showControls`, and `systemScope` diagram hints. A unit whose part has an air path (`parts.unitAirPath`) draws as a cutaway; one that keeps its design load (`mechanical.selectUnit` with `saveToUnit`) also gets numbered air states, airflows at its openings and a table of them, solved from its capacity tables each time.
+Create a live composable mechanical schematic view (`"hydronic_schematic"` or `"hvac_system_schematic"`) via `create_view` with `showInternalSections`, `showControls`, and `systemScope` diagram hints. A unit whose part has an air path (`parts.unitAirPath`) draws as a cutaway; one that keeps its design load (`mechanical.selectUnit` with `saveToUnit`) also gets numbered air states, airflows at its openings and a table of them, solved from its capacity tables each time. The HVAC system schematic also tags the model's control points (`controls.addPoints`) at their devices, with a signal line to each controller.
 
 ```ts
 createSchematicView(ctx: ScriptContext, spec: CreateMechanicalSchematicViewSpec): CreateMechanicalSchematicViewResult
 ```
 
-Topics: mechanical, hvac, schematic, diagram, hydronic_schematic, hvac_system_schematic, cutaway, sections, controls, control point tags, view
-Topics: airside schematic, unit schematic, state points, air states, mechanical, hvac, schematic, diagram, hydronic_schematic, hvac_system_schematic, cutaway, sections, controls, view
+Topics: airside schematic, unit schematic, state points, air states, mechanical, hvac, schematic, diagram, hydronic_schematic, hvac_system_schematic, cutaway, sections, controls, control point tags, view
 
 <details><summary>Example script</summary>
 

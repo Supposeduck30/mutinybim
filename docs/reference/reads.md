@@ -47,6 +47,8 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `mechanical.rtu_controls` | Rooftop unit controls, points, airflow and fan proof |
 | `mechanical.rtu_drawings` | Plan Building Automation sheets for one rooftop unit |
 | `mechanical.rtu_simulation` | Offline rooftop sequence, alarm events and trend samples |
+| `mechanical.sequence` | Sequence of operation |
+| `mechanical.sequence_starter` | Starter sequence of operation |
 | `mechanical.thermal_design_day_basis` | EnergyPlus compiler input digest, exact zone map, source units and missing design facts |
 | `plumbing.review_indirect_waste` | Review indirect waste discharge |
 | `run_performance` | Duct velocity and friction |

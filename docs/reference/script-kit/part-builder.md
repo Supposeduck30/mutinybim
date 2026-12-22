@@ -32,7 +32,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`PartBuilder.connectorAt`](#partbuilderconnectorat): Place a connector at a local point (x forward, y left, z up).
 - [`PartBuilder.instanceParam`](#partbuilderinstanceparam): Declare a value per placement.
 - [`PartBuilder.terminalParams`](#partbuilderterminalparams): Give a drawn air terminal (a grille, register, diffuser, wall cap) the instance parameters the built-in terminals have: `airflow` (CFM, default from `{ airflow }`, 0 to 20,000) and `room` (text).
-- [`PartBuilder.hvacRatings`](#partbuilderhvacratings): Put an HVAC unit's product data on its type, for the energy export: `heating` (`heat_pump`, `electric_resistance`, `gas`, `hot_water` or `none`; required), and any of `coolingBtuh`, `heatingBtuh` (net, AHRI), `supplementalHeatKw`, `airflowCfm`, `outdoorAirCfm`, `seer2`, `eer2`, `hspf2`, `eer`, `cop47`, `afue`. `thermal.compileEpJson` hard-sizes what is stated (net to gross with fan heat; SEER2/EER2/HSPF2 to COP by ASHRAE 90.1 App.
+- [`PartBuilder.hvacRatings`](#partbuilderhvacratings): Put an HVAC unit's product data on its type, for the energy export: `heating` (`heat_pump`, `electric_resistance`, `gas`, `hot_water` or `none`; required), and any of `coolingBtuh`, `heatingBtuh` (net, AHRI), `supplementalHeatKw`, `airflowCfm`, `outdoorAirCfm`, `seer2`, `eer2`, `hspf2`, `eer`, `cop47`, `afue`. `economizer: true` or `false` says whether the unit has free cooling; a modulating outdoor air damper alone does not, since it may only follow CO2. `thermal.compileEpJson` hard-sizes what is stated (net to gross with fan heat; SEER2/EER2/HSPF2 to COP by ASHRAE 90.1 App.
 - [`PartBuilder.coolingCapacityTables`](#partbuildercoolingcapacitytables): Put a packaged unit's published cooling capacity on its type: `{ basis: "gross" | "net", source, stages }`, one stage per compressor stage, lowest first, each `{ airflowCfm, rows, indoorFanW?, subcooling?, hotGasReheat? }`.
 - [`PartBuilder.airPressureDrop`](#partbuilderairpressuredrop): Put a part's air pressure drop on its type, for the duct pressure report: `{ inWc, atCfm? }` (inches of water at the airflow it is rated at; leave `atCfm` out when the drop is already at the design airflow) or `{ lossCoefficient }` (C on the velocity pressure at the part's fan-side duct connector).
 - [`PartBuilder.preserveInstanceParams`](#partbuilderpreserveinstanceparams): Copies declared `instanceParams` from an existing `PartTypeDefinition` (or `part_type` element) when not already declared on this builder, so editing an existing part type keeps placed instance parameter values intact.
@@ -983,13 +983,13 @@ export default defineScript({
 
 ## PartBuilder.hvacRatings
 
-Put an HVAC unit's product data on its type, for the energy export: `heating` (`heat_pump`, `electric_resistance`, `gas`, `hot_water` or `none`; required), and any of `coolingBtuh`, `heatingBtuh` (net, AHRI), `supplementalHeatKw`, `airflowCfm`, `outdoorAirCfm`, `seer2`, `eer2`, `hspf2`, `eer`, `cop47`, `afue`. `thermal.compileEpJson` hard-sizes what is stated (net to gross with fan heat; SEER2/EER2/HSPF2 to COP by ASHRAE 90.1 App. G) and autosizes the rest, saying which per unit; it picks a PTHP or a PTAC by `heating`, and leaves a unit with no stated heating out rather than guess.
+Put an HVAC unit's product data on its type, for the energy export: `heating` (`heat_pump`, `electric_resistance`, `gas`, `hot_water` or `none`; required), and any of `coolingBtuh`, `heatingBtuh` (net, AHRI), `supplementalHeatKw`, `airflowCfm`, `outdoorAirCfm`, `seer2`, `eer2`, `hspf2`, `eer`, `cop47`, `afue`. `economizer: true` or `false` says whether the unit has free cooling; a modulating outdoor air damper alone does not, since it may only follow CO2. `thermal.compileEpJson` hard-sizes what is stated (net to gross with fan heat; SEER2/EER2/HSPF2 to COP by ASHRAE 90.1 App. G) and autosizes the rest, saying which per unit; it picks a PTHP or a PTAC by `heating`, and leaves a unit with no stated heating out rather than guess.
 
 ```ts
 hvacRatings(ratings: HvacRatings): PartBuilder
 ```
 
-Topics: hvac ratings, product data, heating type, heat pump, electric resistance, PTAC, PTHP, VPAK, SEER2, EER2, HSPF2, cooling capacity, airflow, hard-sized, energy model, heating type unknown
+Topics: hvac ratings, product data, heating type, heat pump, electric resistance, PTAC, PTHP, VPAK, SEER2, EER2, HSPF2, cooling capacity, airflow, hard-sized, energy model, heating type unknown, economizer, free cooling
 
 <details><summary>Example script</summary>
 
@@ -1274,7 +1274,7 @@ export default defineScript({
     const rtu = parts.part("Packaged rooftop unit", {
       type: "5 ton two-stage with reheat (synthetic)",
       category: "mechanical_equipment",
-      assembly: parts.unitAirPath({ fan: "blow_through", economizer: true, relief: "barometric", filterMerv: 13, reheat: "hot_gas", heat: "electric", smokeDetectors: ["supply", "return"] }),
+      assembly: parts.unitAirPath({ fan: "blow_through", economizer: true, damperActuators: "separate", relief: "barometric", filterMerv: 13, reheat: "hot_gas", heat: "electric", smokeDetectors: ["supply", "return"] }),
     });
     rtu.box({ length: inch(84), width: inch(48), height: inch(42) });
     rtu.connector("bottom", { id: "sa", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: inch(20), height: inch(14), offset: [inch(-24), inch(0)], flowDirection: "out" });
@@ -1395,7 +1395,7 @@ export default defineScript({
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
 
     // 1. The unit and the diffuser the trunk ends on.
-    const rtu = equipment.place(ctx, { level, type: "builtin:rtu-5-ton@2", at: at(0, 0), height: ft(12), mark: "RTU-1" });
+    const rtu = equipment.place(ctx, { level, type: "builtin:rtu-5-ton@3", at: at(0, 0), height: ft(12), mark: "RTU-1" });
     const diffuser = equipment.place(ctx, { level, type: "builtin:supply-diffuser-24@1", at: at(40, 0), height: ft(8), mark: "S-101", values: { airflow: SUPPLY_CFM } });
 
     // 2. The supply trunk, 18x12 at 10 ft 6 in., from the unit to the diffuser's neck.

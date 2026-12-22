@@ -10,7 +10,6 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`automation.review`](#automationreview): Trace connected supply outlets and return grilles by level in airflow.
 - [`automation.configure`](#automationconfigure): Preview a rooftop unit's control assignments using its linked controller.
 - [`automation.simulate`](#automationsimulate): Run a built-in RTU sequence scenario offline using an ID from automation.review(ctx, spec).operation.tests.
-- [`automation.recordTest`](#automationrecordtest): Append one reported field observation or retest.
 
 ## automation.drawings
 
@@ -26,7 +25,7 @@ Topics: building automation, BAS, HVAC controls, RTU, control flow diagram, draw
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
-/** Preview a second set of the live RTU-1 sheets without disturbing Showcase BA-101 through BA-104. */
+/** Preview a second set of the live RTU-1 sheets without disturbing Showcase BA-101 through BA-105. */
 import { automation, defineScript, documents } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -40,7 +39,7 @@ export default defineScript({
   },
   parameters: {
     equipmentId: { type: "text", label: "Gas heat and DX rooftop unit ID", default: "rtu-1", maxLength: 80 },
-    start: { type: "number", label: "First BA sheet number", default: 201, integer: true, min: 1 },
+    start: { type: "number", label: "First BA sheet number", default: 301, integer: true, min: 1 },
   },
   run(ctx, { equipmentId, start }) {
     if (!ctx.model.ofKind("part").some(part => part.id === equipmentId)) {
@@ -64,7 +63,7 @@ export default defineScript({
 
 ## automation.review
 
-Trace connected supply outlets and return grilles by level in airflow. Review integration.fanProof, exhaust airflow, DDC and equipment responsibilities, wired I/O and BACnet point ownership with CSV. Inspect operation.sequence, alarms, trends and functional tests, plus independent commissioning history. Use basis and version when recording an observation. No device access.
+Trace connected supply outlets and return grilles by level in airflow. Review integration.fanProof, exhaust airflow, DDC and equipment responsibilities, wired I/O and BACnet point ownership with CSV. `operation` is the offline simulation's own case, for automation.simulate; the unit's sequence, alarms and field tests are in sequence.review. No device access.
 
 ```ts
 review(ctx: ScriptContext, spec: RtuReviewSpec): RtuReview
@@ -77,18 +76,19 @@ Topics: building automation, BAS, HVAC controls, DDC, RTU, points list, fan proo
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /** Review Showcase RTU-1. The optional edits only change the BIM design. */
-import { automation, defineScript } from "@permitzip/bim-script";
+import { automation, defineScript, sequence } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
   reads: {
     levels: true,
-    kinds: ["part", "part_type", "service_link", "mechanical.rtu_controls", "space", "room", "zone", "mep_system", "run_segment", "run_fitting", "load_point"],
+    kinds: ["part", "part_type", "service_link", "mechanical.rtu_controls", "mechanical.control_point", "mechanical.sequence_step", "mechanical.sequence_test", "space", "room", "zone", "mep_system", "run_segment", "run_fitting", "load_point"],
   },
   parameters: {
     assignCo2: { type: "boolean", label: "Move zone CO2 to AI4 on DDC-1", default: false },
     remap: { type: "boolean", label: "Move the ZCO2 BACnet object to analog input 103", default: false },
-    scenario: { type: "text", label: "Scenario or field test ID", default: "fan-failure", maxLength: 40 },
+    scenario: { type: "text", label: "Offline scenario", default: "fan-failure", maxLength: 40 },
+    test: { type: "text", label: "Field test key", default: "fan_failure", maxLength: 140 },
     field: { type: "choice", label: "Field record", default: "none", choices: [
       { value: "none", label: "Do not record" }, { value: "pass", label: "Observed pass" }, { value: "fail", label: "Observed failure" },
     ] },
@@ -96,7 +96,7 @@ export default defineScript({
     witness: { type: "text", label: "Field witness", default: "", maxLength: 120 },
     observation: { type: "text", label: "Actual field observation", default: "", maxLength: 400 },
   },
-  run(ctx, { assignCo2, remap, scenario, field, date, witness, observation }) {
+  run(ctx, { assignCo2, remap, scenario, test: testKey, field, date, witness, observation }) {
     const equipmentId = "rtu-1";
     if (!ctx.model.ofKind("part").some((p) => p.id === equipmentId)) {
       ctx.report("Open Showcase to review rooftop controls", "This example needs RTU-1.");
@@ -104,13 +104,10 @@ export default defineScript({
     }
     if (field !== "none") {
       if (assignCo2 || remap) throw new Error("Record a field observation separately from a design change.");
-      const before = automation.review(ctx, { equipmentId });
-      if (before.version === null) throw new Error("Configure RTU-1 first.");
+      const test = sequence.review(ctx, equipmentId).tests.find((t) => t.key === testKey);
+      if (!test) throw new Error(`RTU-1 has no test "${testKey}".`);
       ctx.note({ publicNote: "Record a reported RTU-1 field observation for the selected acceptance test." });
-      automation.recordTest(ctx, {
-        equipmentId, expectedVersion: before.version, expectedBasis: before.basis, testId: scenario,
-        result: field === "pass" ? "pass" : "fail", date, witness, observation,
-      });
+      sequence.recordTest(ctx, { unit: equipmentId, test: test.key, basis: test.basis, result: field === "pass" ? "pass" : "fail", date, witness, observation });
     }
     if (assignCo2 || remap) {
       const notes = [];
@@ -147,12 +144,14 @@ export default defineScript({
     if (field === "none") {
       const trace = automation.simulate(ctx, { equipmentId, scenarioId: scenario });
       ctx.report("Offline controls test", {
-        scenario, sequence: review.operation.sequence.map(s => s.title),
-        test: review.operation.tests.find(t => t.id === scenario), alarms: review.operation.alarms.length,
+        scenario, test: review.operation.tests.find(t => t.id === scenario), alarms: review.operation.alarms.length,
         trends: review.operation.trends.length, events: trace.events, samples: trace.samples.length,
       });
     }
-    ctx.report("Field checklist", review.commissioning.map(t => [t.id, t.status]));
+    const program = sequence.review(ctx, equipmentId);
+    ctx.report("Sequence of operation", program.steps.map((s) => [s.title, s.text]));
+    ctx.report("Simulation covers this unit", program.simulation);
+    ctx.report("Field checklist", program.tests.map((t) => [t.key, t.status]));
   },
 });
 ```
@@ -174,18 +173,19 @@ Topics: building automation, BAS, HVAC controls, RTU, DDC, I/O, channel assignme
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /** Review Showcase RTU-1. The optional edits only change the BIM design. */
-import { automation, defineScript } from "@permitzip/bim-script";
+import { automation, defineScript, sequence } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
   reads: {
     levels: true,
-    kinds: ["part", "part_type", "service_link", "mechanical.rtu_controls", "space", "room", "zone", "mep_system", "run_segment", "run_fitting", "load_point"],
+    kinds: ["part", "part_type", "service_link", "mechanical.rtu_controls", "mechanical.control_point", "mechanical.sequence_step", "mechanical.sequence_test", "space", "room", "zone", "mep_system", "run_segment", "run_fitting", "load_point"],
   },
   parameters: {
     assignCo2: { type: "boolean", label: "Move zone CO2 to AI4 on DDC-1", default: false },
     remap: { type: "boolean", label: "Move the ZCO2 BACnet object to analog input 103", default: false },
-    scenario: { type: "text", label: "Scenario or field test ID", default: "fan-failure", maxLength: 40 },
+    scenario: { type: "text", label: "Offline scenario", default: "fan-failure", maxLength: 40 },
+    test: { type: "text", label: "Field test key", default: "fan_failure", maxLength: 140 },
     field: { type: "choice", label: "Field record", default: "none", choices: [
       { value: "none", label: "Do not record" }, { value: "pass", label: "Observed pass" }, { value: "fail", label: "Observed failure" },
     ] },
@@ -193,7 +193,7 @@ export default defineScript({
     witness: { type: "text", label: "Field witness", default: "", maxLength: 120 },
     observation: { type: "text", label: "Actual field observation", default: "", maxLength: 400 },
   },
-  run(ctx, { assignCo2, remap, scenario, field, date, witness, observation }) {
+  run(ctx, { assignCo2, remap, scenario, test: testKey, field, date, witness, observation }) {
     const equipmentId = "rtu-1";
     if (!ctx.model.ofKind("part").some((p) => p.id === equipmentId)) {
       ctx.report("Open Showcase to review rooftop controls", "This example needs RTU-1.");
@@ -201,13 +201,10 @@ export default defineScript({
     }
     if (field !== "none") {
       if (assignCo2 || remap) throw new Error("Record a field observation separately from a design change.");
-      const before = automation.review(ctx, { equipmentId });
-      if (before.version === null) throw new Error("Configure RTU-1 first.");
+      const test = sequence.review(ctx, equipmentId).tests.find((t) => t.key === testKey);
+      if (!test) throw new Error(`RTU-1 has no test "${testKey}".`);
       ctx.note({ publicNote: "Record a reported RTU-1 field observation for the selected acceptance test." });
-      automation.recordTest(ctx, {
-        equipmentId, expectedVersion: before.version, expectedBasis: before.basis, testId: scenario,
-        result: field === "pass" ? "pass" : "fail", date, witness, observation,
-      });
+      sequence.recordTest(ctx, { unit: equipmentId, test: test.key, basis: test.basis, result: field === "pass" ? "pass" : "fail", date, witness, observation });
     }
     if (assignCo2 || remap) {
       const notes = [];
@@ -244,12 +241,14 @@ export default defineScript({
     if (field === "none") {
       const trace = automation.simulate(ctx, { equipmentId, scenarioId: scenario });
       ctx.report("Offline controls test", {
-        scenario, sequence: review.operation.sequence.map(s => s.title),
-        test: review.operation.tests.find(t => t.id === scenario), alarms: review.operation.alarms.length,
+        scenario, test: review.operation.tests.find(t => t.id === scenario), alarms: review.operation.alarms.length,
         trends: review.operation.trends.length, events: trace.events, samples: trace.samples.length,
       });
     }
-    ctx.report("Field checklist", review.commissioning.map(t => [t.id, t.status]));
+    const program = sequence.review(ctx, equipmentId);
+    ctx.report("Sequence of operation", program.steps.map((s) => [s.title, s.text]));
+    ctx.report("Simulation covers this unit", program.simulation);
+    ctx.report("Field checklist", program.tests.map((t) => [t.key, t.status]));
   },
 });
 ```
@@ -271,18 +270,19 @@ Topics: HVAC controls, sequence of operations, alarm history, alarms, trends, tr
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /** Review Showcase RTU-1. The optional edits only change the BIM design. */
-import { automation, defineScript } from "@permitzip/bim-script";
+import { automation, defineScript, sequence } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
   reads: {
     levels: true,
-    kinds: ["part", "part_type", "service_link", "mechanical.rtu_controls", "space", "room", "zone", "mep_system", "run_segment", "run_fitting", "load_point"],
+    kinds: ["part", "part_type", "service_link", "mechanical.rtu_controls", "mechanical.control_point", "mechanical.sequence_step", "mechanical.sequence_test", "space", "room", "zone", "mep_system", "run_segment", "run_fitting", "load_point"],
   },
   parameters: {
     assignCo2: { type: "boolean", label: "Move zone CO2 to AI4 on DDC-1", default: false },
     remap: { type: "boolean", label: "Move the ZCO2 BACnet object to analog input 103", default: false },
-    scenario: { type: "text", label: "Scenario or field test ID", default: "fan-failure", maxLength: 40 },
+    scenario: { type: "text", label: "Offline scenario", default: "fan-failure", maxLength: 40 },
+    test: { type: "text", label: "Field test key", default: "fan_failure", maxLength: 140 },
     field: { type: "choice", label: "Field record", default: "none", choices: [
       { value: "none", label: "Do not record" }, { value: "pass", label: "Observed pass" }, { value: "fail", label: "Observed failure" },
     ] },
@@ -290,7 +290,7 @@ export default defineScript({
     witness: { type: "text", label: "Field witness", default: "", maxLength: 120 },
     observation: { type: "text", label: "Actual field observation", default: "", maxLength: 400 },
   },
-  run(ctx, { assignCo2, remap, scenario, field, date, witness, observation }) {
+  run(ctx, { assignCo2, remap, scenario, test: testKey, field, date, witness, observation }) {
     const equipmentId = "rtu-1";
     if (!ctx.model.ofKind("part").some((p) => p.id === equipmentId)) {
       ctx.report("Open Showcase to review rooftop controls", "This example needs RTU-1.");
@@ -298,13 +298,10 @@ export default defineScript({
     }
     if (field !== "none") {
       if (assignCo2 || remap) throw new Error("Record a field observation separately from a design change.");
-      const before = automation.review(ctx, { equipmentId });
-      if (before.version === null) throw new Error("Configure RTU-1 first.");
+      const test = sequence.review(ctx, equipmentId).tests.find((t) => t.key === testKey);
+      if (!test) throw new Error(`RTU-1 has no test "${testKey}".`);
       ctx.note({ publicNote: "Record a reported RTU-1 field observation for the selected acceptance test." });
-      automation.recordTest(ctx, {
-        equipmentId, expectedVersion: before.version, expectedBasis: before.basis, testId: scenario,
-        result: field === "pass" ? "pass" : "fail", date, witness, observation,
-      });
+      sequence.recordTest(ctx, { unit: equipmentId, test: test.key, basis: test.basis, result: field === "pass" ? "pass" : "fail", date, witness, observation });
     }
     if (assignCo2 || remap) {
       const notes = [];
@@ -341,109 +338,14 @@ export default defineScript({
     if (field === "none") {
       const trace = automation.simulate(ctx, { equipmentId, scenarioId: scenario });
       ctx.report("Offline controls test", {
-        scenario, sequence: review.operation.sequence.map(s => s.title),
-        test: review.operation.tests.find(t => t.id === scenario), alarms: review.operation.alarms.length,
+        scenario, test: review.operation.tests.find(t => t.id === scenario), alarms: review.operation.alarms.length,
         trends: review.operation.trends.length, events: trace.events, samples: trace.samples.length,
       });
     }
-    ctx.report("Field checklist", review.commissioning.map(t => [t.id, t.status]));
-  },
-});
-```
-
-</details>
-
-## automation.recordTest
-
-Append one reported field observation or retest. Supply the test ID, witness, date (YYYY-MM-DD), result (pass or fail), observation, expectedBasis and expectedVersion from the design tested. Changed designs require retesting. Never enter simulated results as field evidence.
-
-```ts
-recordTest(ctx: ScriptContext, spec: RtuTestRecord): void
-```
-
-Topics: commissioning, HVAC controls, functional tests, field evidence, retest, mechanical.record_rtu_test
-
-<details><summary>Example script</summary>
-
-```ts
-// SPDX-License-Identifier: Apache-2.0
-/** Review Showcase RTU-1. The optional edits only change the BIM design. */
-import { automation, defineScript } from "@permitzip/bim-script";
-
-export default defineScript({
-  kind: "layout",
-  reads: {
-    levels: true,
-    kinds: ["part", "part_type", "service_link", "mechanical.rtu_controls", "space", "room", "zone", "mep_system", "run_segment", "run_fitting", "load_point"],
-  },
-  parameters: {
-    assignCo2: { type: "boolean", label: "Move zone CO2 to AI4 on DDC-1", default: false },
-    remap: { type: "boolean", label: "Move the ZCO2 BACnet object to analog input 103", default: false },
-    scenario: { type: "text", label: "Scenario or field test ID", default: "fan-failure", maxLength: 40 },
-    field: { type: "choice", label: "Field record", default: "none", choices: [
-      { value: "none", label: "Do not record" }, { value: "pass", label: "Observed pass" }, { value: "fail", label: "Observed failure" },
-    ] },
-    date: { type: "text", label: "Field date (YYYY-MM-DD)", default: "", maxLength: 10 },
-    witness: { type: "text", label: "Field witness", default: "", maxLength: 120 },
-    observation: { type: "text", label: "Actual field observation", default: "", maxLength: 400 },
-  },
-  run(ctx, { assignCo2, remap, scenario, field, date, witness, observation }) {
-    const equipmentId = "rtu-1";
-    if (!ctx.model.ofKind("part").some((p) => p.id === equipmentId)) {
-      ctx.report("Open Showcase to review rooftop controls", "This example needs RTU-1.");
-      return;
-    }
-    if (field !== "none") {
-      if (assignCo2 || remap) throw new Error("Record a field observation separately from a design change.");
-      const before = automation.review(ctx, { equipmentId });
-      if (before.version === null) throw new Error("Configure RTU-1 first.");
-      ctx.note({ publicNote: "Record a reported RTU-1 field observation for the selected acceptance test." });
-      automation.recordTest(ctx, {
-        equipmentId, expectedVersion: before.version, expectedBasis: before.basis, testId: scenario,
-        result: field === "pass" ? "pass" : "fail", date, witness, observation,
-      });
-    }
-    if (assignCo2 || remap) {
-      const notes = [];
-      if (remap) notes.push("Change the proposed ZCO2 object on DDC-1 to analog input 103.");
-      if (assignCo2) notes.push("Assign the RTU-1 zone CO2 point to AI4 on DDC-1 so the point schedule identifies the room sensor termination.");
-      ctx.note({ publicNote: notes.join(" ") });
-      automation.configure(ctx, {
-        equipmentId, controllerId: "ddc-1",
-        changes: {
-          ...(assignCo2 ? { sensorId: "zts-1", spaceId: "sp-104", channels: { ZCO2: "AI4" } } : {}),
-          ...(remap ? { bacnet: { instances: { ZCO2: 103 } } } : {}),
-        },
-      });
-    }
-    // Synthetic mismatch test. The fan was requested on and still reports off after the delay.
-    const review = automation.review(ctx, {
-      equipmentId, proof: { request: true, feedback: "off", delayElapsed: true },
-    });
-    ctx.report("RTU-1 assignments", {
-      controller: review.controllerMark, sensor: review.sensorId, space: review.spaceId,
-      confirmed: review.confirmed, points: review.points, issues: review.issues,
-    });
-    ctx.report("Simulated fan proof after the delay", review.proof);
-    ctx.report("RTU-1 supply airflow", review.airflow);
-    const byLevel: Record<string, number> = {};
-    for (const grille of review.airflow.grilles) {
-      if (grille.cfm !== null) byLevel[grille.levelId] = (byLevel[grille.levelId] ?? 0) + grille.cfm;
-    }
-    ctx.report("RTU-1 connected return by level (CFM)", review.airflow.returnCfm === null ? "Unverified" : byLevel);
-    ctx.report("Proposed BACnet objects", {
-      device: review.bacnet.deviceId,
-      points: review.bacnet.points.map(p => [p.tag, p.objectType, p.instance, p.channel, p.mapped]),
-    });
-    if (field === "none") {
-      const trace = automation.simulate(ctx, { equipmentId, scenarioId: scenario });
-      ctx.report("Offline controls test", {
-        scenario, sequence: review.operation.sequence.map(s => s.title),
-        test: review.operation.tests.find(t => t.id === scenario), alarms: review.operation.alarms.length,
-        trends: review.operation.trends.length, events: trace.events, samples: trace.samples.length,
-      });
-    }
-    ctx.report("Field checklist", review.commissioning.map(t => [t.id, t.status]));
+    const program = sequence.review(ctx, equipmentId);
+    ctx.report("Sequence of operation", program.steps.map((s) => [s.title, s.text]));
+    ctx.report("Simulation covers this unit", program.simulation);
+    ctx.report("Field checklist", program.tests.map((t) => [t.key, t.status]));
   },
 });
 ```
