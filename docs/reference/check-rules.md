@@ -127,10 +127,10 @@ Built in.
 | --- | --- | --- | --- | --- | --- |
 | `level-name-mismatch` | warning | 1 | `default`, `documents`, `issue` | none | A plan's level matches no level in a linked model it shows |
 | `view-shows-nothing` | warning | 1 | `default`, `documents`, `issue` | none | A plan whose crop holds no model or linked content |
-| `empty-schedule-on-sheet` | warning | 1 | `default`, `documents`, `issue` | none | A schedule placed on a sheet with no rows |
-| `title-field-not-printing` | warning | 1 | `default`, `documents`, `issue` | none | A sheet field is set but the title block doesn't print it, or it prints the model id |
+| `empty-schedule-on-sheet` | warning | 1 | `default`, `documents`, `issue` | none | A schedule placed on a sheet with no rows, or one that couldn't be checked |
+| `title-field-not-printing` | warning | 1 | `default`, `documents`, `issue` | none | A sheet field is set but the title block doesn't print it, or it prints the model id, or the title block couldn't be checked |
 | `viewport-off-sheet` | warning | 1 | `default`, `documents`, `issue` | none | A viewport outside the paper, or two viewports overlapping |
-| `labels-collide-on-sheet` | warning | 1 | `default`, `documents`, `issue` | none | Printed labels on a sheet land on top of each other |
+| `labels-collide-on-sheet` | warning | 1 | `default`, `documents`, `issue` | none | Printed labels on a sheet land on top of each other, or the sheet couldn't be checked |
 | `edited-operator-view` | warning | 1 | `default`, `documents`, `issue` | none | The agent changed a person's own working view |
 | `linked-detail-stale` | warning | 1 | `default`, `documents`, `issue` | none | A drafting or detail view whose linked elements or systems changed or were deleted |
 | `annotation-lost-anchor` | warning | 1 | `default`, `documents`, `issue` | none | A note, tag or dimension on a 3D view whose element was deleted or is not drawn there, or a dimension that no longer reads true |
