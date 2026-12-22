@@ -54,7 +54,7 @@ const programs = new WeakMap<Elements, Map<string, SequenceProgram | null>>();
 
 export function sequenceProgramOf(elements: Elements, unitId: string): SequenceProgram | null {
   let byUnit = programs.get(elements);
-  if (!byUnit) programs.set(elements, (byUnit = new Map()));
+  if (!byUnit) programs.set(elements, (byUnit = new Map<string, SequenceProgram | null>()));
   let program = byUnit.get(unitId);
   if (program === undefined) byUnit.set(unitId, (program = build(elements, unitId)));
   return program;

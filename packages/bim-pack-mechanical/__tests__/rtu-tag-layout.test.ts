@@ -6,6 +6,7 @@ import { RTU_GRAPHS, RTU_LAYOUTS } from "../src/automation/drawings";
 import { spread } from "../src/automation/drawing-tags";
 import { controlsIndexOf } from "../src/controls/resolve";
 import { isHardwarePoint, POINT } from "../src/controls/points";
+import { hvacSystemSchematicGraph, layoutHvacSystemSchematic } from "../src/diagrams/hvac-system-schematic";
 
 const model = createShowcaseDemoModel("rtu-tag-layout");
 
@@ -82,6 +83,9 @@ for (const [unitId, controllerId] of [["rtu-1", "ddc-1"], ["ba201-rtu", "ba201-r
     const items = flowItems(model, unitId);
     expect(marksOf(items).filter((m) => m.kind === "box").length).toBeGreaterThan(12);
     expect(overlaps(items)).toEqual([]);
+    // Terminals read as separate circles, not a chain.
+    const circles = marksOf(items).filter((m) => m.kind === "circle").map((m) => ({ what: m.what, x: (m.x1 + m.x2) / 2, y: (m.y1 + m.y2) / 2, r: (m.x2 - m.x1) / 2 }));
+    expect(circles.flatMap((c, i) => circles.slice(i + 1).filter((o) => { const d = Math.hypot(c.x - o.x, c.y - o.y); return d > c.r && d - c.r - o.r < 3; }).map((o) => `${c.what} nearly touches ${o.what}`))).toEqual([]);
     const printed = words(items);
     expect(printed.join(" ")).not.toMatch(/…|ALSO/);
     const wired = wiredTo(model, unitId, controllerId);
@@ -90,6 +94,18 @@ for (const [unitId, controllerId] of [["rtu-1", "ddc-1"], ["ba201-rtu", "ba201-r
     for (const { point } of wired) expect(printed).toEqual(expect.arrayContaining([point.tag, point.terminal]));
   });
 }
+
+it("hangs a reading on no section where its air is on the system schematic, as the flow sheet does", () => {
+  const graph = hvacSystemSchematicGraph(model.elements, {});
+  const { items } = layoutHvacSystemSchematic({ elements: model.elements, graph, roots: graph.roots, hints: {} });
+  const at = (purpose: string) => {
+    const box = items.find((i) => i.shape === "polyline" && i.closed && i.nodeId === `piece:point:seq-rtu-1-${purpose}`);
+    if (box?.shape !== "polyline") throw new Error(`No tag for ${purpose}`);
+    return Math.max(...box.points.map((p) => p.x)) / 2 + Math.min(...box.points.map((p) => p.x)) / 2;
+  };
+  expect(at("supply.temperature")).toBeGreaterThan(at("supply_fan.start"));
+  expect(at("outdoor.temperature")).toBeLessThan(at("supply_fan.start"));
+});
 
 it("keeps a crowded unit clear too, and lists a point it has no room for", () => {
   const extra = (tag: string, source: string) => {
