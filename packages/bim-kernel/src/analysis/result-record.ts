@@ -232,7 +232,7 @@ const statuses = new WeakMap<Elements, Map<AnalysisResultElement, AnalysisResult
 /** Whether the inputs are still what the run read. Worked out once per result for each state of the model. */
 export function analysisResultStatus(model: Pick<ModelState, "elements">, result: AnalysisResultElement): AnalysisResultStatus {
   let known = statuses.get(model.elements);
-  if (!known) statuses.set(model.elements, (known = new Map()));
+  if (!known) statuses.set(model.elements, (known = new Map<AnalysisResultElement, AnalysisResultStatus>()));
   const hit = known.get(result);
   if (hit) return hit;
   const status = analysisInputDigest(model, result) === result.inputDigest ? "current" : "out_of_date";
