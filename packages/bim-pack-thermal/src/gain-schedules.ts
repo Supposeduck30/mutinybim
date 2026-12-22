@@ -6,11 +6,13 @@ import {
   evaluateOperatingSchedule,
   leafSpaceIndex,
   organizationOf,
+  spaceLabel,
   zoneSpaceIds,
   type ElementId,
   type ModelState,
   type OperatingSchedule,
 } from "@permitzip/bim-kernel";
+import { GAIN_SCHEDULE_PARAM, GAINS_ALWAYS_ON } from "./internal-loads";
 
 /** When a room's people, lights and equipment run on a cooling design day. */
 export interface RoomGainSchedule {
@@ -21,39 +23,67 @@ export interface RoomGainSchedule {
 export interface RoomGainSchedules {
   /** By room. A room left out has its people, lights and equipment at full all day. */
   readonly bySpace: ReadonlyMap<ElementId, RoomGainSchedule>;
+  /** Rooms that state their own hours, `always_on` among them. */
+  readonly stated: ReadonlySet<ElementId>;
   /** What the answer was read from: zones, units, their types and the schedules. */
   readonly watchedElementIds: readonly ElementId[];
+  readonly warnings: readonly string[];
 }
+
+const isShare = (schedule: OperatingSchedule | undefined): schedule is OperatingSchedule => schedule?.valueType === "fraction" || schedule?.valueType === "on_off";
 
 /**
  * On a cooling design day, a room's people, lights and equipment follow the
- * operating schedule of the unit that serves it. Every load calculation and the
- * EnergyPlus export read this one rule. Gains at full all night, in a room whose
- * unit is off, would build up heat and moisture no real room has.
+ * schedule the room states (`GAIN_SCHEDULE_PARAM`), else the operating schedule
+ * of the unit that serves it. Every load calculation and the EnergyPlus export
+ * read this one rule. Gains at full all night, in a room whose unit is off,
+ * would build up heat and moisture no real room has.
  *
- * A room stays at full all day when no thermal or ventilation zone names its
- * unit, the unit has no fraction or on/off schedule, or its units disagree.
+ * A room stays at full all day when it states `always_on`, no thermal or
+ * ventilation zone names its unit, the unit has no fraction or on/off schedule,
+ * or its units disagree. So does one whose stated schedule can't be used, with a warning.
  */
 export function roomGainSchedules(model: ModelState): RoomGainSchedules {
   const leavesOf = leafSpaceIndex(model.elements);
   const watched = new Set<string>();
-  const found = new Map<ElementId, RoomGainSchedule | null>();
+  const warnings: string[] = [];
+  const named = (key: string | undefined): RoomGainSchedule | null => {
+    const record = key ? organizationOf(model).operatingScheduleByKey.get(key) : undefined;
+    if (record && !record.builtIn && model.elements[record.id]) watched.add(record.id);
+    const schedule = record?.entry.schedule;
+    return key && isShare(schedule) ? { key, schedule } : null;
+  };
+
+  const own = new Map<ElementId, RoomGainSchedule | null>();
+  for (const space of elementsOfKind(model.elements, "space")) {
+    const value = space.values?.[GAIN_SCHEDULE_PARAM];
+    const key = typeof value === "string" ? value.trim() : "";
+    if (!key) continue;
+    const schedule = key === GAINS_ALWAYS_ON ? null : named(key);
+    if (!schedule && key !== GAINS_ALWAYS_ON) warnings.push(`${spaceLabel(space)}: "${key}" is not an operating schedule of shares from 0 to 1 in this model, so its people, lights and equipment run all day. Name one, or enter ${GAINS_ALWAYS_ON}.`);
+    // A split room speaks for its sub-rooms unless one states its own hours.
+    for (const id of leavesOf(space.id)) if (id === space.id || !own.has(id)) own.set(id, schedule);
+  }
+
+  const units = new Map<ElementId, RoomGainSchedule | null>();
   for (const zone of elementsOfKind(model.elements, "zone")) {
     if (!zone.servedBy || (zone.purpose !== "thermal" && zone.purpose !== "ventilation")) continue;
     const unit = model.elements[zone.servedBy];
     if (unit?.kind !== "part") continue;
     const type = model.elements[unit.typeId];
-    const key = type?.kind === "part_type" ? type.definition.scheduleKey : undefined;
-    const record = key ? organizationOf(model).operatingScheduleByKey.get(key) : undefined;
-    const schedule = record?.entry.schedule;
-    const usable = key && schedule && (schedule.valueType === "fraction" || schedule.valueType === "on_off") ? { key, schedule } : null;
-    for (const id of [zone.id, unit.id, unit.typeId, ...(record && !record.builtIn ? [record.id] : [])]) if (model.elements[id]) watched.add(id);
+    const schedule = named(type?.kind === "part_type" ? type.definition.scheduleKey : undefined);
+    for (const id of [zone.id, unit.id, unit.typeId]) if (model.elements[id]) watched.add(id);
     for (const spaceId of zoneSpaceIds(zone).flatMap((id) => leavesOf(id))) {
-      const earlier = found.get(spaceId);
-      found.set(spaceId, earlier === undefined || earlier?.key === usable?.key ? usable : null);
+      const earlier = units.get(spaceId);
+      units.set(spaceId, earlier === undefined || earlier?.key === schedule?.key ? schedule : null);
     }
   }
-  return { bySpace: new Map([...found].flatMap(([id, s]) => (s ? [[id, s] as const] : []))), watchedElementIds: [...watched].sort().map(asElementId) };
+  return {
+    bySpace: new Map([...new Map([...units, ...own])].flatMap(([id, s]) => (s ? [[id, s] as const] : []))),
+    stated: new Set(own.keys()),
+    watchedElementIds: [...watched].sort().map(asElementId),
+    warnings,
+  };
 }
 
 /** The share of a room's full gains at an hour of the cooling design day, 0 to 1. */

@@ -2,7 +2,7 @@
 
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { asElementId, organizationOf, withZoneSpaceIds, type ModelState } from "@permitzip/bim-kernel";
-import { compileModelToEpJson, coolingDayGainFraction, evaluateAnalyticalDesignDaySpaces, gainScheduleData, roomGainSchedules, type RoomGainSchedule } from "@permitzip/bim-pack-thermal";
+import { GAIN_SCHEDULE_PARAM, GAINS_ALWAYS_ON, compileModelToEpJson, coolingDayGainFraction, evaluateAnalyticalDesignDaySpaces, gainScheduleData, roomGainSchedules, type RoomGainSchedule } from "@permitzip/bim-pack-thermal";
 
 const JULY = { month: 7, day: 21 };
 const room = (over: Partial<RoomGainSchedule["schedule"]> = {}): RoomGainSchedule => ({
@@ -59,6 +59,24 @@ describe("people, lights and equipment on a cooling design day", () => {
     if (zone.kind !== "zone") throw new Error("expected a zone");
     const shared: ModelState = { ...model, elements: { ...model.elements, [zone.id]: withZoneSpaceIds(zone, [asElementId("sp-104")]) } } as ModelState;
     expect(roomGainSchedules(shared).bySpace.has(asElementId("sp-104"))).toBe(false);
+  });
+
+  it("follow the room's own schedule before the unit's, and stay at full for always_on", () => {
+    const withHours = (id: string, value: string): ModelState => {
+      const el = model.elements[asElementId(id)]!;
+      if (el.kind !== "space") throw new Error("expected a room");
+      return { ...model, elements: { ...model.elements, [id]: { ...el, values: { ...el.values, [GAIN_SCHEDULE_PARAM]: value } } } } as ModelState;
+    };
+    const sp104 = asElementId("sp-104");
+    const own = roomGainSchedules(withHours("sp-104", "occ_showcase_datacenter_24x7"));
+    expect([own.bySpace.get(sp104)?.key, own.stated.has(sp104), own.warnings]).toEqual(["occ_showcase_datacenter_24x7", true, []]);
+    const server = roomGainSchedules(withHours("sp-104", GAINS_ALWAYS_ON));
+    expect([server.bySpace.has(sp104), server.stated.has(sp104), server.warnings]).toEqual([false, true, []]);
+    // The other rooms on the unit still follow it.
+    expect(server.bySpace.get(asElementId("sp-103"))?.key).toBe("occ_showcase_office");
+    const compiled = compileModelToEpJson(withHours("sp-104", "night_shift"), {});
+    expect((compiled.epJson as unknown as Objects).People!["People_Zone_104_sp-104"]!.number_of_people_schedule_name).toBe("InternalGains_DesignDay");
+    expect(compiled.warnings.filter((w) => w.includes('"night_shift" is not an operating schedule'))).toHaveLength(1);
   });
 
   it("change the built-in calculation by the same rule", () => {

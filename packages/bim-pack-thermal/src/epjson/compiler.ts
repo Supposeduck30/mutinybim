@@ -945,6 +945,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
   const thermostatObj: Record<string, Record<string, unknown>> = {};
   // People, lights and equipment follow the hours of the unit that serves the room.
   const roomGains = roomGainSchedules(model);
+  warnings.push(...roomGains.warnings);
   const gainSchedulesObj: Record<string, Record<string, unknown>> = {};
   const gainScheduleNames = new Map<string, string>();
   const usedGainNames = new Set<string>(["InternalGains_DesignDay"]);
@@ -1611,8 +1612,8 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     warnings.push(...hvacCompiled.warnings);
     for (const unit of hvacCompiled.summary.airLoops) {
       if (unit.scheduleName === "AlwaysOn") continue;
-      const full = unit.servedZoneNames.filter((z) => { const id = zoneNameToSpaceId.get(z); return id !== undefined && !roomGains.bySpace.has(id); });
-      if (full.length > 0) warnings.push(`${unit.equipmentMark} follows an operating schedule, but people, lights and equipment stay at full all day in ${full.length} of its rooms on the cooling design day, because no thermal zone names it as their unit: ${full.slice(0, 5).join(", ")}. Set the zone's unit.`);
+      const full = unit.servedZoneNames.filter((z) => { const id = zoneNameToSpaceId.get(z); return id !== undefined && !roomGains.bySpace.has(id) && !roomGains.stated.has(id); });
+      if (full.length > 0) warnings.push(`${unit.equipmentMark} follows an operating schedule, but people, lights and equipment stay at full all day in ${full.length} of its rooms on the cooling design day, because no thermal zone names it as their unit: ${full.slice(0, 5).join(", ")}. Set the zone's unit, or the rooms' own hours.`);
     }
     if ((opts.runWeatherFilePeriod || opts.annual) && hvacCompiled.summary.equipment.some((e) => e.coolingTable?.dehumidification?.simulated)) {
       warnings.push("This run has a reheat coil. EnergyPlus 26.1 keeps reporting the coil's last compressor power after it stops, so do not use the run's cooling energy totals.");

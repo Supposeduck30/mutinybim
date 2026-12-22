@@ -1221,6 +1221,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["return plenum", "ceiling plenum", "plenum return", "return air", "ducted return", "AirLoopHVAC:ReturnPlenum", "plenum heat", "heat pickup", "lighting heat to return", "roof load", "coil load", "EnergyPlus", "rooftop unit", "M-309"],
   },
   {
+    name: "room-gain-hours",
+    title: "Rooms that keep their own hours",
+    fixture: "showcase",
+    builds: "On Showcase, rooms on RTU-1 follow the unit's hours on a cooling design day. The script keeps the print room's equipment on all night and gives the conference room an evening schedule (thermal.upsertSchedule, thermal.roomGainSchedule), then reports the hours each room has in the EnergyPlus model.",
+    topics: ["internal gains", "people", "lights", "equipment", "server room", "always on", "occupancy schedule", "operating schedule", "design day", "peak cooling load", "EnergyPlus", "thermal.roomGainSchedule"],
+  },
+  {
     name: "split-room-energy-zones",
     title: "A split room in the energy model",
     builds: "Splits a 30 x 20 ft office into two sub-rooms with a window across the line, compiles epJSON and checks the sub-rooms are the zones and the office is not one beside them: summary.splitRooms names the zones that hold it and the window is written once. On Showcase it also lists room 219, held by 219A and 219B (M-305).",

@@ -8,6 +8,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 - [`thermal.compileEpJson`](#thermalcompileepjson): Set infiltrationAch (0–50 air changes per hour) for a trial envelope rate, or omit it to preserve space values.
 - [`thermal.returnPlenum`](#thermalreturnplenum): Draws an unconditioned ceiling space above rooms on one level.
+- [`thermal.roomGainSchedule`](#thermalroomgainschedule): Sets when rooms' people, lights and equipment run on a cooling design day, for the load calculation and the EnergyPlus export alike.
 - [`thermal.exportEpJson`](#thermalexportepjson): Queue a downloadable EnergyPlus 26.1 `.epjson` file export via `EXPORT_TARGET_POINT` (`target: "epjson"`) for the whole model or a single level.
 - [`thermal.runEnergyPlus`](#thermalrunenergyplus): Pass infiltrationAch (0–50) to replace space rates for this run, with zero for interior zones.
 - [`thermal.unitAirStates`](#thermalunitairstates): Read the saved EnergyPlus result of one packaged unit. `values` has the air leaving each section (dry bulb, wet bulb, humidity ratio, relative humidity, airflow), coil total and sensible, and fan power, by section id and mode: cooling, subcooling, hot_gas_reheat, economizer, heating.
@@ -152,6 +153,65 @@ export default defineScript({
     // 3. Runs on a host with an EnergyPlus worker. The result's hvacSystems[].returnPlenums holds the heat picked up.
     thermal.runEnergyPlus(ctx, { label: "RTU-P1 with a ceiling return plenum", hvacMode: "auto", writeback: false });
     ctx.label(`RTU-P1 returns air from ${row.roomZoneNames.length} rooms through the ceiling plenum`);
+  },
+});
+```
+
+</details>
+
+## thermal.roomGainSchedule
+
+Sets when rooms' people, lights and equipment run on a cooling design day, for the load calculation and the EnergyPlus export alike. Rooms without a setting follow the operating schedule of the unit their thermal zone names. Pass `"always_on"` for a room that runs all night, such as a server room, an operating schedule's key for other hours, or null to follow the unit again. In the editor it is the room's `Hours of people, lights and equipment`.
+
+```ts
+roomGainSchedule(ctx: ScriptContext, spec: RoomGainScheduleSpec): void
+```
+
+Topics: thermal, energyplus, internal gains, occupancy, schedule, server room, 24 hours, always on, people, lights, equipment, design day, peak load
+
+Search phrases: keep a room's gains on all day, server room runs all night, occupancy hours for a cooling load, room schedule different from the unit
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Give rooms their own hours in the cooling load.
+ *
+ * On a cooling design day, a room's people, lights and equipment follow the
+ * operating schedule of the unit its thermal zone names. A room that runs all
+ * night, such as a server room, needs to say so: `"always_on"`. A room can
+ * also follow an operating schedule of its own.
+ *
+ * On Showcase this keeps the print room's equipment on all night, gives the
+ * conference room an evening schedule, and reads the hours back from the
+ * EnergyPlus model. Run it: `npm run example -- room-gain-hours`.
+ */
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+const PRINT_ROOM = "sp-105";
+const CONFERENCE = "sp-201";
+const OFFICE = "sp-104";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Keep the print room's equipment on all night and give the conference room its evening hours." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Set the hours of two rooms");
+    const evening = thermal.upsertSchedule(ctx, {
+      id: "occ_evening_meetings", name: "Evening meetings", valueType: "fraction",
+      rules: [{ dayTypes: ["all_days"], periods: [{ untilHour: 13, value: 0 }, { untilHour: 21, value: 1 }, { untilHour: 24, value: 0 }] }],
+    });
+    thermal.roomGainSchedule(ctx, { rooms: [PRINT_ROOM], schedule: "always_on" });
+    thermal.roomGainSchedule(ctx, { rooms: [CONFERENCE], schedule: evening.key });
+
+    const { epJson, warnings } = thermal.compileEpJson(ctx, {});
+    const people = Object.entries((epJson?.People ?? {}) as Record<string, { number_of_people_schedule_name: string }>);
+    const hours = (room: string) => people.find(([name]) => name.endsWith(`_${room}`))?.[1].number_of_people_schedule_name;
+    ctx.report("Hours in the EnergyPlus model", { printRoom: hours(PRINT_ROOM), conference: hours(CONFERENCE), officeOnTheUnit: hours(OFFICE), warnings: warnings.length });
+    if (hours(PRINT_ROOM) === hours(OFFICE) || hours(CONFERENCE) === hours(OFFICE)) throw new Error("A room still follows the unit's hours.");
   },
 });
 ```

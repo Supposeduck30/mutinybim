@@ -157,6 +157,8 @@ export function showcaseSequenceEquipment(model: ModelState): readonly Command[]
       members: [{ elementId: SEQUENCE_UNIT, connector: "bas" }], description: "Room 218 temperature to the unit's own controller",
       design: { mechanical: { kind: "signal", service: "electrical.controls", label: "ZT" } },
     },
+    // The operations center runs all night, whatever the unit's hours become.
+    { type: "set_element_values", elementIds: [ROOM], values: { "mechanical.gain_schedule": "always_on" } },
     { type: "create_zone", zoneId: "zone-thermal-ba201", name: "RTU-81 · NOC 218", purpose: "thermal", spaceIds: [ROOM], servedBy: SEQUENCE_UNIT },
   ];
 }
