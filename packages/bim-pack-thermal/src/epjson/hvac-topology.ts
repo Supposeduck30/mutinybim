@@ -72,6 +72,7 @@ import { unitSimulationMap, type EpJsonObjects } from "./unit-parts";
 import { sectionEconomizer, sectionFanPosition } from "./unit-sections";
 import { createReturnPathWriter, type CompiledReturnPlenum, type ReturnPlenumInput, type ReturnZone } from "./return-plenum";
 import { measureIn } from "@permitzip/bim-units";
+import { sectionEconomizer, sectionFanPosition, unitSections } from "./unit-sections";
 
 /**
  * Real EnergyPlus 26.1.0 `AirLoopHVAC`, `PlantLoop` (CHW, HW, CW, storage/buffer
@@ -1822,9 +1823,11 @@ export function compileHvacTopologyToEpJson(
     const diffuserTotal = servedZones.every((z) => terminalCfm.has(z.spaceId))
       ? servedZones.reduce((sum, z) => sum + (terminalCfm.get(z.spaceId) ?? 0), 0)
       : undefined;
-    const fanSec = findSectionByRole(rp.sections, /supply_fan|fan|blower/);
-    const fanEff = readPartOrSectionNum(rp, ["fan_total_efficiency", "fan_efficiency"], /fan/) ?? 0.62;
-    const fanDeltaP = readPartOrSectionNum(rp, ["fan_pressure_rise_pa", "static_pressure_pa"], /fan/) ?? 600;
+    const sections = unitSections(rp.def);
+    const fanSec = sections.fan;
+    const supplyFan = { ...rp, sections: fanSec ? [fanSec] : [] };
+    const fanEff = readPartOrSectionNum(supplyFan, ["fan_total_efficiency", "fan_efficiency"]) ?? 0.62;
+    const fanDeltaP = readPartOrSectionNum(supplyFan, ["fan_pressure_rise_pa", "static_pressure_pa"]) ?? 600;
     const foldedData = folded ? productDataOf(folded) : undefined;
     // A published capacity table on the part type drives the coil. One that can't be used stops the unit, with the reason: the single rating is not a stand-in for it.
     const read = readCoolingCapacityTables({ def: rp.def, values: rp.part.values });
@@ -1875,11 +1878,11 @@ export function compileHvacTopologyToEpJson(
     const oaConnector = rp.def.connectors.some((c) => /outside_air|outdoor_air/.test(String(c.systemKind ?? "").toLowerCase()));
     const hasOa = oaConnector || oaFlow !== undefined || ervSec !== undefined || folded !== undefined;
     // The outdoor air damper's own control decides; a part without one is read by its description.
-    const damperModulates = sectionEconomizer(rp.def);
-    const economizer = hasOa && (damperModulates ?? data.economizer?.value === true);
-    const economizerFrom = damperModulates ? "outdoor air section" : (data.economizer?.from ?? "");
+    const sectionCapability = sectionEconomizer(sections);
+    const economizer = hasOa && (sectionCapability ?? data.economizer?.value === true);
+    const economizerFrom = sectionCapability ? "outdoor air section" : (data.economizer?.from ?? "");
     /** The part's section order places the fan; a part without sections keeps it before the coil. */
-    const drawThrough = sectionFanPosition(rp.def) === "draw_through";
+    const drawThrough = sectionFanPosition(sections) === "draw_through";
     const continuousFan = hasOa;
 
     const supplyInletNode = `${loopName}_SupplyInletNode`;
@@ -1968,7 +1971,7 @@ export function compileHvacTopologyToEpJson(
       });
       outdoorAir = [
         `Controller:OutdoorAir, minimum ${oaFlow ? `${cfmText(oaFlow.value)} (${oaFlow.from})` : "autosized from the zones' outdoor-air requirements (an outdoor-air connection, no stated airflow)"}`,
-        economizer ? `differential dry-bulb economizer (${economizerFrom})` : "no economizer",
+        economizer ? `differential dry-bulb economizer (${economizerFrom}, assumed control)` : "no economizer",
         ...(hxSource ? [`HeatExchanger:AirToAir:SensibleAndLatent from ${hxSource}`] : []),
       ].join("; ");
     } else {
@@ -1997,7 +2000,7 @@ export function compileHvacTopologyToEpJson(
       air_inlet_node_name: fanIn,
       air_outlet_node_name: fanLeaving,
     });
-    const coolSec = findSectionByRole(rp.sections, /cooling_coil|dx_coil|evaporator/);
+    const coolSec = sections.coolingCoil ?? findSectionByRole(rp.sections, /cooling_coil|dx_coil|evaporator/);
     const coolCoilName = `${usName}_CoolingCoil_DX`;
     // The table replaces the default curves it covers; a heat pump's heating coil still takes the flow modifiers.
     const byTemperature = !table;

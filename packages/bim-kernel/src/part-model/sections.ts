@@ -267,7 +267,7 @@ function addEdge<T>(adj: Map<string, T[]>, from: string, to: T): void {
 /**
  * Index directed flow and return links once per part. External connectors
  * begin a path on any stream. At a section, pass the arriving link's stream
- * to keep independent circuits separate. Bypass branches are opt-in.
+ * to keep independent streams separate. Bypass branches are opt-in.
  */
 export function sectionFlowSteps(links: readonly PartSectionLink[] | undefined, includeBypass = false): (from: PartGraphEndpoint, stream?: string) => readonly PartSectionLink[] {
   const adj = new Map<string, PartSectionLink[]>();

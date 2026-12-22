@@ -39,7 +39,7 @@ import {
   type UnitSystem,
   type Vec2,
 } from "@permitzip/bim-kernel";
-import type { DiagramBuildContext, UnitSystem } from "@permitzip/bim-kernel";
+import type { DiagramBuildContext } from "@permitzip/bim-kernel";
 import type { PackRefusal } from "@permitzip/bim-kernel/packs";
 import {
   coilConnectorGpm,
