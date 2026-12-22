@@ -1313,6 +1313,14 @@ export default defineScript({
     topics: ["component", "assembly", "internal port", "section links", "equipment-assembly", "performance curve", "schedule", "sizes", "custom part", "equipment", "rooftop unit", "rtu", "water heater", "panel", "family", "wall_face", "hosting", "formula", "inverse trig", "asin", "acos", "atan", "atan2", "degrees", "atan2 quadrants", "inverse-trig-part-formulas"],
   },
   {
+    name: "parts.unitAirPath",
+    summary: "A packaged rooftop unit's or air handler's air path, for `parts.part(name, { …, assembly: parts.unitAirPath({ … }) })`: outdoor air hood and damper, return air and damper, relief (`barometric` or `powered`), economizer mixing box, filter (`filterMerv`), supply fan before or after the coil (`fan: \"blow_through\" | \"draw_through\"`), DX coil, `reheat` coil (`hot_gas` or `electric`), `heat` (`electric` or `gas`) and `smokeDetectors` (`supply`, `return`). `connectors` names the unit's supply and return duct connectors (default `sa`, `ra`). `mechanical.createSchematicView` with kind `hvac_system_schematic` draws the cutaway from it; `mechanical.selectUnit` with `saveToUnit` adds numbered air states and airflows. List only what the submitted unit has.",
+    signature: "unitAirPath(spec: UnitAirPathSpec): { sections: PartSection[]; sectionLinks: PartSectionLink[]; schematic: PartSchematic }",
+    example: kitExampleSource("rtu-real-performance"),
+    topics: ["airside schematic", "unit schematic", "rooftop unit schematic", "RTU diagram", "air handler diagram", "cutaway", "sections", "assembly", "economizer", "mixing box", "outdoor air damper", "outdoor air hood", "relief", "hot gas reheat coil", "electric heat", "duct smoke detector", "state points", "air states"],
+    searchPhrases: ["draw a rooftop unit schematic with state points", "airside unit schematic with CFM labels"],
+  },
+  {
     name: "PartBuilder.mechanism",
     summary: "Groups named solid features into rigid bodies and gives them fixed, revolute or prismatic joints. Unassigned features belong to ground. Closures can check or solve the stated constraints. Axis and closure coordinates are drawn coordinates in millimetres, and turns are in degrees.",
     signature: "mechanism(spec: Mechanism): PartBuilder",
@@ -1551,6 +1559,13 @@ export default defineScript({
     signature: "hvacRatings(ratings: HvacRatings): PartBuilder",
     example: kitExampleSource("hvac-zone-map"),
     topics: ["hvac ratings", "product data", "heating type", "heat pump", "electric resistance", "PTAC", "PTHP", "VPAK", "SEER2", "EER2", "HSPF2", "cooling capacity", "airflow", "hard-sized", "energy model", "heating type unknown"],
+  },
+  {
+    name: "PartBuilder.coolingCapacityTables",
+    summary: "Put a packaged unit's published cooling capacity on its type: `{ basis: \"gross\" | \"net\", source, stages }`, one stage per compressor stage, lowest first, each `{ airflowCfm, rows, indoorFanW?, subcooling?, hotGasReheat? }`. A row is `{ airflowCfm, ewbF, edbF, odbF, totalBtuh, sensibleBtuh, compressorKw? }` (entering wet bulb, entering dry bulb, outdoor temperature). Every combination of the values listed is required: a missing or impossible cell is refused, never filled in. A net table needs `indoorFanW`, the fan heat it has deducted. `subcooling` and `hotGasReheat` are `{ rows }` published for the unit's reheat coil, evaporator and reheat together; their sensible may be zero or negative, and each placed unit then takes a `dehumidification_setpoint_rh_pct` value (room humidity that calls for them; no default). `mechanical.selectUnit` reads the tables; `thermal.compileEpJson` runs the coil from them as `Coil:Cooling:DX` and gives the fit's error against every published row in `summary.hvacTopology.equipment[].coolingTable`, with `limits`: what the simulation leaves out. Type in the submitted unit's own numbers.",
+    signature: "coolingCapacityTables(spec: CoolingCapacityTableSpec): PartBuilder",
+    example: kitExampleSource("rtu-real-performance"),
+    topics: ["capacity table", "expanded performance data", "expanded ratings", "submittal", "product data", "RTU", "cooling capacity", "sensible capacity", "entering wet bulb", "two-stage", "hot gas reheat", "HGRH", "subcooling", "dehumidification", "net capacity", "gross capacity", "EnergyPlus", "Coil:Cooling:DX", "performance curve"],
   },
   {
     name: "PartBuilder.airPressureDrop",
@@ -4978,6 +4993,13 @@ export default defineScript({
     signature: "psychrometrics(ctx: ScriptContext, spec: PsychrometricsSpec): PsychrometricsResult",
     example: route(`    const peakOa = mechanical.psychrometrics(ctx, { op: "state", dryBulb: units.of("temperature", 95, "degF"), wetBulb: units.of("temperature", 76, "degF") });\n    ctx.report("Peak OA", peakOa.values);`, '{ levels: true, calc: ["mech.psychrometric_state"] }'),
     topics: ["mechanical", "hvac", "psychrometrics", "enthalpy", "wet bulb", "dew point", "humidity", "coil", "erv", "doas", "mixing"],
+  },
+  {
+    name: "mechanical.selectUnit",
+    summary: "Screens a stated mixed-air scenario against published capacity (`PartBuilder.coolingCapacityTables`). Verify the air route and fan duty separately. `verdict` is `pass`, `fail` or `not_verified`. `checks` compares thermal loads with available capacity. `states` shows design air conditions. No fan heat is inferred at other airflows. Exclude outdoor air, plenum and fan heat from `roomLoad`. Give `plenumHeat` once as a thermal_power measure or Btu/h. `balance` reports room humidity. With reheat tables, `dehumidification` reports hourly mode shares, leaving air, whether both targets hold and `roomDrift` when prioritizing humidity. A relaxed moisture target uses its own operating point. `outdoor` and `heating.outdoorDryBulb` default to site design conditions. `saveToUnit: true` also keeps the cooling conditions and loads on the placed unit (`design_*` values), so an `hvac_system_schematic` draws its numbered air states and airflows, solved again each time it is drawn. Needs licensed review.",
+    signature: "selectUnit(ctx: ScriptContext, spec: UnitSelectionSpec): UnitSelectionReport",
+    example: kitExampleSource("rtu-real-performance"),
+    topics: ["equipment selection", "unit selection", "RTU", "capacity check", "undersized unit", "shortfall", "psychrometrics", "mixed air", "coil leaving air", "supply air temperature", "latent load", "sensible heat ratio", "humidity setpoint", "hot gas reheat", "HGRH", "subcooling", "dehumidification", "room humidity", "heating rise"],
   },
   {
     name: "mechanical.ventilationMultiZone",

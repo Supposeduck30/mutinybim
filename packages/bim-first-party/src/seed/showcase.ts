@@ -222,6 +222,9 @@ import { showcasePresentationRenderSheet } from "./showcase-presentation-render"
 import { showcaseDesignDayLoads } from "./showcase-design-day-loads";
 import { showcaseHeatingDutyNote } from "./showcase-heating-duty";
 import { showcaseHvacZonesSheet } from "./showcase-hvac-zones";
+import { showcaseUnitSchematicSheet, showcaseUnitSchematicView, UNIT_SCHEMATIC_UNIT } from "./showcase-unit-schematic";
+import { showcaseUnitSelectionSheet } from "./showcase-unit-selection";
+import { showcaseReturnPlenum, showcaseReturnPlenumSheet } from "./showcase-return-plenum";
 import { NECK_SWAP_GROUP, NECK_SWAP_SYSTEM, showcaseTerminalNeckSwap, showcaseTerminalNeckSwapRuns, showcaseTerminalNeckSwapSheet } from "./showcase-terminal-neck-swap";
 import { AIRFLOW_GROUP, AIRFLOW_SYSTEM, showcaseAirTerminalAirflowRuns, showcaseAirTerminalAirflowSheet } from "./showcase-air-terminal-airflow";
 import {
@@ -7920,7 +7923,7 @@ function buildShowcase(modelId: string): ModelState {
             showInternalSections: true,
             showControls: true,
             // M-201 covers EF-1 and both restroom exhausts. The data hall units appear with their chillers at right.
-            hidden: [...STANDALONE_AIR_SYSTEMS, "sys-ea", "dc-crah-1", "dc-crah-2", "dc-crah-3", "dc-crah-4"],
+            hidden: [...STANDALONE_AIR_SYSTEMS, "sys-ea", "dc-crah-1", "dc-crah-2", "dc-crah-3", "dc-crah-4", UNIT_SCHEMATIC_UNIT],
           },
         },
       },
@@ -9034,8 +9037,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, [showcaseHeatingDutyNote(m)]);
   // M-304: the finished envelope checked against IECC 2021 C402 as a Group R building in climate zone 1A (an alternate).
   m = runCmds(m, showcaseEnvelopeCodeSheet(m, ARCH_HIDE_MEP, { min: pt(-2 * FT, -2 * FT), max: pt(W_ALL + 2 * FT, D_ALL + 2 * FT) }));
-  // M-305: the zone each HVAC unit goes to in the energy export, and every unit it can't map, from the finished model.
-  m = runCmds(m, showcaseHvacZonesSheet(m));
+  // Model the ceiling return over room 103 before the M-309 and M-305 energy snapshots.
+  m = runCmds(m, showcaseReturnPlenum());
 
   m = addPresentationFlythrough(m);
   m = runCmds(m, showcaseStructural3dDisciplineCommands());
@@ -9046,6 +9049,15 @@ function buildShowcase(modelId: string): ModelState {
   // and the rooms they close. No space is placed, so the wing joins none of the building's loads or checks.
   m = runCmds(m, showcaseThermalShell());
   m = runCmds(m, showcaseThermalShellSheet(m));
+  // M-308: a rooftop unit type with published capacity tables, checked at three humidity setpoints.
+  m = runCmds(m, showcaseUnitSelectionSheet());
+  // M-309: RTU-1's return path in the energy export.
+  m = runCmds(m, showcaseReturnPlenumSheet(m));
+  // M-310: the M-308 unit placed on no duct system, and its airside schematic with the air states solved from the load it keeps.
+  m = runCmds(m, showcaseUnitSchematicView());
+  m = runCmds(m, showcaseUnitSchematicSheet(m));
+  // M-305: the zone each HVAC unit goes to in the energy export, and every unit it can't map, from the finished model.
+  m = runCmds(m, showcaseHvacZonesSheet(m));
   // Read the finished campus so all placed fixtures participate, including later studies.
   const check = requiredFixturesOf(m, {
     occupantLoad: 20, occupantLoadSource: "Synthetic exercise G-001",

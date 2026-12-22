@@ -349,6 +349,11 @@ export const thermalDesignDayLoadsCalc = defineCalc({
     if (nonConvexSpaceIds.length > 0) {
       issues.push({ severity: "warning", message: `${nonConvexSpaceIds.length} non-convex space(s) (${nonConvexSpaceIds.join(", ")}) — check solar interior distribution before full EnergyPlus run.`, cite: [] });
     }
+    const plenumIds = new Set(evaluated.boundaries.spaces.filter((s) => s.spaceRole === "plenum").map((s) => s.spaceId));
+    const underPlenum = rows.filter((r) => boundariesBySpace.get(r.spaceId as ElementId)?.surfaces.some((s) => s.adjacency.kind === "surface" && s.category === "ceiling" && plenumIds.has(s.adjacency.adjacentSpaceId)));
+    if (underPlenum.length > 0) {
+      issues.push({ severity: "info", message: `${underPlenum.map((r) => `${r.number} ${r.name}`.trim()).join(", ")}: under a return plenum. This method counts lighting in the room and omits the return path. Check the EnergyPlus paths and heat pickup separately (hvacSystems[].returnPlenums). Do not add the same lighting load twice.`, cite: [] });
+    }
     if (rows.length === 0) {
       issues.push({ severity: "error", message: "No spaces matched the design-day load scope.", cite: [] });
     }

@@ -52,7 +52,23 @@ import {
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { measureIn, type Measure } from "@permitzip/bim-units";
-import { HVAC_HEATING_TYPES, HVAC_RATING_PARAMS, HVAC_RATING_PARAM_DEFS, type HvacHeatingType } from "@permitzip/bim-pack-thermal";
+import {
+  COOLING_TABLE_SOURCE_PARAM,
+  DEHUMIDIFICATION_SETPOINT_PARAM,
+  HVAC_HEATING_TYPES,
+  HVAC_RATING_PARAMS,
+  HVAC_RATING_PARAM_DEFS,
+  SELECTION_BASIS_PARAM_DEFS,
+  buildCoolingCapacityTables,
+  coolingStageAirflowParam,
+  unitAirPath,
+  type UnitAirPath,
+  type UnitAirPathSpec,
+  type CoolingCapacityStageSpec,
+  type CoolingCapacityTableSpec,
+  type CoolingModeTableSpec,
+  type HvacHeatingType,
+} from "@permitzip/bim-pack-thermal";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { previewParameterDefinitions } from "./kit-part-parameter-review";
 import { partConnectorAt, partPlacement } from "./kit-part-reads";
@@ -610,6 +626,9 @@ const HVAC_RATING_KEYS: Readonly<Record<Exclude<keyof HvacRatings, "heating">, s
   afue: HVAC_RATING_PARAMS.afue,
 };
 const HVAC_RATING_OPTIONS = knownOptionKeys<HvacRatings>({ heating: true, ...Object.fromEntries(Object.keys(HVAC_RATING_KEYS).map((k) => [k, true])) } as Record<keyof HvacRatings, true>);
+const COOLING_TABLE_OPTIONS = knownOptionKeys<CoolingCapacityTableSpec>({ basis: true, source: true, stages: true });
+const COOLING_STAGE_OPTIONS = knownOptionKeys<CoolingCapacityStageSpec>({ airflowCfm: true, rows: true, indoorFanW: true, subcooling: true, hotGasReheat: true });
+const COOLING_MODE_OPTIONS = knownOptionKeys<CoolingModeTableSpec>({ rows: true, indoorFanW: true });
 /** The built-in air terminals' instance parameter names and airflow ceiling (bim-pack-mechanical library/mechanical.ts). */
 const TERMINAL_AIRFLOW = "airflow";
 const TERMINAL_ROOM = "room";
@@ -908,6 +927,7 @@ export class PartBuilder {
   private readonly planSymbols: SymbolPrimitive[] = [];
   private readonly clearances: NonNullable<PartTypeDefinition["clearances"]> = [];
   private motion: Mechanism | undefined;
+  private tableCurves: PartTypeDefinition["curves"];
   private readonly positions: PartPosition[] = [];
   private readonly datumFrames: NonNullable<PartTypeDefinition["datumFrames"]> = [];
   private envelope: { readonly length: Dim; readonly width: Dim; readonly height: Dim; readonly x: Dim; readonly y: Dim; readonly base: Dim } | null = null;
@@ -1055,6 +1075,40 @@ export class PartBuilder {
         throw new PartBuildError(`hvacRatings: ${key} is a positive number${d.max !== undefined ? ` up to ${d.max}` : ""} (got ${describeInvalidValue(v)}).`);
       }
       this.param(name, { kind: "number", label: d.label, ...(d.unit ? { unit: d.unit } : {}), min: 0, ...(d.max !== undefined ? { max: d.max } : {}), value: v });
+    }
+    return this;
+  }
+
+  /**
+   * The unit's published cooling capacity by compressor stage: total and
+   * sensible Btu/h at each airflow, entering wet bulb, entering dry bulb and
+   * outdoor temperature the manufacturer lists. Every combination of the
+   * values listed is required; a missing cell is refused, never filled in.
+   * `basis: "net"` needs the indoor fan power the table has deducted.
+   * A stage's `subcooling` and `hotGasReheat` hold the tables published for
+   * the unit's reheat coil, evaporator and reheat coil together; their
+   * sensible may be zero or negative. Each placed unit then takes a
+   * `dehumidification_setpoint_rh_pct` value: the room humidity that calls for
+   * those modes. It has no default.
+   * `thermal.compileEpJson` runs the unit's DX coil from the tables, one speed
+   * per stage, and `mechanical.selectUnit` checks loads against them.
+   */
+  coolingCapacityTables(spec: CoolingCapacityTableSpec): this {
+    assertKnownOptions(spec, COOLING_TABLE_OPTIONS, "PartBuilder.coolingCapacityTables");
+    spec.stages.forEach((st) => {
+      assertKnownOptions(st, COOLING_STAGE_OPTIONS, "PartBuilder.coolingCapacityTables stage");
+      for (const mode of [st.subcooling, st.hotGasReheat]) if (mode) assertKnownOptions(mode, COOLING_MODE_OPTIONS, "PartBuilder.coolingCapacityTables mode");
+    });
+    const built = buildCoolingCapacityTables(spec);
+    if (built.issues.length > 0) throw new PartBuildError(`coolingCapacityTables: ${built.issues.slice(0, 5).join(" ")}`);
+    this.tableCurves = built.curves;
+    this.param(COOLING_TABLE_SOURCE_PARAM, { kind: "text", label: "Cooling capacity source", value: spec.source.trim() });
+    built.stageAirflowCfm.forEach((cfm, i) =>
+      this.param(coolingStageAirflowParam(i + 1), { kind: "number", label: `Supply airflow, cooling stage ${i + 1}`, unit: "cfm", min: 0, value: cfm }),
+    );
+    for (const { name, ...def } of SELECTION_BASIS_PARAM_DEFS) this.instanceParam(name, def as InstanceParameter);
+    if (spec.stages.some((st) => st.subcooling || st.hotGasReheat)) {
+      this.instanceParam(DEHUMIDIFICATION_SETPOINT_PARAM, { kind: "number", label: "Dehumidification setpoint, room RH", unit: "%", min: 1, max: 99 });
     }
     return this;
   }
@@ -1815,7 +1869,7 @@ export class PartBuilder {
       ...(assembly?.sections ? { sections: assembly.sections } : {}),
       ...(assembly?.sectionLinks ? { sectionLinks: assembly.sectionLinks } : {}),
       ...(assembly?.schematic ? { schematic: assembly.schematic } : {}),
-      ...(assembly?.curves ? { curves: assembly.curves } : {}),
+      ...(assembly?.curves || this.tableCurves ? { curves: { ...assembly?.curves, ...this.tableCurves } } : {}),
       ...(assembly?.scheduleKey !== undefined ? { scheduleKey: assembly.scheduleKey } : {}),
       ...(this.start.visualAsset ? { visualAsset: this.start.visualAsset } : {}),
       typeName: this.start.type,
@@ -1944,8 +1998,22 @@ export interface RegisteredSystemKind {
   readonly lineCode: string | null;
 }
 
+const UNIT_AIR_PATH_OPTIONS = knownOptionKeys<UnitAirPathSpec>({ fan: true, economizer: true, relief: true, filterMerv: true, reheat: true, heat: true, smokeDetectors: true, connectors: true });
+
 export const parts = {
   previewParameterDefinitions,
+  /**
+   * A packaged unit's air path for `parts.part(name, { …, assembly })`: outdoor
+   * air hood and damper, return air, relief, economizer mixing box, filter, DX
+   * coil, reheat coil, electric or gas heat, fan and duct smoke detectors, in
+   * the order the air meets them. An `hvac_system_schematic` draws the unit's
+   * cutaway from it, with the air states kept by `mechanical.selectUnit`
+   * (`saveToUnit`). List only what the submitted unit has.
+   */
+  unitAirPath(spec: UnitAirPathSpec): UnitAirPath {
+    assertKnownOptions(spec, UNIT_AIR_PATH_OPTIONS, "parts.unitAirPath");
+    return unitAirPath(spec);
+  },
   /**
    * The exact registered `systemKind` IDs the active model/pack set accepts on
    * connectors and routes (`"supply_air"`, `"domestic_cold_water"`,

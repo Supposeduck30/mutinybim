@@ -36,7 +36,16 @@ import {
   type SystemKind,
   type UnitSystem,
 } from "@permitzip/bim-kernel";
-import { DEFAULT_COOLING_SUPPLY_DELTA_T_C, DEFAULT_HEATING_SUPPLY_DELTA_T_C, thermalLoadBag, thermalLoadTargets } from "@permitzip/bim-pack-thermal";
+import {
+  DEFAULT_COOLING_SUPPLY_DELTA_T_C,
+  DEFAULT_HEATING_SUPPLY_DELTA_T_C,
+  DEHUMIDIFICATION_SETPOINT_PARAM,
+  SELECTION_BASIS_PARAM_DEFS,
+  selectionBasisParam,
+  thermalLoadBag,
+  thermalLoadTargets,
+  type SelectionBasisKey,
+} from "@permitzip/bim-pack-thermal";
 import { convert, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { editElementValues } from "./output";
@@ -132,6 +141,12 @@ function isControlDesign(design: LinkMechanicalSystemsSpec["design"]): boolean {
 
 function asRecord(v: unknown): Record<string, unknown> | null {
   return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
+/** `mech.unit_selection` returns null when it could not read the unit. */
+function isSelectionDetail(v: unknown): v is Omit<UnitSelectionReport, "ok"> {
+  const d = asRecord(v);
+  return d !== null && typeof d.verdict === "string" && typeof d.summary === "string" && Array.isArray(d.checks) && Array.isArray(d.states) && Array.isArray(d.issues);
 }
 
 // ------------------------------------------------------------------ types
@@ -475,6 +490,113 @@ export interface PsychrometricsResult {
   readonly detail: unknown;
   readonly issues: readonly { readonly severity: string; readonly message: string }[];
   readonly raw: unknown;
+}
+
+/** `mechanical.selectUnit`: a unit with published cooling capacity tables and the design load it must carry. */
+export interface UnitSelectionSpec {
+  /** The placed unit's id or mark, or a part type id. */
+  readonly unit: string;
+  /** Outdoor cooling condition. Omit to use the site's cooling design condition (dry bulb with its wet bulb). */
+  readonly outdoor?: { readonly dryBulb: Measure; readonly wetBulb: Measure };
+  readonly room: {
+    readonly dryBulb: Measure;
+    readonly relativeHumidityPct: number;
+    /** The highest room humidity the design accepts. Without it, too little moisture removal fails. */
+    readonly maxRelativeHumidityPct?: number;
+    /** Humidity that calls for the unit's subcooling or hot gas reheat. Default: `maxRelativeHumidityPct`, else `relativeHumidityPct`. */
+    readonly humiditySetpointPct?: number;
+    /** Change in the room's own sensible load per °F it warms, Btu/h per °F. It only sizes the temperature drift (default 0). */
+    readonly uaBtuhPerF?: number;
+  };
+  /** Outdoor airflow (`flow_air` measure or cfm). */
+  readonly outdoorAir: Measure | number;
+  /** The room's own loads (`thermal_power` measures or Btu/h): no outdoor air, plenum or fan heat. */
+  readonly roomLoad: { readonly sensible: Measure | number; readonly latent: Measure | number };
+  /** Heat the return air picks up in a ceiling plenum (`thermal_power` measure or Btu/h). */
+  readonly plenumHeat?: Measure | number;
+  /** Indoor fan power into the airstream at full airflow, W, and which side of the cooling coil it is on. */
+  readonly fan: { readonly watts: number; readonly position: "blow_through" | "draw_through" };
+  readonly heating?: {
+    /** Omit to use the site's heating design condition. */
+    readonly outdoorDryBulb?: Measure;
+    readonly roomDryBulb: Measure;
+    /** The room's heat loss without outdoor air (`thermal_power` measure or Btu/h). */
+    readonly roomLoss: Measure | number;
+    /** The heating coil's output at this outdoor temperature (`thermal_power` measure or Btu/h). */
+    readonly capacity: Measure | number;
+    readonly outdoorAir?: Measure | number;
+    readonly airflow?: Measure | number;
+  };
+  /**
+   * Also keep the cooling conditions, loads and humidity setpoint on the placed
+   * unit (its `design_*` values). An `hvac_system_schematic` then draws the
+   * unit's air states and airflows, solved again each time it is drawn.
+   */
+  readonly saveToUnit?: boolean;
+}
+
+export type UnitSelectionStatus = "pass" | "fail" | "not_verified";
+
+export interface UnitSelectionReport {
+  /** False when the check could not run (`summary` says why). */
+  readonly ok: boolean;
+  readonly verdict: UnitSelectionStatus;
+  readonly summary: string;
+  readonly source: string | null;
+  readonly checks: readonly {
+    readonly id: "cooling_total" | "cooling_sensible" | "cooling_latent" | "heating";
+    readonly label: string;
+    readonly status: UnitSelectionStatus;
+    readonly requiredBtuh: number;
+    readonly availableBtuh: number | null;
+    /** Negative is the shortfall. */
+    readonly marginBtuh: number | null;
+    readonly marginPct: number | null;
+    readonly note?: string;
+  }[];
+  readonly states: readonly {
+    readonly point: string;
+    readonly label: string;
+    readonly airflowCfm: number;
+    readonly dryBulbF: number;
+    readonly wetBulbF: number;
+    readonly relativeHumidityPct: number;
+    readonly humidityRatio: number;
+    readonly enthalpyKJPerKg: number;
+  }[];
+  readonly stages: readonly {
+    readonly stage: number;
+    readonly airflowCfm: number;
+    readonly requiredTotalBtuh: number | null;
+    readonly requiredSensibleBtuh: number | null;
+    readonly requiredLatentBtuh: number | null;
+    readonly availableTotalBtuh: number | null;
+    readonly availableSensibleBtuh: number | null;
+    readonly availableLatentBtuh: number | null;
+    readonly reason?: string;
+  }[];
+  readonly balance: { readonly runtimeFraction: number | null; readonly roomRelativeHumidityPct: number | null; readonly note: string } | null;
+  /** A unit with published subcooling or hot gas reheat capacity: how long each mode runs, the air leaving it, and the room temperature drift. */
+  readonly dehumidification: {
+    readonly setpointPct: number;
+    readonly called: boolean;
+    readonly holdsBoth: boolean;
+    readonly roomDrift: { readonly dryBulbF: number; readonly driftF: number } | null;
+    readonly note: string;
+    readonly modes: readonly {
+      readonly mode: "cooling" | "subcooling" | "hot_gas_reheat";
+      readonly label: string;
+      readonly totalBtuh: number | null;
+      /** Negative: the mode heats the air. */
+      readonly sensibleBtuh: number | null;
+      readonly latentBtuh: number | null;
+      readonly leaving: { readonly dryBulbF: number; readonly wetBulbF: number; readonly relativeHumidityPct: number } | null;
+      readonly runShare: number | null;
+      readonly reason?: string;
+    }[];
+  } | null;
+  readonly heating: { readonly mixedDryBulbF: number; readonly riseF: number; readonly leavingDryBulbF: number; readonly requiredLeavingDryBulbF: number } | null;
+  readonly issues: readonly string[];
 }
 
 export interface MultiZoneVentilationZoneSpec {
@@ -1700,6 +1822,91 @@ export const mechanical = {
         },
       }),
     );
+  },
+
+  /**
+   * Checks a unit's published capacity tables (`PartBuilder.coolingCapacityTables`)
+   * against a design load at the conditions its coil will see, and passes or
+   * fails it with the shortfall. A condition outside the published table is
+   * `not_verified`, never a pass. Needs licensed review.
+   */
+  selectUnit(ctx: ScriptContext, spec: UnitSelectionSpec): UnitSelectionReport {
+    const degF = (v: Measure, what: string): number => {
+      if (typeof v !== "object" || v?.kind !== "temperature") throw new ScriptRunError(`${what} is a temperature measure: units.of("temperature", 95, "degF").`);
+      return measureIn(v, "degF");
+    };
+    const amount = (v: Measure | number, kind: "flow_air" | "thermal_power", what: string): number => {
+      const n = typeof v === "number" ? v : v.kind === kind ? measureIn(v, kind === "flow_air" ? "cfm" : "Btu/h") : Number.NaN;
+      if (!Number.isFinite(n) || n < 0) throw new ScriptRunError(`${what} is a ${kind} measure or a number of ${kind === "flow_air" ? "cfm" : "Btu/h"}, zero or more.`);
+      return n;
+    };
+    const site = (basis: string, season: string) =>
+      onWorking(ctx, `mechanical.selectUnit:${basis}`, (m) => {
+        const list = siteOf(m).designConditions ?? [];
+        return list.find((c) => c.basis === basis) ?? list.find((c) => c.season === season && (season === "winter" || c.wetBulbC !== undefined));
+      });
+    let outdoor: { readonly db: number; readonly wb: number };
+    if (spec.outdoor) outdoor = { db: degF(spec.outdoor.dryBulb, "outdoor.dryBulb"), wb: degF(spec.outdoor.wetBulb, "outdoor.wetBulb") };
+    else {
+      const c = site("cooling_dry_bulb", "summer");
+      if (c?.wetBulbC === undefined) throw new ScriptRunError("Give outdoor, or put a cooling design condition with a wet bulb on the site (building.setSiteLocation).");
+      outdoor = { db: convert(c.dryBulbC, "degC", "degF"), wb: convert(c.wetBulbC, "degC", "degF") };
+    }
+    const h = spec.heating;
+    let heating: Record<string, number> | undefined;
+    if (h) {
+      const winterC = h.outdoorDryBulb ? undefined : site("heating_dry_bulb", "winter")?.dryBulbC;
+      const outdoorF = h.outdoorDryBulb ? degF(h.outdoorDryBulb, "heating.outdoorDryBulb") : winterC === undefined ? undefined : convert(winterC, "degC", "degF");
+      if (outdoorF === undefined) throw new ScriptRunError("Give heating.outdoorDryBulb, or put a heating design condition on the site (building.setSiteLocation).");
+      heating = {
+        outdoor_db_f: outdoorF,
+        room_db_f: degF(h.roomDryBulb, "heating.roomDryBulb"),
+        room_loss_btuh: amount(h.roomLoss, "thermal_power", "heating.roomLoss"),
+        capacity_btuh: amount(h.capacity, "thermal_power", "heating.capacity"),
+        ...(h.outdoorAir !== undefined ? { outdoor_air_cfm: amount(h.outdoorAir, "flow_air", "heating.outdoorAir") } : {}),
+        ...(h.airflow !== undefined ? { airflow_cfm: amount(h.airflow, "flow_air", "heating.airflow") } : {}),
+      };
+    }
+    const cooling = {
+      outdoor_db_f: outdoor.db,
+      outdoor_wb_f: outdoor.wb,
+      room_db_f: degF(spec.room.dryBulb, "room.dryBulb"),
+      room_rh_pct: spec.room.relativeHumidityPct,
+      ...(spec.room.maxRelativeHumidityPct !== undefined ? { max_room_rh_pct: spec.room.maxRelativeHumidityPct } : {}),
+      ...(spec.room.uaBtuhPerF !== undefined ? { room_ua_btuh_per_f: spec.room.uaBtuhPerF } : {}),
+      outdoor_air_cfm: amount(spec.outdoorAir, "flow_air", "outdoorAir"),
+      room_sensible_btuh: amount(spec.roomLoad.sensible, "thermal_power", "roomLoad.sensible"),
+      room_latent_btuh: amount(spec.roomLoad.latent, "thermal_power", "roomLoad.latent"),
+      ...(spec.plenumHeat !== undefined ? { plenum_btuh: amount(spec.plenumHeat, "thermal_power", "plenumHeat") } : {}),
+      fan_w: spec.fan.watts,
+      fan_position: spec.fan.position,
+    } satisfies Partial<Record<SelectionBasisKey, number | string>>;
+    const setpoint = spec.room.humiditySetpointPct;
+    const res = ctx.calc({
+      calc: "mech.unit_selection",
+      inputs: { unit: spec.unit, ...cooling, ...(setpoint !== undefined ? { humidity_setpoint_pct: setpoint } : {}), ...(heating ? { heating } : {}) },
+    });
+    const detail = res.ok ? res.run.detail : null;
+    if (!isSelectionDetail(detail)) {
+      const summary = res.ok ? (res.run.issues[0]?.message ?? "The selection check returned nothing.") : res.reason;
+      return { ok: false, verdict: "not_verified", summary, source: null, checks: [], states: [], stages: [], balance: null, dehumidification: null, heating: null, issues: [summary] };
+    }
+    if (spec.saveToUnit) {
+      const found = onWorking(ctx, "mechanical.selectUnit:unit", (m) => {
+        const own = m.elements[spec.unit];
+        const part = own?.kind === "part" ? own : elementsOfKind(m.elements, "part").find((p) => p.mark === spec.unit);
+        const type = part ? m.elements[part.typeId] : undefined;
+        return part && type?.kind === "part_type" ? { id: part.id, params: new Set(type.definition.instanceParams.map((p) => p.name)) } : null;
+      });
+      if (!found) throw new ScriptRunError(`mechanical.selectUnit: saveToUnit needs a placed unit; "${spec.unit}" is not one.`);
+      // Every value is written, an unused one cleared, so none is left from an earlier load.
+      const values: Record<string, number | string | null> = Object.fromEntries(SELECTION_BASIS_PARAM_DEFS.map((d) => [d.name, null]));
+      for (const [key, v] of Object.entries(cooling)) values[selectionBasisParam(key as SelectionBasisKey)] = typeof v === "number" ? Math.round(v * 1000) / 1000 : v;
+      if (setpoint !== undefined && found.params.has(DEHUMIDIFICATION_SETPOINT_PARAM)) values[DEHUMIDIFICATION_SETPOINT_PARAM] = setpoint;
+      if (!found.params.has(selectionBasisParam("room_db_f"))) throw new ScriptRunError(`mechanical.selectUnit: the type of "${spec.unit}" can't keep a design load. Save the type again with PartBuilder.coolingCapacityTables.`);
+      ctx.edit({ type: "set_parameters", id: found.id, scope: "instance", values });
+    }
+    return { ok: true, ...detail };
   },
 
   /**
