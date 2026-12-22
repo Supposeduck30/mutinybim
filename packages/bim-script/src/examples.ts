@@ -1114,9 +1114,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "rtu-real-performance",
-    title: "Check packaged equipment against its published capacity",
+    title: "A rooftop unit checked against its published capacity",
     builds: "Two classrooms on a 5 ton two-stage rooftop unit with a reheat coil, its type carrying synthetic capacity tables by airflow, entering wet bulb, entering dry bulb and outdoor temperature, for normal cooling, subcooling and hot gas reheat. Checks the unit against the room loads at the coil's real entering air (mechanical.selectUnit): total, sensible, latent and heating with the margin or shortfall, the share of the hour each reheat mode runs at a stated humidity setpoint, and the room humidity or temperature drift that is left. Then compiles the same tables to an EnergyPlus Coil:Cooling:DX and reports the fit error and what EnergyPlus's reheat coil leaves out.",
-    topics: ["packaged equipment", "RTU", "equipment selection", "capacity table", "expanded performance data", "psychrometrics", "mixed air", "entering wet bulb", "sensible capacity", "latent capacity", "hot gas reheat", "HGRH", "subcooling", "dehumidification", "humidity setpoint", "humidistat", "two-stage", "EnergyPlus", "Coil:Cooling:DX", "undersized unit", "coolingCapacityTables", "selectUnit"],
+    topics: ["packaged rooftop unit", "RTU", "equipment selection", "capacity table", "expanded performance data", "psychrometrics", "mixed air", "entering wet bulb", "sensible capacity", "latent capacity", "hot gas reheat", "HGRH", "subcooling", "dehumidification", "humidity setpoint", "humidistat", "two-stage", "EnergyPlus", "Coil:Cooling:DX", "undersized unit", "coolingCapacityTables", "selectUnit"],
   },
   {
     name: "return-plenum",
