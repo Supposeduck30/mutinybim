@@ -220,6 +220,7 @@ import { showcasePresentationRenderSheet } from "./showcase-presentation-render"
 import { showcaseDesignDayLoads } from "./showcase-design-day-loads";
 import { showcaseHeatingDutyNote } from "./showcase-heating-duty";
 import { showcaseHvacZonesSheet } from "./showcase-hvac-zones";
+import { showcaseUnitSelectionSheet } from "./showcase-unit-selection";
 import { NECK_SWAP_GROUP, NECK_SWAP_SYSTEM, showcaseTerminalNeckSwap, showcaseTerminalNeckSwapRuns, showcaseTerminalNeckSwapSheet } from "./showcase-terminal-neck-swap";
 import { AIRFLOW_GROUP, AIRFLOW_SYSTEM, showcaseAirTerminalAirflowRuns, showcaseAirTerminalAirflowSheet } from "./showcase-air-terminal-airflow";
 import {
@@ -8995,6 +8996,8 @@ function buildShowcase(modelId: string): ModelState {
   // and the rooms they close. No space is placed, so the wing joins none of the building's loads or checks.
   m = runCmds(m, showcaseThermalShell());
   m = runCmds(m, showcaseThermalShellSheet(m));
+  // M-308: a rooftop unit type with published capacity tables, checked at three humidity setpoints. The type is saved, not placed.
+  m = runCmds(m, showcaseUnitSelectionSheet());
   // Read the finished campus so all placed fixtures participate, including later studies.
   const check = requiredFixturesOf(m, {
     occupantLoad: 20, occupantLoadSource: "Synthetic exercise G-001",

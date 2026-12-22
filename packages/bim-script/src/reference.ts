@@ -150,7 +150,7 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   {
     name: "thermal.runEnergyPlus",
     searchPhrases: ["infiltration", "air changes per hour", "ACH", "run energyplus", "energyplus infiltration", "envelope infiltration", "latent load from energyplus", "native loads zone or coil", "outdoor air in energyplus loads", "writeback skipped"],
-    summary: "Pass infiltrationAch (0–50) to replace space rates for this run, with zero for interior zones. Ventilation stays separate. Queue a host-executed native EnergyPlus 26.1 simulation (`engine: \"energyplus_native\"`) with optional `hvacMode` (`\"ideal_loads\" | \"auto\" | \"detailed\"`), `annual: true`, design-day or weather-file run periods, and approval-gated per-space load writeback (`calculationMethod: \"energyplus_native\"`). The result's summary says what each space's loads cover: `loadBasis: \"coil_with_ventilation\"` (a design-day run in `ideal_loads` mode: sensible, latent and `outdoorAirM3PerS` read from EnergyPlus at the cooling peak, outdoor-air load included) or `\"zone\"` (the room's sensible load only). A value EnergyPlus did not report is `null` with the reason in `unavailable`, never estimated. Writeback writes coil-side loads only; other spaces are listed in `writebackSkipped` with the reason. Run the energyplus-coil-loads example.",
+    summary: "Pass infiltrationAch (0–50) to replace space rates for this run, with zero for interior zones. Ventilation stays separate. Queue a host-executed native EnergyPlus 26.1 simulation (`engine: \"energyplus_native\"`) with optional `hvacMode` (`\"ideal_loads\" | \"auto\" | \"detailed\"`), `annual: true`, design-day or weather-file run periods, and approval-gated per-space load writeback (`calculationMethod: \"energyplus_native\"`). The result's summary says what each space's loads cover: `loadBasis: \"coil_with_ventilation\"` (a design-day run in `ideal_loads` mode: sensible, latent and `outdoorAirM3PerS` read from EnergyPlus at the cooling peak, outdoor-air load included) or `\"zone\"` (the room's sensible load only). A value EnergyPlus did not report is `null` with the reason in `unavailable`, never estimated. Writeback writes coil-side loads only; other spaces are listed in `writebackSkipped` with the reason. Run the energyplus-coil-loads example. With real HVAC (`hvacMode: \"auto\"`) a design-day run also returns `hvacSystems`, one per air loop: total, sensible and latent coil load at the peak against the published capacity at the same entering air, stage and runtime, air states at each node, outdoor air delivered, hours in each reheat mode, and unmet hours per zone. Example rtu-real-performance.",
     topics: ["thermal", "energyplus", "run", "simulate", "hvac", "hvacMode", "annual", "loads", "cooling", "heating", "writeback", "design day", "epw", "weather", "latent", "outdoor air", "loadBasis", "coil load", "unavailable"],
     signature: "runEnergyPlus(ctx: ScriptContext, spec?: RunEnergyPlusSpec): ScriptAnalysisRequest",
     example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    thermal.runEnergyPlus(ctx, { label: "Zero infiltration trial", infiltrationAch: 0, hvacMode: "auto", annual: true, writeback: false });\n  },\n});\n`,
@@ -1538,7 +1538,15 @@ export function searchReference(query: string, requestedLimit?: number): readonl
   if (q.length === 0 && !nsPrefix) return [];
   const hits: { hit: ReferenceHit; score: number }[] = [];
   const recipes = allKitRecipes();
+  // When the query names a recipe, prefer the helpers that recipe uses
+  // over equally tagged functions that only mention the same subject.
+  // Match after removing filler words, never on a single broad noun.
+  const recipeName = q.length > 1 && !nsPrefix ? q.join(" ") : "";
+  const recipeUses = new Set<string>();
   for (const r of recipes) {
+    if (recipeName && words(r.name).join(" ") === recipeName) {
+      for (const name of r.uses) recipeUses.add(name);
+    }
     const s = score(q, phrase, [{ text: r.topics.join(" "), weight: 4 }, { text: r.task, weight: 4 }, { text: r.name, weight: 3 }, { text: r.summary, weight: 1 }]);
     if (s > 0) hits.push({ hit: { kind: "recipe", name: r.name, task: r.task, summary: r.summary, steps: r.steps, uses: r.uses, example: r.example }, score: s + 1 });
   }
@@ -1551,7 +1559,8 @@ export function searchReference(query: string, requestedLimit?: number): readonl
     const inNs = nsPrefix !== null && e.name.toLowerCase().startsWith(nsPrefix);
     const options = kitOptions(e);
     const baseScore = score(q, phrase, [{ text: searchTopics(e, phrase), weight: 3 }, { text: e.name, weight: 3 }, { text: e.summary, weight: 1 }, { text: options.join(" "), weight: 2 }]);
-    const s = baseScore + (inNs ? 25 : 0);
+    const directTopic = recipeUses.has(e.name) && e.topics.some((topic) => words(topic).join(" ") === recipeName);
+    const s = baseScore + (inNs ? 25 : 0) + (directTopic ? 4 : 0);
     if (inNs) nsMatches += 1;
     const matched = matchedOptions(q, options);
     if (s > 0) hits.push({ hit: { kind: "function", name: e.name, summary: e.summary, signature: e.signature, example: e.example, ...(matched.length > 0 ? { options: matched } : {}) }, score: s });
@@ -1593,6 +1602,28 @@ export interface HvacRatings {
   readonly heating: "heat_pump" | "electric_resistance" | "gas" | "hot_water" | "none";
   readonly coolingBtuh?: number; readonly heatingBtuh?: number; readonly supplementalHeatKw?: number; readonly airflowCfm?: number; readonly outdoorAirCfm?: number;
   readonly seer2?: number; readonly eer2?: number; readonly hspf2?: number; readonly eer?: number; readonly cop47?: number; readonly afue?: number;
+}
+/** One published capacity point. Sensible may be zero or negative only in a reheat mode. */
+export interface CoolingCapacityRow {
+  readonly airflowCfm: number;
+  /** Entering wet bulb, entering dry bulb and outdoor dry bulb, °F. */
+  readonly ewbF: number; readonly edbF: number; readonly odbF: number;
+  readonly totalBtuh: number; readonly sensibleBtuh: number; readonly compressorKw?: number;
+}
+/** A reheat mode's table: evaporator and reheat coil together. \`indoorFanW\` as on the stage, for a net table. */
+export interface CoolingModeTableSpec { readonly rows: readonly CoolingCapacityRow[]; readonly indoorFanW?: number | Readonly<Record<number, number>> }
+export interface CoolingCapacityStageSpec extends CoolingModeTableSpec {
+  /** Supply airflow while this stage runs. */
+  readonly airflowCfm: number;
+  readonly subcooling?: CoolingModeTableSpec;
+  readonly hotGasReheat?: CoolingModeTableSpec;
+}
+export interface CoolingCapacityTableSpec {
+  readonly basis: "gross" | "net";
+  /** The submittal, table and date the numbers come from. */
+  readonly source: string;
+  /** Lowest stage first. */
+  readonly stages: readonly CoolingCapacityStageSpec[];
 }
 /** A part's air pressure drop on its type: inches of water at the airflow it is rated at, or a loss coefficient C. The manufacturer's or the engineer's value. */
 export interface AirPressureDrop { readonly inWc?: number; readonly atCfm?: number; readonly lossCoefficient?: number }
@@ -3783,6 +3814,7 @@ export interface SiteClimateRef {
 }
 export interface SiteDesignConditionSpec {
   readonly id: string; readonly label: string; readonly season: "summer" | "winter" | (string & {});
+  readonly basis?: "cooling_dry_bulb" | "peak_enthalpy" | "peak_dew_point" | "peak_wet_bulb" | "heating_dry_bulb" | "custom" | (string & {});
   readonly dryBulb: Measure | number; readonly wetBulb?: Measure | number; readonly dailyRange?: Measure | number;
   readonly month?: number; readonly day?: number; readonly windSpeed?: Measure | number;
   readonly windDirectionDeg?: number; readonly skyClearness?: number;
@@ -5753,6 +5785,106 @@ export type PsychrometricsSpec =
   | (PsychrometricPressureInput & { readonly op: "mix"; readonly streams: readonly (PsychrometricAirInput & { readonly label?: string; readonly airflow: Measure | number })[] })
   | (PsychrometricPressureInput & { readonly op: "coil"; readonly entering: PsychrometricAirInput; readonly leaving: PsychrometricAirInput; readonly airflow: Measure | number })
   | (PsychrometricPressureInput & { readonly op: "erv"; readonly outdoor: PsychrometricAirInput; readonly exhaust: PsychrometricAirInput; readonly airflow: Measure | number; readonly sensibleEffectiveness: number; readonly latentEffectiveness?: number });
+/** \`mechanical.selectUnit\`: a unit with published cooling capacity tables and the design load it must carry. */
+export interface UnitSelectionSpec {
+  /** The placed unit's id or mark, or a part type id. */
+  readonly unit: string;
+  /** Outdoor cooling condition. Omit to use the site's cooling design condition (dry bulb with its wet bulb). */
+  readonly outdoor?: { readonly dryBulb: Measure; readonly wetBulb: Measure };
+  readonly room: {
+    readonly dryBulb: Measure;
+    readonly relativeHumidityPct: number;
+    /** The highest room humidity the design accepts. Without it, too little moisture removal fails. */
+    readonly maxRelativeHumidityPct?: number;
+    /** Humidity that calls for the unit's subcooling or hot gas reheat. Default: \`maxRelativeHumidityPct\`, else \`relativeHumidityPct\`. */
+    readonly humiditySetpointPct?: number;
+    /** Change in the room's own sensible load per °F it warms, Btu/h per °F. It only sizes the temperature drift (default 0). */
+    readonly uaBtuhPerF?: number;
+  };
+  /** Outdoor airflow (\`flow_air\` measure or cfm). */
+  readonly outdoorAir: Measure | number;
+  /** The room's own loads (\`thermal_power\` measures or Btu/h): no outdoor air, plenum or fan heat. */
+  readonly roomLoad: { readonly sensible: Measure | number; readonly latent: Measure | number };
+  /** Heat the return air picks up in a ceiling plenum (\`thermal_power\` measure or Btu/h). */
+  readonly plenumHeat?: Measure | number;
+  /** Indoor fan power into the airstream at full airflow, W, and which side of the cooling coil it is on. */
+  readonly fan: { readonly watts: number; readonly position: "blow_through" | "draw_through" };
+  readonly heating?: {
+    /** Omit to use the site's heating design condition. */
+    readonly outdoorDryBulb?: Measure;
+    readonly roomDryBulb: Measure;
+    /** The room's heat loss without outdoor air (\`thermal_power\` measure or Btu/h). */
+    readonly roomLoss: Measure | number;
+    /** The heating coil's output at this outdoor temperature (\`thermal_power\` measure or Btu/h). */
+    readonly capacity: Measure | number;
+    readonly outdoorAir?: Measure | number;
+    readonly airflow?: Measure | number;
+  };
+}
+
+export type UnitSelectionStatus = "pass" | "fail" | "not_verified";
+
+export interface UnitSelectionReport {
+  /** False when the check could not run (\`summary\` says why). */
+  readonly ok: boolean;
+  readonly verdict: UnitSelectionStatus;
+  readonly summary: string;
+  readonly source: string | null;
+  readonly checks: readonly {
+    readonly id: "cooling_total" | "cooling_sensible" | "cooling_latent" | "heating";
+    readonly label: string;
+    readonly status: UnitSelectionStatus;
+    readonly requiredBtuh: number;
+    readonly availableBtuh: number | null;
+    /** Negative is the shortfall. */
+    readonly marginBtuh: number | null;
+    readonly marginPct: number | null;
+    readonly note?: string;
+  }[];
+  readonly states: readonly {
+    readonly point: string;
+    readonly label: string;
+    readonly airflowCfm: number;
+    readonly dryBulbF: number;
+    readonly wetBulbF: number;
+    readonly relativeHumidityPct: number;
+    readonly humidityRatio: number;
+    readonly enthalpyKJPerKg: number;
+  }[];
+  readonly stages: readonly {
+    readonly stage: number;
+    readonly airflowCfm: number;
+    readonly requiredTotalBtuh: number | null;
+    readonly requiredSensibleBtuh: number | null;
+    readonly requiredLatentBtuh: number | null;
+    readonly availableTotalBtuh: number | null;
+    readonly availableSensibleBtuh: number | null;
+    readonly availableLatentBtuh: number | null;
+    readonly reason?: string;
+  }[];
+  readonly balance: { readonly runtimeFraction: number | null; readonly roomRelativeHumidityPct: number | null; readonly note: string } | null;
+  /** A unit with published subcooling or hot gas reheat capacity: how long each mode runs, the air leaving it, and the room temperature drift. */
+  readonly dehumidification: {
+    readonly setpointPct: number;
+    readonly called: boolean;
+    readonly holdsBoth: boolean;
+    readonly roomDrift: { readonly dryBulbF: number; readonly driftF: number } | null;
+    readonly note: string;
+    readonly modes: readonly {
+      readonly mode: "cooling" | "subcooling" | "hot_gas_reheat";
+      readonly label: string;
+      readonly totalBtuh: number | null;
+      /** Negative: the mode heats the air. */
+      readonly sensibleBtuh: number | null;
+      readonly latentBtuh: number | null;
+      readonly leaving: { readonly dryBulbF: number; readonly wetBulbF: number; readonly relativeHumidityPct: number } | null;
+      readonly runShare: number | null;
+      readonly reason?: string;
+    }[];
+  } | null;
+  readonly heating: { readonly mixedDryBulbF: number; readonly riseF: number; readonly leavingDryBulbF: number; readonly requiredLeavingDryBulbF: number } | null;
+  readonly issues: readonly string[];
+}
 export interface PsychrometricsResult {
   readonly ok: boolean;
   readonly op: PsychrometricsSpec["op"];
@@ -6715,6 +6847,20 @@ export interface HvacTopologyOptions {
 }
 /** Where a size came from: the unit's ratings, the model's diffusers, EnergyPlus autosizing, or a default the data does not state. */
 export interface HvacSizingRow { readonly source: "product_data" | "design_data" | "autosized" | "assumed"; readonly detail: string }
+export interface HvacCoolingTableRow {
+  readonly source: string; readonly basis: "gross" | "net";
+  readonly stages: readonly {
+    readonly stage: number; readonly mode: "cooling" | "subcooling" | "hot_gas_reheat"; readonly airflowCfm: number;
+    readonly referenceAt: { readonly edbF: number; readonly ewbF: number; readonly odbF: number };
+    readonly referenceGrossTotalBtuh: number; readonly referenceSensibleHeatRatio: number; readonly referenceCop: number | null;
+    /** Published points where the unit heats the air; EnergyPlus holds them at zero sensible. */
+    readonly pointsBelowZeroSensible: number;
+    /** The fit's error over every published point. In a reheat mode the sensible error is a percent of the published total. */
+    readonly residual: { readonly points: number; readonly totalMaxPct: number; readonly totalMeanPct: number; readonly sensibleMaxPct: number; readonly sensibleMeanPct: number; readonly worstAt: { readonly airflowCfm: number; readonly ewbF: number; readonly edbF: number; readonly odbF: number } };
+  }[];
+  /** \`limits\` says what EnergyPlus's reheat coil leaves out, or why the modes are not simulated. */
+  readonly dehumidification?: { readonly modes: readonly ("subcooling" | "hot_gas_reheat")[]; readonly simulated: boolean; readonly setpointRhPct: number | null; readonly setpointFrom: string; readonly limits: readonly string[] };
+}
 export interface HvacEquipmentRow {
   readonly equipmentId: string; readonly equipmentMark: string;
   /** \`ptac\` / \`pthp\` by the unit's stated heating; \`ptu\`: a packaged terminal unit whose heating is not stated. */
@@ -6726,6 +6872,8 @@ export interface HvacEquipmentRow {
   readonly controlZone?: string; readonly controlZoneBasis?: "thermostat" | "largest_design_cooling_load" | "largest_floor_area" | "only_zone"; readonly controlZoneDetail?: string;
   readonly heating?: { readonly type: HvacRatings["heating"]; readonly from: string };
   readonly sizing?: { readonly coolingCapacity?: HvacSizingRow; readonly heatingCapacity?: HvacSizingRow; readonly airflow: HvacSizingRow; readonly coolingEfficiency?: HvacSizingRow; readonly heatingEfficiency?: HvacSizingRow };
+  /** Present when the coil runs from the type's published capacity tables. */
+  readonly coolingTable?: HvacCoolingTableRow;
   readonly outdoorAir?: string;
 }
 export interface HvacTopologySummary {
