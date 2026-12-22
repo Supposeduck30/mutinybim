@@ -2647,7 +2647,7 @@
   },
   "packages/bim-pack-mechanical/src/diagrams/hvac-system-schematic.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 14
+      "count": 12
     }
   },
   "packages/bim-pack-mechanical/src/diagrams/hydronic-schematic.ts": {

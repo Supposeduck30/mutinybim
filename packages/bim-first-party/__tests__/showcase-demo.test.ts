@@ -6,7 +6,7 @@
  * - Builds cleanly with zero validation issues across Architecture + Mechanical + Electrical + Plumbing
  * - Uses smooth non-ribbed PBR materials on cut-sheet commercial equipment, sinks, luminaires & millwork
  * - Has zero 3D ceiling coordination clashes (lights vs diffusers/grilles, lights vs columns, ducts vs ceiling/deck)
- * - Uses real `connect_into` flex duct runs on all 4 supply diffusers + both return grilles
+ * - Uses `connect_into` flex duct runs on four supply diffusers, with rigid ducts at five more outlets and all four returns
  * - Circuits all mechanical/plumbing loads (`RTU-1`, `WH-1`, `EF-1`) and interior + exterior luminaires
  * - Populates all 6 live diagrams (Air Schematic, One-Line, Lighting Controls, Water Riser, Sanitary/Vent Riser, Isometric)
  * - Renders all 12 Arch D construction sheets cleanly via `buildSheetSceneFor`
@@ -757,7 +757,7 @@ describe("createShowcaseDemoModel", () => {
     }
   });
 
-  it("maintains zero ceiling/plenum coordination clashes and connects flex ducts to all 6 L1 supply/return air terminals", () => {
+  it("keeps supply and return ducts clear and the four supply flex connections intact", () => {
     const parts = active.filter((el): el is Extract<typeof el, { kind: "part" }> => el.kind === "part");
     const cols = active.filter((el): el is Extract<typeof el, { kind: "column" }> => el.kind === "column");
     const partCategory = (p: Extract<(typeof active)[number], { kind: "part" }>) => {
@@ -770,7 +770,7 @@ describe("createShowcaseDemoModel", () => {
     const detail = new Set<string>([...AIRFLOW_GRILLES, ...NECK_SWAP_GRILLES, ...TYPICAL_FLOOR_DIFFUSERS, REJOIN_DIFFUSER, ...CHANGE_HEIGHT_REGISTERS, ...SMALL_AIR_TERMINALS_PART_IDS, ...PART_LEVEL_GRILLES, ...REGISTER_DETAIL_IDS, ...AIR_SCHEMATIC_FIT_DIFFUSERS, DUCT_PRESSURE_DIFFUSER, DUCT_PRESSURE_DIFFUSER_OPEN, ...LINED_RETURN_GRILLES]);
     const l1AirTerminals = parts.filter((p) => partCategory(p) === "air_terminal" && p.levelId === "L1" && !detail.has(p.id));
     expect(l1CeilingLights.length).toBeGreaterThanOrEqual(10);
-    expect(l1AirTerminals.length).toBe(7);
+    expect(l1AirTerminals.length).toBe(9);
 
     // Minimum clearance: lights vs air terminals >= 950 mm, lights vs columns >= 750 mm
     for (const l of l1CeilingLights) {
@@ -794,7 +794,7 @@ describe("createShowcaseDemoModel", () => {
     for (const d of ducts) {
       if (d.id === "showcase-ohdoor-duct-s1") continue;
       const isHoriz = Math.abs(d.start.z - d.end.z) < 20;
-      if (isHoriz && d.start.z < 3658 && onCampus(d)) {
+      if (d.levelId === "L1" && isHoriz && d.start.z < 3658 && onCampus(d)) {
         const halfH = d.size.shape === "rect" ? d.size.height / 2 : d.size.shape === "round" ? d.size.diameter / 2 : 0;
         expect(d.start.z - halfH).toBeGreaterThanOrEqual(2896);
         expect(d.start.z + halfH).toBeLessThanOrEqual(3454);
@@ -807,9 +807,10 @@ describe("createShowcaseDemoModel", () => {
       }
     }
 
-    // Real `connect_into` flex connectors for SD-1..SD-4 + RG-1..RG-2
+    // Real `connect_into` flex connectors for SD-1..SD-4. The four return runs are rigid.
     const flexSegments = ducts.filter((d) => d.id.includes("-flex"));
-    expect(flexSegments.length).toBe(12);
+    expect(flexSegments).toHaveLength(8);
+    expect(flexSegments.every(d => d.systemId === "sys-sa")).toBe(true);
 
     // Zero 3D clashes between Supply Air and Return Air duct segments (including insulation wrap!)
     const ductAabb = (d: (typeof ducts)[number]) => {
@@ -824,13 +825,16 @@ describe("createShowcaseDemoModel", () => {
       const padX = isVert ? halfW : isEW ? 0 : halfW;
       const padY = isVert ? halfH : isEW ? halfW : 0;
       const padZ = isVert ? 0 : halfH;
+      // Segment elevations are local to each level. Compare their occupied volumes in a common frame.
+      const level = model.elements[d.levelId];
+      if (level?.kind !== "level") throw new Error(`Unknown level for ${d.id}`);
       return {
         minX: Math.min(d.start.x, d.end.x) - padX,
         maxX: Math.max(d.start.x, d.end.x) + padX,
         minY: Math.min(d.start.y, d.end.y) - padY,
         maxY: Math.max(d.start.y, d.end.y) + padY,
-        minZ: Math.min(d.start.z, d.end.z) - padZ,
-        maxZ: Math.max(d.start.z, d.end.z) + padZ,
+        minZ: level.elevationMm + Math.min(d.start.z, d.end.z) - padZ,
+        maxZ: level.elevationMm + Math.max(d.start.z, d.end.z) + padZ,
       };
     };
     const saDucts = ducts.filter((d) => d.systemId === "sys-sa");
@@ -1082,6 +1086,10 @@ describe("createShowcaseDemoModel", () => {
       "A-301",
       "A-302",
       "A-501",
+      "BA-101",
+      "BA-102",
+      "BA-103",
+      "BA-104",
       "C-001",
       "C-100",
       "C-101",
@@ -1493,6 +1501,18 @@ describe("createShowcaseDemoModel", () => {
         expect(labels.filter((label) => label === `20'-0"`)).toHaveLength(2);
         expect(labels).toEqual(expect.arrayContaining([`24'-0"`, "GRAND TOTAL", `64'-0"`]));
         expect(scene.textBlocks?.some((block) => block.itemId === "note-s522-basis")).toBe(true);
+      } else if (sh.number.startsWith("BA-")) {
+        // Native diagrams draw their lettering as separate text blocks.
+        const expected: Record<string, string[]> = {
+          "BA-101": ["CONTROL FLOW DIAGRAM", "FAN DP SWITCH", "RELIEF-CFM"],
+          "BA-102": ["NEUTRAL AIR BALANCE", "OUTDOOR AIR"],
+          "BA-103": ["OA-TRACK", "FAN PROOF LOSS", "WITNESSED FIELD RESULTS"],
+          "BA-104": ["DDC request", "RELIEF-SP", "EF-STS"],
+        };
+        const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const token of expected[sh.number]!) expect(text).toContain(token);
+        expect(scene.textBlocks?.length).toBeGreaterThan(100);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);
       }
@@ -1817,7 +1837,8 @@ describe("createShowcaseDemoModel", () => {
       }
       if (sh.number === "M-501") {
         const plain = svg.replace(/\u00a0/g, " ");
-        expect(plain).toContain("CARRIER 48FCDA06");
+        expect(plain).toContain("TRANE YHK072 CANDIDATE");
+        expect(plain).toContain("6-TON");
         expect(plain).toContain("INSULATED ROOF CURB");
         expect(plain).toContain("HOODED WALL CAP");
       }
@@ -1838,7 +1859,7 @@ describe("createShowcaseDemoModel", () => {
         expect(svg).toContain("SD-1");
         expect(svg).toContain("RG-1");
         expect(svg).toContain("EG-1");
-        expect(svg).toContain("16&quot;x10&quot;");
+        expect(svg).toContain("20&quot;x10&quot;");
       }
       if (sh.number === "S-101") {
         expect(svg).toContain("FOOTING AND PILE CAP SCHEDULE");
@@ -2019,7 +2040,7 @@ describe("createShowcaseDemoModel", () => {
     for (const f of lp.footings.filter((x) => !bay.has(x.id))) {
       expect(f.load.total).toBeGreaterThan(0);
     }
-    // RTU-1 (620 lb operating weight on East Roof) transfers into East Studio footings
+    // RTU-1 (1,300 lb operating weight allowance on East Roof) transfers into East Studio footings
     expect(lp.footings.some((f) => f.load.equipment > 0)).toBe(true);
     // Continuous column C25B receives both L2 floor and Roof gravity reactions
     const c25bLoad = lp.columns.find((c) => c.id === "col-l1-1");
@@ -2178,7 +2199,7 @@ describe("createShowcaseDemoModel", () => {
       expect(resolveViewProps(model.elements, powerView).props.hideDeviceMarks).toBe(true);
     }
 
-    // Verify per-equipment includeEquipmentIds pins RTU-1 (15A) onto the >=60A Distribution One-Line
+    // Verify per-equipment includeEquipmentIds pins RTU-1 (25A) onto the >=60A Distribution One-Line
     const dist60 = model.elements["view-oneline-dist"];
     expect(dist60?.kind).toBe("view");
     if (dist60?.kind === "view") {
@@ -2214,10 +2235,10 @@ describe("createShowcaseDemoModel", () => {
       expect(s301Svg).toContain("TOTAL DEFL.");
       expect(s301Svg).toContain("TOTAL L/Δ");
       expect(s301Svg).toContain("L/1032");
-      // G2-B4 takes the 556 lb gas-heat RTU's share of roof equipment load.
-      // The 6.706 m span and 7.703 mm total deflection round to L/871.
-      expect(Math.round(g2b4!.span / g2b4!.maxDeflection!)).toBe(871);
-      expect(s301Svg).toContain("L/871");
+      // G2-B4 takes the 1,300 lb design RTU's share of roof equipment load.
+      // The 6.706 m span and about 9.05 mm total deflection round to L/741.
+      expect(Math.round(g2b4!.span / g2b4!.maxDeflection!)).toBe(741);
+      expect(s301Svg).toContain("L/741");
       expect(s301Svg).toContain("L/754");
       expect(s301Svg.replace(/\u00a0/g, " ")).toContain("STRUCTURAL DEFLECTION &amp; LOAD PATH BASIS");
       // The load path read (#79) is shown here: the basis note names the script that reads these numbers.
@@ -2261,10 +2282,10 @@ describe("createShowcaseDemoModel", () => {
       const mechBuilt = buildViewScene(model, mechPlan.id);
       const whiteMasks = mechBuilt.scene.primitives.filter((pr) => pr.kind === "fill" && pr.grey === 1);
       expect(whiteMasks.length).toBeGreaterThan(10);
-      // Type-mark GRDs (SD-1, RG-1) expose draggable auto-mark hit boxes and promote cleanly into mark tags
+      // Type-mark GRDs (SD-1, RG-3) expose draggable auto-mark hit boxes and promote cleanly into mark tags
       const mechMarks = planAutoPartMarks(model, mechPlan, mechBuilt.frame);
       expect(mechMarks.some((h) => h.text === "SD-1")).toBe(true);
-      expect(mechMarks.some((h) => h.text === "RG-1")).toBe(true);
+      expect(mechMarks.some((h) => h.partId === "rg-2" && h.text === "RG-3")).toBe(true);
       const sdHit = mechMarks.find((h) => h.text === "SD-1")!;
       expect(tagLines(model, { elementId: sdHit.partId, template: "mark", leader: false })).toEqual(["SD-1"]);
     }

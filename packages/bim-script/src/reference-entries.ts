@@ -12,6 +12,7 @@ import { kitExampleSource } from "./example-source";
 /** Whole queries that request a kit namespace. Opt in explicitly because a
  * namespace name can also be a trade term (for example, "check valve"). */
 export const KIT_NAMESPACE_SEARCH_PREFIXES: ReadonlyMap<string, string> = new Map([
+  ["automation", "automation."],
   ["branch", "branches."],
   ["branches", "branches."],
 ]);
@@ -4764,6 +4765,41 @@ export default defineScript({
     signature: "connectCombustionVent(ctx: ScriptContext, spec: ConnectCombustionVentSpec): ConnectCombustionVentResult",
     example: route(`    const wh = equipment.place(ctx, { level: "L1", type: "builtin:plumbing-water-heater-tank@1", at: { x: units.ft(8), y: units.ft(8) }, mark: "WH-1" });\n    plumbing.connectCombustionVent(ctx, { equipment: wh, level: "L1", termination: { x: units.ft(8), y: units.ft(14), height: units.ft(14) }, exhaust: { diameter: units.in(4), material: "pvc" }, intake: true });`),
     topics: ["plumbing", "combustion vent", "flue", "exhaust", "combustion air", "intake", "water heater", "boiler", "category iv"],
+  },
+  {
+    name: "automation.drawings",
+    summary: "Preview four live Building Automation sheets for one rooftop unit with DX cooling and gas heat. The set covers airflow and controls, sequence, alarms and commissioning, and BACnet points and trends. Pass equipmentId and optionally start (101 by default). Returns sheet and view IDs. An existing matching set returns created=false. Conflicts stop the whole set. Include view, sheet and viewport alongside the controls reads shown in the example.",
+    signature: "drawings(ctx: ScriptContext, spec: RtuDrawingSpec): RtuDrawingSet",
+    example: kitExampleSource("rtu-drawings"),
+    topics: ["building automation", "BAS", "HVAC controls", "RTU", "control flow diagram", "drawing generator", "BA-101", "sequence of operation", "BACnet", "sheets", "commissioning", "mechanical.rtu_drawings"],
+  },
+  {
+    name: "automation.review",
+    summary: "Trace connected supply outlets and return grilles by level in airflow. Review integration.fanProof, exhaust airflow, DDC and equipment responsibilities, wired I/O and BACnet point ownership with CSV. Inspect operation.sequence, alarms, trends and functional tests, plus independent commissioning history. Use basis and version when recording an observation. No device access.",
+    signature: "review(ctx: ScriptContext, spec: RtuReviewSpec): RtuReview",
+    example: kitExampleSource("rtu-controls"),
+    topics: ["building automation", "BAS", "HVAC controls", "DDC", "RTU", "points list", "fan proof", "mechanical.rtu_controls", "commissioning", "CSV", "BACnet points", "point mapping", "sequence of operations", "alarm matrix", "trends", "trend logs"],
+  },
+  {
+    name: "automation.configure",
+    summary: "Preview a rooftop unit's control assignments using its linked controller. Set changes.bacnet.deviceId and changes.bacnet.instances by tag (0 to 4194302). Set changes.fanProof to differential-pressure, airflow-switch or unassigned and changes.exhaustId to the exhaust fan ID. Change network, sensor, served space or channels. Use an empty channel to clear an assignment. Call automation.review to inspect the result before approval.",
+    signature: "configure(ctx: ScriptContext, spec: RtuConfigureSpec): void",
+    example: kitExampleSource("rtu-controls"),
+    topics: ["building automation", "BAS", "HVAC controls", "RTU", "DDC", "I/O", "channel assignments", "zone sensor", "mechanical.configure_rtu", "ZCO2", "BACnet", "device ID", "object instance", "point mapping"],
+  },
+  {
+    name: "automation.simulate",
+    summary: "Run a built-in RTU sequence scenario offline using an ID from automation.review(ctx, spec).operation.tests. Returns timed output steps, alarm events and trend samples with quality. Does not create field results.",
+    signature: "simulate(ctx: ScriptContext, spec: { equipmentId: string; scenarioId: string }): RtuSimulation",
+    example: kitExampleSource("rtu-controls"),
+    topics: ["HVAC controls", "sequence of operations", "alarm history", "alarms", "trends", "trend logs", "functional tests", "fan failure", "BAS simulation", "mechanical.rtu_simulation", "OA-LOW", "OA-TRACK", "RELIEF-TRACK", "EA-TRACK", "EF-FAIL", "EF-STS", "OA-CFM", "RELIEF-CFM", "EA-CFM", "oa-tracking", "exhaust-proof"],
+  },
+  {
+    name: "automation.recordTest",
+    summary: "Append one reported field observation or retest. Supply the test ID, witness, date (YYYY-MM-DD), result (pass or fail), observation, expectedBasis and expectedVersion from the design tested. Changed designs require retesting. Never enter simulated results as field evidence.",
+    signature: "recordTest(ctx: ScriptContext, spec: RtuTestRecord): void",
+    example: kitExampleSource("rtu-controls"),
+    topics: ["commissioning", "HVAC controls", "functional tests", "field evidence", "retest", "mechanical.record_rtu_test"],
   },
   {
     name: "mechanical.setSystemDesign",

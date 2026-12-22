@@ -49,6 +49,8 @@ export interface RibbonTabContribution extends ContributionBase {
   readonly plan?: string
   /** What New schedule… starts on from this tab. */
   readonly scheduleStart?: string
+  /** A secondary tab can offer its own analysis commands. */
+  readonly inheritAnalyze?: boolean
 }
 
 /** Existing ribbon groups an add-on can add a command to. */
@@ -321,6 +323,8 @@ export interface AddonUiManifest {
     readonly plan?: string
     /** What New schedule… starts on from this tab. */
     readonly scheduleStart?: string
+    /** A secondary tab can offer its own analysis commands. */
+    readonly inheritAnalyze?: boolean
   }[]
   readonly commands: readonly {
     readonly id: string

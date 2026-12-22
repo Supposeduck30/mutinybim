@@ -118,17 +118,18 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Built-in part types | 41 |
 | Calculations | 16 |
 | Clearance purposes | 1 |
-| Commands | 6 |
+| Commands | 8 |
 | Connector end types | 6 |
 | Connector faces | 1 |
 | Design limit defaults | 1 |
 | Detail assemblies | 6 |
-| Diagram graphs | 3 |
-| Diagram layouts | 3 |
-| Disciplines | 1 |
-| Element kinds | 5 |
+| Diagram graphs | 7 |
+| Diagram layouts | 7 |
+| Disciplines | 2 |
+| Element kinds | 6 |
 | Field providers | 2 |
 | Fitting families | 20 |
+| Form schedules | 7 |
 | Linked model categories in plans | 5 |
 | Linked model elements as reference geometry | 4 |
 | Lint rules | 8 |
@@ -138,7 +139,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Network adapters | 1 |
 | Network couplings | 3 |
 | Outdoor-air readers | 1 |
-| Pack reads | 3 |
+| Pack reads | 6 |
 | Parameter sets | 3 |
 | Pressure targets | 1 |
 | Route constraints | 3 |
