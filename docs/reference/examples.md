@@ -7770,6 +7770,7 @@ export default defineScript({
   kind: "layout",
   reads: { all: true },
   parameters: {},
+  notes: { publicNote: "Demonstrate a sheet renumber and its part note in one preview." },
   run(ctx) {
     const sheet = documents.sheet(ctx, { number: "DEMO-102", name: "Reference notes" });
     const partId = ctx.id("sample");
