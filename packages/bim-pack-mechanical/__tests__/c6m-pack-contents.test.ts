@@ -54,8 +54,8 @@ describe("the Mechanical add-on", () => {
     // #1247: the opposed-takeoff advice on a level duct.
     const lint = MECHANICAL_PACK.contributions.filter((c) => c.pointId === LINT_RULE_POINT.id).flatMap((c) => c.items);
     // Five control point checks: no device, no controller, a terminal used twice, a missing interlock source, a device with no point.
-    // Six more: a network object used twice, and the sequence's missing references, missing values, alarms with no value, exhaust over outdoor air and humidity setpoint.
-    expect(lint).toHaveLength(19);
+    // Six more: a network object used twice, and the sequence's missing references, missing values, alarms with no value, exhaust over outdoor air and humidity setpoint. One more: an economizer limit the energy model does not share.
+    expect(lint).toHaveLength(20);
     expect(lint).toContainEqual(expect.objectContaining({ id: "duct-tap-overhang", version: 1, severity: "error" }));
     // Round 14 M14: air schematic; Wave 3: composable hydronic_schematic and hvac_system_schematic diagrams.
     expect(count(DIAGRAM_GRAPH_POINT)).toBe(8);

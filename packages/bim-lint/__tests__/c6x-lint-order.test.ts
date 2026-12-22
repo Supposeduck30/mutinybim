@@ -180,6 +180,7 @@ describe("c6x-lint-order", () => {
       return row;
     });
     const reads = ["part", "part_type", "service_link", "mechanical.control_point"];
+    const sequenceReads = [...reads, "mechanical.sequence_step"];
     const controls: readonly Row[] = [
       ["control-point-no-device", "error", "systems", 1, reads, "A control point whose device or equipment section is gone"],
       ["control-point-no-controller", "error", "systems", 1, reads, "A control point with no controller"],
@@ -187,6 +188,12 @@ describe("c6x-lint-order", () => {
       ["control-object-used-twice", "warning", "systems", 1, reads, "Two control points on one network object"],
       ["control-interlock-source-missing", "error", "systems", 1, reads, "A control point interlocked to a point that is gone"],
       ["control-device-no-point", "warning", "systems", 1, reads, "A sensor or controlled device with no control point"],
+      ["sequence-step-reference-gone", "error", "systems", 1, sequenceReads, "A sequence step whose unit, section, point or device is gone"],
+      ["sequence-step-no-value", "warning", "systems", 1, sequenceReads, "A sequence step with a live value that is missing"],
+      ["sequence-alarm-no-value", "warning", "systems", 1, sequenceReads, "An alarm with no limit or delay"],
+      ["sequence-energy-humidity", "warning", "systems", 1, sequenceReads, "Dehumidification setpoint that differs from the unit's EnergyPlus run"],
+      ["sequence-energy-economizer", "warning", "systems", 1, sequenceReads, "Economizer limit that differs from the unit's EnergyPlus run"],
+      ["sequence-exhaust-over-outdoor", "warning", "systems", 1, sequenceReads, "Exhaust above outdoor air in a unit's design balance"],
     ];
     const ranked = [...expected.slice(0, firstLoad), ...conduit, ...expected.slice(firstLoad)];
     expect(now).toEqual(ranked.flatMap((row) => row[0] === "makeup-air-tempering-unknown" ? [row, ...controls] : [row]));
