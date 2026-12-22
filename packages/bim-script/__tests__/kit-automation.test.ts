@@ -4,7 +4,7 @@ import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { asRevision, DEFAULT_SETTINGS, type ModelState } from "@permitzip/bim-kernel";
 import { serverProtocol } from "@permitzip/bim-sync";
 import {
-  automation, checkScriptOutput, ctxFirstKitCalls, defineScript, kitDeclarations, resolveValues,
+  automation, checkScriptOutput, ctxFirstKitCalls, defineScript, evaluateSelfClashesOnModel, kitDeclarations, resolveValues,
   runScript, searchReference, sliceModel, type RtuReview, type ScriptDefinition, type ScriptOutput,
 } from "../src";
 import example from "../examples/rtu-controls";
@@ -209,6 +209,18 @@ describe("Building automation in the script kit", () => {
     expect(report(failed, "Field checklist")).toContainEqual(["fan_failure", "fail"]);
     expect(checkScriptOutput(model, failed, { features: serverProtocol().features }).ok).toBe(true);
     await expect(run(model, example, { field: "pass", remap: true })).rejects.toThrow(/separately/);
+  });
+
+  it("RTU-81's duct passes its roof opening, and nothing of the unit meets the building", () => {
+    const ids = Object.keys(model.elements).filter((id) => id.startsWith("ba201-"));
+    const check = (m: ModelState) => evaluateSelfClashesOnModel(m, ids, { toleranceIn: 0 });
+    expect(check(model)).toMatchObject({ evaluated: true, total: 0 });
+    // With the roof openings 100 mm out of place, the same check finds the supply duct in the deck.
+    const deck = model.elements["deck-dh-roof"];
+    if (deck?.kind !== "slab" || deck.placement?.kind !== "area") throw new Error("Missing the data hall roof deck.");
+    const holes = (deck.placement.holes ?? []).map((hole) => hole.map((v) => ({ ...v, y: v.y + 100 })));
+    const moved = { ...model, elements: { ...model.elements, [deck.id]: { ...deck, placement: { ...deck.placement, holes } } } };
+    expect(check(moved).warnings.map((w) => w.elements)).toEqual([expect.arrayContaining(["ba201-main-s1", "deck-dh-roof"])]);
   });
 
   it("refuses a missing assignment slice and surfaces the pack's duplicate-channel diagnostic", async () => {

@@ -221,6 +221,11 @@ describe("sequence of operation", () => {
     expect(program(c.head).coverage).toEqual({ covered: true, reasons: [] });
     const tests = program(c.head).tests;
     expect(tests.find((t) => t.key === "fan_failure")).toMatchObject({ simulated: "pass", status: "pending" });
+    // The trace prints the unit's own tags, the ones its alarm table prints.
+    c.ok(set("u1.supply_fan.proof", { [POINT.tag]: "SF-DP" }));
+    const trace = printed((p) => drawTests(p, { program: program(c.head), pages: [] })).split("OFFLINE TRACE")[1];
+    expect(trace).toMatch(/SF-C\nSF-DP\nSF-DP ALARM\nCL1\n/);
+    expect(trace).not.toMatch(/SF-CMD|SF-STS|FAN-START|DX1-CMD/);
     // One setpoint off the simulation's own and it claims nothing.
     c.ok(set("u1.supply_fan.proof_delay", { [POINT.setpoint]: "20" }));
     expect(program(c.head).coverage.covered).toBe(false);

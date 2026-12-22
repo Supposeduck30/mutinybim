@@ -121,11 +121,13 @@ function fanTest(p: Drawing, program: SequenceProgram) {
   const proof = samples.filter(s => s.tag === "SF-STS");
   const alarm = events.filter(e => e.id === "FAN-START");
   const changes = (tag: string) => steps.map(s => ({ t: s.atSec, high: s.outputs[tag] === true }));
+  // The simulation has its own signal names; the sheet prints the unit's tags, as its alarm table does.
+  const tag = (name: string) => program.names[name]?.point.tag ?? MISSING;
   const signals = [
-    { label: "SF-CMD", data: changes("SF-CMD") },
-    { label: "SF-STS", data: proof.map(s => ({t: s.atSec, high: s.value === null ? null : s.value === true})) },
-    { label: "FAN-START", data: [{ t: 0, high: false }, ...alarm.map(e => ({ t: e.atSec, high: e.state === "active" }))] },
-    { label: "DX1-CMD", data: changes("DX1-CMD") },
+    { label: tag("sf"), data: changes("SF-CMD") },
+    { label: tag("sfp"), data: proof.map(s => ({t: s.atSec, high: s.value === null ? null : s.value === true})) },
+    { label: `${tag("sfp")} ALARM`, data: [{ t: 0, high: false }, ...alarm.map(e => ({ t: e.atSec, high: e.state === "active" }))] },
+    { label: tag("cool"), data: changes("DX1-CMD") },
   ];
   const times = new Set([0, ...proof.map(s => s.atSec), ...alarm.map(e => e.atSec),
     ...steps.filter(s => s.outputs["DX1-CMD"]).map(s => s.atSec).slice(0,1)]);
