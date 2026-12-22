@@ -42,9 +42,13 @@ function damperTypes(model: ModelState): ReadonlyMap<ElementId, string> {
 export function isDamperPlaceholder(model: ModelState, part: PartInstance, def: PartTypeDefinition): boolean {
   if (def.category !== "duct_accessory" || def.connectors.some(port => port.domain === "duct")) return false;
   const ref = part.values?.duct_ref;
-  if (part.host?.kind !== "wall_face" && !(typeof ref === "string" && ref.trim())) return false;
+  const cited = typeof ref === "string" && ref.trim();
   const kind = def.typeValues[DAMPER_KIND_PARAM] ?? def.typeValues[LEGACY_DAMPER_KIND_PARAM];
-  if (!kind && !/\b(?:damper|fsd|fd|sd)\b/i.test(`${def.familyName} ${def.typeName} ${part.mark ?? ""}`)) return false;
+  const label = `${def.familyName} ${def.typeName} ${part.mark ?? ""}`;
+  // Finish also places purpose-built portless dampers. A wall host alone
+  // does not turn those into placeholders.
+  if (!cited && (part.host?.kind !== "wall_face" || (kind && !/\b(?:frame|placeholder)\b/i.test(label)))) return false;
+  if (!kind && !/\b(?:damper|fsd|fd|sd)\b/i.test(label)) return false;
   const run = part.supportedRunId && model.elements[part.supportedRunId];
   return !(run && !run.deleted && run.kind === "run_segment" && run.domain === "duct");
 }
