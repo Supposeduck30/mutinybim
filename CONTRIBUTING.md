@@ -94,6 +94,7 @@ store, run `docker compose up --build` instead (see the README).
 npm test               # unit tests (Jest)
 npm run typecheck      # TypeScript for everything
 npm run lint           # TypeScript, React Hooks, boundaries and licenses
+npm run lint:types     # Values that silently became `any` (about 15 seconds)
 ```
 
 For a short feedback loop, fetch `origin/main` and run `npm run check:changed`.
@@ -148,6 +149,17 @@ When you remove a violation, run
 decrease. CI rejects increases even if you regenerate the file. Only the pull
 request that adds a rule to `eslint.config.mjs` can record counts for it.
 
+`npm run lint:types` runs the type-aware rules in `.oxlintrc.json` with
+Oxlint. They reject code that uses a value TypeScript has turned into `any`,
+such as the result of `JSON.parse`, because a misspelled field on it compiles.
+Install the model server's packages once with
+`npm ci --prefix services/bim-authority`. Existing findings are counted in
+`typed-lint-suppressions.json` under the same rules as above. After you fix
+one, run `npm run lint:types -- --prune` and commit the lower count. To add a
+type-aware rule, fix what it finds, put it in `.oxlintrc.json` and add a line it
+rejects to `eslint/typed-lint-canary/canary.ts`. Rules apply to all production
+files, so the config takes no `overrides`, and CI rejects removing a rule.
+
 Run one package's tests while you work, for example:
 
 ```bash
@@ -163,6 +175,11 @@ The merge queue runs the same required checks again on the squashed commit
 it would land. Because the squash folds a pull request into one commit, a
 change that touches both the kernel and a proof pack's code lands the kernel
 change in its own pull request first.
+
+When CI fails on `main`, an issue titled "main is failing" lists the failing
+jobs, file locations and possible merges. Open a job to read its errors.
+The issue closes when CI on `main` passes. Check it first if a test you
+didn't touch fails on your pull request.
 
 Model server tests that need Postgres run against a throwaway local database.
 See `services/bim-authority/README.md`.
@@ -299,7 +316,7 @@ engineering reports, never to code, models or pull requests (see
    changes or verification output for script/calculation changes.
 5. Before marking a pull request **Ready for review**, make sure:
    - every commit is signed off (`git commit -s`);
-   - local checks pass (`npm run typecheck`, `npm test`, `npm run lint`);
+   - local checks pass (`npm run typecheck`, `npm test`, `npm run lint`, `npm run lint:types`);
    - you added or updated tests that fail without your change;
    - you named any performance budget your change touches;
    - feature pull requests wire the capability into the Showcase project (`npm run demo`; after adding or renaming a Showcase sheet or level, `npm run showcase:outline`), unify it with `@permitzip/bim-script` (`npm run docs`), and exercise the script API against a locally running `bim-devserver` and local `mutinybim-mcp` server to verify end-to-end behavior.
