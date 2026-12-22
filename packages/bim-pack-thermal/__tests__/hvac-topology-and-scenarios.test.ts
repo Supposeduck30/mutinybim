@@ -22,7 +22,9 @@ import {
   type ServiceLink,
   type Zone,
 } from "@permitzip/bim-kernel";
-import { compileModelToEpJson, validateEpJsonDocument } from "../src";
+import { buildCoolingCapacityTables, compileModelToEpJson, validateEpJsonDocument } from "../src";
+import { sectionEconomizer, sectionFanPosition, unitSections } from "../src/epjson/unit-sections";
+import { partTypeWith, syntheticSpec } from "./synthetic-unit-table";
 import {
   applyAnnualRunPeriodToEpJson,
   buildApplyScenarioCommands,
@@ -957,9 +959,11 @@ function expectConnectedAirLoop(objects: EpObjects, loopName: string): { termina
       ...(us.supplemental_heating_coil_name ? [objects[str(us, "supplemental_heating_coil_object_type")]?.[str(us, "supplemental_heating_coil_name")]] : []),
     ];
     for (const c of chain) expect(c).toBeDefined();
-    expect(str(chain[0], "air_inlet_node_name")).toBe(str(us, "air_inlet_node_name"));
-    for (let i = 1; i < chain.length; i++) expect(str(chain[i], "air_inlet_node_name")).toBe(str(chain[i - 1], "air_outlet_node_name"));
-    expect(str(chain[chain.length - 1], "air_outlet_node_name")).toBe(str(us, "air_outlet_node_name"));
+    // Coil:Cooling:DX names its air nodes for the evaporator.
+    const node = (c: (typeof chain)[number], side: "inlet" | "outlet") => str(c, `air_${side}_node_name`) || str(c, `evaporator_${side}_node_name`);
+    expect(node(chain[0], "inlet")).toBe(str(us, "air_inlet_node_name"));
+    for (let i = 1; i < chain.length; i++) expect(node(chain[i], "inlet")).toBe(node(chain[i - 1], "outlet"));
+    expect(node(chain[chain.length - 1], "outlet")).toBe(str(us, "air_outlet_node_name"));
   }
 
   const demandIn = str(loop, "demand_side_inlet_node_names");
@@ -1249,14 +1253,56 @@ describe("@permitzip/bim-pack-thermal HVAC systems from product data", () => {
       }
     });
 
-    it("gives free cooling to a unit whose outdoor air damper modulates, and takes the fan's heat off its mixed air", () => {
+    it("uses a declared economizer with a modulating damper and corrects mixed air for fan heat", () => {
       const heating = { heating_type: "gas", heating_mbh: 54, input_mbh: 67 };
       for (const order of [blowThrough, drawThrough]) {
-        const objects = unit(order, heating, "modulating");
+        const objects = unit(order, heating, "modulating", "Rooftop unit with economizer");
         expect(one(objects, "Controller:OutdoorAir")[1].economizer_control_type).toBe("DifferentialDryBulb");
         const [, fan] = one(objects, "Fan:OnOff");
         expect(one(objects, "SetpointManager:MixedAir")[1]).toMatchObject({ fan_inlet_node_name: fan.air_inlet_node_name, fan_outlet_node_name: fan.air_outlet_node_name });
       }
+    });
+
+    it("isolates the return fan and its damper from the supply stream through a shared recovery section", () => {
+      const section = (sectionId: string) => ({ kind: "section" as const, sectionId });
+      const layout = unitSections({
+        sections: [
+          { id: "intake", name: "1", role: "intake" },
+          { id: "wheel", name: "2", role: "heat_recovery" },
+          { id: "returnFan", name: "3", role: "fan" },
+          { id: "relief", name: "4", role: "damper", params: { control: "fixed" } },
+          { id: "oa", name: "5", role: "damper", params: { control: "modulating", economizer: true } },
+          { id: "mix", name: "6", role: "mixing_box" },
+          { id: "coil", name: "7", role: "dx_coil" },
+          { id: "supply", name: "8", role: "fan" },
+        ],
+        sectionLinks: [
+          { id: "1", from: section("intake"), to: section("wheel"), stream: "a" },
+          { id: "2", from: { kind: "connector", connectorId: "return" }, to: section("returnFan"), kind: "return", stream: "b" },
+          { id: "3", from: section("returnFan"), to: section("wheel"), stream: "b" },
+          { id: "4", from: section("wheel"), to: section("relief"), stream: "b" },
+          { id: "5", from: section("wheel"), to: section("oa"), stream: "a" },
+          { id: "6", from: section("oa"), to: section("mix"), stream: "a" },
+        ],
+      });
+      expect(layout.outdoorDamper?.id).toBe("oa");
+      expect(sectionEconomizer(layout)).toBe(true);
+      expect(layout.fan?.id).toBe("supply");
+      expect(sectionFanPosition(layout)).toBe("draw_through");
+    });
+
+    it("keeps ventilation separate from free cooling unless the part actually indicates an economizer", () => {
+      const heating = { heating_type: "none" };
+      for (const description of [undefined, "Demand-controlled ventilation", "No economizer", "Economizer optional"]) {
+        const [, controller] = one(unit(blowThrough, heating, "modulating", description), "Controller:OutdoorAir");
+        expect(controller).toMatchObject({ economizer_control_type: "NoEconomizer", maximum_outdoor_air_flow_rate: controller.minimum_outdoor_air_flow_rate });
+        expect(controller.minimum_outdoor_air_flow_rate).toBeCloseTo(0.18878, 4); // 400 cfm
+      }
+      const order = ["intake", "damper", "economizer", "mixing_box", "fan", "cooling_coil"];
+      const [, controller] = one(unit(order, heating, "modulating"), "Controller:OutdoorAir");
+      expect(controller.economizer_control_type).toBe("DifferentialDryBulb");
+      expect(controller.maximum_outdoor_air_flow_rate).toBeCloseTo(0.94389, 4); // Up to 2,000 cfm
+      expect(one(unit(order, heating, "fixed"), "Controller:OutdoorAir")[1].economizer_control_type).toBe("NoEconomizer");
     });
 
     it("follows the damper over the description, and the description when the damper doesn't say", () => {
@@ -1264,6 +1310,79 @@ describe("@permitzip/bim-pack-thermal HVAC systems from product data", () => {
       const control = (damper?: string): unknown => one(unit(blowThrough, heating, damper, "Rooftop unit with economizer"), "Controller:OutdoorAir")[1].economizer_control_type;
       expect(control("fixed")).toBe("NoEconomizer");
       expect(control()).toBe("DifferentialDryBulb");
+    });
+  });
+
+  describe("published cooling capacity tables", () => {
+    const setup = (id: string, opts: { reheat?: boolean; over?: Record<string, unknown>; values?: Record<string, number>; indoorRelativeHumidity?: number } = {}) => {
+      const base = freshShowcase(id);
+      const { zones: found, levelId } = zoneInputsFromShowcase(base, 2);
+      const zones = found.map((z, i) => ({ ...z, floorAreaM2: 40 + i }));
+      const built = buildCoolingCapacityTables(syntheticSpec(opts.reheat));
+      const { typeValues, ...tables } = partTypeWith(built.curves, built.stageAirflowCfm);
+      const type = makePartType("pt-rtu", { familyName: "Rooftop unit", typeName: "Two-stage", category: "mechanical_equipment", connectors: supplyAir, typeValues: { heating_type: "electric_resistance", cooling_capacity_btuh: 59000, heating_capacity_btuh: 51200, supply_airflow_cfm: 2000, outdoor_cfm: 250, eer2: 11, ...typeValues, ...opts.over } }) as Extract<BimElement, { kind: "part_type" }>;
+      const model = withAddedElements(withoutExistingHvac(base), [
+        { ...type, definition: { ...type.definition, curves: tables.curves } },
+        makePart("eq-rtu-1", "pt-rtu", levelId, "RTU-1", { x: 0, y: 0 }, opts.values),
+        makeZone("zone-rtu", "RTU-1 zones", zones.map((z) => z.spaceId), "eq-rtu-1"),
+      ]);
+      const res = compileHvacTopologyToEpJson(model, zones, {}, opts.indoorRelativeHumidity === undefined ? {} : { indoorRelativeHumidity: opts.indoorRelativeHumidity });
+      return { res, objects: res.objects as EpObjects, row: res.summary.equipment.find((e) => e.equipmentMark === "RTU-1")! };
+    };
+
+    it("compiles a two-stage unit as one Coil:Cooling:DX speed per stage, at gross capacity", () => {
+      const { res, objects, row } = setup("hvac-tables-two-stage");
+      const speeds = Object.values(objects["Coil:Cooling:DX:CurveFit:Speed"]!);
+      expect(speeds).toHaveLength(2);
+      // Fractions of the top stage: 36,000 / 60,000 Btu/h and 1,400 / 2,000 cfm; the top stage's ratio is the table's 0.72.
+      expect(speeds.map((s) => Number(s.gross_total_cooling_capacity_fraction)).sort()).toEqual([expect.closeTo(0.6, 4), 1]);
+      expect(speeds.map((s) => Number(s.evaporator_air_flow_rate_fraction)).sort()).toEqual([expect.closeTo(0.7, 4), 1]);
+      const [, mode] = one(objects, "Coil:Cooling:DX:CurveFit:OperatingMode");
+      expect(mode.rated_gross_total_cooling_capacity).toBeCloseTo(60_000 * BTUH, 0);
+      expect(row.coolingTable!.stages.map((s) => [s.stage, s.mode, s.residual.totalMaxPct])).toEqual([[1, "cooling", 0], [2, "cooling", 0]]);
+      expect(row.coolingTable!.dehumidification).toBeUndefined();
+      expect(objects["ZoneControl:Humidistat"]).toBeUndefined();
+      expectConnectedAirLoop(objects, one(objects, "AirLoopHVAC")[0]);
+      expect(res.reportSystems[0]).toMatchObject({ equipmentMark: "RTU-1", simulatedStages: [1, 2] });
+    });
+
+    it("adds subcooling and hot gas reheat as the coil's two alternative modes, with a humidistat at the unit's setpoint", () => {
+      const { objects, row } = setup("hvac-tables-reheat", { reheat: true, values: { dehumidification_setpoint_rh_pct: 55 } });
+      const [, perf] = one(objects, "Coil:Cooling:DX:CurveFit:Performance");
+      const modes = Object.keys(objects["Coil:Cooling:DX:CurveFit:OperatingMode"]!);
+      expect(modes).toHaveLength(3);
+      expect(modes).toEqual(expect.arrayContaining([perf.base_operating_mode, perf.alternative_operating_mode_1, perf.alternative_operating_mode_2]));
+      // One stage each: EnergyPlus 26.1 does not converge a staged reheat coil.
+      expect(Object.keys(objects["Coil:Cooling:DX:CurveFit:Speed"]!)).toHaveLength(3);
+      const [, stat] = one(objects, "ZoneControl:Humidistat");
+      const schedule = Object.values(objects).flatMap((group) => Object.entries(group ?? {})).find(([name]) => name === stat.dehumidifying_relative_humidity_setpoint_schedule_name)![1];
+      expect(JSON.stringify(schedule)).toContain("55");
+      expect(row.coolingTable!.dehumidification).toMatchObject({ simulated: true, modes: ["subcooling", "hot_gas_reheat"], setpointRhPct: 55, setpointFrom: "dehumidification_setpoint_rh_pct" });
+      expect(row.coolingTable!.dehumidification!.limits.length).toBeGreaterThan(2);
+    });
+
+    it("never assumes a humidity setpoint: none stated leaves the modes out with a warning, the run's own is used", () => {
+      const none = setup("hvac-tables-no-rh", { reheat: true });
+      expect(none.row.coolingTable!.dehumidification).toMatchObject({ simulated: false, setpointRhPct: null });
+      expect(none.objects["ZoneControl:Humidistat"]).toBeUndefined();
+      expect(none.res.warnings.join(" ")).toMatch(/no humidity setpoint is stated/);
+      expect(setup("hvac-tables-run-rh", { reheat: true, indoorRelativeHumidity: 0.6 }).row.coolingTable!.dehumidification).toMatchObject({ simulated: true, setpointRhPct: 60 });
+    });
+
+    it("leaves the unit out when its table can't be used, instead of falling back to the single rating", () => {
+      const { row, objects } = setup("hvac-tables-damaged", { over: { cooling_stage_2_airflow_cfm: 0 } });
+      expect(row.unmapped).toMatch(/its cooling capacity table can't be used/);
+      expect(objects["Coil:Cooling:DX"]).toBeUndefined();
+    });
+
+    it("says when a unit's kind can't run from its tables", () => {
+      const base = freshShowcase("hvac-tables-ptac");
+      const { zones, levelId } = zoneInputsFromShowcase(base, 1);
+      const built = buildCoolingCapacityTables(syntheticSpec());
+      const { typeValues, curves } = partTypeWith(built.curves, built.stageAirflowCfm);
+      const type = makePartType("pt-ptac", { familyName: "PTAC", typeName: "PTAC", category: "mechanical_equipment", typeValues: { heating_type: "electric_resistance", cooling_capacity_btuh: 9000, ...typeValues } }) as Extract<BimElement, { kind: "part_type" }>;
+      const res = compileHvacTopologyToEpJson(withAddedElements(withoutExistingHvac(base), [{ ...type, definition: { ...type.definition, curves } }, makePart("eq-ptac", "pt-ptac", levelId, "PTAC-1", { x: 0, y: 0 }, { space_id: zones[0]!.spaceId })]), zones);
+      expect(res.warnings.join(" ")).toMatch(/PTAC-1: the published cooling capacity tables are not in this simulation/);
     });
   });
 });

@@ -1200,6 +1200,7 @@ describe("createShowcaseDemoModel", () => {
       "M-305",
       "M-306",
       "M-307",
+      "M-308",
       "M-401",
       "M-402",
       "M-403",
@@ -1487,6 +1488,10 @@ describe("createShowcaseDemoModel", () => {
         // A text sheet: the energy export's HVAC systems (object, zones, terminals, control zone, sizing source), no views.
         expect(scene.primitives.length).toBeGreaterThan(10);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("HVAC SYSTEMS IN THE ENERGY MODEL");
+      } else if (sh.number === "M-308") {
+        // A text sheet: a rooftop unit checked against its published capacity at three humidity setpoints, no views.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("SUBCOOLING AND HOT GAS REHEAT BY HUMIDITY SETPOINT");
       } else if (sh.number === "M-306") {
         // A text sheet: the ventilation engine's table for three school rooms and its recirculation check, no views.
         expect(scene.primitives.length).toBeGreaterThan(50);

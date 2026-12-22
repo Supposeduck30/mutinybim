@@ -235,8 +235,12 @@ export function readHvacProductData(input: HvacProductDataInput): HvacProductDat
       : heatingCapacityW && heatingInputW && heatingType?.value === "gas"
         ? { value: heatingCapacityW.value / heatingInputW.value, from: `${heatingCapacityW.from} / ${heatingInputW.from}` }
         : undefined;
-  const words = [input.def.description, ...Object.values(input.def.typeValues)].map(textOf).join(" ");
-  const economizer = /\beconomi[sz]er\b/.test(words) ? { value: true, from: "product description" } : undefined;
+  // Keep legacy equipment descriptions as a fallback, but do not promote a
+  // reference to an option, a clearance or a negated specification into free cooling.
+  const descriptions = [input.def.description, input.def.typeValues.description, input.def.typeValues.sequence_of_operation].map(textOf);
+  const economizer = descriptions.some((text) => /(?:^|\b(?:with|and|includes)\s+|\bw\/\s*)(?:an?\s+)?(?:air[- ]side\s+)?economi[sz]er\b/.test(text))
+    && !descriptions.some((text) => /\b(?:no|without|optional|disabled|not)\b[^.,;]*\beconomi[sz]er\b|\beconomi[sz]er\s+(?:not|optional|disabled|clearance|access|off)\b/.test(text))
+    ? { value: true, from: "product description" } : undefined;
   return {
     ...(heatingType ? { heatingType } : {}),
     ...(coolingCapacityW ? { coolingCapacityW } : {}),
