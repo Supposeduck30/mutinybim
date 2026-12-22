@@ -311,12 +311,12 @@ it('creates a coordinated set as one undo step, then opens the new views', () =>
   const ui = render(<AutomationPanel {...p} onCommand={onCommand} />)
   click('BA-101 · Control flow')
   expect(p.onOpenView).toHaveBeenCalledWith('view-ba101')
-  expect(screen.queryByText('Generate four sheets')).toBeNull()
+  expect(screen.queryByText('Generate five sheets')).toBeNull()
   const number = screen.getByLabelText('Start at BA')
   fireEvent.change(number, { target: { value: '102' } })
   expect(screen.getByText(/conflicts with/)).toBeVisible()
   fireEvent.change(number, { target: { value: '201' } })
-  click('Generate four sheets')
+  click('Generate five sheets')
   expect(onCommand).toHaveBeenCalledTimes(1)
   expect(onCommand.mock.calls[0]?.[0]).toMatchObject({ type: 'batch_edits' })
   expect(current.elements['sheet-ba204']).toMatchObject({ kind: 'sheet', number: 'BA-204' })
@@ -325,7 +325,7 @@ it('creates a coordinated set as one undo step, then opens the new views', () =>
   expect(p.onOpenView).toHaveBeenCalledWith('view-ba204')
   fireEvent.change(number, { target: { value: '301' } })
   ui.rerender(<AutomationPanel {...p} canEdit={false} model={current} onCommand={onCommand} />)
-  expect(screen.getByRole('button', { name: 'Generate four sheets' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Generate five sheets' })).toBeDisabled()
 })
 
 it('stores independent proof and exhaust assignments with the unit', () => {

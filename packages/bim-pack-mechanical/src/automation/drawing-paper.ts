@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { emForCapHeight, layoutNote, textWidth, type OneLineItem, type PartInstance, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import type { UnitDescription } from "../units/unit-description";
+import type { UnitEnergyReport } from "./drawing-energy";
 import type { reviewRtu } from "./review";
 
-export type DrawingReview = NonNullable<ReturnType<typeof reviewRtu>> & { pages: string[]; def: PartTypeDefinition; unit: UnitDescription; values: PartInstance["values"] };
+export type DrawingReview = NonNullable<ReturnType<typeof reviewRtu>> & { pages: string[]; def: PartTypeDefinition; unit: UnitDescription; values: PartInstance["values"]; energy: () => UnitEnergyReport };
 type Weight = "thin" | "medium" | "heavy";
 // The 36 x 24 border reserves a separate title strip. Allow 8 mm on
 // every edge for the native viewport frame, even when titles are hidden.

@@ -19,7 +19,7 @@ export function AutomationDrawings({ elements, equipmentId, canCreate, onCommand
   const [start, setStart] = useState('101')
   const [error, setError] = useState<string | null>(null)
   const plan = useMemo(() => planRtuDrawings(elements, equipmentId, Number(start)), [elements, equipmentId, start])
-  const titles = ['Control flow', 'Sequence', 'Alarms and tests', 'BACnet and trends']
+  const titles = ['Control flow', 'Sequence', 'Alarms and tests', 'BACnet and trends', 'State points and EnergyPlus']
   return (
     <Card className="gap-2 p-3">
       <h3 className="font-medium">Rooftop unit drawings</h3>
@@ -30,12 +30,12 @@ export function AutomationDrawings({ elements, equipmentId, canCreate, onCommand
       </div>
       {'refused' in plan ? <FieldHint>{plan.refused}</FieldHint> : plan.commands.length ? (
         <>
-          <FieldHint>{plan.sheets.map(s => s.number).join(' · ')}<br />Flow, sequence, testing and BACnet mapping for the selected unit.</FieldHint>
+          <FieldHint>{plan.sheets.map(s => s.number).join(' · ')}<br />Flow, sequence, testing, BACnet mapping and EnergyPlus results for the selected unit.</FieldHint>
           <Button size="sm" variant="outline" disabled={!canCreate || !onCommand} onClick={() => {
             if (!canCreate || !onCommand) return
             const label = 'Create Building Automation drawings'
             setError(onCommand({ type: 'batch_edits', commands: plan.commands, label }, label))
-          }}>Generate four sheets</Button>
+          }}>Generate five sheets</Button>
         </>
       ) : (
         <div className="grid gap-1 @[500px]:grid-cols-2">

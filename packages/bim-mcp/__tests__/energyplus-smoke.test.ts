@@ -34,8 +34,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import type { ModelState } from "@permitzip/bim-kernel";
-import { RETURN_AIR_PATH_PARAM, compileModelToEpJson, coolingCapacityAt, parseEnergyPlusSummaryOutput, planThermalLoadWriteback, sumThermalSpaceLoads, type HvacSystemResult } from "@permitzip/bim-pack-thermal";
+import { analysisResultOf, analysisResultStatus, executeCommand, withUpgradePolicy, type AnalysisResultElement, type ModelState } from "@permitzip/bim-kernel";
+import { RETURN_AIR_PATH_PARAM, UNIT_AIR_ANALYSIS, readUnitAirStates, unitAirPath, unitAirStatesCommands, type ThermalSolveResult, compileModelToEpJson, coolingCapacityAt, parseEnergyPlusSummaryOutput, planThermalLoadWriteback, sumThermalSpaceLoads, type HvacSystemResult } from "@permitzip/bim-pack-thermal";
+import { unitEnergyReport } from "@permitzip/bim-pack-mechanical";
 import { convert } from "@permitzip/bim-units";
 import { KIT_EXAMPLE_SOURCES, RUNNER_CONTRACT } from "@permitzip/bim-script";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
@@ -186,6 +187,64 @@ describe("energyplus-smoke", () => {
         expect(limits).toMatch(/runs at stage 2 only/);
         expect(limits).toMatch(/only while the control zone calls for cooling/);
       }, 600_000);
+
+      it.each(["blow_through", "draw_through"] as const)("saves a %s unit's air states, out of date after a change and current after a new run", (fan) => {
+        const path = unitAirPath({ fan, economizer: true, relief: "barometric", filterMerv: 13, reheat: "hot_gas", heat: "electric", smokeDetectors: ["supply", "return"] });
+        // A loose humidity setpoint, so that normal cooling runs alone for part of the design day.
+        const base = variant((c) => c, { dehumidification_setpoint_rh_pct: 70 });
+        const unit = Object.values(base.elements).find((e) => e.kind === "part" && e.mark === "RTU-C1")!;
+        const typeId = unit.kind === "part" ? unit.typeId : undefined;
+        const retype = (m: ModelState, change: (d: Record<string, unknown>) => object): ModelState => {
+          const type = m.elements[typeId!]!;
+          if (type.kind !== "part_type") throw new Error("no unit type");
+          return { ...m, revision: m.revision + 1, elements: { ...m.elements, [typeId!]: { ...type, definition: { ...type.definition, ...change(type.definition as unknown as Record<string, unknown>) } } } } as ModelState;
+        };
+        const model = retype(base, () => path);
+        /** Simulates the model and saves the unit's result in it, as the script runner does. */
+        const runAndSave = (name: string, m: ModelState): { model: ModelState; saved: AnalysisResultElement } => {
+          const { compiled } = simulate(name, m);
+          const eso = readFileSync(join(dir, `${name}-out`, "eplusout.eso"), "utf8");
+          const solved = { status: "succeeded", engineVersion: "26.1.0", watchedElementIds: compiled.watchedElementIds, unitAirStates: readUnitAirStates(compiled.hvacReport, eso) } as unknown as ThermalSolveResult;
+          const [command] = unitAirStatesCommands(m, solved, { ranAt: "2026-01-15T12:00:00.000Z" });
+          const done = withUpgradePolicy(() => true, () => executeCommand(m, command!));
+          if (!done.ok) throw new Error(done.error.message);
+          return { model: done.model, saved: analysisResultOf(done.model.elements, unit.id, UNIT_AIR_ANALYSIS)! };
+        };
+        const first = runAndSave(`rtu-states-${fan}`, model);
+        const value = (r: AnalysisResultElement, mode: string, key: string, quantity: string) => {
+          const v = r.values.find((x) => x.mode === mode && x.key === key && x.quantity === quantity);
+          if (typeof v?.value !== "number") throw new Error(`${mode} ${key} ${quantity}: ${v?.reason ?? "not in the result"}`);
+          return v.value;
+        };
+        expect(analysisResultStatus(first.model, first.saved)).toBe("current");
+        // The air warms across the fan and cools across the coil, in the order the unit has them.
+        const [fanEntering, coilEntering] = fan === "blow_through" ? ["mixing_box", "supply_fan"] : ["cooling_coil", "mixing_box"];
+        const db = (key: string) => value(first.saved, "cooling", key, "dry_bulb");
+        expect(db("supply_fan")).toBeGreaterThan(db(fanEntering!));
+        expect(db("cooling_coil")).toBeLessThan(db(coilEntering!) - 3);
+        // Air side and coil side agree: airflow, enthalpy change and coil load are from different EnergyPlus reports.
+        const flow = value(first.saved, "cooling", "cooling_coil", "airflow");
+        const sensible = flow * 1.2 * 1006 * (db(coilEntering!) - db("cooling_coil"));
+        expect(Math.abs(sensible / value(first.saved, "cooling", "cooling_coil", "coil_sensible") - 1)).toBeLessThan(0.08);
+        for (const v of first.saved.values) expect(v.value !== null || !!v.reason).toBe(true);
+
+        // A smaller coil: the saved result, and the sheet that prints it, are out of date until the model is run again.
+        const sheet = (m: ModelState) => {
+          const type = m.elements[typeId!]!;
+          if (unit.kind !== "part" || type.kind !== "part_type") throw new Error("no unit");
+          return unitEnergyReport(m.elements, unit, type.definition);
+        };
+        expect(sheet(first.model).status).toBe("current");
+        const changed = retype(first.model, (d) => ({ curves: Object.fromEntries(Object.entries(d.curves as Curves).map(([k, v]) => [k, v.values ? { ...v, values: v.values.map((x) => x * 0.8) } : v])) }));
+        expect(sheet(changed).status).toBe("out_of_date");
+        expect(analysisResultStatus(changed, first.saved)).toBe("out_of_date");
+        const second = runAndSave(`rtu-states-${fan}-changed`, changed);
+        expect(analysisResultStatus(second.model, second.saved)).toBe("current");
+        expect(second.saved.values).not.toEqual(first.saved.values);
+        expect(sheet(second.model)).toMatchObject({ status: "current" });
+        expect(sheet(second.model).groups).not.toEqual(sheet(first.model).groups);
+        expect(second.saved.parts).toEqual(first.saved.parts);
+      }, 900_000);
 
       it("leaves the reheat modes out when no humidity setpoint is stated, and says so", () => {
         const model = variant((c) => c, { dehumidification_setpoint_rh_pct: undefined });

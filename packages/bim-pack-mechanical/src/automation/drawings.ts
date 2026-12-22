@@ -6,6 +6,7 @@ import { traceAirflow } from "./airflow";
 import { controlContext, recordId } from "./controls";
 import { Drawing, type DrawingReview } from "./drawing-paper";
 import { drawAir } from "./drawing-air";
+import { drawEnergy, unitEnergyReport } from "./drawing-energy";
 import { drawModes, drawObjects, drawTests } from "./drawing-program";
 import { RTU_DRAWING_KINDS } from "./drawing-set";
 import { reviewRtu } from "./review";
@@ -19,6 +20,7 @@ const plates = {
   "mechanical.rtu_modes": { label: "Sequence of operation", draw: drawModes },
   "mechanical.rtu_tests": { label: "Alarms and commissioning", draw: drawTests },
   "mechanical.rtu_objects": { label: "BACnet points and trends", draw: drawObjects },
+  "mechanical.rtu_energy": { label: "State points and EnergyPlus parts", draw: (p: Drawing, r: DrawingReview) => drawEnergy(p, r.energy()) },
 };
 
 export const RTU_GRAPHS: DiagramGraphDef[] = RTU_DRAWING_KINDS.map(kind => ({
@@ -44,6 +46,7 @@ export const RTU_GRAPHS: DiagramGraphDef[] = RTU_DRAWING_KINDS.map(kind => ({
       reads.add(d.part.typeId);
       reads.add(d.linkId);
     }
+    if (kind === "mechanical.rtu_energy") for (const read of unitEnergyReport(elements, part, ctx.unit.def).reads) reads.add(read);
     for (const z of ctx.zones) reads.add(z.id);
     for (const space of ctx.spaces) if (elements[space]) reads.add(space);
     return { roots: [{ id: part.id, elementId: part.id, kind, labelKind: "equipment", name: part.mark || part.id,
@@ -66,7 +69,7 @@ export const RTU_LAYOUTS: DiagramLayoutRow[] = RTU_DRAWING_KINDS.map((kind, i) =
         const sheet = elements[sheetKey(n)];
         return sheet?.kind === "sheet" ? sheet.deleted ? "REMOVED" : sheet.number : n;
       }) ?? [];
-      const r: DrawingReview = { ...report, pages, def: ctx.unit.def, unit, values: ctx.unit.part.values };
+      const r: DrawingReview = { ...report, pages, def: ctx.unit.def, unit, values: ctx.unit.part.values, energy: () => unitEnergyReport(elements, ctx.unit.part, ctx.unit.def) };
       const p = new Drawing(id);
       p.line(0,0,770,0,"heavy");
       p.text(0,12,r.mark + "    /    " + plate.label.toUpperCase(),7,"left",425,true);
@@ -76,7 +79,7 @@ export const RTU_LAYOUTS: DiagramLayoutRow[] = RTU_DRAWING_KINDS.map((kind, i) =
       plate.draw(p,r);
       p.line(0,505,770,505,"heavy");
       p.text(0,512.5,r.issues.length ? "REVIEW   /   " + r.issues[0] : "DESIGN INTENT ONLY    /    Confirm equipment selection, controls interface and field evidence before release.",3.5,"left",435,true);
-      p.text(770,512.5,pages.map((n,j) => n + " " + ["Flow","Sequence","Testing","Points"][j]).join("     /     "),3.4,"right",325,true);
+      p.text(770,512.5,pages.map((n,j) => n + " " + ["Flow","Sequence","Testing","Points","Energy"][j]).join("     /     "),3.4,"right",325,true);
       p.line(0,520,770,520,"medium");
       return { items: p.items, extent: oneLineItemsExtent(p.items),
         nodes: [{ id, name: r.mark, kind, depth: 0, center: { x: 373.45, y: 252.2 } }],
