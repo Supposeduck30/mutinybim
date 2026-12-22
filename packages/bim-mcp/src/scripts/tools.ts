@@ -3442,7 +3442,12 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             await drawingEngine(helpers);
             const target = { project_id: args.project_id, model_id: args.model_id };
             const model = await confirmedExportModel(helpers, extra, target, run.head);
-            exportedFiles = await writeScriptExports(helpers, extra, target, model, exportRequests, false, pinnedSheet);
+            exportedFiles = await writeScriptExports(helpers, extra, target, model, exportRequests, false, {
+              ...(pinnedSheet ? { pinnedSheet } : {}),
+              // A presentation render lives beyond one call. Its presence
+              // must not make an unapproved PDF in the batch uncancellable.
+              ...(!exportRequests.some((r) => r.render) || exportRequests.some((r) => r.target === "pdf") ? { signal: extra.signal } : {}),
+            });
           } catch (err) {
             exportNote = `File export failed: ${err instanceof Error ? err.message : String(err)}`;
           }
