@@ -22,6 +22,7 @@ export function showcaseCooling(model: ModelState) {
       throw new Error(`Expected exactly one cooling peak in watts for ${id}`);
     }
     const btuh = convert(total.value, "W", "Btu/h");
-    return { id, btuh, density: btuh / convert(area, "m2", "ft2") };
+    const areaFt2 = convert(area, "m2", "ft2");
+    return { id, btuh, areaFt2, density: btuh / areaFt2 };
   });
 }
