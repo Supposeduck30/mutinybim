@@ -147,11 +147,6 @@
       "count": 5
     }
   },
-  "packages/bim-cli/src/agent-command.ts": {
-    "permitzip-mutinybim-data/no-unchecked-json": {
-      "count": 1
-    }
-  },
   "packages/bim-cli/src/audience-preflight.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -820,11 +815,6 @@
   "packages/bim-editor/src/editor/views-sheets/title-blocks-client.ts": {
     "permitzip-mutinybim-data/no-unchecked-json": {
       "count": 1
-    }
-  },
-  "packages/bim-editor/src/editor/views-sheets/use-sheet-images.ts": {
-    "permitzip-mutinybim-data/no-unchecked-json": {
-      "count": 2
     }
   },
   "packages/bim-editor/src/editor/views-sheets/view-backgrounds.ts": {

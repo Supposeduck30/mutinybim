@@ -62,6 +62,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "structural-load-criteria-simple-beam", title: "Use one saved criterion in a simple-beam calculation", fixture: "showcase",
     builds: "After a person or agent explicitly requests a check, reads one saved floor-live criterion and a straight Showcase beam, supplies an explicit synthetic tributary width and simple-support assertion, and calls the existing struct.simple_beam calc. It does not assign model loads, apply a combination, include self-weight, or mutate the model.",
     topics: ["structural", "load criteria", "simple beam", "floor live load", "ASCE 7", "tributary width", "agent initiated", "ctx.calc", "read only"] },
+  { name: "code-of-record-edition", title: "Record a code edition calculations resolve",
+    builds: "Records the electrical code of record as NFPA 70 (NEC) 2023, in the words the Codes of Record form saves, and runs a feeder calculation that names no edition: it resolves NEC 2023 from the record. A plumbing code MutinyBIM has no tables for (the UPC) is still recorded, and the plumbing calculation stops and says why.",
+    topics: ["code of record", "code_of_record.electrical", "code_of_record.plumbing", "code_of_record.fuel_gas", "Codes of Record", "code edition", "supported editions", "NFPA 70", "NEC 2023", "NEC 2020", "IPC 2021", "IFGC 2021", "UPC", "no tables", "ctx.decisions.record", "ctx.calc"] },
   { name: "cad-file-link", title: "Link and reload a model drawing",
     builds: "Links synthetic DXF linework, refreshes it in place and reports the retained model file reference.",
     topics: ["CAD", "model files", "documents.linkCad", "documents.reloadCad", "underlay", "DXF"] },
@@ -270,6 +273,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "acoustic-treatment", title: "Acoustic treatment and panel cut list",
     builds: "Place three wall panels and a ceiling cloud, change one air gap, swap a reflector for an absorber and compare the native schedule to the cut list.",
     topics: ["acoustics", "acoustic treatment", "absorber", "reflector", "ceiling cloud", "mounting", "cut list"] },
+  { name: "reflection-paths", title: "First panel reflections between seats",
+    builds: "Compare a room response before and after exchanging panels. Read synthetic impulse and octave decay data.",
+    topics: ["acoustics", "reflection paths", "image source", "listening position", "same BOM", "seat map", "blind listening", "room response", "field reading", "decay comparison", "impulse response", "octave decay"] },
   { name: "inverse-trig-part-formulas", title: "Inverse trig part formulas",
     builds: "Two formula-driven angle markers share y = 1 and the same asin/acos inputs; x = 1 and x = -1 show the two atan2 quadrants. Their schedule reads evaluated atan2, asin, acos and atan parameters.",
     topics: ["parts", "formula", "inverse trig", "asin", "acos", "atan", "atan2", "angle"] },
@@ -361,6 +367,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "One design basis for two different assets",
     builds: "A synthetic growing hall and transfer depot from one generator. Verify grids, elevations, grades, cross sections and reference-only omissions before authoring model geometry.",
     topics: ["parametric generation", "asset basis", "grid", "envelope", "section", "slope"],
+  },
+  {
+    name: "grid-head-offsets",
+    title: "Stagger overlapping grid bubbles on a plan",
+    builds: "Separate crowded grid heads on a 1:96 plan. Jog both ends of adjacent grid lines by signed paper lengths without moving the axes or changing dimensions.",
+    topics: ["grid bubbles", "grid head offsets", "offset grid heads", "move grid bubbles", "jog grid lines", "stagger grid heads", "gridHeadOffsets", "overlapping grids", "crowded grid labels", "grid labels"],
   },
   {
     name: "grid-dimension-chains",
@@ -934,6 +946,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["mechanical details sheet", "drafting", "detail view", "rtu curb", "exhaust fan", "louver", "callout", "hatch", "cad"],
   },
   {
+    name: "typical-detail-capture",
+    title: "Save a typical detail and reuse it",
+    builds: "Draws a pad footing on a detail view, captures it as a reusable drawing definition with documents.captureDetailAssembly, and places the same drawing on a second detail view. A view that holds dimensions, tags or other content a reusable detail cannot carry is refused with the items named.",
+    topics: ["typical detail", "save detail", "reusable detail", "detail library", "capture detail", "place detail", "footing"],
+  },
+  {
+    name: "typical-detail-revision",
+    title: "Typical detail revisions",
+    builds: "Places a typical detail on a view with its library source recorded (item, scope, revision, hash), reads whether the copy is unchanged or was modified, then updates it to revision 2 with documents.updatePlacedDetail, which refuses to discard local changes unless replaceLocalChanges is true.",
+    topics: ["typical detail", "detail revision", "library revision", "newer revision", "update detail", "detail provenance", "modified detail", "detail library"],
+  },
+  {
     name: "column-resection",
     title: "Re-section a column and a beam in place",
     builds: "Draws two PC24X24 precast columns and an IT32/20 inverted tee, then re-sections column C2 to PC24X36 and the tee to IT42/24 with building.setSection: each is redrawn from the catalogue in one edit and keeps its id, mark and placement. Reports the sizes read back and the words that refuse a made-up PC99X99.",
@@ -1082,8 +1106,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "room-airflow",
     title: "Room airflow from room loads",
     fixture: "showcase",
-    builds: "Changes nothing. Works each room's supply airflow from its own load, with the outdoor air's load left on the coil, at the assumed 55 °F supply air and at the unit's own (60 °F by default) with mechanical.designDayLoads supplyDeltaTF, says whether cooling, heating or outdoor air set it, and runs the ASHRAE 62.1 multiple-zone check with each set of airflows. On Showcase it works the rooms of sheet M-301.",
-    topics: ["room airflow", "supply airflow", "cfm", "supply air temperature", "supplyDeltaTF", "sensible load", "room load", "coil load", "packaged unit", "ASHRAE 62.1", "multi-zone", "mechanical.designDayLoads", "M-301"],
+    builds: "Changes nothing. Compares room airflows at two supply temperatures (55 °F and 60 °F by default) using mechanical.designDayLoads supplyDeltaTF. Shows which load governs and how the raw outdoor air allowance differs from the room load. The ASHRAE 62.1 ventilation trial assumes one zone per ventilated room. M-301 uses the modeled zones. Reports each unit’s preliminary peak or missing data. On Showcase it shows the simultaneous room peak and flags an unverified intake path.",
+    topics: ["room airflow", "supply airflow", "cfm", "supply air temperature", "supplyDeltaTF", "sensible load", "room load", "coil load", "packaged unit", "ASHRAE 62.1", "multi-zone", "mechanical.designDayLoads", "unit peak hour", "rated capacity", "M-301"],
   },
   {
     name: "energyplus-coil-loads",
@@ -1286,6 +1310,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sleeve", "penetration", "wall opening", "floor opening", "core drill", "pipe", "slab", "coordination"],
   },
   {
+    name: "trim-wall-at-device",
+    title: "Trim or extend a wall with a mounted device",
+    fixture: "showcase",
+    builds: "Extend the studio divider 100 mm and compare R-17's wall station and plan position on E-101.",
+    topics: ["trim wall", "extend wall", "wall start", "wall end", "hosted device", "receptacle", "moveWallEnd", "wall station"],
+  },
+  {
     name: "wall-symbol-under-run",
     title: "Wall symbol below an overhead duct",
     fixture: "showcase",
@@ -1392,8 +1423,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "precast-bearing-check",
     title: "Precast bearing and a beam-column clash",
-    builds: "Builds a precast bay (inverted-tee girders on columns, double tees on their ledges, a topping and a drop beam) and checks structure against structure with checks.clashReport({ types: [\"structure\"] }): a tee seated 1 in. and a beam through a column are reported, the 4 in. seats, flush ends of a sloped edge beam, girders on columns and topping over the tees are not. Then fixes both, checks again and lists the three rules: struct.member_clash and struct.bearing_length (errors) and struct.beam_end_unsupported (a warning for an end on nothing, which may be a cantilever).",
-    topics: ["structural", "precast", "double tee", "inverted tee", "ledge", "bearing length", "bearing", "seat", "sloped beam bearing", "plumb ends", "corbel", "girder", "column", "member clash", "beam through column", "structure against structure", "hard clash", "unsupported beam end", "beam end on nothing", "cantilever", "ACI 318 16.2.6.2", "coordination", "struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported"],
+    builds: "Builds a precast bay (inverted-tee girders on columns, double tees on their ledges, a topping and a drop beam) and checks structure against structure with checks.clashReport({ types: [\"structure\"] }): a tee seated 1 in. and a beam through a column are reported, the 4 in. seats, flush ends of a sloped edge beam, girders on columns and topping over the tees are not. Compares the same short overlap on a trial steel tube for connection review, removes the trial, then fixes both bay errors, checks again and lists the three rules: struct.member_clash and struct.bearing_length (errors) and struct.beam_end_unsupported (a warning for an end on nothing, which may be a cantilever).",
+    topics: ["structural", "precast", "double tee", "inverted tee", "ledge", "bearing length", "bearing", "seat", "sloped beam bearing", "steel seat", "HSS bearing", "steel connection review", "plumb ends", "corbel", "girder", "column", "member clash", "beam through column", "structure against structure", "hard clash", "unsupported beam end", "beam end on nothing", "cantilever", "ACI 318 16.2.6.2", "coordination", "struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported"],
   },
   {
     name: "timber-post-and-beam-stages",

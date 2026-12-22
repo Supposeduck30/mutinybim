@@ -46,12 +46,31 @@ import { PART_LEVEL_GRILLES } from "../src/seed/showcase-part-level";
 import { SMALL_AIR_TERMINALS_PART_IDS } from "../src/seed/showcase-small-air-terminals";
 import { AIRFLOW_GRILLES, AIRFLOW_SYSTEM } from "../src/seed/showcase-air-terminal-airflow";
 import { NECK_SWAP_GRILLES } from "../src/seed/showcase-terminal-neck-swap";
-import { commandSchema, highestRoofTopAt, technicalRoomFitSchedule } from "@permitzip/bim-kernel";
+import { codeOfRecordCalcBasis, supportedCodeOfRecordEditionOf } from "@permitzip/bim-calc";
+import { codesOfRecord, projectJurisdiction, commandSchema, highestRoofTopAt, technicalRoomFitSchedule } from "@permitzip/bim-kernel";
 import { SHOWCASE_TECHNICAL_ROOM_FIT } from "../src/seed/showcase-technical-room";
 
 describe("createShowcaseDemoModel", () => {
   const model = createShowcaseDemoModel("showcase-test");
   const active = elementValues(model.elements).filter((el) => !("deleted" in el && el.deleted));
+
+  it("lists the recorded electrical, plumbing and fuel gas editions and resolves their tables at the project location", () => {
+    const place = projectJurisdiction(model.elements);
+    expect(place).toMatchObject({ country: "US", subdivision: "US-VA" });
+    const codes = codesOfRecord(model.elements);
+    const expected = [
+      ["electrical", "NFPA 70 (NEC) 2023", "nec", "2023"],
+      ["plumbing", "IPC 2021", "ipc", "2021"],
+      ["fuel_gas", "IFGC 2021", "ifgc", "2021"],
+    ] as const;
+    for (const [discipline, label, family, edition] of expected) {
+      const code = codes.find((c) => c.discipline === discipline);
+      expect(code).toBeDefined();
+      if (!code) continue;
+      expect(supportedCodeOfRecordEditionOf(code)?.label).toBe(label);
+      expect(codeOfRecordCalcBasis(code, place)).toMatchObject({ runs: true, family, edition });
+    }
+  });
 
   it("uses valid placement and rating commands for the data hall lights", () => {
     const isLight = (id: string) => id.startsWith("lt-dc-") || id.startsWith("lt-dh-ext-");
@@ -1221,6 +1240,7 @@ describe("createShowcaseDemoModel", () => {
       "S-523",
       "S-524",
       "S-525",
+      "S-526",
       "S-601",
       "S-603",
       "S-604",
@@ -1493,6 +1513,11 @@ describe("createShowcaseDemoModel", () => {
         expect(labels.filter((label) => label === `20'-0"`)).toHaveLength(2);
         expect(labels).toEqual(expect.arrayContaining([`24'-0"`, "GRAND TOTAL", `64'-0"`]));
         expect(scene.textBlocks?.some((block) => block.itemId === "note-s522-basis")).toBe(true);
+      } else if (sh.number === "S-526") {
+        // The original and the placed copy must both print the footing callout.
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(printed.match(/#5 BARS EACH WAY, BOTTOM/g)).toHaveLength(2);
+        expect(printed).toContain("SAVING A DETAIL FOR REUSE");
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);
       }

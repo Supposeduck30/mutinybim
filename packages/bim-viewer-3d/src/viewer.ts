@@ -12,6 +12,7 @@ import CameraControls from "camera-controls";
 import { FragmentsModels, type FragmentsModel } from "@thatopen/fragments";
 import { asElementId, cameraPoseHeightMm, type BimElement, DEFAULT_SITE, elementEntries, isIdentityMaterialUvTransform, MATERIAL_ID_KEY, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type Flythrough, type DisplayContext, type ElementId, type MaterialUvTransform, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, findLevelByName, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
 import { atmosphereStateFromView, viewAtmosphereFromState } from "./view-atmosphere-sync";
+import { announceCalls, IdlePace } from "./idle-pace";
 import { captureViewerStill, type StillCaptureProgress, type StillCaptureResult } from "./still-capture";
 import { recordCameraFlythrough, type FlythroughFrame, type FlythroughHost, type FlythroughProgress, type FlythroughResult } from "./camera-path";
 import { recordFlythroughStoryboard, type FlythroughStoryboardResult } from "./flythrough-storyboard";
@@ -451,7 +452,11 @@ export class ModelViewer3D {
   private readonly atmosphereListeners = new Set<(state: AtmosphereState) => void>();
   private readonly lastRenderedCamPos = new THREE.Vector3(Infinity, Infinity, Infinity);
   private readonly lastRenderedCamQuat = new THREE.Quaternion();
+  private lastRenderedZoom = Number.NaN;
   private renderDirty = true;
+  /** Something the picture shows may have changed since the last drawing (`announceCalls` below). */
+  private redrawAsked = true;
+  private readonly pace = new IdlePace(typeof window === "undefined" ? undefined : window);
   /** Grounded first-person walkthrough controller (gravity, stair-stepping, wall collision, pointer lock). */
   private gameWalk = new GameWalkController();
   private gameWalkOn = false;
@@ -598,6 +603,7 @@ export class ModelViewer3D {
   private readonly overlayScene = new THREE.Scene();
   private readonly cropOutline: CropBoxOutline;
   private readonly cameraListeners = new Set<() => void>();
+  private readonly resizeListeners = new Set<() => void>();
   private readonly cameraSettledListeners = new Set<() => void>();
   private fovDirty = false;
   private readonly pointerClaims = new Set<symbol>();
@@ -854,6 +860,7 @@ export class ModelViewer3D {
     this.orthoView.right = viewHalf * (width / height);
     this.orthoView.updateProjectionMatrix();
     this.activeBackend?.resize(width, height, this.renderer.getPixelRatio());
+    for (const listener of this.resizeListeners) listener();
     this.renderDirty = true;
     void this.fragments.update(true);
   }
@@ -886,6 +893,7 @@ export class ModelViewer3D {
       this.renderer.setAnimationLoop(null);
     } else {
       this.lastFrameMs = performance.now();
+      this.pace.wake();
       this.renderer.setAnimationLoop(() => this.tick());
     }
   }
@@ -902,8 +910,22 @@ export class ModelViewer3D {
       this.stepWalk(delta);
       this.controls.update(delta);
     }
-    this.renderer.info.reset();
     const cam = this.camera();
+    const camMoved =
+      cam.position.distanceToSquared(this.lastRenderedCamPos) > 1e-8 ||
+      Math.abs(cam.quaternion.dot(this.lastRenderedCamQuat)) < 0.9999995 ||
+      cam.zoom !== this.lastRenderedZoom;
+    const realisticFrame = this.mode === "3d" && this.visualStyle === "realistic" && this.activeBackend && this.realisticStyle;
+    // A realistic view gets better with every frame, walking never rests, and a new link is toned over several frames.
+    const changing = this.renderDirty || this.redrawAsked || camMoved || Boolean(realisticFrame) || this.gameWalkOn || this.referenceMaterialFrames > 0;
+    this.redrawAsked = false;
+    if (!this.pace.draws(changing)) return;
+    if (camMoved) {
+      this.lastRenderedCamPos.copy(cam.position);
+      this.lastRenderedCamQuat.copy(cam.quaternion);
+      this.lastRenderedZoom = cam.zoom;
+    }
+    this.renderer.info.reset();
     const { width, height: hPx } = this.size();
     if (this.origin.visible) this.origin.scale.setScalar(ARROW_PX * metresPerPixel(cam, this.origin.position, hPx));
     const show3dAxes = this.origin.visible && this.mode === "3d";
@@ -921,16 +943,8 @@ export class ModelViewer3D {
       this.lightingController.updateCameraFocus(cam, this.lightFocusScratch);
     }
     this.toneNewReferenceMaterials();
-    const camMoved =
-      cam.position.distanceToSquared(this.lastRenderedCamPos) > 1e-8 ||
-      Math.abs(cam.quaternion.dot(this.lastRenderedCamQuat)) < 0.9999995;
-    if (camMoved) {
-      this.lastRenderedCamPos.copy(cam.position);
-      this.lastRenderedCamQuat.copy(cam.quaternion);
-    }
     const frameDirty = this.renderDirty || camMoved;
     this.renderDirty = false;
-    const realisticFrame = this.mode === "3d" && this.visualStyle === "realistic" && this.activeBackend && this.realisticStyle;
     // Before any pass draws the scene (reflections included): CSM re-suppresses the sun if a re-apply this frame lit it.
     if (realisticFrame && this.sunCsm?.isActive()) {
       this.sunCsm.update();
@@ -964,10 +978,14 @@ export class ModelViewer3D {
       this.renderer.autoClear = true;
       this.renderer.clippingPlanes = planes;
     }
+    this.pace.drew();
     this.fpsWindow.push(delta);
     if (this.fpsWindow.length > 60) this.fpsWindow.shift();
     if (++this.frameCount % 30 === 0 && this.options.onStats) this.options.onStats(this.stats());
   }
+
+  /** For what draws into `scene` itself: it changed, so draw it. */
+  requestRedraw(): void { this.redrawAsked = true; }
 
   stats(): ViewerStats {
     const avg = this.fpsWindow.reduce((a, b) => a + b, 0) / Math.max(1, this.fpsWindow.length);
@@ -1000,6 +1018,8 @@ export class ModelViewer3D {
     this.styleReferences(model.object);
     // Lets Fragments skip clipped geometry when streaming and when picking.
     model.getClippingPlanesEvent = () => this.renderer.clippingPlanes;
+    // Its pieces arrive from a worker long after the camera has stopped.
+    for (const event of [model.tiles.onItemSet, model.tiles.onItemUpdated, model.tiles.onItemDeleted, model.onViewUpdated]) event.add(() => this.requestRedraw());
     // Rooms and annotation are bookkeeping, not geometry anyone wants to look at.
     const hidden = await model.getItemsOfCategories([/^IFCSPACE$/, /^IFCANNOTATION$/, /^IFCOPENINGELEMENT$/]);
     const hiddenIds = Object.values(hidden).flat();
@@ -2485,7 +2505,11 @@ export class ModelViewer3D {
 
   private loadRealisticModule(): Promise<typeof import("./realistic-pipeline")> {
     if (!this.realisticModulePromise) {
-      this.realisticModulePromise = import("./realistic-pipeline");
+      this.realisticModulePromise = import("./realistic-pipeline").catch((err: unknown) => {
+        // Kept, one dropped download would fail every later export and render until a reload.
+        this.realisticModulePromise = null;
+        throw err;
+      });
     }
     return this.realisticModulePromise;
   }
@@ -3536,6 +3560,17 @@ export class ModelViewer3D {
     return () => this.cameraListeners.delete(listener);
   }
 
+  /** Overlay coordinates change on camera motion and canvas resize. Resizing alone does not move or settle the camera. */
+  onProjectionChange(listener: () => void): () => void {
+    const repaint = () => listener();
+    const off = this.onCameraChange(repaint);
+    this.resizeListeners.add(repaint);
+    return () => {
+      this.resizeListeners.delete(repaint);
+      off();
+    };
+  }
+
   /** Hear when the camera has stopped moving (every change ends with one). */
   onCameraSettled(listener: () => void): () => void {
     this.cameraSettledListeners.add(listener);
@@ -4165,7 +4200,8 @@ export class ModelViewer3D {
 
   /** The visible references' combined box (outliers trimmed), cached until a reference is added, removed, shown or hidden. */
   private referencesBox(): Promise<THREE.Box3> {
-    this.referencesBoxCache ??= (async () => {
+    if (this.referencesBoxCache) return this.referencesBoxCache;
+    const measuring = (async () => {
       const box = new THREE.Box3();
       const items: THREE.Box3[] = [];
       for (const { model } of this.references.values()) {
@@ -4176,7 +4212,12 @@ export class ModelViewer3D {
       for (const b of robustCore(items)) box.union(b);
       return box;
     })();
-    return this.referencesBoxCache;
+    this.referencesBoxCache = measuring;
+    // A failure isn't an answer: the next caller measures again.
+    measuring.catch(() => {
+      if (this.referencesBoxCache === measuring) this.referencesBoxCache = null;
+    });
+    return measuring;
   }
 
   /**
@@ -4828,6 +4869,8 @@ export class ModelViewer3D {
     for (const id of touched) {
       const entry = this.references.get(id);
       if (entry) await this.paintReference(id, entry);
+      // A newer pick may have repainted while the linked worker answered.
+      if (this.selected !== pick) return;
     }
     if (this.markerMaterials) {
       const { normal, selected } = this.markerMaterials;
@@ -5000,6 +5043,7 @@ export class ModelViewer3D {
       .then(() => this.fragments.dispose())
       .catch(() => undefined);
     const canvasEl = this.renderer.domElement;
+    this.pace.dispose();
     canvasEl.removeEventListener("webglcontextlost", this.onContextLostHandler);
     canvasEl.removeEventListener("webglcontextrestored", this.onContextRestoredHandler);
     if (typeof document !== "undefined") {
@@ -5119,6 +5163,25 @@ function shownInScene(object: THREE.Object3D): boolean {
   for (let o: THREE.Object3D | null = object; o; o = o.parent) if (!o.visible) return false;
   return true;
 }
+
+/** What only reads the viewer, or runs inside every frame. A call to anything else draws the picture again. */
+export const READS: ReadonlySet<string> = new Set([
+  "requestRedraw", "tick", "nextFrameDelta", "stepWalk", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
+  "hasReference", "referenceShown", "referenceToneOf", "categoryItems", "referenceProperties", "hiddenElementCount", "hasTravelGhost",
+  "authoredScreenBoxes", "elementScreenBox", "getVisualStyle", "getRenderStyle", "progressiveStudio", "renderProgress", "exportGlb",
+  "hitElementId", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
+  "getRenderQuality", "getLightingPreset", "getAtmosphere", "getCameraEnclosure", "levelElevationMm", "canvasPointOf", "workRectMm",
+  "onAtmosphereChange", "onCameraChange", "onCameraSettled", "onCameraModeChange", "onWalkChange", "onWalkSpeedChange", "onGameWalkChange",
+  "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "isCameraAerial", "pickWalkDropPoint",
+  "cropGrips", "sceneExtentMm", "camera3dState", "planCameraState", "sceneBox", "referencesBox", "orbitsAboutModel", "hasOrbitPoint",
+  "orbitPointScreen", "orbiting", "nativeAlong", "linkedAlong", "castLinked", "authoredBox", "workBox", "planFitHolds", "orientation",
+  "sceneRectMm", "usesDepthAwareOriginAxes", "originGizmoScreen", "originHandleAt", "screenPointOf", "clientPointOf", "orbitPoint",
+  "getPlanUp", "planEye", "ndc", "pickNative", "isSeeThroughPick", "markPlanFootprintsStale", "syncPlanFootprints", "pickPlanNearMiss",
+  "pickNativeInFront", "pickPlanOverlaps", "pickNativeExact", "pick", "pickMarker", "verticalPointAt", "pickSurface", "pickSurfaceAsync",
+  "surfaceSettledAt", "surfaceQuery", "nativeSurfaceAlong", "linkedSurfaceAlong", "viewPitchDeg", "facingPointAt", "planPointAt",
+  "selectedBoxMm", "pickBoxMm", "pointerClaimed",
+]);
+announceCalls(ModelViewer3D, READS, viewer => viewer.requestRedraw());
 
 /** `point` is ahead on `ray` (within about a pixel's angle): a cached hit still under the pointer. */
 function liesOnRay(ray: THREE.Ray, point: THREE.Vector3): boolean {

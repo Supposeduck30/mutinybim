@@ -140,6 +140,8 @@ export interface SaveState {
 export interface SyncClientEvents {
   /** Whether this person may edit the copy, and (when the host says) whether they hold the manager role. */
   onWriteAccess?(canWrite: boolean | undefined, canManage?: boolean): void;
+  /** Another part of a large model arrived: how much of it is here, up to 1. */
+  onModelArriving?(share: number): void;
   /** Fired whenever the view changes: confirmed head + local predictions. */
   onView?(view: ModelState, info: { confirmedRevision: number; pending: number }): void;
   onOutcome?(request: CommandRequest, outcome: CommitOutcome, recovered?: boolean): void;
@@ -188,7 +190,7 @@ export interface SubmitOptions {
 const MERGE_SERVER_TYPES: readonly MergeServerMessage["type"][] = ["merge_preview_result", "merge_apply_result", "merge_refused"];
 const QUANTITY_DELTA_SERVER_TYPES: readonly QuantityDeltaServerMessage["type"][] = ["quantity_delta_result", "quantity_delta_refused"];
 
-const SERVER_TYPES = new Set<string>(["welcome", "model_access", "changeset", "outcome", "save_receipt", "head", "advance", "area", "presence", "left", "error", "denied", "unsaved", "unavailable", "branch_state", ...SCHEDULE_SERVER_TYPES, ...BRANCH_SERVER_TYPES, ...MERGE_SERVER_TYPES, ...QUANTITY_DELTA_SERVER_TYPES, ...LINEAGE_SERVER_TYPES]);
+const SERVER_TYPES = new Set<string>(["welcome", "welcome_part", "model_access", "changeset", "outcome", "save_receipt", "head", "advance", "area", "presence", "left", "error", "denied", "unsaved", "unavailable", "branch_state", ...SCHEDULE_SERVER_TYPES, ...BRANCH_SERVER_TYPES, ...MERGE_SERVER_TYPES, ...QUANTITY_DELTA_SERVER_TYPES, ...LINEAGE_SERVER_TYPES]);
 
 /** Every answer that carries the requestId of the request it answers. */
 type RequestAnswer = BranchServerMessage | MergeServerMessage | QuantityDeltaServerMessage | LineageServerMessage;
@@ -327,6 +329,8 @@ export class SyncClient implements SyncAdapter {
   private readonly meter: SessionMeter | null;
   /** When each unanswered edit was first sent (monotonic ms), for commit latency. */
   private readonly sentAt = new Map<string, number>();
+  /** The parts of a large welcome received so far on this connection. */
+  private welcomeParts: string[] = [];
   private helloAt: number | null = null;
   private welcomed = false;
   private reportTimer: ReturnType<typeof setInterval> | null = null;
@@ -566,6 +570,18 @@ export class SyncClient implements SyncAdapter {
     }
     const msg = parsed;
     switch (msg.type) {
+      case "welcome_part": {
+        if (msg.index === 0) this.welcomeParts = [];
+        // Parts of a welcome this client did not see begin: never joined to another one's.
+        if (msg.index !== this.welcomeParts.length) return;
+        this.welcomeParts.push(msg.text);
+        this.events.onModelArriving?.(this.welcomeParts.length / msg.count);
+        if (this.welcomeParts.length < msg.count) return;
+        const whole = this.welcomeParts.join("");
+        this.welcomeParts = [];
+        this.receive(whole);
+        return;
+      }
       case "welcome": {
         // Asked for a branch: never show another model's data under its name (an older server serves Main for any id).
         const asked = this.auth.modelId ? parseBranchModelId(this.auth.modelId) : null;

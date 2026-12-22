@@ -7,6 +7,7 @@ import { firstKeptHit } from "../src/crop-box";
 import { batchMeshSolids, type MeshBatch } from "../src/mesh-batches";
 import { DEFAULT_ELEVATIONS, type Solid } from "../src/native-geometry";
 import { prismsSolid } from "../src/prism-mesh";
+import { IdlePace } from "../src/idle-pace";
 import { ModelViewer3D } from "../src/viewer";
 import { PlanarReflectionController } from "../src/planar-reflections";
 
@@ -87,7 +88,7 @@ it("refreshes all replaced fallback cuts just once before rendering the next fra
     controls: { update: noop }, stepWalk: noop, camera: () => camera, size: () => ({ width: 800, height: 600 }),
     origin: { visible: false }, originAxes: {}, cropOutline: { set: noop, object: { visible: false } },
     lastRenderedCamPos: camera.position.clone(), lastRenderedCamQuat: camera.quaternion.clone(),
-    toneNewReferenceMaterials: noop, fpsWindow: [], frameCount: 0,
+    toneNewReferenceMaterials: noop, fpsWindow: [], frameCount: 0, pace: new IdlePace(),
   });
   for (const id of ["first", "second"]) {
     draw.drawSolid({ ...beam, elementId: asElementId(id), visualAsset: { format: "glb", uri: "/asset.glb" },

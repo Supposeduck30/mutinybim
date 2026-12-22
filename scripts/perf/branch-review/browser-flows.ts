@@ -1,6 +1,10 @@
 /**
  * The same flows in a real browser against the hosted app and its editor.
  * Playwright is not a repository dependency: point PLAYWRIGHT_MODULE at one.
+ *
+ * BENCH_CPU=4 slows the page's processor four times. BENCH_DRAWS=off holds
+ * back repeated drawing to once in five seconds whatever the code does, which
+ * shows how much of a flow is the page drawing the same picture again.
  */
 import { writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -31,6 +35,15 @@ async function main(): Promise<void> {
     const page = await context.newPage();
     const errors: string[] = [];
     page.on("pageerror", (e: Error) => errors.push(e.message));
+    if (process.env.BENCH_DRAWS === "off") await page.addInitScript(() => {
+      // A drawing loop asks for itself again inside each frame: only that request waits.
+      const frame = window.requestAnimationFrame.bind(window);
+      let running: FrameRequestCallback | null = null;
+      window.requestAnimationFrame = callback => {
+        const run = (at: number) => { running = callback; try { callback(at); } finally { running = null; } };
+        return running === callback ? window.setTimeout(() => frame(run), 5000) : frame(run);
+      };
+    });
     await page.addInitScript(() => {
       // This browser draws in software. Skip the drawing itself, which a graphics card would do, and time the rest.
       for (const kind of ["drawElements", "drawArrays", "drawElementsInstanced", "drawArraysInstanced"]) (WebGL2RenderingContext.prototype as any)[kind] = () => {};
@@ -40,6 +53,7 @@ async function main(): Promise<void> {
     const cdp = await context.newCDPSession(page);
     await cdp.send("Performance.enable");
     await cdp.send("Network.enable");
+    if (process.env.BENCH_CPU) await cdp.send("Emulation.setCPUThrottlingRate", { rate: Number(process.env.BENCH_CPU) });
     let requests = 0, bytes = 0;
     cdp.on("Network.requestWillBeSent", (e: any) => { if (!/\/dist\/|\.wasm|\/assets\//.test(e.request.url)) requests += 1; });
     cdp.on("Network.loadingFinished", (e: any) => { bytes += e.encodedDataLength; });
@@ -105,6 +119,15 @@ async function main(): Promise<void> {
     await flow("open the pull request list", async () => {
       await page.getByTestId("rail-hub-pull-requests").click({ timeout: 180_000 });
       await page.getByTestId("pr-new").waitFor({ timeout: 180_000 });
+    });
+    await flow("open a pull request", async () => {
+      await page.locator("[data-testid^=pr-row-]").first().click({ timeout: 180_000 });
+      await page.getByTestId("pr-back").waitFor({ timeout: 180_000 });
+      await page.getByTestId("pr-merge-status").waitFor({ timeout: 180_000 });
+    });
+    await flow("open its changes", async () => {
+      await page.getByTestId("pr-tab-changes").click({ timeout: 180_000 });
+      await page.getByTestId("pull-request-changes").waitFor({ timeout: 180_000 });
     });
     if (errors.length) console.error("page errors", errors.slice(0, 5));
   } finally {

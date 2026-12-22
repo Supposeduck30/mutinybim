@@ -14,7 +14,7 @@ import type { CategoryView, LoadedReference, ModelViewer3D, Pick, ReferenceItemP
 import type { EditorHostCapabilities, EditorReferencesPort } from '@permitzip/bim-editor-host'
 import { unavailableWords } from '@permitzip/bim-editor/host/unavailable'
 import type { RevitElementParameters, RevitParametersResponse, UnplacedElementsResponse, UnplacedElementView } from '../contracts/building-model/revit-parameters-contract'
-import { AWAITING_WRITE_ACCESS, MANAGER_ONLY, MODEL_VIEW_ONLY, connectionProblem, editsPausedMessage, operatorMessage, problemForDenied, type ConnectionProblem } from './operator-messages'
+import { AWAITING_WRITE_ACCESS, MANAGER_ONLY, MODEL_VIEW_ONLY, connectionProblem, editsPausedMessage, modelArriving, operatorMessage, problemForDenied, type ConnectionProblem } from './operator-messages'
 import { ALIGN_SNAP_MM, GRID_MM, MM_PER_FT, MM_PER_IN, POINT_SNAP_MM, WALL_FACE_SNAP_MM, defaultHeightMm, describeElement, feetInches, dragWallFace, nearestPlacementFace,
   newElementId, partLabel, snapHint, snapPoint, snapTargets, type SnapTarget } from './placement'
 import { getAngleSnap, getSnapGridMm, snapDragHint, snapToIncrement, type AngleSnapMode } from './snap-grid'
@@ -39,7 +39,11 @@ const RECONNECT_MIN_MS = 500
 const RECONNECT_MAX_MS = 8000
 /** The server answers every heartbeat (10 s); this long with nothing heard means the line is dead even if the socket never closed (laptop sleep, Wi-Fi change). */
 export const STALE_CONNECTION_MS = 25_000
+/** A slow computer can need longer than that to take in a large model. Each time in a row nothing is heard, the next connection gets twice as long, up to this. */
+export const STALE_CONNECTION_MAX_MS = 400_000
 const LIVENESS_CHECK_MS = 5000
+/** A model that arrives sooner than this opens without a word about loading. */
+const LOADING_SHOWN_AFTER_MS = 2000
 /** On the canvas while the pointer is over what a click handler would take. */
 export const CLICK_TAKEN_CLASS = 'cursor-pointer'
 
@@ -590,6 +594,12 @@ export class ModelSession {
    * a hidden tab runs our timers once a minute, so the heartbeat itself only goes out once a minute.
    */
   private askedSince: number | null = null
+  /** How long this connection may stay silent: dropping it starts the model over from its first byte. */
+  private silenceMs = STALE_CONNECTION_MS
+  /** The last check found the line silent for too long. */
+  private wasSilent = false
+  /** When this connection opened. */
+  private openedAt = 0
   private livenessTimer: ReturnType<typeof setInterval> | null = null
   /** The browser says this computer has no network; the line is down whatever the socket says. */
   private deviceOffline = false
@@ -1328,6 +1338,10 @@ export class ModelSession {
           this.copyCanManage = canManage
           this.events.onStatus(this.status)
         },
+        onModelArriving: (share) => {
+          this.armConnectTimer()
+          if (Date.now() - this.openedAt >= LOADING_SHOWN_AFTER_MS) this.events.onProblem(modelArriving(share))
+        },
         onView: (view) => {
           const firstModel = this.view === null
           this.view = view
@@ -1496,7 +1510,13 @@ export class ModelSession {
     if (this.disposed || !this.socket || this.socket.readyState !== WebSocket.OPEN) return
     if (this.askedSince === null) return
     const quietMs = Date.now() - this.askedSince
-    if (quietMs <= STALE_CONNECTION_MS) return
+    const silent = quietMs > this.silenceMs
+    // After a long drawing this check runs before the answers that came in meanwhile are read: only a second silent one counts.
+    const again = this.wasSilent
+    this.wasSilent = silent
+    if (!silent || !again) return
+    this.wasSilent = false
+    this.silenceMs = Math.min(this.silenceMs * 2, STALE_CONNECTION_MAX_MS)
     console.error('[building-model] the model server stopped answering; reconnecting', { modelId: this.authority?.modelId, quietMs, status: this.status })
     this.dropSocket('no answer')
   }
@@ -1562,7 +1582,7 @@ export class ModelSession {
         attempts: this.attempts,
         status: this.status,
       })
-      this.events.onProblem(connectionProblem('unreachable'))
+      this.events.onProblem(connectionProblem(this.socket?.readyState === WebSocket.OPEN ? 'waiting' : 'unreachable'))
     }, CONNECT_TIMEOUT_MS)
   }
 
@@ -1608,6 +1628,8 @@ export class ModelSession {
       if (this.socket !== socket) return
       opened = true
       this.askedSince = null
+      this.wasSilent = false
+      this.openedAt = Date.now()
       this.reconnectMs = RECONNECT_MIN_MS
       // A new connection answers only what is sent on it (the client resends waiting edits after welcome).
       this.unanswered = []
@@ -1617,6 +1639,7 @@ export class ModelSession {
     socket.addEventListener('message', (e) => {
       if (this.socket !== socket) return
       this.askedSince = null
+      this.silenceMs = STALE_CONNECTION_MS
       const raw = String(e.data)
       const answered = answeredKey(raw)
       if (answered !== null) this.unanswered = this.unanswered.filter((key) => key !== answered)
@@ -1851,7 +1874,33 @@ export class ModelSession {
 
   // ------------------------------------------------------------ selection
 
-  async selectAt(clientX: number, clientY: number): Promise<Pick | null> {
+  /** Select what is under the pointer; null when nothing is there. Reading a linked model can fail: that is said, and the answer is undefined. */
+  async selectAt(clientX: number, clientY: number): Promise<Pick | null | undefined> {
+    try {
+      return await this.pickAndSelect(clientX, clientY)
+    } catch (err) {
+      console.error('[ModelSession] selecting at the pointer failed', err)
+      if (!this.disposed) this.events.onActivity("Couldn't select that. Click it again; if it keeps happening, reload the page.")
+      return undefined
+    }
+  }
+
+  /** Mark `pick` in the viewer. When a linked model can't be repainted, select nothing, so Properties and Delete don't act on what was selected before. */
+  private async markSelected(pick: Pick | null, token: number): Promise<void> {
+    try {
+      await this.viewer?.select(pick)
+    } catch (err) {
+      if (!this.disposed && token === this.selectionToken) {
+        this.selectedId = null
+        this.setGroup(null)
+        this.viewer?.select(null).catch((again: unknown) => console.error('[ModelSession] clearing the selection failed', again))
+        this.events.onSelection(null)
+      }
+      throw err
+    }
+  }
+
+  private async pickAndSelect(clientX: number, clientY: number): Promise<Pick | null | undefined> {
     this.flushNudge()
     if (!this.viewer) return null
     const cycled = this.planPick
@@ -1878,8 +1927,21 @@ export class ModelSession {
         return { source: 'native', elementId: hit.elementId, point: hit.point }
       }
     }
+    // Take the ticket before the worker read. A slow first click must never
+    // replace a newer selection or open its context menu on the wrong object.
+    const token = ++this.selectionToken
+    const viewer = this.viewer
+    const stale = () => this.disposed || viewer !== this.viewer || token !== this.selectionToken
+    let rawPick: Pick | null
+    try {
+      rawPick = await viewer.pick(clientX, clientY)
+    } catch (err) {
+      if (stale()) return undefined
+      throw err
+    }
+    if (stale()) return undefined
+    // Only now: a pick that fails leaves the selection as it was.
     this.setGroup(null)
-    const rawPick = await this.viewer.pick(clientX, clientY)
     const selLocks = getSelectionLocks()
     const pick =
       rawPick === null
@@ -1891,9 +1953,8 @@ export class ModelSession {
           : selLocks.links
             ? rawPick
             : null
-    const token = ++this.selectionToken
-    await this.viewer.select(pick)
-    if (this.disposed || token !== this.selectionToken) return null
+    await this.markSelected(pick, token)
+    if (stale()) return undefined
     this.selectedId = pick?.source === 'native' ? pick.elementId : null
     if (!pick) {
       this.events.onSelection(null)
@@ -1922,7 +1983,7 @@ export class ModelSession {
       console.error('[ModelSession] reading linked element properties failed', { referenceId: pick.referenceId, localId: pick.localId, err })
       problem = "This element's properties couldn't be read. Select it again; if it keeps happening, reload the page."
     }
-    if (token !== this.selectionToken) return pick
+    if (stale()) return undefined
     const globalId = properties?.attributes.find((a) => a.name === 'GlobalId')?.value ?? null
     const base = { kind: 'reference', referenceLabel, referenceId: pick.referenceId, globalId, properties, problem, unplaced: null } as const
     if (!hasRevit || !ref || !properties) {
@@ -1938,11 +1999,11 @@ export class ModelSession {
 
   async clearSelection(): Promise<void> {
     this.flushNudge()
-    this.selectionToken += 1
+    const token = ++this.selectionToken
     this.selectedId = null
     this.setGroup(null)
-    await this.viewer?.select(null)
-    this.events.onSelection(null)
+    await this.markSelected(null, token)
+    if (!this.disposed && token === this.selectionToken) this.events.onSelection(null)
   }
 
   // ------------------------------------------------------------ hover, Tab to select more, groups
@@ -1955,9 +2016,10 @@ export class ModelSession {
   /** Select a set of elements as one group (a run, branch or system, or a box selection). */
   async selectGroup(scope: SelectionScopeKind | 'box', ids: readonly string[], anchorId: string | null): Promise<void> {
     this.flushNudge()
-    this.selectionToken += 1
+    const token = ++this.selectionToken
     this.selectedId = null
-    await this.viewer?.select(null)
+    await this.markSelected(null, token)
+    if (this.disposed || token !== this.selectionToken) return
     this.setGroup(ids)
     this.clearHover()
     this.events.onSelection(this.groupIds ? { kind: 'group', scope, ids: this.groupIds, anchorId } : null)
@@ -2115,10 +2177,11 @@ export class ModelSession {
       return
     }
     this.setGroup(null)
-    this.selectionToken += 1
+    const token = ++this.selectionToken
     const element = id ? this.view?.elements[id] : undefined
-    this.selectedId = element ? element.id : null
     await this.viewer?.selectElement(element ? element.id : null)
+    if (this.disposed || token !== this.selectionToken) return
+    this.selectedId = element ? element.id : null
     this.events.onSelection(element ? { kind: 'authored', element } : null)
   }
 
@@ -2221,11 +2284,14 @@ export class ModelSession {
   }
 
   private async finishBoxSelect(ids: readonly string[], mode: 'window' | 'crossing'): Promise<string> {
-    if (ids.length === 0) {
-      await this.clearSelection()
-      return mode === 'window' ? 'Nothing lies fully inside the box. Drag right to left to pick what it touches.' : 'The box touches nothing of the kinds selected in Filter.'
+    try {
+      if (ids.length === 0) await this.clearSelection()
+      else await this.selectGroup('box', ids, null)
+    } catch (err) {
+      console.error('[ModelSession] box select failed', err)
+      return this.refusedWith("Couldn't select what is in the box. Drag it again; if it keeps happening, reload the page.")
     }
-    await this.selectGroup('box', ids, null)
+    if (ids.length === 0) return mode === 'window' ? 'Nothing lies fully inside the box. Drag right to left to pick what it touches.' : 'The box touches nothing of the kinds selected in Filter.'
     return `${ids.length} selected (${mode === 'window' ? 'fully inside' : 'touching'} the box).`
   }
 
@@ -2245,6 +2311,12 @@ export class ModelSession {
     if (!view) return "Live editing isn't connected, so nothing can be resized."
     const req = resizeRequestFor(view, ids, size, newElementId('rs'), transition)
     return req.ok ? this.submit(req.command) : req.reason
+  }
+
+  /** Show `reason` as a refusal (the hint line's warning) and hand it back. */
+  private refusedWith(reason: string): string {
+    if (!this.disposed) this.events.onRefused?.(reason)
+    return reason
   }
 
   // ------------------------------------------------------------ split
@@ -5037,9 +5109,17 @@ export class ModelSession {
     if (!prev || !pointer) return 'Draw towards the obstacle first, so the leg it is in the way of is known.'
     const ahead = this.routePoint(pointer.x, pointer.y, spec)
     if (!ahead || ahead.elevationMm !== undefined) return 'Offsets go around obstacles on a level leg; this leg is going up or down.'
-    const pick = await viewer.pick(clientX, clientY)
+    let pick: Pick | null
+    let box: Awaited<ReturnType<typeof viewer.pickBoxMm>> = null
+    try {
+      pick = await viewer.pick(clientX, clientY)
+      if (pick) box = await viewer.pickBoxMm(pick)
+    } catch (err) {
+      console.error('[ModelSession] picking what to offset around failed', err)
+      if (this.routing !== r) return 'The route was closed before the offset was added.'
+      return this.refusedWith("Couldn't read what you clicked, so no offset was added. Choose Offset around and click it again.")
+    }
     if (!pick) return 'Nothing was picked. Click the beam, pipe or wall in the way.'
-    const box = await viewer.pickBoxMm(pick)
     const floor = this.levelElevation(spec.levelId)
     if (!box || floor === null) return "That element's size couldn't be read, so the route can't go around it automatically. Add the rise with Z instead."
     const dx = ahead.x - prev.x
