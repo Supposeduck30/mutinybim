@@ -824,8 +824,8 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
   });
 
   // A plenum sits on a ceiling level of its own, over the rooms of the level asked for.
-  const plenums = plenumGeometry(model, rawBoundaries.spaces);
-  const boundaries: ModelAnalyticalBoundaries = { ...rawBoundaries, spaces: plenums.spaces };
+  const plenums = plenumGeometry(model, rawBoundaries);
+  const { boundaries } = plenums;
   const onLevel = new Set(rawBoundaries.spaces.filter((s) => !opts.levelId || s.levelId === opts.levelId).map((s) => s.spaceId));
   const overLevel = new Set(
     rawBoundaries.spaces.flatMap((s) => (onLevel.has(s.spaceId) ? s.surfaces.flatMap((f) => (f.adjacency.kind === "surface" ? [f.adjacency.adjacentSpaceId] : [])) : [])),

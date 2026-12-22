@@ -78,6 +78,8 @@ describe("a return plenum in the energy model", () => {
     const overA = model(...storey, room("P", "CLG", 0, 6, 900, PLENUM));
     const walls = Object.values(objects(overA, "BuildingSurface:Detailed")).filter((s) => s.zone_name === "Zone_P_P" && s.surface_type === "Wall");
     expect(walls.map((s) => s.outside_boundary_condition).sort()).toEqual(["Adiabatic", "Outdoors", "Outdoors", "Outdoors"]);
+    // Rooms: 2 × 10 m and 2 × 5 m of 2.7 m wall. Plenum: 6, 6 and 5 m of 0.9 m wall.
+    expect(compileModelToEpJson(overA).boundaries.totals.exteriorWallGrossAreaM2).toBeCloseTo(81 + 15.3, 6);
   });
 
   it("says when the ceiling heights don't meet, part of it is over no room, or no room is under it", () => {

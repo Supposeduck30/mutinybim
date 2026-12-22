@@ -14,6 +14,7 @@ import {
   type SpaceAnalyticalBoundaries,
 } from "@permitzip/bim-kernel";
 import { DEFAULT_DESIGN_CONDITIONS, compileModelToEpJson, resolveSpaceInternalLoads } from "../epjson/compiler";
+import { plenumGeometry } from "../epjson/return-plenum";
 import { resolveSpaceDesignOutdoorAir } from "../internal-loads";
 import { validateEpJsonDocument } from "../epjson/schema-check";
 import {
@@ -480,7 +481,7 @@ export function evaluateAnalyticalDesignDaySpaces(options: EvaluateAnalyticalDes
   const indoorRh = options.indoorRelativeHumidity ?? 0.5;
   const infiltrationOverride = options.infiltrationAch !== undefined ? Math.max(0, options.infiltrationAch) : undefined;
 
-  const boundaries = options.boundaries ?? extractModelAnalyticalBoundaries(options.model);
+  const boundaries = options.boundaries ?? plenumGeometry(options.model, extractModelAnalyticalBoundaries(options.model)).boundaries;
   const allConds = options.designConditions ?? (site.designConditions && site.designConditions.length > 0 ? site.designConditions : DEFAULT_DESIGN_CONDITIONS);
   const coolingConditions = allConds.filter((c) => !isWinter(c));
   const heatingConditions = allConds.filter((c) => isWinter(c));

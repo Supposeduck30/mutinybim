@@ -15685,7 +15685,7 @@ export default defineScript({
     building.roof(ctx, { level, points: outline, form: "flat", baseOffset: ft(13) });
 
     // 1. The plenum, from the 9 ft ceiling to the roof.
-    const plenum = thermal.returnPlenum(ctx, { rooms: [west, east, files], outline, ceilingHeight: ft(9), depth: ft(4), number: "PL-1", ductedRooms: [files], lightingToReturnPct: lights_to_return });
+    const plenum = thermal.returnPlenum(ctx, { rooms: [west, east, files], outline, ceilingHeight: ft(9), depth: ft(4), number: "PL-A", ductedRooms: [files], lightingToReturnPct: lights_to_return });
 
     const rtu = parts.part("Packaged rooftop unit", { type: "5 ton, for the plenum demo (synthetic)", category: "mechanical_equipment" });
     rtu.box({ length: inch(84), width: inch(48), height: inch(42) });

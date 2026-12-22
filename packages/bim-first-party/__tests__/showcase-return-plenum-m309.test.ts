@@ -26,7 +26,8 @@ describe("Showcase M-309 ceiling return plenum", () => {
     expect(facing("Floor").sort()).toEqual(["102", "103"]);
     expect(facing("Top").sort()).toEqual(["202", "203"]);
     expect(facing("Roof")).toEqual([]);
-    expect(facing("Wall").sort()).toEqual(["Out", "Out", "Out", "The", "The", "The"]);
+    expect(facing("Wall").sort()).toEqual(["Cei", "Cei", "Cei", "Out", "Out", "Out"]);
+    expect(new Set(study.sides.filter((s) => s.faces === "Ceiling space beyond").map((s) => s.boundary))).toEqual(new Set(["Adiabatic"]));
   });
 
   it("is no room in the envelope's assumptions, and adds no floor area", () => {

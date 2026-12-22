@@ -5,6 +5,7 @@ import {
   unitSystemOf,
   type AnalyticalSurface,
   type ElementId,
+  type ModelAnalyticalBoundaries,
   type ModelState,
   type Space,
   type SpaceAnalyticalBoundaries,
@@ -49,7 +50,8 @@ export interface ReturnPlenumInput {
 }
 
 export interface PlenumGeometry {
-  readonly spaces: readonly SpaceAnalyticalBoundaries[];
+  /** The model's boundaries with each plenum's sides rewritten, and the totals to match. */
+  readonly boundaries: ModelAnalyticalBoundaries;
   /** The rooms under each plenum space. */
   readonly roomsUnder: ReadonlyMap<ElementId, readonly ElementId[]>;
   readonly warnings: readonly string[];
@@ -102,10 +104,11 @@ function wallBelow(wall: AnalyticalSurface, below: readonly AnalyticalSurface[])
 }
 
 /** Rewrites each plenum space's floor as the ceilings of the rooms under it, and its top as the floors of the rooms over it. */
-export function plenumGeometry(model: ModelState, spaces: readonly SpaceAnalyticalBoundaries[]): PlenumGeometry {
+export function plenumGeometry(model: ModelState, boundaries: ModelAnalyticalBoundaries): PlenumGeometry {
+  const { spaces } = boundaries;
   const isPlenum = new Set(spaces.filter((s) => s.spaceRole === "plenum").map((s) => s.spaceId));
   const roomsUnder = new Map<ElementId, ElementId[]>([...isPlenum].map((id) => [id, []]));
-  if (isPlenum.size === 0) return { spaces, roomsUnder, warnings: [] };
+  if (isPlenum.size === 0) return { boundaries, roomsUnder, warnings: [] };
   const warnings: string[] = [];
   const floors = new Map<ElementId, AnalyticalSurface[]>([...isPlenum].map((id) => [id, []]));
   const tops = new Map<ElementId, AnalyticalSurface[]>([...isPlenum].map((id) => [id, []]));
@@ -172,9 +175,19 @@ export function plenumGeometry(model: ModelState, spaces: readonly SpaceAnalytic
         return { ...s, ...(sourceElementId ? { sourceElementId } : {}), ...(materialLayerSetId ? { materialLayerSetId } : {}), ...(assemblyThermal ? { assemblyThermal } : {}), ...(uValue ? { uValue } : {}), ...(rValue ? { rValue } : {}) };
       });
     if (unmatched > 0) warnings.push(`${unmatched} outside wall${unmatched === 1 ? "" : "s"} of return plenum ${label(plenum)} continue${unmatched === 1 ? "s" : ""} no solid room wall below, so the default exterior wall is used there.`);
-    return { ...plenum, surfaces: [...others, ...(splitTop ? top : []), ...floor] };
+    const outside = others.reduce((sum, s) => sum + (s.category === "exterior_wall" ? s.grossAreaM2 : 0), 0);
+    const inner = plenum.exteriorWallGrossAreaM2 - outside;
+    return { ...plenum, exteriorWallGrossAreaM2: outside, exteriorWallNetAreaM2: plenum.exteriorWallNetAreaM2 - inner, surfaces: [...others, ...(splitTop ? top : []), ...floor] };
   });
-  return { spaces: out, roomsUnder, warnings };
+  const sum = (of: (s: SpaceAnalyticalBoundaries) => number): number => out.reduce((total, s) => total + of(s), 0);
+  const exteriorWallGrossAreaM2 = sum((s) => s.exteriorWallGrossAreaM2);
+  const totals = {
+    ...boundaries.totals,
+    exteriorWallGrossAreaM2,
+    exteriorWallNetAreaM2: sum((s) => s.exteriorWallNetAreaM2),
+    wwr: exteriorWallGrossAreaM2 > 1e-9 ? boundaries.totals.windowAreaM2 / exteriorWallGrossAreaM2 : 0,
+  };
+  return { boundaries: { ...boundaries, spaces: out, bySpaceId: new Map(out.map((s) => [s.spaceId, s])), totals }, roomsUnder, warnings };
 }
 
 export interface ReturnZone {
