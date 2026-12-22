@@ -4,7 +4,8 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { ColliderSpatialIndex, GameWalkController, resolveHorizontalSlide } from "../src/game-walk";
 import { elementSolids } from "../src/native-geometry";
-import { registerWalkLeaf } from "../src/walk-doors";
+import { DrawMeshes } from "../src/draw-meshes";
+import { registerWalkLeaf, WalkDoors } from "../src/walk-doors";
 
 installFirstPartyAddOns();
 
@@ -157,4 +158,86 @@ it.each([
   } finally {
     walk.stop();
   }
+});
+
+function twoDoors() {
+  const m = twoLevels("walk-two");
+  m.ok({
+    type: "create_element", elementId: "wall", kind: "wall", levelId: "L1",
+    size: { thicknessMm: 200, heightMm: 3000 }, values: { "architecture.wall_function": "CURTAIN" },
+    placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 4800, y: 0 } },
+  });
+  for (const s of [1200, 3600]) {
+    m.ok({ type: "create_hosted", elementId: `door-${s}`, kind: "opening", openingType: "door",
+      hostId: "wall", mark: `D-${s}`, s, side: -1, size: { widthMm: 1000, heightMm: 2100 } });
+  }
+  return m.head;
+}
+
+it("shares closed buffers but opens only the addressed instance, even after a rebuild", () => {
+  const m = twoDoors();
+  const shared = new DrawMeshes();
+  const make = (id: string) => {
+    const solid = elementSolids(m.elements[id]!, undefined, m).find(s => s.mesh?.travel);
+    if (!solid?.mesh?.travel) throw Error("missing hinge");
+    const data = solid.mesh;
+    const geometry = shared.body(data, () => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(data.positions, 3));
+      g.setIndex(new THREE.BufferAttribute(data.indices, 1));
+      return g;
+    });
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    mesh.position.set(...solid.center);
+    const outline = new THREE.LineSegments(shared.outline(geometry));
+    mesh.add(outline);
+    registerWalkLeaf(mesh, id, solid.mesh.travel);
+    return { mesh, outline };
+  };
+  const left = make("door-1200"), right = make("door-3600");
+  const body = right.mesh.geometry, edge = right.outline.geometry;
+  expect(left.mesh.geometry).toBe(body);
+  expect(left.outline.geometry).toBe(edge);
+  const doors = new WalkDoors(), index = new ColliderSpatialIndex();
+  const rebuild = () => index.rebuild([left.mesh, right.mesh], doors);
+  rebuild();
+  const camera = new THREE.PerspectiveCamera();
+  camera.position.set(3.6, 1.6, 2);
+  doors.toggle(camera, index);
+  doors.step(1);
+  rebuild();
+  expect(left.mesh.geometry).toBe(body);
+  expect(left.outline.geometry).toBe(edge);
+  expect(right.mesh.geometry).not.toBe(body);
+  expect(right.outline.geometry).not.toBe(edge);
+  const through = (x: number) => new THREE.Raycaster(new THREE.Vector3(x, 1.6, 2), new THREE.Vector3(0, 0, -1)).intersectObjects([left.mesh, right.mesh], false).length;
+  expect(through(1.2)).toBeGreaterThan(0);
+  expect(through(3.6)).toBe(0);
+  doors.reset();
+  expect(right.mesh.geometry).toBe(body);
+  expect(right.outline.geometry).toBe(edge);
+  expect(through(3.6)).toBeGreaterThan(0);
+});
+
+it("cuts the storefront at each door's own base on a rising host", () => {
+  const m = twoDoors();
+  const wall = m.elements.wall;
+  if (wall?.kind !== "wall") throw Error("missing host");
+  const rising = { ...wall, bodyProfile: [{ atMm: 0, baseMm: 0, topMm: 3000 }, { atMm: 4800, baseMm: 600, topMm: 3600 }] };
+  const view = { ...m, elements: { ...m.elements, wall: rising } };
+  const curtain = elementSolids(rising, undefined, view).map(s => {
+    if (!s.mesh) throw Error("missing strip");
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(s.mesh.positions, 3));
+    g.setIndex(new THREE.BufferAttribute(s.mesh.indices, 1));
+    const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    mesh.position.set(...s.center);
+    mesh.updateMatrixWorld(true);
+    return mesh;
+  });
+  const blocked = (x: number, y: number) => new THREE.Raycaster(new THREE.Vector3(x, y, 2), new THREE.Vector3(0, 0, -1)).intersectObjects(curtain, false).length > 0;
+  // The heads stand at 2.25 and 2.55 m. Neither stands at the midpoint's 2.4 m.
+  expect(blocked(1.2, 2.30)).toBe(true);
+  expect(blocked(3.6, 2.50)).toBe(false);
+  expect(blocked(3.6, 0.40)).toBe(true);
 });

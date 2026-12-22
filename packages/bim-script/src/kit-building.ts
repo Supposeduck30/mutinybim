@@ -3770,6 +3770,8 @@ export const building = {
     return onWorking(ctx, "building.doorTravel", ({ elements }) => {
       const door = elements[doorId];
       if (door?.kind !== "opening" || door.openingType !== "door") throw new Error(`${doorId} is not a door.`);
+      if (!elements[door.hostId]) throw new ScriptReadError(`The host of ${doorId} is missing. Include "wall" in reads.kinds or ${door.hostId} in reads.ids.`);
+      if (door.typeId && !elements[door.typeId]) throw new ScriptReadError(`The type of ${doorId} is missing. Include "element_type" in reads.kinds or ${door.typeId} in reads.ids.`);
       // Plan pivots and relative displacements are independent of floor elevation.
       const parts = classSolidsOf(door, { elements, floorMm: 0 }, activeClassRegistry());
       const motions = new Set<OpenMotion>();

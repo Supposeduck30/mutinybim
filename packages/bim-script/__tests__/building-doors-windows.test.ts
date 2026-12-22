@@ -173,6 +173,20 @@ describe("building.door, building.flipDoor, and building.window script ergonomic
       },
     );
 
+    const readTravel = (kinds: ("wall" | "opening" | "element_type")[]) => {
+      const read = defineScript({
+        kind: "layout", reads: { kinds }, parameters: {},
+        run(ctx) { ctx.report("Swing", building.doorTravel(ctx, "d-double")); },
+      });
+      return runScript(read, {
+        slice: sliceModel(model, read.manifest.reads, [], [ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, ELEMENT_TYPES_FEATURE]),
+        values: {}, scriptHash: "sha256:read-door-travel",
+      });
+    };
+    await expect(readTravel(["opening"])).rejects.toThrow(/Include "wall"/);
+    const read = await readTravel(["opening", "wall", "element_type"]);
+    expect(read).toMatchObject({ report: [{ label: "Swing", value: [{ angleDeg: -90 }, { angleDeg: 90 }] }], batches: [] });
+
     const dDouble = model.elements["d-double"] as Opening;
     expect(dDouble.values).toMatchObject({
       "architecture.door_operation": "DOUBLE_DOOR_SINGLE_SWING",

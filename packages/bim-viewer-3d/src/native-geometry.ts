@@ -70,6 +70,7 @@ import {
   ceilingThicknessMm,
   isOpenToStructure,
   hostSolidBlocks,
+  rectangularHostCutter,
   lineJoinsOf,
   wallBaseAtMm,
   wallBodyProfile,
@@ -716,24 +717,12 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
         const doors = model ? hostVoidsOf(model.elements, el.id).filter(v => {
           const fill = model.elements[v.elementId];
           return fill?.kind === "opening" && fill.openingType === "door";
-        }).map(({ profile }) => {
-          const stations = profile.map(p => p.x);
-          const heights = profile.map(p => zBot + p.y);
-          return { a: Math.min(...stations), b: Math.max(...stations), lo: Math.min(...heights), hi: Math.max(...heights) };
         }) : [];
+        const cutStrip = rectangularHostCutter(doors, station => floor + wallBaseAtMm(el, station));
         const strips = (a: number, b: number, d0: number, d1: number, lo: number, hi: number): PrismBlock[] => {
-          let pieces = [{ a, b, lo, hi }];
-          for (const cut of doors) {
-            pieces = pieces.flatMap(p => {
-              if (p.b <= cut.a || p.a >= cut.b || p.hi <= cut.lo || p.lo >= cut.hi) return [p];
-              const span = { a: Math.max(p.a, cut.a), b: Math.min(p.b, cut.b) };
-              return [
-                { ...p, b: cut.a }, { ...p, a: cut.b },
-                { ...span, lo: p.lo, hi: cut.lo }, { ...span, lo: cut.hi, hi: p.hi },
-              ].filter(q => q.b > q.a && q.hi > q.lo);
-            });
-          }
-          return pieces.map(p => boxBlock(p.a, p.b, d0, d1, p.lo, p.hi));
+          const pieces: PrismBlock[] = [];
+          cutStrip(a, b, lo, hi, (start, end, bottom, top) => pieces.push(boxBlock(start, end, d0, d1, bottom, top)));
+          return pieces;
         };
         const frameBlocks: PrismBlock[] = [
           // Bottom sill track & top head track
