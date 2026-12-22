@@ -3,8 +3,8 @@
  * @jest-environment node
  *
  * A rooftop unit's return can come from the ceiling plenum with no duct. The
- * type or the placed unit says so, and the return is the supply less the
- * outdoor air. Relief on the return side does not change the air at the coil.
+ * type or the placed unit says so. The return reaching the mixer equals
+ * supply less outdoor air. Deduct relief from the gross return before mixing.
  */
 import {
   asElementId, asRevision, builtinPartType, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy,
@@ -85,8 +85,20 @@ it("asks where the return air comes from, then has a coil load once this unit's 
 
   const open = check(building(rooftopUnit(), [OPEN_TO_PLENUM]));
   expect(open.reason).toBeNull();
+  expect(open.roomPeak).toEqual(placed.roomPeak);
   expect(open.load).toMatchObject({ supplyCfm: 2000, outdoorAirCfm: 400 });
   expect(open.load?.peak.totalW).toBeGreaterThan(open.roomPeak?.totalW ?? Infinity);
+});
+
+it("keeps the room peak but withholds a coil load when another unit supplies outdoor air directly", () => {
+  const ordinary = check(building(rooftopUnit(), [OPEN_TO_PLENUM]));
+  const separate = check(building(rooftopUnit(), [
+    OPEN_TO_PLENUM,
+    { type: "place_part", partId: id("oa"), typeId: id("test:rtu@1"), levelId: ROOF, position: { x: 6000, y: 0 }, mark: "VENT-1" },
+    { type: "create_zone", zoneId: id("vent"), name: "Fresh air", purpose: "ventilation", spaceIds: [id("sp")], servedBy: id("oa") },
+  ]));
+  expect(separate.roomPeak).toEqual(ordinary.roomPeak);
+  expect(separate).toMatchObject({ load: null, reason: expect.stringContaining("Separate air delivery") });
 });
 
 it("has the same coil load with the return ducted to a grille", () => {
@@ -126,12 +138,26 @@ describe("a return path that forks", () => {
   const reliefPort = duct("relief", "exhaust_air", "out", undefined, { openAsDesigned: true, endType: "mechanical.atmosphere" });
   const forked = (...more: PartSectionLink[]) => check(building(rooftopUnit({ more, ports: [reliefPort] }), [OPEN_TO_PLENUM]));
 
-  it("gives the same coil load when the branch only goes to relief", () => {
+  const withRelief = (gross: number, relief: number, commands: readonly Command[] = []) =>
+    check(building(rooftopUnit({ ret: { flow: gross }, more: [toRelief, reliefOut], ports: [{ ...reliefPort, flow: relief }] }), [OPEN_TO_PLENUM, ...commands]));
+
+  it("subtracts relief from air entering the unit, before adding outdoor air at the coil", () => {
     const plain = check(building(rooftopUnit(), [OPEN_TO_PLENUM])).load;
     expect(plain).not.toBeNull();
-    // With and without a relief port on the unit.
-    expect(forked(toRelief, reliefOut).load).toEqual(plain);
-    expect(forked(toRelief).load).toEqual(plain);
+    expect(withRelief(2000, 400).load).toEqual({ ...plain, returnAirCfm: 2000, reliefAirCfm: 400 });
+    expect(withRelief(1750, 150).load).toEqual({ ...plain, returnAirCfm: 1750, reliefAirCfm: 150 });
+    expect(withRelief(1600, 400)).toMatchObject({ load: null, reason: expect.stringContaining("relief") });
+  });
+
+  it("does not guess where an unfinished fork goes or how much air escapes", () => {
+    expect(forked(toRelief).load).toBeNull();
+    expect(forked(toRelief, reliefOut).load).toBeNull();
+    expect(withRelief(2000, 400, [{ type: "set_parameters", id: "rtu", scope: "instance", connectorDispositions: {
+      return: { status: "open_as_designed", reason: "Ceiling plenum" }, relief: { status: "capped" },
+    } }]).load).toBeNull();
+    expect(withRelief(2100, 500).load).toBeNull();
+    const wrongPort = { ...reliefPort, systemKind: "outside_air", flow: 400 };
+    expect(check(building(rooftopUnit({ ret: { flow: 2000 }, more: [toRelief, reliefOut], ports: [wrongPort] }), [OPEN_TO_PLENUM])).load).toBeNull();
   });
 
   it.each([

@@ -114,7 +114,7 @@ export function showcasePlenumRooftopSheet(model: ModelState, run: SeedRunner): 
     ]),
     note("return", 106, "WHERE THE RETURN AIR COMES FROM", [
       `As placed, no coil load: ${before.reason ?? "none"}`,
-      "With the port marked open to the ceiling plenum, the unit has a coil load. Ducting it to return grilles does the same.",
+      "The open return assumes room conditions. This study assumes zero relief at the unit. For units with relief, subtract that airflow from the return before mixing.",
     ]),
     note("load", 140, "COIL LOAD AT THE UNIT'S PEAK HOUR", [
       `Item | Load`,
