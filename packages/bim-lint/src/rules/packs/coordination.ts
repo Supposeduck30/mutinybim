@@ -1,4 +1,4 @@
-import { portInfo, type PortRef, lineLikeOf, linkedCopyLine, wallRecessOf, pipeRow, tradeSizeEnvelope, wallBaseAtMm, elementsOfKind, fineLengthText, hostVoidsOf, hostState, isAnalyticalStandIn, isOpeningAccessory, partFootprint, organizationOf, phaseCoversOverlap, lengthText, sizeHeight, sizeWidth, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { inspectPlanRings, portInfo, type PortRef, lineLikeOf, linkedCopyLine, wallRecessOf, pipeRow, tradeSizeEnvelope, wallBaseAtMm, elementsOfKind, fineLengthText, hostVoidsOf, hostState, isAnalyticalStandIn, isOpeningAccessory, partFootprint, organizationOf, phaseCoversOverlap, lengthText, sizeHeight, sizeWidth, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { growAabb, pointsInBand, sharedCentre, type Aabb, type Convex, type P3, type PairMeasure } from "../../geometry/convex";
 import { linkedFaceCrossing } from "../../geometry/linked-faces";
 import { footprintArea, sharedFootprintArea, type Footprint } from "../../geometry/footprint-overlap";
@@ -704,7 +704,7 @@ function duplicateGroup(ctx: RuleContext, el: BimElement | undefined): string | 
 
 /** A slab's drawn outline and openings; a part's footprint turned with it, so a part turned 45° doesn't claim its whole plan box. */
 function footprintOf(ctx: RuleContext, el: BimElement, box: BodyRecord["box"]): Footprint {
-  if (el.kind === "slab") return { outline: el.outline, holes: el.placement?.kind === "area" ? (el.placement.holes ?? []).filter((h) => h.length >= 3) : [] };
+  if (el.kind === "slab") return inspectPlanRings(el) ?? { outline: [] };
   const type = el.kind === "part" ? ctx.model.elements[el.typeId] : undefined;
   if (el.kind === "part" && type?.kind === "part_type") return { outline: partFootprint(type, el) };
   return { outline: [{ x: box.min.x, y: box.min.y }, { x: box.max.x, y: box.min.y }, { x: box.max.x, y: box.max.y }, { x: box.min.x, y: box.max.y }] };

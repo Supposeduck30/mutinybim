@@ -5424,7 +5424,7 @@ function buildShowcase(modelId: string): ModelState {
 
     ...rectangleLines(studioMin, studioMax).map(([a, b], i): Command => ({
       type: "add_drawing_item", itemId: `studio-ifc-face-${i}`, ownerId: "view-elec-power",
-      shape: "line", points: [a, b], lineStyle: lineStyleFor("medium"),
+      shape: "line", points: [a, b], lineStyle: { ...lineStyleFor("medium"), tone: "halftone" },
     })),
     {
       type: "create_text_note", itemId: "studio-ifc-label", ownerId: "view-elec-power",

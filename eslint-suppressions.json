@@ -1010,11 +1010,6 @@
       "count": 1
     }
   },
-  "packages/bim-kernel/src/annotation/detailing.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
-    }
-  },
   "packages/bim-kernel/src/annotation/markups.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 62

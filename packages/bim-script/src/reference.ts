@@ -4733,7 +4733,7 @@ export type HatchPattern = "solid" | "diagonal" | "diagonal_reverse" | "crosshat
 export type RegionTone = "ink" | "halftone" | "screened";
 export type NoteLeaderArrow = "arrow" | "filled_arrow" | "dot" | "filled_dot" | "tick" | "none";
 export type NoteAlign = "left" | "center" | "right";
-export interface DraftStyleSpec { lineStyle?: DetailLineStyleId; weight?: LineWeight2D; pattern?: LinePattern2D; category?: DraftingCategory; group?: string }
+export interface DraftStyleSpec { lineStyle?: DetailLineStyleId; weight?: LineWeight2D; pattern?: LinePattern2D; tone?: RegionTone; category?: DraftingCategory; group?: string }
 export interface StructuralSymbolSpec {
   view: string; at: PlanPoint; kind: "bare_deck" | "composite_deck" | "negative_moment";
   note?: string; slab?: string; rotationDeg?: number; id?: string;

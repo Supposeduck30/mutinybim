@@ -62,13 +62,14 @@ success without measuring, so it can be a required check.
 The full run takes each `perf:bim` suite three times in fresh processes, because
 one process's timings vary. With relative budgets those timings don't block, so
 pull requests and the merge queue take a quick run (`--quick`): each suite once,
-two at a time. The suites that measure sizes still run three times, because sizes
+three at a time. The suites that measure sizes still run three times, because sizes
 block and vary a little. The invariants are counts, not timings, so one round
 almost always gives the same answer as three. A failure that comes and goes gets
 fewer chances to show, and the full run on `main` still gives it three.
-Timings read a little slower in a quick run (about 4% on ARM). For steadier ones,
+Concurrent suites can slow each other down. For steadier timings,
 use a run on `main`. Absolute budgets block on timings, so they always take the
-full run. The perf suites compare timings within a run, so they always run one at
+full run. On quick runs, `perf:suites` gets its own ARM runner alongside
+`perf:bim`. The perf suites compare timings within a run, so they always run one at
 a time.
 
 A check that goes missing fails the gate, so renaming or dropping one can't turn

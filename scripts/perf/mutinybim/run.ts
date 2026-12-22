@@ -98,7 +98,7 @@ function selfTest(): void {
   };
   cases.push(
     ["the full run takes every round, one at a time", [true, false].every((relative) => shape(relative, false) === "1 at once, sheets 3, synthetic 3")],
-    ["a quick run keeps every round of the suites that measure sizes", shape(true, true) === "2 at once, sheets 1, synthetic 3"],
+    ["a quick run keeps every round of the suites that measure sizes", shape(true, true) === "3 at once, sheets 1, synthetic 3"],
     ["absolute budgets refuse a quick run", shape(false, true) === "refused"],
     ["no rounds, or not a number, is refused", ["0", "-1", "1.5", "", "x"].every((n) => shape(true, false, n) === "refused")],
     ["the gate refuses fewer rounds than it judges by", shape(true, true, "1") === "refused" && shape(false, false, "2") === "refused"],
@@ -380,6 +380,8 @@ async function main(): Promise<void> {
   ]);
   // Needs web-ifc and a synthetic architect's IFC; local only until a CI fixture exists.
   eachRound("linked", () => [{ script: "linked-background-switch.ts", args: [samplesArg], heapMB: 4096 }]);
+  // Start the longest suite alongside synthetic. Otherwise it waits for a synthetic round before it can start.
+  if (quick) plan.sort((a, b) => Number(b.script === "sheets.ts") - Number(a.script === "sheets.ts"));
   outputs.push(...(await runPlan(plan, atOnce)));
 
   const fixtureHere = existsSync(fixtureDir);

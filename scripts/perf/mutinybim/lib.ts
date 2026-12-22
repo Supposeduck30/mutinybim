@@ -267,7 +267,7 @@ export interface RunShape {
 }
 
 /**
- * A quick run takes each suite once, two at a time, which gives up steady timings and nothing else that blocks:
+ * A quick run takes each suite once, three at a time, which gives up steady timings and nothing else that blocks:
  * so only on relative budgets, where timings don't. `requested` is `--runs`; the gate never takes fewer than `ci.runs`.
  */
 export function runShape(budgets: Budgets, mode: { readonly ci: boolean; readonly relative: boolean; readonly quick: boolean }, requested: string | null): RunShape {
@@ -276,7 +276,7 @@ export function runShape(budgets: Budgets, mode: { readonly ci: boolean; readonl
   if ((mode.ci || mode.quick) && rounds < budgets.ci.runs) throw new Error(`--runs=${requested} is too few: the gate judges what blocks over ${budgets.ci.runs} rounds or more`);
   if (!mode.quick) return { requiredRounds: rounds, atOnce: 1, roundsOf: () => rounds };
   if (!mode.relative) throw new Error("--quick needs MUTINYBIM_PERF_BUDGETS=relative: absolute budgets block on timings, which it doesn't steady");
-  return { requiredRounds: rounds, atOnce: 2, roundsOf: (suite) => (SIZE_SUITES.includes(suite) ? rounds : 1) };
+  return { requiredRounds: rounds, atOnce: 3, roundsOf: (suite) => (SIZE_SUITES.includes(suite) ? rounds : 1) };
 }
 
 export function timingUnit(unit: Unit): boolean {

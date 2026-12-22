@@ -4762,10 +4762,10 @@ export default defineScript({
   },
   {
     name: "drafting.line",
-    summary: "Draws a 2D detail line between two typed points with optional CAD line style, weight, pattern, category, and detail group.",
+    summary: "Draws a 2D detail line between two typed points with optional CAD line style, weight, pattern, tone ('ink', 'halftone' or 'screened'), category and detail group.",
     signature: "line(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; from: PlanPoint; to: PlanPoint; id?: string }): string",
-    example: layout(`    const detail = drafting.view(ctx, { name: "Line Sample", scale: 16 });\n    drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(0) }, to: { x: units.in(48), y: units.in(0) }, lineStyle: "wide" });`),
-    topics: ["detail line", "line", "cad line", "drafting line", "centerline", "hidden line"],
+    example: layout(`    const detail = drafting.view(ctx, { name: "Line Sample", scale: 16 });\n    drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(0) }, to: { x: units.in(48), y: units.in(0) }, lineStyle: "wide", tone: "screened" });`),
+    topics: ["detail line", "line", "cad line", "drafting line", "centerline", "hidden line", "halftone line", "screened line", "line tone"],
   },
   {
     name: "drafting.rect",

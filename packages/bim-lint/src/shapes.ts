@@ -18,6 +18,7 @@ import {
   flexRings,
   hostVoidsOf,
   planHostHoles,
+  inspectPlanRings,
   ringPoint,
   ringBoxRadius,
   runOuterSize,
@@ -938,15 +939,15 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       return { role: "structure", ...(named === null ? { layer: el.partition?.level ?? "" } : {}), box: aabbOfPoints(piece.points), pieces: () => [piece] };
     }
     case "slab": {
-      const outline = el.outline;
-      if (outline.length < 3) return null;
+      const rings = inspectPlanRings(el);
+      if (!rings) return null;
+      const { outline, holes } = rings;
       const { floorMm, layer } = placedFloor(elements, el, levelElevationByName);
       // A sloped floor (a ramp) is the kernel's one plane, its thickness plumb: each piece lofts from its underside to its top.
-      const plane = slabTop(el);
+      const plane = slabTop(outline === el.outline ? el : { ...el, outline });
       const top = floorMm + plane.topMm;
       const tilt = plane.tilt;
       const topAt = (q: Vec2): number => (tilt ? top + tilt.rise.x * (q.x - tilt.at.x) + tilt.rise.y * (q.y - tilt.at.y) : top);
-      const holes = el.placement?.kind === "area" ? (el.placement.holes ?? []).filter((h) => h.length >= 3) : [];
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, zLo = Infinity, zHi = -Infinity;
       for (const q of outline) {
         if (q.x < x0) x0 = q.x;

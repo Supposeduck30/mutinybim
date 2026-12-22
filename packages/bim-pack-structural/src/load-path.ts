@@ -782,6 +782,11 @@ function build(model: ModelState): Built {
         } else {
           stiffness = { elasticModulus: E, momentOfInertia: I };
         }
+      } else if (w.beam.deflectionRequested && w.beam.elasticModulus === null && !w.beam.invalidElasticModulus) {
+        // The beam states a deflection limit, so omitting its deflection is a loss, not a choice. E is never defaulted: 29,000 ksi
+        // for A992 is the engineer's choice, not a catalogue fact. A bad E is reported above; a missing section or Ix, where that
+        // is read. A beam that states no limit and no E stays quiet: deflection is opt-in.
+        problems.push(`${w.beam.label}: deflection omitted: no modulus of elasticity (E) is set, and the beam states a deflection limit. Give the beam or its type struct.elastic_modulus (ksi); none is assumed`);
       }
       for (const c of LOAD_CASES) {
         let r: ReturnType<typeof simpleBeam>;

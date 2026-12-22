@@ -3,6 +3,7 @@ import { growAabb } from "../../geometry/convex";
 import { surfaceHoldsUp, type Surface } from "../../index-state";
 import { clip, feet } from "../format";
 import { bearsOnWall, containmentByWalls, outsideFootprint, standsOn, surfacesInBand } from "./footprint";
+import { slabOpeningRules } from "./slab-openings";
 import { hostFinding } from "./spatial";
 
 export { isSiteSlabName } from "./footprint";
@@ -322,4 +323,5 @@ export const placementRules: readonly RuleDef[] = [
       ctx.emit({ rule: "no-host", severity: "warning", elementIds: [el.id], at: at(ctx, p), message: clip(`${name} has no ceiling within ${lengthText(reach, unitSystemOf(ctx.model))} of it`), fix: { tool: "bim_set_parameters", hint: `set ${name}'s height to the ceiling's` } });
     },
   },
+  ...slabOpeningRules,
 ];
