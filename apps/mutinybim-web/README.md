@@ -1007,8 +1007,8 @@ resumes cannot write this warning. Check machine exits and proxy errors too.
 ### Sheet and view pictures, and PDFs
 
 `documents.renderView` and `documents.renderSheet` pictures, the PDFs of
-`documents.exportModel` and the opt-in drawing tools' pictures and view PDFs
-are drawn on this machine, in a process of their own (`packages/bim-mcp/src/render/views.ts`),
+`documents.exportModel`, the opt-in drawing tools' pictures and view PDFs, and
+the sheets and sets of the opt-in print and issue tools are drawn on this machine, in a process of their own (`packages/bim-mcp/src/render/views.ts`),
 never in the web process. Drawing a busy 3D view is seconds of solid work, and
 the rasterizer is native code: in the web process it would stop every editor,
 fail the health check, and take the whole app down if it crashed or ran out of
@@ -1025,9 +1025,20 @@ memory.
   the web process they held up every request for 6 s, past the 5 s health
   check. A print past a limit writes no file, and `export_note` says so in
   words. A run still printing after 35 s answers `pending`, as a render does.
+- **Printed and issued sets** (`bim_print_set_pdf`, `bim_issue_set`, and the
+  print check of `bim_set_issue_status`) can hold a whole model's sheets, so
+  they get 2 s a sheet: 120 s at least, 10 minutes at most. All 173 Showcase
+  sheets take about 67 s to print and 48 s to draw for an issue, at 1.4 GB. In
+  the web process the check alone held up every request for 23 s. They are
+  prints too: one draws at a time, so another print can run out of time
+  waiting for a long set, and says so. A set stopped at a limit stores and records
+  nothing. If an issue's revision was already saved on the sheets, the answer
+  says so, and the same request finishes the issue.
 - **Access** is checked here, in the web process: before linked plans are
-  read, and again before each file is stored. A cancelled run stops its
-  drawing. An export the person approved carries on.
+  read, and again before each file is stored. Pictures placed on a sheet are
+  read here too, as the caller. A cancelled run, sheet print or issue check
+  stops its drawing. An export the person approved, a set print and an issue
+  carry on: MCP clients often give up after 60 s, sooner than a long set takes.
 - **Memory.** At most 4 GB for drawings beside the web process's own 3 GB
   heap on the 8 GB machine, and only while two heavy runs draw at once (the
   whole Showcase campus in 3D takes about 0.9 GB). If the machine still runs

@@ -357,6 +357,7 @@ export function registerBimDrawingSetTools(server: McpServer, caller: ResolveBim
       title: await agentSheetTitle(sheetTitle, extra, projectId),
       backgrounds,
       images: sheetImages(extra, projectId),
+      ...(stores.prints ? { prints: stores.prints } : {}),
       byName: who.agentName,
       renderer: "mutinybim-mcp",
       noteFontsDir: NOTE_FONTS_DIR,
@@ -372,7 +373,7 @@ export function registerBimDrawingSetTools(server: McpServer, caller: ResolveBim
     {
       title: "Print the drawing set to one PDF",
       description:
-        "Draw sheets from the last saved revision to one vector PDF (a page per sheet, true scale, binding order G, A, M, P, E… then number, or the order given); returns each sheet's page, the revision, sha256 and a 5-minute link. Records the print for bim_issue_set; print_notes as bim_print_sheet_pdf. Does not issue.",
+        "Draw sheets from the last saved revision to one vector PDF (a page per sheet, true scale, binding order G, A, M, P, E… then number, or the order given); returns each sheet's page, the revision, sha256 and a 5-minute link. Records the print for bim_issue_set; print_notes as bim_print_sheet_pdf. If the call times out the print goes on: find it as last_print in bim_set_issue_status. Does not issue.",
       inputSchema: { ...target, sheets: z.array(sheetRef).max(300).optional().describe("Sheet numbers or ids in print order; absent: every sheet."), title: z.string().trim().min(1).max(160).optional() },
     },
     async (args, extra) => {
@@ -466,7 +467,7 @@ export function registerBimDrawingSetTools(server: McpServer, caller: ResolveBim
     async (args, extra) => {
       try {
         const { ctx, open } = await setContext(extra, args.project_id, args.model_id, false);
-        const check = await checkDrawingSetIssue(ctx, open, args.sheets ? { sheets: args.sheets } : {});
+        const check = await checkDrawingSetIssue(ctx, open, { ...(args.sheets ? { sheets: args.sheets } : {}), signal: extra.signal });
         if (check.status !== "ready") return failure(check.message);
         const history = await drawingSetHistory(ctx);
         const differs = check.comparison.status === "matches_print" ? null : check.comparison;

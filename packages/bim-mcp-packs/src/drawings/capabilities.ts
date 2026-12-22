@@ -1,5 +1,5 @@
 import type { Command, ModelState, SheetRevision, ViewBackgrounds, ViewElement } from "@permitzip/bim-kernel";
-import type { SavedDrawings } from "@permitzip/bim-mcp";
+import type { SavedDrawings, SavedPrints } from "@permitzip/bim-mcp";
 import type { FiledInProject } from "@permitzip/bim-editor/contracts/bim/filed-in-project";
 import type { LinkedModelStoreys } from "@permitzip/bim-editor/contracts/building-model/linked-levels-contract";
 import type { Extra } from "../runtime";
@@ -144,6 +144,8 @@ export interface DrawingSetToolsHost {
   readonly verify?: IssuedSheetRecorderFor;
   readonly issueCheck: IssueApprovalCheck;
   readonly questionNotices: QuestionNotices;
+  /** Who draws the sheets: `savedPrintsApart` for a server that has other people to answer. Absent: the calling thread. */
+  readonly prints?: SavedPrints;
 }
 
 /** Everything the picture and view-PDF tools need from their host. */

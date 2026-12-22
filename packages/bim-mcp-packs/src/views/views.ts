@@ -14,7 +14,6 @@ import {
   NOTE_LIMITS,
   STANDARD_SCALES,
   TITLE_BLOCK_TYPES,
-  buildSheetSceneFor,
   canonicalJson,
   parseBranchModelId,
   commandIssueMessage,
@@ -56,7 +55,6 @@ import {
   builtinCategoryRegistry,
   overridesOutsideRegistry,
   sheetViewports,
-  withCategoryRegistry,
   SYSTEM_LINE_PATTERNS,
   type CategoryOverride,
   type CategoryOverrides,
@@ -68,14 +66,14 @@ import {
 } from "@permitzip/bim-pack-plumbing";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { NOTE_FONTS_DIR as PACKAGE_NOTE_FONTS_DIR, nodeNoteFonts, renderSheetPdf, sheetPrintNotes } from "@permitzip/bim-sheets";
+import { NOTE_FONTS_DIR as PACKAGE_NOTE_FONTS_DIR } from "@permitzip/bim-sheets";
 import type { LinkedModelIndex } from "@permitzip/bim-lint";
 import { isPlanView, planFitCrop } from "../support/linked-fit-crop";
 import { noteContentInput, noteParagraphs } from "../support/note-input";
 import { documentCommandFromAgent } from "../support/document-units";
 import { baseRevision, explain, failure, notSent, runEdit, target, text, withSession, type Extra, type ResolveBimCaller } from "../runtime";
 import { previewQuestionCommand } from "../support/question-preview";
-import { resolveAreaLevel } from "@permitzip/bim-mcp";
+import { resolveAreaLevel, savedPrintsHere } from "@permitzip/bim-mcp";
 import { view3dSummary } from "../support/view3d-summary";
 import { linkedModelsInput, linkedModelsPatch, linkedModelsSummary } from "../support/linked-display-input";
 
@@ -492,6 +490,7 @@ export async function drawingCategoriesFor(extra: Extra, views: readonly Pick<Vi
 
 export function registerBimViewTools(server: McpServer, caller: ResolveBimCaller, host: ViewToolsHost) {
   const { storeSheetPdf, sheetTitle, firmClasses, sheetImages, linkedModels } = host;
+  const prints = host.prints ?? savedPrintsHere;
   server.registerTool(
     "bim_list_views_and_sheets",
     {
@@ -855,10 +854,13 @@ export function registerBimViewTools(server: McpServer, caller: ResolveBimCaller
           const sheet = model.elements[sheetId];
           const number = sheet?.kind === "sheet" ? sheet.number : args.sheet;
           const graphics = await drawingCategoriesFor(extra, sheet?.kind === "sheet" ? sheetViewports(model, sheet).map((v) => v.view) : [], firmClasses);
-          const scene = withCategoryRegistry(graphics.categories, () => buildSheetSceneFor(model, sheetId, { projectName: titleBlock.projectName, projectNumber: titleBlock.projectNumber, firmName: titleBlock.firmName }));
-          const snapshotSha256 = createHash("sha256").update(canonicalJson({ modelId: model.modelId, revision: model.revision, sheetId })).digest("hex");
-          const pdf = await renderSheetPdf(scene, { title: `${number}`, modelRevision: model.revision, snapshotSha256, renderer: "mutinybim-mcp" }, nodeNoteFonts(NOTE_FONTS_DIR), sheetImages(extra, args.project_id));
-          return { number, revision: model.revision, bytes: pdf.bytes, notes: sheetPrintNotes(model, sheetId, number, pdf), graphicsNote: graphics.note };
+          const pdf = await prints.sheet(
+            model,
+            { sheetId, number, title: { projectName: titleBlock.projectName, projectNumber: titleBlock.projectNumber, firmName: titleBlock.firmName }, fontDir: NOTE_FONTS_DIR },
+            { categories: graphics.categories, images: sheetImages(extra, args.project_id), signal: extra.signal },
+          );
+          s.requireOpen();
+          return { number, revision: model.revision, bytes: pdf.bytes, notes: pdf.printNotes, graphicsNote: graphics.note };
         });
         if (!printed) return failure(`No sheet "${args.sheet}". List views and sheets first.`);
         const sha256 = createHash("sha256").update(printed.bytes).digest("hex");

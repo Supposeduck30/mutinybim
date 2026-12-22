@@ -17,7 +17,8 @@ export { registerBimScriptTools, approvalIo, SEALED_MACHINE_WORDS, type ScriptTo
 export { APPLY_ANSWER_MS, createApplyLedger, type ApplyLedger } from "./scripts/apply-ledger";
 export { renderScriptRequests, type RenderScriptRequestsOptions } from "./scripts/render-images";
 export { RenderJobError, type PresentationRenderArtifact, type PresentationRenderOptions, type PresentationRenderer } from "./render/job";
-export { VIEW_RENDER_LIMITS, ViewRenderers, printPdfsApart, renderViewsApart, savedDrawingsApart, type RenderViewsOptions, type ViewRenderLimits } from "./render/views";
+export { VIEW_RENDER_LIMITS, ViewRenderers, printPdfsApart, renderViewsApart, savedDrawingsApart, savedPrintsApart, type RenderViewsOptions, type ViewRenderLimits } from "./render/views";
+export { savedPrintsHere, type PrintedSet, type PrintedSheet, type PrintOptions, type SavedPrints, type SetIssueDrawing, type SetPrintDrawing, type SheetPrintDrawing, type SheetsDrawing } from "./render/saved-prints";
 export { savedDrawingsHere, type DrawOptions, type DrawnImage, type DrawnPdf, type ImageDrawing, type SavedDrawings, type SheetImageDrawing, type ViewImageDrawing, type ViewPdfDrawing } from "./render/saved-drawings";
 export { RENDER_DEFAULT_DPI, RENDER_DEFAULT_MAX_PX, RENDER_MAX_DPI, RENDER_MAX_PX, highlightInView, highlightOnSheet, padBox, rasterizeSceneImage, unionBoxes, type PaperBox, type RenderedImage, type SceneImageOptions } from "./render/scene-image";
 export { printPdfsHere, type PdfPrintJob, type PdfPrinter, type PrintPdfsOptions } from "./scripts/print-pdf";

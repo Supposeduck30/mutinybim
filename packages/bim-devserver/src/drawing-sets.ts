@@ -98,6 +98,7 @@ export function localDrawingSets(dir: string, projectId: string, openModel: (id:
       title: { projectName: 'Local demo', projectNumber: 'DEMO', firmName: '' },
       backgrounds: host.backgrounds,
       images: host.sheetImages(extra, projectId),
+      ...(host.prints ? { prints: host.prints } : {}),
       blockSnapshots: await host.blockSnapshots(extra, projectId),
       renderer: 'mutinybim-devserver',
       noteFontsDir: NOTE_FONTS_DIR,
@@ -119,7 +120,10 @@ export function localDrawingSets(dir: string, projectId: string, openModel: (id:
       // WebSocket just to check status exports and parses the entire project
       // on every branch switch. Use its committed snapshot for this read only.
       const model = await served.sequencer.head();
-      const check = await drawings.checkDrawingSetIssue(ctx, (read) => read({ model: () => model }), { sheets: parsed.data.sheets });
+      // A check draws every sheet: stop it when the page that asked has gone.
+      const left = new AbortController();
+      res.once('close', () => { if (!res.writableEnded) left.abort(); });
+      const check = await drawings.checkDrawingSetIssue(ctx, (read) => read({ model: () => model }), { sheets: parsed.data.sheets, signal: left.signal });
       return send(res, 200, { check, history: await drawings.drawingSetHistory(ctx) });
     } catch (error) {
       console.error('[bim-devserver] local drawing set request failed', { action, modelId, error });

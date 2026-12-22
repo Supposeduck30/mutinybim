@@ -3,7 +3,7 @@ import type { ObjectStore } from "@permitzip/bim-object-store";
 import { diskObjectStore } from "@permitzip/bim-object-store/disk";
 import { listFolder } from "@permitzip/bim-object-store/list-folder";
 import { valueOrThrow } from "@permitzip/bim-object-store/result";
-import { savedDrawingsApart } from "@permitzip/bim-mcp";
+import { savedDrawingsApart, savedPrintsApart } from "@permitzip/bim-mcp";
 import type { LinkedModelStoreys } from "@permitzip/bim-editor/contracts/building-model/linked-levels-contract";
 import { localFileLink, localFirmClasses, localSheetTitle, localSheetImages, localSheetPdfStore } from "../views/local";
 import { memoryBlockSnapshotStore, type BlockSnapshotStore } from "./block-snapshots";
@@ -90,7 +90,7 @@ export function localLinkedStoreys(models: readonly LinkedModelStoreys[] = []): 
   return async () => models;
 }
 
-/** Keep sets and images as separate disk roots: either directory may point to another volume. */
+/** Sets are drawn in a process apart. Keep sets and images as separate disk roots: either directory may point to another volume. */
 export function localDrawingSetToolsHost(
   dir: string,
   { link, ...overrides }: Partial<DrawingSetToolsHost> & { readonly link?: DrawingSetLink } = {},
@@ -103,6 +103,7 @@ export function localDrawingSetToolsHost(
     blockSnapshots: localBlockSnapshots(),
     issueCheck: noIssueApprovalChecks,
     questionNotices: noQuestionNotices,
+    prints: savedPrintsApart,
     ...overrides,
   };
 }
