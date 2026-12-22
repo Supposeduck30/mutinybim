@@ -263,6 +263,7 @@ Built in.
 | `control-point-no-device` | error | 1 | `default`, `issue` | none | A control point whose device or equipment section is gone |
 | `control-point-no-controller` | error | 1 | `default`, `issue` | none | A control point with no controller |
 | `control-terminal-used-twice` | error | 1 | `default`, `issue` | none | Two control points on one controller terminal |
+| `control-object-used-twice` | warning | 1 | `default`, `issue` | none | Two control points on one network object |
 | `control-interlock-source-missing` | error | 1 | `default`, `issue` | none | A control point interlocked to a point that is gone |
 | `control-device-no-point` | warning | 1 | `default`, `issue` | none | A sensor or controlled device with no control point |
 | `connector-touching-not-joined` | warning | 1 | `default`, `issue` | none | Two open ends that touch and face each other but aren't joined |

@@ -132,7 +132,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Fitting families | 20 |
 | Linked model categories in plans | 5 |
 | Linked model elements as reference geometry | 4 |
-| Lint rules | 13 |
+| Lint rules | 14 |
 | Load sections | 1 |
 | Materials | 7 |
 | Measure rules | 1 |

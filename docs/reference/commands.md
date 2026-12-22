@@ -1175,7 +1175,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 ## mechanical.create_control_points
 
-- points: { id: string; hostId: string; sectionId?: string; linkId?: string; servesId?: string; name: string; tag?: string; type: "AI"|"AO"|"BI"|"BO"|"AV"|"BV"|"MV"; terminal?: string; network?: string; access?: "Read"|"Read/write"; signal?: string; units?: string; setpoint?: string; range?: string; alarm?: boolean; trend?: boolean; furnished?: "Factory"|"Field"|"Not furnished"; group?: string; onSchematic?: boolean; notes?: string; interlockIds?: string[]; interlockLogic?: "any"|"all" }[]
+- points: { id: string; hostId: string; sectionId?: string; linkId?: string; servesId?: string; name: string; tag?: string; type: "AI"|"AO"|"BI"|"BO"|"AV"|"BV"|"MSV"|"MV"; terminal?: string; network?: string; access?: "Read"|"Read/write"; signal?: string; units?: string; setpoint?: string; range?: string; alarm?: boolean; alarmLimits?: string; trend?: boolean; trendInterval?: number; trendChange?: number; failPosition?: string; graphic?: boolean; fieldCheck?: string; furnished?: "Factory"|"Field"|"Not furnished"; group?: string; onSchematic?: boolean; notes?: string; interlockIds?: string[]; interlockLogic?: "any"|"all" }[]
 
 ## merge_space_children
 
