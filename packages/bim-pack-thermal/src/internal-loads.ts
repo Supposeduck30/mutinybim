@@ -169,6 +169,14 @@ const ashrae901Lpd = (spaceType: string): SpaceUseCitation => ({
   verified: false,
 });
 
+/** Whole-building lighting value, used where the room's own row is not known (an office may be open plan or enclosed). */
+const ashrae901BuildingLpd = (buildingType: string): SpaceUseCitation => ({
+  code: "ASHRAE 90.1",
+  edition: "2019",
+  clause: `Table 9.5.1 (${buildingType}, building area method)`,
+  verified: false,
+});
+
 const ashraePlugLoad = (basis: string): SpaceUseCitation => ({
   code: "ASHRAE Fundamentals / COMNET",
   edition: "2021",
@@ -188,7 +196,7 @@ export const BUILTIN_SPACE_USE_THERMAL_DEFAULTS: readonly SpaceUseThermalDefault
   {
     useId: "office_space",
     lpdWPerFt2: 0.64,
-    lpdCite: ashrae901Lpd("Office — open plan"),
+    lpdCite: ashrae901BuildingLpd("Office"),
     plugLoadWPerFt2: 0.75,
     plugLoadCite: ashraePlugLoad("Ch. 18 Medium Office Plug Load"),
   },
@@ -385,11 +393,11 @@ export function thermalSpaceUseRates(useId: string): ResolvedThermalSpaceUseRate
 
 /** Fallback baseline densities when neither space overrides nor space use define them. */
 export const DEFAULT_OCCUPANTS_PER_M2 = 0.0538; // ~5 people / 1,000 ft² (office)
-export const DEFAULT_LIGHTING_W_PER_M2 = 6.89; // 0.64 W/ft² (ASHRAE 90.1-2019 open office)
+export const DEFAULT_LIGHTING_W_PER_M2 = 6.89; // 0.64 W/ft² (ASHRAE 90.1-2019 office, building area method)
 export const DEFAULT_EQUIPMENT_W_PER_M2 = 8.07; // 0.75 W/ft² (ASHRAE Fundamentals medium office plug load)
 export const DEFAULT_OA_M3S_PER_PERSON = 0.00236; // 5 CFM / person
 export const DEFAULT_OA_M3S_PER_M2 = 0.000305; // 0.06 CFM / ft²
-export const DEFAULT_INFILTRATION_ACH = 0.35; // ASHRAE 183 / 90.1 commercial perimeter design-day baseline
+export const DEFAULT_INFILTRATION_ACH = 0.35; // MutinyBIM assumption for perimeter rooms; no standard states it, so confirm it for the building
 
 export type LoadAssumptionSource = "authored" | "space_use" | "load_point" | "ashrae_default" | "run_override";
 

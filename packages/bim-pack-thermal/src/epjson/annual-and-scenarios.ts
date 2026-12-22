@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { resolveSiteClimate } from "../climate";
+import { ASSUMED_SITE_LATITUDE_DEG, resolveSiteClimate } from "../climate";
 import {
   MATERIAL_LAYER_SET_KEY,
   applyScenarioOverlay,
@@ -865,7 +865,7 @@ function estimateAnnualEnergyAnalytically(
   const fuelTotalKwh = heatingKwh + waterSystemsKwh;
   const totalSiteKwh = electricityTotalKwh + fuelTotalKwh;
 
-  const latitudeDeg = siteOf(model).location?.latitudeDeg ?? station?.latitudeDeg ?? 39.7392;
+  const latitudeDeg = siteOf(model).location?.latitudeDeg ?? station?.latitudeDeg ?? ASSUMED_SITE_LATITUDE_DEG;
   const hemisphereShift = latitudeDeg < 0 ? 6 : 0;
   const baseMonthlyNonHvac = (lightingKwh + equipmentKwh + waterSystemsKwh) / 12;
   const monthly: number[] = [];

@@ -19,7 +19,7 @@ import {
 import {
   extractThermalEnvelopeAndAssumptions,
   type CardinalOrientation,
-  type LoadAssumptionSource,
+  type DesignOutdoorAirSource,
   type ThermalEnvelopeAndAssumptionsReport,
 } from "@permitzip/bim-pack-thermal";
 import { convert } from "@permitzip/bim-units";
@@ -106,7 +106,7 @@ function shortOrientation(o: CardinalOrientation): string {
   }
 }
 
-function shortSourceTag(s: LoadAssumptionSource): string {
+function shortSourceTag(s: DesignOutdoorAirSource): string {
   switch (s) {
     case "authored":
       return "Mdl";
@@ -118,6 +118,8 @@ function shortSourceTag(s: LoadAssumptionSource): string {
       return "Run";
     case "ashrae_default":
       return "Def";
+    case "ventilation_calc":
+      return "Vent";
   }
 }
 
@@ -329,7 +331,9 @@ export function renderLoadAssumptionsTable(
     const oaRates = metric
       ? `${fmtFixed(convert(sp.oaRpCfmPerPerson, "cfm/occ", "L/s/occ"), 1)}/${fmtFixed(convert(sp.oaRaCfmPerFt2, "cfm/ft2", "L/s/m2"), 2)}`
       : `${fmtFixed(sp.oaRpCfmPerPerson, 0)}/${fmtFixed(sp.oaRaCfmPerFt2, 2)}`;
-    const oaCell = `${flow(sp.totalOaCfm)} (${oaRates})`;
+    // The people and area rates only explain the total when it was made from them.
+    const oaTag = `[${shortSourceTag(sp.oaSource)}]`;
+    const oaCell = sp.oaSource === "ventilation_calc" ? `${flow(sp.totalOaCfm)} ${oaTag}` : `${flow(sp.totalOaCfm)} (${oaRates}) ${oaTag}`;
     const spCell = `${temp(sp.coolingSetpointF)} / ${temp(sp.heatingSetpointF)}`;
     const geomCell = sp.isConvex ? "Convex" : "Non-Conv";
 
@@ -370,6 +374,7 @@ export function renderLoadAssumptionsTable(
     ].join(" | "),
   );
 
+  const ventStandards = [...new Set(spaceAssumptions.flatMap((sp) => sp.oaStandardLabel ?? []))].join(", ");
   const ddParts = simulationBasis.designDays.map((dd) => {
     const moisture =
       dd.wetBulbF !== undefined
@@ -383,7 +388,7 @@ export function renderLoadAssumptionsTable(
   });
 
   lines.push(
-    `Design Conditions: ${simulationBasis.siteLabel} (${fmtFixed(simulationBasis.latitudeDeg, 2)}N, ${fmtFixed(simulationBasis.longitudeDeg, 2)}E, ${metric ? `Elev ${fmtFixed(convert(simulationBasis.elevationFt, "ft", "m"), 1)} m, Patm ${fmtFixed(simulationBasis.barometricPressureKPa, 1)} kPa` : `Elev ${fmtInt(simulationBasis.elevationFt)} ft, Patm ${fmtFixed(simulationBasis.barometricPressurePsia, 2)} psia`}, CZ ${simulationBasis.climateZone})`,
+    `Design Conditions: ${simulationBasis.siteLabel} (${fmtFixed(simulationBasis.latitudeDeg, 2)}N, ${fmtFixed(simulationBasis.longitudeDeg, 2)}E, ${metric ? `Elev ${fmtFixed(convert(simulationBasis.elevationFt, "ft", "m"), 1)} m, Patm ${fmtFixed(simulationBasis.barometricPressureKPa, 1)} kPa` : `Elev ${fmtInt(simulationBasis.elevationFt)} ft, Patm ${fmtFixed(simulationBasis.barometricPressurePsia, 2)} psia`}, CZ ${simulationBasis.climateZone})${simulationBasis.locationAssumed ? ". ASSUMED: the site has no location, so set it before using these loads." : ""}`,
   );
   if (ddParts.length > 0) {
     lines.push(`Design Days: ${ddParts.join(" · ")}`);
@@ -392,7 +397,7 @@ export function renderLoadAssumptionsTable(
     `EnergyPlus ${simulationBasis.epJsonVersion} Basis: Sizing Factors ${fmtFixed(simulationBasis.coolingSizingFactor, 2)} Clg / ${fmtFixed(simulationBasis.heatingSizingFactor, 2)} Htg · Timesteps ${simulationBasis.timestepsPerHour}/hr · Terrain ${simulationBasis.terrain} · Solar ${simulationBasis.solarDistribution} · Digest ${simulationBasis.epJsonShortDigest}`,
   );
   lines.push(
-    `Solver Status: ${simulationBasis.solverProvenance.label} (${simulationBasis.solverProvenance.loadPointCount} thermal load points). Source tags: [Mdl]=Model authored, [Use]=Space use, [LP]=Load point, [Def]=ASHRAE 90.1/62.1 default.`,
+    `Solver Status: ${simulationBasis.solverProvenance.label} (${simulationBasis.solverProvenance.loadPointCount} thermal load points). Source tags: [Mdl]=Model authored, [Use]=Space use, [LP]=Load point, [Vent]=Ventilation calculation${ventStandards ? ` (${ventStandards})` : ""}, [Def]=MutinyBIM default, confirm.`,
   );
 
   return {

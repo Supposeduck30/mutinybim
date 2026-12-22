@@ -46,7 +46,7 @@ import {
   type ResolvedSurfaceThermalAssembly,
   type ThermalMassMode,
 } from "./epjson/compiler";
-import { resolveSiteClimate, type ResolvedSiteClimate, type SiteClimateSource } from "./climate";
+import { ASSUMED_SITE_LATITUDE_DEG, ASSUMED_SITE_LONGITUDE_DEG, resolveSiteClimate, type ResolvedSiteClimate, type SiteClimateSource } from "./climate";
 import {
   ashrae901LimitSet,
   iecc2021EnvelopeLimits,
@@ -59,6 +59,7 @@ import {
   type IeccWallClass,
 } from "./code-limits";
 import { glazedWallFenestration } from "./epjson/glazed-wall";
+import { resolveSpaceDesignOutdoorAir, type DesignOutdoorAirSource } from "./internal-loads";
 
 /**
  * ASHRAE 90.1 / 183 / 62.1 Building Envelope & HVAC Load Basis extractor,
@@ -304,14 +305,18 @@ export interface SpaceLoadAssumptionRow {
   readonly infiltrationSource: LoadAssumptionSource;
   readonly oaRpCfmPerPerson: number;
   readonly oaRaCfmPerFt2: number;
+  /** The outdoor air the solvers use for this space (`resolveSpaceDesignOutdoorAir`). */
   readonly totalOaCfm: number;
-  readonly oaSource: LoadAssumptionSource;
+  readonly oaSource: DesignOutdoorAirSource;
+  /** "ASHRAE 62.1-2019": set when the ventilation calculation governs, so the per-person and per-area rates do not add up to the total. */
+  readonly oaStandardLabel?: string;
   readonly coolingSetpointF: number;
   readonly heatingSetpointF: number;
 }
 
 export interface SolverProvenanceSummary {
-  readonly mode: "energyplus_native" | "ashrae_design_day_reference" | "not_run";
+  /** `"mixed"`: the saved loads come from more than one engine. `"unknown"`: they do not say which. */
+  readonly mode: "energyplus_native" | "ashrae_design_day_reference" | "mixed" | "unknown" | "not_run";
   readonly label: string;
   readonly engineVersion?: string;
   readonly runId?: string;
@@ -786,6 +791,22 @@ function evaluateAshrae901Compliance(
   return { limitLabel: "—", compliance: "N/A" };
 }
 
+const SAVED_LOAD_ENGINES = ["energyplus_native", "ashrae_design_day_reference", "unknown"] as const;
+type SavedLoadEngine = (typeof SAVED_LOAD_ENGINES)[number];
+
+const SAVED_LOAD_ENGINE_LABELS: Readonly<Record<SavedLoadEngine, string>> = {
+  energyplus_native: `EnergyPlus ${EPJSON_VERSION} (Native)`,
+  ashrae_design_day_reference: "Design-day reference, instant gains (not EnergyPlus)",
+  unknown: "Engine not recorded",
+};
+
+/** The engine a saved load names in its source. The loads panel once saved every engine's results as `thermal-loads:`. */
+function engineOfSavedLoad(ref: string): SavedLoadEngine {
+  if (ref.startsWith("thermal:energyplus") || ref.includes("http_worker")) return "energyplus_native";
+  if (ref.startsWith("thermal:ashrae")) return "ashrae_design_day_reference";
+  return "unknown";
+}
+
 function inspectSolverProvenance(model: ModelState): SolverProvenanceSummary {
   const thermalLoadPoints = elementsOfKind(model.elements, "load_point").filter(
     (lp) => lp.basis === "calc" && (lp.source?.ref.startsWith("thermal:") || lp.service === "heat_gain"),
@@ -806,7 +827,7 @@ function inspectSolverProvenance(model: ModelState): SolverProvenanceSummary {
       mode: isNative ? "energyplus_native" : "ashrae_design_day_reference",
       label: isNative
         ? `EnergyPlus ${latest.engineVersion || EPJSON_VERSION} (Native)`
-        : `ASHRAE Design-Day Reference (${latest.engineVersion || "v1"})`,
+        : `Design-day reference ${latest.engineVersion || "v1"}, instant gains (not EnergyPlus)`,
       ...(latest.engineVersion ? { engineVersion: latest.engineVersion } : {}),
       ...(latest.id ? { runId: latest.id } : {}),
       ...(latest.status ? { status: latest.status } : {}),
@@ -815,20 +836,16 @@ function inspectSolverProvenance(model: ModelState): SolverProvenanceSummary {
     };
   }
 
-  const firstRef = thermalLoadPoints[0]?.source?.ref ?? "";
-  if (firstRef.includes("energyplus_native") || firstRef.includes("http_worker")) {
-    return {
-      mode: "energyplus_native",
-      label: `EnergyPlus ${EPJSON_VERSION} (Native)`,
-      loadPointCount: thermalLoadPoints.length,
-    };
+  const engines = new Map<SavedLoadEngine, number>();
+  for (const lp of thermalLoadPoints) {
+    const engine = engineOfSavedLoad(lp.source?.ref ?? "");
+    engines.set(engine, (engines.get(engine) ?? 0) + 1);
   }
-  if (thermalLoadPoints.length > 0) {
-    return {
-      mode: "ashrae_design_day_reference",
-      label: "ASHRAE Design-Day Reference (E+ epJSON Ready)",
-      loadPointCount: thermalLoadPoints.length,
-    };
+  const only = engines.size === 1 ? [...engines.keys()][0] : undefined;
+  if (only) return { mode: only, label: SAVED_LOAD_ENGINE_LABELS[only], loadPointCount: thermalLoadPoints.length };
+  if (engines.size > 1) {
+    const parts = SAVED_LOAD_ENGINES.filter((e) => engines.has(e)).map((e) => `${SAVED_LOAD_ENGINE_LABELS[e]} (${engines.get(e)})`);
+    return { mode: "mixed", label: `Mixed engines: ${parts.join(", ")}`, loadPointCount: thermalLoadPoints.length };
   }
   return {
     mode: "not_run",
@@ -1251,7 +1268,9 @@ export function extractThermalEnvelopeAndAssumptions(
       const epdWPerFt2 = (loads.equipmentW / Math.max(0.1, sp.floorAreaM2)) * W_PER_M2_TO_W_PER_FT2;
       const oaRpCfmPerPerson = convert(loads.oaPerPersonM3PerS, "m3/s", "cfm");
       const oaRaCfmPerFt2 = convert(loads.oaPerAreaM3PerSM2, "m3/s", "cfm") / M2_TO_FT2;
-      const totalOaCfm = convert(loads.totalOutdoorAirM3PerS, "m3/s", "cfm");
+      // What the solver input holds, not a second reading of the space-use rates.
+      const outdoorAir = compiled.designOutdoorAir.get(sp.spaceId) ?? resolveSpaceDesignOutdoorAir(model, sp.spaceId, loads);
+      const totalOaCfm = convert(outdoorAir.m3PerS, "m3/s", "cfm");
       const infiltrationCfm = (loads.infiltrationAch * volumeFt3) / 60;
 
       spaceAssumptions.push({
@@ -1281,7 +1300,8 @@ export function extractThermalEnvelopeAndAssumptions(
         oaRpCfmPerPerson: reportValue(oaRpCfmPerPerson, 1),
         oaRaCfmPerFt2: reportValue(oaRaCfmPerFt2, 2),
         totalOaCfm: reportValue(totalOaCfm, 1),
-        oaSource: loads.sources.outdoorAir,
+        oaSource: outdoorAir.source,
+        ...(outdoorAir.standardLabel ? { oaStandardLabel: outdoorAir.standardLabel } : {}),
         coolingSetpointF: reportValue(cToF(loads.coolingSetpointC ?? defaultCoolingSetpointC), 1),
         heatingSetpointF: reportValue(cToF(loads.heatingSetpointC ?? defaultHeatingSetpointC), 1),
       });
@@ -1449,8 +1469,8 @@ export function extractThermalEnvelopeAndAssumptions(
 
   const simulationBasis: ThermalSimulationBasisSummary = {
     siteLabel: site.location?.label ?? site.climate?.stationName ?? "Site Location",
-    latitudeDeg: roundN(site.location?.latitudeDeg ?? 37.54, 4),
-    longitudeDeg: roundN(site.location?.longitudeDeg ?? -77.43, 4),
+    latitudeDeg: roundN(site.location?.latitudeDeg ?? ASSUMED_SITE_LATITUDE_DEG, 4),
+    longitudeDeg: roundN(site.location?.longitudeDeg ?? ASSUMED_SITE_LONGITUDE_DEG, 4),
     locationAssumed: !site.location,
     elevationFt: reportValue(((site.location?.elevationMm ?? 0) / 1000) * M_TO_FT, 0),
     barometricPressureKPa: reportValue(barometricPa / 1000, 2),

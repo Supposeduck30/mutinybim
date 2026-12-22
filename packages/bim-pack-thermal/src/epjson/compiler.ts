@@ -84,7 +84,7 @@ import {
 import { mergeEpJsonFragments } from "./curves-and-schedules";
 import { glazedWallFenestration, type GlazedWallFenestration } from "./glazed-wall";
 import { fitSubSurfaceToBase, type SubSurfaceFit } from "./fenestration-fit";
-import { resolveSiteClimate, type ResolvedSiteClimate } from "../climate";
+import { ASSUMED_SITE_LATITUDE_DEG, ASSUMED_SITE_LONGITUDE_DEG, resolveSiteClimate, type ResolvedSiteClimate } from "../climate";
 
 export { canonicalizeEpJson } from "./canonicalize";
 
@@ -822,10 +822,10 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
   }
 
   if (!site.location) {
-    warnings.push("Site has no authored geographic location; using default Site:Location coordinates (39.7392, -104.9903).");
+    warnings.push(`Site has no authored geographic location; using default Site:Location coordinates (${ASSUMED_SITE_LATITUDE_DEG}, ${ASSUMED_SITE_LONGITUDE_DEG}).`);
   }
-  const lat = site.location?.latitudeDeg ?? 39.7392;
-  const lon = site.location?.longitudeDeg ?? -104.9903;
+  const lat = site.location?.latitudeDeg ?? ASSUMED_SITE_LATITUDE_DEG;
+  const lon = site.location?.longitudeDeg ?? ASSUMED_SITE_LONGITUDE_DEG;
   const tz = site.location?.timeZoneOffsetHours ?? Math.max(-12, Math.min(14, Math.round(lon / 15)));
   const elevM = roundN((site.location?.elevationMm ?? 0) / 1000, 3);
   const locName = sanitizeEpName(site.location?.label?.trim() || "Default Site");

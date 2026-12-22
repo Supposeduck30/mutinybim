@@ -14,6 +14,7 @@ import {
   type SpaceAnalyticalBoundaries,
 } from "@permitzip/bim-kernel";
 import { DEFAULT_DESIGN_CONDITIONS, compileModelToEpJson, resolveSpaceInternalLoads } from "../epjson/compiler";
+import { ASSUMED_SITE_LATITUDE_DEG } from "../climate";
 import { resolveSpaceDesignOutdoorAir } from "../internal-loads";
 import { validateEpJsonDocument } from "../epjson/schema-check";
 import {
@@ -32,8 +33,11 @@ import type { RoomCoolingHour } from "./unit-peak";
 import { DEFAULT_COOLING_SUPPLY_DELTA_T_C, DEFAULT_HEATING_SUPPLY_DELTA_T_C, roomSupplyAirflow } from "./room-airflow";
 
 /**
- * Deterministic pure-TypeScript ASHRAE steady-state / RTS design-day
- * heat-balance reference solver (`engine: "ashrae_design_day_reference"`).
+ * Deterministic pure-TypeScript design-day reference solver
+ * (`engine: "ashrae_design_day_reference"`). It adds the heat gains and losses
+ * of each hour as they occur. It has no thermal storage, time delay or radiant
+ * split, so it is neither a heat balance nor a radiant time series method;
+ * EnergyPlus is the engine for those.
  *
  * Uses MutinyBIM's exact #304 3D analytical space boundaries, site elevation
  * ISA barometric pressure, moist-air psychrometrics, ASHRAE Clear-Sky solar
@@ -474,14 +478,14 @@ export interface EvaluatedAnalyticalDesignDay {
 }
 
 /**
- * Single-source synchronous ASHRAE steady-state / RTS design-day heat-balance evaluator.
+ * Single-source synchronous design-day evaluator: instant heat gains, no thermal storage.
  * Shared by `AnalyticalDesignDaySolver` and `mech.thermal_design_day_loads` so the
  * devserver/editor solver, calc engine, and script helpers produce identical numbers.
  */
 export function evaluateAnalyticalDesignDaySpaces(options: EvaluateAnalyticalDesignDayOptions): EvaluatedAnalyticalDesignDay {
   const site = siteOf(options.model);
   const barometricPa = siteBarometricPressurePa(site);
-  const latDeg = site.location?.latitudeDeg ?? 39.7392;
+  const latDeg = site.location?.latitudeDeg ?? ASSUMED_SITE_LATITUDE_DEG;
   const indoorCoolC = options.indoorCoolingTempC ?? 23.9;
   const indoorHeatC = options.indoorHeatingTempC ?? 21.1;
   const indoorRh = options.indoorRelativeHumidity ?? 0.5;
@@ -613,7 +617,7 @@ export function evaluateAnalyticalDesignDaySpaces(options: EvaluateAnalyticalDes
 }
 
 /**
- * Pure-TS ASHRAE steady-state / RTS design-day reference thermal solver.
+ * Pure-TS design-day reference solver: instant heat gains, no thermal storage.
  */
 export class AnalyticalDesignDaySolver implements ThermalSolver {
   readonly id = "thermal.ashrae_design_day_reference";

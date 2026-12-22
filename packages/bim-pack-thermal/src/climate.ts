@@ -3,6 +3,10 @@
 import { siteOf, type ModelState } from "@permitzip/bim-kernel";
 import { BUILT_IN_WEATHER_STATIONS, findBuiltInWeatherStation, type BuiltInWeatherStation } from "./epjson/weather-catalog";
 
+/** The site the solvers assume when the model states no location. Always reported as assumed. */
+export const ASSUMED_SITE_LATITUDE_DEG = 39.7392;
+export const ASSUMED_SITE_LONGITUDE_DEG = -104.9903;
+
 /**
  * Where a site's climate zone came from. Every consumer that needs a zone
  * (envelope limits, design days, annual weather) reads it through

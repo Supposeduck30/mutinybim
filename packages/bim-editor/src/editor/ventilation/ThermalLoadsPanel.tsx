@@ -1326,7 +1326,7 @@ export function ThermalLoadsPanel({
             }
             const eng = native
               ? `EnergyPlus ${payload.engineVersion ?? payload.result?.engineVersion ?? '26.x'}`
-              : 'ASHRAE Design-Day Reference (epJSON 26.1 validated)'
+              : 'Design-day reference, instant gains (epJSON 26.1 validated)'
             // A solved row replaces the preview only when it is the same kind of load: the coil load with
             // outdoor air and a solved latent part. A room-only or partly solved row is left out, and said so.
             const bySpaceId = new Map<string, SpaceThermalLoads>()
