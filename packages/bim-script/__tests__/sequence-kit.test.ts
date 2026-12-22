@@ -30,8 +30,7 @@ async function outcome(model: ModelState, body: (ctx: ScriptContext) => void, re
 async function run(model: ModelState, body: (ctx: ScriptContext) => void): Promise<ModelState> {
   const out = await outcome(model, body);
   if (out.kind === "edits") return commit(model, commandsOf(out.batches));
-  if (out.kind !== "report") throw new Error(JSON.stringify(out));
-  return model;
+  throw new Error(JSON.stringify(out));
 }
 async function refused(model: ModelState, body: (ctx: ScriptContext) => void): Promise<string> {
   try {

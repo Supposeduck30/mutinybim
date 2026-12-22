@@ -40,6 +40,23 @@ const CONDITIONING: SequenceGroup = "Enable and conditioning";
 const AIR: SequenceGroup = "Ventilation and humidity";
 const FAULTS: SequenceGroup = "Faults and recovery";
 
+/**
+ * Words of the starter text that say what outdoor air does. The control flow
+ * strip draws a part only while the step still says it, so a step someone
+ * rewrote never prints beside a drawing that says otherwise.
+ */
+export const SAYS = {
+  fan: "Request the fan ({sf.tag})",
+  proof: "Prove airflow at {sfp.tag} for {proof.setpoint} before heating or cooling, and drop both at once when proof is lost.",
+  occupied: "Occupied {occ.setpoint}.",
+  hold: "While occupied with fan proof, hold {unit.outdoor_air} of outdoor air in {unit.supply_air} of supply air ({oad.tag}).",
+  trim: "Trim the damper to the flow measured at {oaf.tag}",
+  closed: "Close the damper when unoccupied.",
+  co2: "Raise outdoor air to {boost.setpoint} when {zco2.tag} reaches {co2sp.setpoint}.",
+  freeCooling: "On a cooling call with outdoor air ({oat.tag}) at or below {ehi.setpoint}, open the outdoor damper toward {unit.supply_air}",
+  freeCoolingFirst: "Free cooling takes priority over CO2 control.",
+} as const;
+
 interface Draft {
   readonly key: string;
   readonly title: string;
@@ -57,7 +74,7 @@ function drafts(f: UnitFacts, names: ReadonlySet<string>, exhaust: number): read
   const out: (Draft | false)[] = [
     {
       key: "schedule", title: "Schedule", group: CONDITIONING,
-      text: ["Occupied {occ.setpoint}. A local request adds {ovr.setpoint}.", (heats || cools) && `Occupied limits are ${[heats && "{hsp.setpoint} heating", cools && "{csp.setpoint} cooling"].filter(Boolean).join(" and ")}.`],
+      text: [`${SAYS.occupied} A local request adds {ovr.setpoint}.`, (heats || cools) && `Occupied limits are ${[heats && "{hsp.setpoint} heating", cools && "{csp.setpoint} cooling"].filter(Boolean).join(" and ")}.`],
     },
     (heats || cools) && {
       key: "setback", title: "Setback", group: CONDITIONING,
@@ -65,7 +82,7 @@ function drafts(f: UnitFacts, names: ReadonlySet<string>, exhaust: number): read
     },
     f.fan !== null && {
       key: "supply_fan", title: "Supply fan", group: CONDITIONING, roles: ["fan"],
-      text: ["Request the fan ({sf.tag}) for occupancy, heating or cooling. Prove airflow at {sfp.tag} for {proof.setpoint} before heating or cooling, and drop both at once when proof is lost.", "Alarm after {sfon.setpoint} starting or {sfoff.setpoint} stopping without the matching proof.", f.airflow.stages.length > 1 && `Fan airflow is ${f.airflow.stages.slice(0, 4).map((_, i) => `{unit.stage_${i + 1}_air} in stage ${i + 1}`).join(" and ")}.`],
+      text: [`${SAYS.fan} for occupancy, heating or cooling. ${SAYS.proof}`, "Alarm after {sfon.setpoint} starting or {sfoff.setpoint} stopping without the matching proof.", f.airflow.stages.length > 1 && `Fan airflow is ${f.airflow.stages.slice(0, 4).map((_, i) => `{unit.stage_${i + 1}_air} in stage ${i + 1}`).join(" and ")}.`],
     },
     f.heat === "gas" && {
       key: "gas_heat", title: "Gas heat", group: CONDITIONING, roles: ["heating_coil"],
@@ -89,15 +106,15 @@ function drafts(f: UnitFacts, names: ReadonlySet<string>, exhaust: number): read
     },
     f.outdoorDamper !== null && {
       key: "outdoor_air", title: "Outdoor air", group: AIR, roles: ["damper"],
-      text: ["While occupied with fan proof, hold {unit.outdoor_air} of outdoor air in {unit.supply_air} of supply air ({oad.tag}).", names.has("oaf") && "Trim the damper to the flow measured at {oaf.tag}, within {oaband.setpoint}.", "Close the damper when unoccupied."],
+      text: [SAYS.hold, names.has("oaf") && `${SAYS.trim}, within {oaband.setpoint}.`, SAYS.closed],
     },
     f.outdoorDamper !== null && co2 && {
       key: "co2_control", title: "CO2 control", group: AIR, roles: ["damper"],
-      text: ["Raise outdoor air to {boost.setpoint} when {zco2.tag} reaches {co2sp.setpoint}. Release at {co2rel.setpoint} or on a bad reading. Never go below the occupied minimum of {unit.outdoor_air}."],
+      text: [`${SAYS.co2} Release at {co2rel.setpoint} or on a bad reading. Never go below the occupied minimum of {unit.outdoor_air}.`],
     },
     f.economizer && {
       key: "economizer", title: "Economizer", group: AIR, roles: ["damper", "mixing_box"],
-      text: ["On a cooling call with outdoor air ({oat.tag}) at or below {ehi.setpoint}, open the outdoor damper toward {unit.supply_air} and close the return damper. Allow {edly.setpoint} of free cooling before compressors.", "Keep supply air above {satlo.setpoint}. Return to minimum above the high limit.", co2 && "Free cooling takes priority over CO2 control."],
+      text: [`${SAYS.freeCooling} and close the return damper. Allow {edly.setpoint} of free cooling before compressors.`, "Keep supply air above {satlo.setpoint}. Return to minimum above the high limit.", co2 && SAYS.freeCoolingFirst],
     },
     f.reheat !== null && {
       key: "dehumidification", title: f.reheat === "hot_gas" ? "Hot gas reheat" : f.reheat === "electric" ? "Electric reheat" : "Reheat", group: AIR, roles: ["reheat"],
@@ -117,7 +134,7 @@ function drafts(f: UnitFacts, names: ReadonlySet<string>, exhaust: number): read
     },
     f.smoke.length > 0 && {
       key: "smoke_shutdown", title: "Smoke shutdown", group: FAULTS, roles: ["smoke_detector", "sensor"],
-      text: ["On an alarm at {smoke.tag}, stop the supply fan, heating and cooling at once", f.outdoorDamper ? "and close the outdoor damper." : ".", "The stop is hardwired and does not depend on the controller. Reset the detector, then the unit, by hand."],
+      text: [`On an alarm at {smoke.tag}, stop the supply fan, heating and cooling at once${f.outdoorDamper ? " and close the outdoor damper" : ""}.`, "The stop is hardwired and does not depend on the controller. Reset the detector, then the unit, by hand."],
     },
     {
       key: "protection", title: "Protection", group: FAULTS,

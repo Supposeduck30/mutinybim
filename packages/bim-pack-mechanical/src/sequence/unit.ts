@@ -81,7 +81,8 @@ export function unitFactsOf(elements: Elements, unitId: string): UnitFacts | nul
   };
 }
 
-/** On the unit, listed under it, or serving it. */
+export interface UnitPoints {
+  /** On the unit, listed under it, or serving it. */
   readonly points: readonly ResolvedControlPoint[];
   /** First point for each purpose, in id order. */
   readonly byPurpose: ReadonlyMap<string, ResolvedControlPoint>;

@@ -140,10 +140,7 @@ const KEY = (name: string): string => `mechanical.step_${name}`;
 
 function send(ctx: ScriptContext, call: string, command: object): void {
   const parsed = parseCommand(command);
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    throw new ScriptRunError(`${call}: ${issue ? `${issue.path.join(".")}: ${issue.message}` : "the values can't be read"}.`);
-  }
+  if (!parsed.success) throw new ScriptRunError(`${call}: ${parsed.error.issues[0]?.message ?? "the values can't be read"}.`);
   ctx.edit(parsed.data);
 }
 

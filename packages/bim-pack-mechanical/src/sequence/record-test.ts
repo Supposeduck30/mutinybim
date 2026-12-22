@@ -18,10 +18,10 @@ const schema = z
     testKey: z.string().trim().min(1).max(140),
     /** The design the test was read against (`sequence.review`): refused when it changed since. */
     basis: z.string().min(1).max(200),
-    witness: z.string().trim().min(1).max(120),
-    date: z.string().refine(isDate, "a date like 2026-12-22"),
+    witness: z.string().trim().min(1, "a field test needs its witness").max(120),
+    date: z.string().refine(isDate, "a field test needs a real date like 2026-12-22"),
     result: z.enum(["pass", "fail"]),
-    observation: z.string().trim().min(1).max(400),
+    observation: z.string().trim().min(1, "a field test needs what was observed").max(400),
   })
   .strict();
 export type RecordSequenceTest = z.infer<typeof schema>;
