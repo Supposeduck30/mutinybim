@@ -127,7 +127,7 @@ export function unitEnergyReport(elements: Elements, part: PartInstance, def: Pa
     status,
     run: saved ? analysisResultWords(saved) : null,
     groups,
-    parts: parts.map((p) => ({ section: p.sectionId === null ? "Whole unit" : (sections[p.at]?.name ?? p.sectionId), objectType: p.objectType, objectName: p.objectName })),
+    parts: parts.map((p) => ({ section: p.sectionId === null ? (OBJECT_LABELS[p.objectType] ?? "Whole unit") : (sections[p.at]?.name ?? p.sectionId), objectType: p.objectType, objectName: p.objectName })),
     notes: [
       ...reasons.map((reason, i) => `Note ${i + 1}. ${reason}`),
       ...(saved ? ["Coil MBH is total cooling less any reheat, or heat added.", ...saved.notes] : ["No EnergyPlus run is saved for this unit. Run the simulation with its results saved to fill this sheet."]),
@@ -135,6 +135,17 @@ export function unitEnergyReport(elements: Elements, part: PartInstance, def: Pa
     reads: saved ? [saved.id, ...saved.watchedIds] : [],
   };
 }
+
+/** What a control or container object does. The others are named by their section. */
+const OBJECT_LABELS: Readonly<Record<string, string>> = {
+  AirLoopHVAC: "Air loop",
+  "AirLoopHVAC:OutdoorAirSystem": "Outdoor air system",
+  "AirLoopHVAC:UnitarySystem": "Unit controls",
+  "AvailabilityManager:Scheduled": "Operating schedule",
+  "SetpointManager:MixedAir": "Mixed air setpoint",
+  "SetpointManager:SingleZone:Cooling": "Supply air setpoint",
+  "ZoneControl:Humidistat": "Room humidity control",
+};
 
 const LEFT = 510;
 const COLUMNS = [126, 40, 40, 40, 40, 36, 48, 48, 42] as const;
@@ -152,8 +163,8 @@ export function drawEnergy(p: Drawing, report: UnitEnergyReport): void {
     y += 8;
   }
   const lines = 1 + report.groups.reduce((n, g) => n + 1 + g.rows.length, 0);
-  const pitch = Math.min(9, (BOTTOM - y) / lines);
-  const size = Math.min(3.4, pitch * 0.46);
+  const pitch = Math.min(11, (BOTTOM - y) / lines);
+  const size = Math.min(3.8, pitch * 0.4);
   const lefts = COLUMNS.map((_, i) => COLUMNS.slice(0, i).reduce((a, b) => a + b, 0));
   const top = y;
   const row = (cells: readonly string[], bold = false): void => {
@@ -189,12 +200,12 @@ export function drawEnergy(p: Drawing, report: UnitEnergyReport): void {
   y = 46;
   if (report.parts.length > 0) {
     // Object names are long, so each has a line of its own under its type.
-    const step = Math.min(10, 230 / report.parts.length);
-    const type = Math.min(3.2, step * 0.36);
+    const step = Math.min(14, 270 / report.parts.length);
+    const type = Math.min(3.4, step * 0.25);
     for (const part of report.parts) {
-      p.text(RIGHT_X, y + step * 0.3, part.section, type, "left", 74, true);
-      p.text(RIGHT_X + 78, y + step * 0.3, part.objectType, type, "left", RIGHT - 78);
-      p.text(RIGHT_X + 78, y + step * 0.72, part.objectName, type, "left", RIGHT - 78);
+      p.text(RIGHT_X, y + step * 0.29, part.section, type, "left", 76, true);
+      p.text(RIGHT_X + 78, y + step * 0.29, part.objectType, type, "left", RIGHT - 78);
+      p.text(RIGHT_X + 78, y + step * 0.71, part.objectName, type, "left", RIGHT - 78);
       y += step;
       p.line(RIGHT_X, y, RIGHT_X + RIGHT, y);
     }
@@ -202,13 +213,13 @@ export function drawEnergy(p: Drawing, report: UnitEnergyReport): void {
   }
   p.heading(RIGHT_X, y + 4, RIGHT, "03   NOTES");
   y += 16;
-  if (report.run) y = p.paragraph(RIGHT_X, y, RIGHT, report.run, 3.4, 4.8) + 1;
+  if (report.run) y = p.paragraph(RIGHT_X, y, RIGHT, report.run, 3.4, 5.8) + 1.4;
   report.notes.some((note, i) => {
     if (y > BOTTOM - 12) {
       p.text(RIGHT_X, y, `${report.notes.length - i} more notes are with the saved result.`, 3.2, "left", RIGHT);
       return true;
     }
-    y = p.paragraph(RIGHT_X, y, RIGHT, note, 3.2, 4.4) + 1;
+    y = p.paragraph(RIGHT_X, y, RIGHT, note, 3.2, 5.4) + 1.4;
     return false;
   });
 }
