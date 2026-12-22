@@ -955,12 +955,12 @@ function buildShowcase(modelId: string): ModelState {
         climateZone: "4A",
         stationId: "KRIC",
         stationName: "Richmond Intl AP",
-        source: "ASHRAE 2021 Climatic Design Conditions",
+        source: "ASHRAE 2021, WMO 724010 (1994-2019): peak enthalpy day. Other design days illustrative.",
       },
       designConditions: [
         {
           id: "summer-0.4-db",
-          label: "Summer 0.4% Cooling DB / MCWB (RTU)",
+          label: "Summer 0.4% Cooling DB / MCWB",
           season: "summer",
           basis: "cooling_dry_bulb",
           dryBulbC: Number(convert(95, "degF", "degC").toFixed(2)),
@@ -974,13 +974,14 @@ function buildShowcase(modelId: string): ModelState {
         },
         {
           id: "summer-0.4-enth",
-          label: "Summer 0.4% Peak Enthalpy (DOAS)",
+          label: "Summer 0.4% Peak Enthalpy",
           season: "summer",
           basis: "peak_enthalpy",
-          // Richmond Intl AP (WMO 724010), 0.4% enthalpy, its mean coincident dry bulb and daily range.
-          dryBulbC: 32,
-          enthalpyKJPerKg: 80.2,
-          dailyRangeC: 10.4,
+          // ASHRAE Handbook 2021, Fundamentals ch. 14, Richmond Intl AP (WMO 724010, 1994-2019).
+          // Annual 0.4% enthalpy and mean coincident dry bulb, with July's mean daily dry-bulb range.
+          dryBulbC: 31.9,
+          enthalpyKJPerKg: 79.8,
+          dailyRangeC: 10.3,
           month: 7,
           day: 21,
           windSpeedMPerS: Number(convert(7.5, "mph", "m/s").toFixed(2)),

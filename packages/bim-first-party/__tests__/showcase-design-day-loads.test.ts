@@ -3,9 +3,9 @@
  *
  * Sheet M-301: the loads and airflows of the rooms RTU-1 serves are the
  * design-day calculation's own output for the model, saved the way any run
- * saves them, and room airflow leaves the outdoor air's load on the coil.
+ * saves them, with no assumption about which equipment treats outdoor air.
  */
-import { elementsOfKind, renderFieldBlock } from "@permitzip/bim-kernel";
+import { elementsOfKind, renderFieldBlock, siteOf } from "@permitzip/bim-kernel";
 import { evaluateAnalyticalDesignDaySpaces, savedAirflowBasis, savedAirflowIsOutOfDate } from "@permitzip/bim-pack-thermal";
 import { convert } from "@permitzip/bim-units";
 import { createShowcaseDemoModel } from "../src/seed";
@@ -19,6 +19,14 @@ describe("Showcase M-301: design-day loads worked from the model", () => {
     if (item?.kind !== "drawing_item" || !item.block) throw new Error(`Missing ${id}`);
     return renderFieldBlock(model, item.block).text;
   };
+
+  it("uses Richmond 2021 station 724010, with the coincident dry bulb on the humid day", () => {
+    const site = siteOf(model);
+    expect(site.climate?.source).toContain("ASHRAE 2021, WMO 724010 (1994-2019)");
+    expect(site.designConditions?.find((c) => c.basis === "peak_enthalpy")).toMatchObject({
+      enthalpyKJPerKg: 79.8, dryBulbC: 31.9, dailyRangeC: 10.3, month: 7,
+    });
+  });
 
   it("saves each room's calculated airflow with how it was sized", () => {
     const solved = evaluateAnalyticalDesignDaySpaces({ model, allowedSpaceIds: new Set(SHOWCASE_LOAD_ROOMS) }).spaces;
@@ -48,9 +56,13 @@ describe("Showcase M-301: design-day loads worked from the model", () => {
     const loads = block("blk-m301-loads");
     expect(loads).toContain("Assumes supply air 20 °F below the room in cooling and 34 °F above it in heating");
     expect(loads).not.toContain("out of date");
+    expect(loads).toContain("Verify outdoor air delivery and treatment");
+    expect(loads).not.toMatch(/on the coil/i);
     expect(block("blk-m301-psych")).not.toContain("out of date");
     const note = model.elements["note-m301-basis"];
     if (note?.kind !== "drawing_item") throw new Error("Missing the M-301 basis note");
+    expect(JSON.stringify(note.note?.paragraphs)).toContain("COMBINED PEAK: 5.12 KW ROOM + 1.95 KW OUTDOOR AIR (118 CFM)");
+    expect(JSON.stringify(note.note?.paragraphs)).not.toMatch(/at the coil/i);
     expect(JSON.stringify(note.note?.paragraphs)).toMatch(/201 CONFERENCE COOLING AIRFLOW: ROOM SENSIBLE [\d,]+ BTU\/H ÷ \(1\.05 × 20°F\) = \d+ CFM WITH 55°F SUPPLY AIR, OR \d+ CFM WITH 60°F/);
   });
 });

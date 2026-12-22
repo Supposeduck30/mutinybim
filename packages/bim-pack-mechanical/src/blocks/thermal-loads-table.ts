@@ -9,6 +9,7 @@ import {
   elementsOfKind,
   extractModelAnalyticalBoundaries,
   leafSpaceIndex,
+  loadAnchorOf,
   SITE_ID,
   siteBarometricPressurePa,
   siteElevationMm,
@@ -216,6 +217,43 @@ function readSpaceThermalLoads(
     airflowBases,
     loadPointIds,
   };
+}
+
+/** Read the same totals, aliases and component fallback as the schedule. Group
+ * once so neither a plan nor the 3D overlay scans every load for each room. */
+export function spaceDensityLoads(
+  elements: ModelState["elements"],
+  kind: "heating" | "cooling",
+): ReadonlyMap<ElementId, { readonly btuh: number; readonly calculatedPeak: boolean }> {
+  const byRoom = new Map<ElementId, LoadPointElement[]>();
+  for (const lp of elementsOfKind(elements, "load_point")) {
+    const anchor = loadAnchorOf(lp);
+    if (anchor.kind !== "space") continue;
+    const group = byRoom.get(anchor.id);
+    if (group) group.push(lp);
+    else byRoom.set(anchor.id, [lp]);
+  }
+  const result = new Map<ElementId, { btuh: number; calculatedPeak: boolean }>();
+  for (const [id, points] of byRoom) {
+    const loads = readSpaceThermalLoads(points, id);
+    const btuh = kind === "heating" ? loads.heatingTotalBtuh : loads.coolingTotalBtuh;
+    if (btuh === null || !Number.isFinite(btuh) || btuh <= 0) continue;
+    // Only claim a combined peak for design-day writebacks with a saved basis.
+    // A manual load, an unknown solver or a component alone cannot establish it.
+    const totalKeys = kind === "heating" ? HEATING_TOTAL_KEYS : COOLING_TOTAL_KEYS;
+    const calculatedPeak = points.every((lp) => {
+      const total = firstBagMeasure(lp.values, totalKeys, "thermal_power");
+      if (total) return savedAirflowBasis(lp) !== null;
+      return kind === "heating" || !(firstBagMeasure(lp.values, COOLING_SENSIBLE_KEYS, "thermal_power") ||
+        firstBagMeasure(lp.values, COOLING_LATENT_KEYS, "thermal_power"));
+    });
+    result.set(id, { btuh, calculatedPeak });
+  }
+  return result;
+}
+
+export function loadDensityBasisNote(calculatedPeaks: boolean): string {
+  return calculatedPeaks ? "Room + outdoor air. Verify delivery and treatment" : "Saved loads. Verify whether outdoor air is included";
 }
 
 function scopedSpaceBoundaries(
@@ -490,7 +528,7 @@ export function renderHvacLoadsTable(
     const cooling = deltaRange(model, airflowBases.map((b) => b.coolingSupplyDeltaTC));
     const heating = deltaRange(model, airflowBases.map((b) => b.heatingSupplyDeltaTC));
     lines.push(
-      `Supply airflow: from each room's own peak load without outdoor air, which is on the coil. Assumes supply air ${cooling} below the room in cooling and ${heating} above it in heating, and at least the outdoor air minimum. Check against the selected unit.`,
+      `Calculated supply airflow: from room loads with a minimum ventilation flow. Assumes supply air ${cooling} below the room in cooling and ${heating} above it in heating. Verify outdoor air delivery and treatment.`,
     );
   }
   lines.push(formatSiteLine(model));
