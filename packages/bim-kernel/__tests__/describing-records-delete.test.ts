@@ -35,7 +35,7 @@ const remark = (id: string, of: string): Command => {
 const del = (ids: string[], policy: "refuse" | "disconnect" | "cascade"): Command => ({ type: "delete_elements", ids, policy });
 
 function inSet(run: (m: K15Model) => void): void {
-  withPackSet(new PackSet([NOTES]), () => {
+  withPackSet(PackSet.create([NOTES]), () => {
     const m = new K15Model();
     const entry = lib("builtin:occupancy-sensor-ceiling@1");
     m.place("a", entry, 0, 0, 0, "A");

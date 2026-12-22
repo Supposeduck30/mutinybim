@@ -16,12 +16,12 @@ import { onWorkingIfAny } from "./working";
 export type ControlDevice = string | Pick<PlacedPart, "id">;
 const idOf = (device: ControlDevice): string => (typeof device === "string" ? device : device.id).trim();
 
-export type ControlPointTypeName = "AI" | "AO" | "BI" | "BO" | "AV" | "BV" | "MV";
+export type ControlPointTypeName = "AI" | "AO" | "BI" | "BO" | "AV" | "BV" | "MSV";
 
 /** One control point's own values. Only `name` and `type` are needed; the schedule hides a column no point fills. */
 export interface ControlPointSpec {
   readonly name: string;
-  /** Wired to a controller: AI, AO, BI, BO. Network or software values: AV, BV, MV. */
+  /** Wired to a controller: AI, AO, BI, BO. Network or software values: AV, BV, MSV (multi-state). */
   readonly type: ControlPointTypeName;
   /** What the script calls it, to find its id again (`added.byKey`). */
   readonly key?: string;
@@ -41,11 +41,18 @@ export interface ControlPointSpec {
   readonly alarm?: boolean;
   /** When it alarms ("above 1,200 for 10 min"). */
   readonly alarmLimits?: string;
+  /** Trended. It prints as its interval or change, or "Yes" when it has neither. */
   readonly trend?: boolean;
+  /** Seconds between samples: 300 prints as "5 min". Turns trend on. */
+  readonly trendInterval?: number;
+  /** The change that takes a sample, in the point's units; 0 is any change. Turns trend on. */
+  readonly trendChange?: number;
   /** What it is with no power or signal ("Closed", "Normally open"). */
   readonly failPosition?: string;
   /** Shown on the operator's graphics. */
   readonly graphic?: boolean;
+  /** What to verify on site ("Compare with a reference meter"). */
+  readonly fieldCheck?: string;
   readonly furnished?: "Factory" | "Field" | "Not furnished";
   /** A name to filter a points list by ("core"). */
   readonly group?: string;
@@ -124,6 +131,7 @@ export interface ControlPointRow {
   readonly linkId?: string;
   readonly terminal: string;
   readonly network: string;
+  readonly access: string;
   readonly signal: string;
   readonly units: string;
   readonly setpoint: string;
@@ -131,8 +139,11 @@ export interface ControlPointRow {
   readonly alarm: boolean;
   readonly alarmLimits: string;
   readonly trend: boolean;
+  readonly trendInterval: number | null;
+  readonly trendChange: number | null;
   readonly failPosition: string;
   readonly graphic: boolean;
+  readonly fieldCheck: string;
   readonly furnished: string;
   readonly group: string;
   readonly onSchematic: boolean;
@@ -174,7 +185,7 @@ export interface PointsListViews {
 const KEY = (name: string): string => `mechanical.point_${name}`;
 const VALUE_KEYS = {
   name: "name", tag: "tag", type: "type", terminal: "terminal", network: "network", access: "access", signal: "signal", units: "units", setpoint: "setpoint",
-  range: "range", alarm: "alarm", alarmLimits: "alarm_limits", trend: "trend", failPosition: "fail_position", graphic: "graphic", furnished: "furnished", group: "group", onSchematic: "on_schematic", notes: "notes", sectionId: "section",
+  range: "range", alarm: "alarm", alarmLimits: "alarm_limits", trend: "trend", trendInterval: "trend_interval", trendChange: "trend_change", failPosition: "fail_position", graphic: "graphic", fieldCheck: "field_check", furnished: "furnished", group: "group", onSchematic: "on_schematic", notes: "notes", sectionId: "section",
 } as const;
 /** "supply_fan" of "supply_fan.proof". */
 const sectionKey = (key: string): string => key.split(".", 1).join("");
@@ -282,6 +293,8 @@ export const controls = {
       const v = change[field as keyof typeof VALUE_KEYS];
       if (v !== undefined) values[KEY(name)] = v;
     }
+    // An interval or a change to sample on says the point is trended.
+    if (change.trend === undefined && (typeof change.trendInterval === "number" || typeof change.trendChange === "number")) values[KEY("trend")] = true;
     if (change.device !== undefined) {
       values[KEY("host")] = idOf(change.device);
       // The old device's section and link mean nothing on another device.

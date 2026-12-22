@@ -24,8 +24,11 @@ export const CONTROL_POINT_KIND = "mechanical.control_point";
 export const CREATE_CONTROL_POINTS = "mechanical.create_control_points";
 
 /** Hardware first (an analog or binary input or output), then network and software values. */
-export const CONTROL_POINT_TYPES = ["AI", "AO", "BI", "BO", "AV", "BV", "MV"] as const;
+export const CONTROL_POINT_TYPES = ["AI", "AO", "BI", "BO", "AV", "BV", "MSV"] as const;
 export type ControlPointType = (typeof CONTROL_POINT_TYPES)[number];
+/** BACnet's own short name is stored; the older "MV" is taken when a point is made and stored as MSV. */
+const TYPE_INPUTS = [...CONTROL_POINT_TYPES, "MV"] as const;
+const storedType = (type: (typeof TYPE_INPUTS)[number]): ControlPointType => (type === "MV" ? "MSV" : type);
 const HARDWARE_TYPES: ReadonlySet<string> = new Set(["AI", "AO", "BI", "BO"]);
 export const isHardwarePoint = (type: string): boolean => HARDWARE_TYPES.has(type);
 
@@ -50,8 +53,11 @@ export const POINT = {
   alarm: key("alarm"),
   alarmLimits: key("alarm_limits"),
   trend: key("trend"),
+  trendInterval: key("trend_interval"),
+  trendChange: key("trend_change"),
   failPosition: key("fail_position"),
   graphic: key("graphic"),
+  fieldCheck: key("field_check"),
   furnished: key("furnished"),
   group: key("group"),
   onSchematic: key("on_schematic"),
@@ -80,7 +86,7 @@ export const CONTROL_POINT_PARAMETER_SET: PackParameterSet = {
   parameters: [
     text(POINT.name, "Point name"),
     text(POINT.tag, "Point mark", "The short mark the schematic prints (SAT, OAD-C).", 12),
-    choice(POINT.type, "Point type", CONTROL_POINT_TYPES, "AI, AO, BI and BO are wired to a controller; AV, BV and MV are network or software values."),
+    choice(POINT.type, "Point type", CONTROL_POINT_TYPES, "AI, AO, BI and BO are wired to a controller; AV, BV and MSV are network or software values."),
     text(POINT.terminal, "Controller terminal", "The controller input or output it lands on. Wired points only.", 60),
     text(POINT.network, "Network object", "Its network object (AV:12).", 60),
     choice(POINT.access, "Network access", CONTROL_POINT_ACCESS),
@@ -90,12 +96,15 @@ export const CONTROL_POINT_PARAMETER_SET: PackParameterSet = {
     text(POINT.range, "Range"),
     flag(POINT.alarm, "Alarm", "The point raises an alarm."),
     text(POINT.alarmLimits, "Alarm limits", "When it alarms (above 1,200 for 10 min)."),
-    flag(POINT.trend, "Trend", "The point is trended."),
+    flag(POINT.trend, "Trend", "The point is trended. How often is its interval, its change, or both."),
+    { key: POINT.trendInterval, label: "Trend interval", classes: CLASSES, valueType: "quantity", kind: "time", unit: "s", group: GROUP, description: "Seconds between samples (300 prints as 5 min)." },
+    { key: POINT.trendChange, label: "Trend on change of", classes: CLASSES, valueType: "quantity", kind: "dimensionless", unit: "1", group: GROUP, description: "The change that takes a sample, in the point's own units. 0 is any change." },
     text(POINT.failPosition, "Normal or fail position", "What it is with no power or signal (closed, normally open, last position).", 60),
     flag(POINT.graphic, "On graphics", "The point is shown on the operator's graphics."),
     choice(POINT.furnished, "Furnished", CONTROL_POINT_FURNISHED, "Factory-furnished with the equipment, or field-installed."),
     text(POINT.group, "Points group", "A name to filter a points list by (core, commissioning).", 40),
     flag(POINT.onSchematic, "Tag on schematic", "Draw the point's tag on the HVAC system schematic."),
+    text(POINT.fieldCheck, "Field check", "What to verify on site (compare with a reference meter).", 200),
     text(POINT.notes, "Notes", undefined, 400),
   ],
 };
@@ -129,8 +138,13 @@ export interface ControlPoint {
   readonly alarm: boolean;
   readonly alarmLimits: string;
   readonly trend: boolean;
+  /** Seconds between samples; null when it isn't sampled on time. */
+  readonly trendInterval: number | null;
+  /** The change that takes a sample, in the point's units: 0 is any change, null is not on change. */
+  readonly trendChange: number | null;
   readonly failPosition: string;
   readonly graphic: boolean;
+  readonly fieldCheck: string;
   readonly furnished: string;
   readonly group: string;
   readonly onSchematic: boolean;
@@ -152,6 +166,7 @@ const valuesOf = (el: object): Values => {
 export function readControlPoint(el: object): ControlPoint | null {
   const v = valuesOf(el);
   const str = (k: string): string => (typeof v[k] === "string" ? (v[k] as string).trim() : "");
+  const num = (k: string): number | null => (typeof v[k] === "number" && Number.isFinite(v[k]) ? (v[k] as number) : null);
   const id = "id" in el && typeof el.id === "string" ? el.id : "";
   const [name, type, hostId] = [str(POINT.name), str(POINT.type), str(POINT_REF.host)];
   if (!id || !name || !type || !hostId) return null;
@@ -166,6 +181,7 @@ export function readControlPoint(el: object): ControlPoint | null {
     terminal: str(POINT.terminal), network: str(POINT.network), access: str(POINT.access), signal: str(POINT.signal), units: str(POINT.units),
     setpoint: str(POINT.setpoint), range: str(POINT.range), alarm: v[POINT.alarm] === true, trend: v[POINT.trend] === true,
     alarmLimits: str(POINT.alarmLimits), failPosition: str(POINT.failPosition), graphic: v[POINT.graphic] === true,
+    trendInterval: num(POINT.trendInterval), trendChange: num(POINT.trendChange), fieldCheck: str(POINT.fieldCheck),
     furnished: str(POINT.furnished), group: str(POINT.group), notes: str(POINT.notes),
     onSchematic: typeof onSchematic === "boolean" ? onSchematic : isHardwarePoint(type),
     interlockIds: str(POINT_REF.interlock).split(/\s+/).filter(Boolean),
@@ -181,6 +197,16 @@ export function readControlPoints(elements: Elements): ControlPoint[] {
     if (point) out.push(point);
   }
   return out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/** How a point is trended, as it prints: "5 min", "On change", "On change of 0.5 °F", both, "Yes" when only that is known, or "No". */
+export function trendText(p: Pick<ControlPoint, "trend" | "trendInterval" | "trendChange" | "units">): string {
+  if (!p.trend) return "No";
+  const s = p.trendInterval;
+  const every = s === null ? "" : s % 3600 === 0 ? `${s / 3600} h` : s % 60 === 0 ? `${s / 60} min` : `${s} s`;
+  const change = p.trendChange === null ? "" : p.trendChange === 0 ? "on change" : `on change of ${p.trendChange}${p.units ? ` ${p.units}` : ""}`;
+  const text = [every, change].filter(Boolean).join(" and ") || "yes";
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** "Supply air temperature" → "SAT": the mark a point without one prints. */
@@ -202,6 +228,9 @@ const CHOICES: Readonly<Record<string, readonly string[]>> = {
   [POINT_REF.interlockLogic]: CONTROL_POINT_LOGIC,
 };
 const MAX_LENGTH: ReadonlyMap<string, number> = new Map(CONTROL_POINT_PARAMETER_SET.parameters.flatMap((p) => (p.maxLength ? [[p.key, p.maxLength] as const] : [])));
+const NUMBERS: ReadonlySet<string> = new Set(CONTROL_POINT_PARAMETER_SET.parameters.filter((p) => p.valueType === "quantity").map((p) => p.key));
+/** Types whose value has states, not an amount. */
+const STATES: ReadonlySet<string> = new Set(["BI", "BO", "BV", "MSV"]);
 const FLAGS: ReadonlySet<string> = new Set(CONTROL_POINT_PARAMETER_SET.parameters.filter((p) => p.valueType === "boolean").map((p) => p.key));
 
 /** Why these values can't be stored on point `id`, or null. A reference is checked when it is written; a target deleted later is a finding. */
@@ -211,6 +240,10 @@ function valuesProblem(id: string, stored: Values, incoming: Readonly<Record<str
     if (listed) return listed;
     if (v === null) {
       if (k === POINT.name || k === POINT.type || k === POINT_REF.host) return `A control point needs ${k === POINT_REF.host ? "the element it belongs to" : k === POINT.name ? "a name" : "a type"}`;
+      continue;
+    }
+    if (NUMBERS.has(k)) {
+      if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || (k === POINT.trendInterval && v === 0)) return `${PARAM_LABEL.get(k) ?? k} is ${k === POINT.trendInterval ? "a number of seconds above 0" : "0 for any change, or an amount above 0"}`;
       continue;
     }
     if (FLAGS.has(k) ? typeof v !== "boolean" : k.startsWith("mechanical.point_") && typeof v !== "string") return `${PARAM_LABEL.get(k) ?? k} is ${FLAGS.has(k) ? "yes or no" : "text"}`;
@@ -223,6 +256,13 @@ function valuesProblem(id: string, stored: Values, incoming: Readonly<Record<str
   const changed = (...keys: string[]) => keys.some((k) => incoming[k] !== undefined);
   if (changed(POINT.type, POINT.terminal) && ref(POINT.terminal) && !isHardwarePoint(ref(POINT.type))) {
     return `${ref(POINT.type)} is a network or software value, so it takes a network object and not terminal ${ref(POINT.terminal)}. Clear the terminal, or make it an AI, AO, BI or BO`;
+  }
+  if (changed(POINT.trendInterval, POINT.trendChange) && after[POINT.trend] !== true && (typeof after[POINT.trendInterval] === "number" || typeof after[POINT.trendChange] === "number")) {
+    return "Turn on Trend to give the point an interval or a change to sample on";
+  }
+  const amount = after[POINT.trendChange];
+  if (changed(POINT.type, POINT.trendChange) && typeof amount === "number" && amount > 0 && STATES.has(ref(POINT.type))) {
+    return `${ref(POINT.type)} has states and not an amount, so it is trended on any change: set Trend on change of to 0`;
   }
   if (changed(POINT_REF.host, POINT_REF.section)) {
     const host = elements[ref(POINT_REF.host)];
@@ -249,7 +289,7 @@ function valuesProblem(id: string, stored: Values, incoming: Readonly<Record<str
   return null;
 }
 
-const listed = (k: string, label: string): ElementKindValue => ({ key: k, label, unit: "", authored: true });
+const listed = (k: string, label: string, unit = ""): ElementKindValue => ({ key: k, label, unit, authored: true });
 
 export const CONTROL_POINT_KIND_ROW: ElementKindItem = {
   kind: CONTROL_POINT_KIND,
@@ -257,7 +297,7 @@ export const CONTROL_POINT_KIND_ROW: ElementKindItem = {
   nature: "record",
   upgrade: { newForOlderPeers: true },
   values: [
-    ...CONTROL_POINT_PARAMETER_SET.parameters.map((p) => listed(p.key, p.label)),
+    ...CONTROL_POINT_PARAMETER_SET.parameters.map((p) => listed(p.key, p.label, p.key === POINT.trendInterval ? "s" : "")),
     listed(POINT_REF.host, "Device"),
     listed(POINT_REF.section, "Equipment section"),
     listed(POINT_REF.link, "Control link"),
@@ -289,7 +329,7 @@ export const controlPointInputSchema = z
     servesId: id.optional(),
     name: words(120),
     tag: words(12).optional(),
-    type: z.enum(CONTROL_POINT_TYPES),
+    type: z.enum(TYPE_INPUTS),
     terminal: words(60).optional(),
     network: words(60).optional(),
     access: z.enum(CONTROL_POINT_ACCESS).optional(),
@@ -300,8 +340,11 @@ export const controlPointInputSchema = z
     alarm: z.boolean().optional(),
     alarmLimits: words(120).optional(),
     trend: z.boolean().optional(),
+    trendInterval: z.number().positive().optional(),
+    trendChange: z.number().nonnegative().optional(),
     failPosition: words(60).optional(),
     graphic: z.boolean().optional(),
+    fieldCheck: words(200).optional(),
     furnished: z.enum(CONTROL_POINT_FURNISHED).optional(),
     group: words(40).optional(),
     onSchematic: z.boolean().optional(),
@@ -320,14 +363,14 @@ function storedValues(p: ControlPointInput): Record<string, ParamValue> {
   const out: Record<string, ParamValue> = {
     [POINT_REF.host]: p.hostId,
     [POINT.name]: p.name,
-    [POINT.type]: p.type,
+    [POINT.type]: storedType(p.type),
     [POINT.tag]: p.tag ?? abbreviated(p.name),
     [POINT.alarm]: p.alarm ?? false,
-    [POINT.trend]: p.trend ?? false,
+    [POINT.trend]: p.trend ?? (p.trendInterval !== undefined || p.trendChange !== undefined),
     [POINT.graphic]: p.graphic ?? false,
     [POINT.onSchematic]: p.onSchematic ?? isHardwarePoint(p.type),
   };
-  const put = (k: string, v: string | undefined) => {
+  const put = (k: string, v: string | number | undefined) => {
     if (v !== undefined) out[k] = v;
   };
   put(POINT_REF.section, p.sectionId);
@@ -341,7 +384,10 @@ function storedValues(p: ControlPointInput): Record<string, ParamValue> {
   put(POINT.setpoint, p.setpoint);
   put(POINT.range, p.range);
   put(POINT.alarmLimits, p.alarmLimits);
+  put(POINT.trendInterval, p.trendInterval);
+  put(POINT.trendChange, p.trendChange);
   put(POINT.failPosition, p.failPosition);
+  put(POINT.fieldCheck, p.fieldCheck);
   put(POINT.furnished, p.furnished);
   put(POINT.group, p.group);
   put(POINT.notes, p.notes);
