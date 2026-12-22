@@ -20,9 +20,37 @@ it("limits drawing dependencies to the connected air networks", () => {
   if (duct?.kind !== "run_segment" || grille?.kind !== "part") throw Error("Missing return network");
   for (const graph of RTU_GRAPHS) {
     const { reads } = graph.build(initial.elements, { roots: ["rtu-1"] }, { units: "imperial" });
-    expect(reads).toEqual(expect.arrayContaining([duct.id, duct.systemId, grille.id, grille.typeId, "sd-1"]));
+    expect(reads).toEqual(expect.arrayContaining([duct.id, duct.systemId, grille.id, grille.typeId, "sd-1", "eg-1", "eg-2", "ea-disch-s1", "gv-1"]));
     expect(reads).not.toContain("dhw-main-s5");
   }
+});
+
+it("uses the four connected outlets of RTU-81 without leaving the main open", () => {
+  const duct = initial.elements["ba201-main-s2"];
+  if (duct?.kind !== "run_segment" || !duct.links.end) throw Error("Missing supply trunk end");
+  expect(initial.elements[duct.links.end.elementId]).toMatchObject({ kind: "run_fitting", fittingType: "cap" });
+  expect(reviewRtu(initial.elements, "ba201-rtu")?.airflow).toMatchObject({ connectedCfm: 1600, returnCfm: 1300 });
+  expect(notes(initial, 201).join(" ")).toContain("1,600 CFM at 4 supply outlets");
+});
+
+it("prints connected exhaust on BA-101 but retains the design case when the discharge is missing", () => {
+  const elements = { ...initial.elements };
+  delete elements["ea-disch-s1"];
+  const displayed = (model: ModelState, sheet = 101) => {
+    const words = notes(model, sheet);
+    const at = words.indexOf("EA");
+    expect(at).toBeGreaterThanOrEqual(0);
+    return words[at + 1];
+  };
+  expect(displayed(initial)).toBe("300");
+  expect(displayed({ ...initial, elements })).toBe("MISSING");
+  expect(notes({ ...initial, elements }, 102).join(" ")).toContain("EF-1 300 CFM");
+  // The other unit controls a roof fan with an integral discharge. Only its intake has a duct.
+  expect(displayed({ ...initial, elements }, 201)).toBe("300");
+  const roof = { ...initial.elements };
+  delete roof["ba201-exhaust-s1"];
+  expect(displayed({ ...initial, elements: roof }, 201)).toBe("MISSING");
+  expect(displayed({ ...initial, elements: roof })).toBe("300");
 });
 
 it("shows wired terminals on the control flow sheet while BACnet addressing is open", () => {

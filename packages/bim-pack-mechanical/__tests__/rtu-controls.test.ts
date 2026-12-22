@@ -5,6 +5,7 @@ import { asElementId, builtinFormTemplate, evaluateFormSchedule, executeCommand,
 import { hvacSystemSchematicGraph } from "../src/diagrams/hvac-system-schematic";
 import { controlsIndexOf } from "../src/controls/resolve";
 import { fieldLogCsv, RECORD_SEQUENCE_TEST, reviewRtu, sequenceProgramOf, type RtuChanges } from "../src";
+import { SEQUENCE_READ } from "../src/sequence/reads";
 import { RTU_READ, RTU_SIMULATION } from "../src/automation/review";
 
 const model = createShowcaseDemoModel("automation-qa");
@@ -31,6 +32,8 @@ it("requires complete inputs on direct pack reads before diagnosing missing equi
   expect(RTU_SIMULATION.run(model, test, slices)).toHaveProperty("refused");
   expect(RTU_READ.run(model, unit, commandsOnly)).toMatchObject({ refused: expect.stringContaining("run_segment") });
   expect(RTU_SIMULATION.run(model, test, commandsOnly)).toHaveProperty("steps");
+  expect(SEQUENCE_READ.run(model, { unitId: "rtu-1" })).toHaveProperty("refused");
+  expect(SEQUENCE_READ.run(model, { unitId: "rtu-1" }, commandsOnly)).toMatchObject({ refused: expect.stringContaining("run_segment") });
   expect(RTU_READ.run(model, unit, { holdsAll: () => true })).toMatchObject({ equipmentId: unit.equipmentId, issues: [] });
 });
 
@@ -61,6 +64,55 @@ it("tracks commissioned air paths without invalidating a balance for an unrelate
   // The same design saved again, as an undo does, was still tested.
   expect(status({ ...saved.model.elements, [duct.id]: { ...duct, version: duct.version + 2 } })).toBe("fail");
   expect(recorded({ ...model, elements: { ...model.elements, [duct.id]: resized } }, command).ok).toBe(false);
+});
+
+it("requires the connected exhaust path for a witnessed balance, separately from the design rating", () => {
+  const program = (elements: ModelState["elements"]) => sequenceProgramOf(elements, "rtu-1")!;
+  const test = (elements: ModelState["elements"], key = "balance") => program(elements).tests.find(t => t.key === key)!;
+  const command = {
+    type: RECORD_SEQUENCE_TEST, id: "tab-exhaust", unitId: "rtu-1", testKey: "balance", basis: test(model.elements).basis, result: "pass",
+    witness: "Example technician", date: "2026-12-22", observation: "Test fixture only.",
+  } as const;
+  const saved = recorded(model, command);
+  if (!saved.ok) throw Error(saved.error.message);
+  expect(test(saved.model.elements).status).toBe("pass");
+  for (const id of ["ea-l2-s1", "ea-stack-s1", "eg-1", "eg-2", "ea-disch-s1", "gv-1"]) {
+    expect(saved.readSet[id]).toBe(model.elements[id]?.version);
+    const elements = { ...saved.model.elements };
+    delete elements[id];
+    expect(test(elements).status).toBe("retest");
+    expect(test(elements).open.join(" ")).toMatch(/exhaust/i);
+    expect(test(elements, "exhaust").open.join(" ")).toMatch(/exhaust/i);
+    expect(test(elements, "occupied").open.join(" ")).toMatch(/exhaust/i);
+    expect(program(elements).balance?.rows[0]?.exhaust).toBe(300);
+    expect(reviewRtu(elements, "rtu-1")?.integration.exhaustCfm).toBeNull();
+    const retry = { ...command, id: "another-result" };
+    expect(recorded({ ...saved.model, elements }, retry).ok).toBe(false);
+    expect(recorded({ ...saved.model, elements }, { ...retry, basis: test(elements).basis }).ok).toBe(false);
+    expect(recorded({ ...saved.model, elements }, { ...retry, basis: test(elements).basis, result: "fail" }).ok).toBe(true);
+  }
+  const legacy = { ...model.elements };
+  delete legacy["seq-rtu-1-exhaust.start"];
+  delete legacy["gv-1"];
+  expect(program(legacy).balance?.fans).toHaveLength(0);
+  expect(test(legacy).open.join(" ")).toMatch(/Trace the exhaust/);
+  for (const id of ["eg-1", "gv-1"]) {
+    const part = saved.model.elements[id];
+    if (part?.kind !== "part") throw Error("Missing outlet");
+    const elements = { ...saved.model.elements, [id]: { ...part, links: {} } };
+    expect(test(elements).status).toBe("retest");
+    expect(reviewRtu(elements, "rtu-1")?.integration.exhaustCfm).toBeNull();
+  }
+  const changed = executeCommand(saved.model, { type: "set_parameters", scope: "instance", id: "eg-1", values: { airflow: 75 } });
+  if (!changed.ok) throw Error(changed.error.message);
+  const current = test(changed.model.elements);
+  expect(current.status).toBe("retest");
+  expect(current.open.join(" ")).toMatch(/exhaust/i);
+  expect(reviewRtu(changed.model.elements, "rtu-1")?.integration.exhaustCfm).toBeCloseTo(225);
+  expect(recorded(changed.model, { ...command, id: "another-result", basis: current.basis }).ok).toBe(false);
+  const restored = executeCommand(changed.model, { type: "set_parameters", scope: "instance", id: "eg-1", values: { airflow: 150 } });
+  if (!restored.ok) throw Error(restored.error.message);
+  expect(test(restored.model.elements).status).toBe("pass");
 });
 
 it("keeps a persistent point ID through I/O reassignment on the schedule and CSV", () => {

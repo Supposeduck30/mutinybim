@@ -2,6 +2,7 @@
 import { z } from "zod";
 import type { PackReadScope } from "@permitzip/bim-pack/runtime";
 import type { MechanicalPackRead } from "../agent-tools";
+import { missingRtuReads } from "../automation/controls";
 import { CONTROL_POINT_KIND } from "../controls/points";
 import { sequenceProgramOf } from "./program";
 import { SEQUENCE_TEST_KIND } from "./results";
@@ -13,9 +14,12 @@ import { SEQUENCE_STEP_KIND } from "./steps";
 const KINDS = ["part", "part_type", "service_link", CONTROL_POINT_KIND, SEQUENCE_STEP_KIND, SEQUENCE_TEST_KIND] as const;
 
 /** A script that brought part of the model would read a point or a fan as gone. */
-function partial(scope: PackReadScope | undefined): { refused: string } | null {
-  const missing = scope ? KINDS.filter((k) => !scope.holdsAll(k)) : [];
-  return missing.length > 0 ? { refused: `include ${missing.map((k) => `"${k}"`).join(", ")} in reads.kinds, or set reads.all to true, so a point or fan the script left out isn't read as missing` } : null;
+function partial(scope: PackReadScope | undefined, includePaths = false): { refused: string } | null {
+  const missing = [
+    ...KINDS.filter((k) => !scope?.holdsAll(k)),
+    ...(includePaths ? missingRtuReads(scope, "review") : []),
+  ];
+  return missing.length > 0 ? { refused: `include ${[...new Set(missing)].map((k) => `"${k}"`).join(", ")} in reads.kinds, or set reads.all to true, so a point or fan the script left out isn't read as missing` } : null;
 }
 const input = z.object({ unitId: z.string().min(1) }).strict();
 
@@ -23,7 +27,7 @@ export const SEQUENCE_READ: MechanicalPackRead = {
   id: "mechanical.sequence",
   label: "Sequence of operation",
   run: (model, raw, scope) => {
-    const short = partial(scope);
+    const short = partial(scope, true);
     if (short) return short;
     const parsed = input.safeParse(raw);
     const program = parsed.success ? sequenceProgramOf(model.elements, parsed.data.unitId) : null;

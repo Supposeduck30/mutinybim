@@ -221,7 +221,7 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     topics: ["thermal", "energyplus", "state points", "air states", "rooftop unit", "packaged unit", "coil", "reheat", "economizer", "fan power", "out of date", "saved result", "simulation result"],
     searchPhrases: ["state point table", "leaving air temperature by mode", "which energyplus object is the coil", "is the simulation out of date", "dehumidification with reheat results"],
     signature: "unitAirStates(ctx: ScriptContext, unit: string | { id: string }): UnitAirStatesSummary",
-    example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    const unit = ctx.model.parts().find((p) => p.mark === "RTU-1");\n    if (!unit) throw new Error("Place RTU-1 first.");\n    const { status, run, values } = thermal.unitAirStates(ctx, unit.id);\n    ctx.report("RTU-1 air states", { status, run, cooling: values.filter((v) => v.mode === "cooling") });\n  },\n});\n`,
+    example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    const unit = ctx.model.ofKind("part").find((p) => p.mark === "RTU-1");\n    if (!unit) {\n      ctx.report("RTU-1 air states", { note: "Place RTU-1 first." });\n      return;\n    }\n    const { status, run, values } = thermal.unitAirStates(ctx, unit.id);\n    ctx.report("RTU-1 air states", { status, run, cooling: values.filter((v) => v.mode === "cooling") });\n  },\n});\n`,
   },
   {
     name: "thermal.verifyEquipmentCutSheet",
@@ -1672,14 +1672,20 @@ export interface UnitAirPathSpec {
   readonly fan: "blow_through" | "draw_through";
   /** True: the outdoor and return dampers modulate for free cooling. False: a fixed minimum outdoor position. */
   readonly economizer: boolean;
+  /** Outdoor dry bulb (°F) and enthalpy (Btu/lb) above which free cooling stops. The sequence and the energy model read these. */
+  readonly economizerHighLimitF?: number; readonly economizerHighLimitBtuLb?: number;
+  /** One motor linked to both economizer dampers, or a motor on each. */
+  readonly damperActuators?: "linked" | "separate";
   readonly relief?: "barometric" | "powered";
   readonly filterMerv?: number;
   /** A coil after the cooling coil that puts heat back to hold humidity. */
   readonly reheat?: "hot_gas" | "electric";
   readonly heat?: "electric" | "gas";
+  /** Compressor stages. */
+  readonly coolingStages?: number;
   readonly smokeDetectors?: readonly ("supply" | "return")[];
-  /** The unit's duct connectors (default \`sa\` and \`ra\`). */
-  readonly connectors?: { readonly supply?: string; readonly return?: string };
+  /** The unit's duct connectors (default \`sa\` and \`ra\`). Name outdoor and relief when the type has them. */
+  readonly connectors?: { readonly supply?: string; readonly return?: string; readonly outdoor?: string; readonly relief?: string };
 }
 
 /** A unit's manufacturer ratings for the energy model; capacities are AHRI net. \`heating\` is required. */
@@ -3015,6 +3021,10 @@ export type PartParameterReview = { readonly mode: "preview_only"; readonly mode
 export type PartCategory = PartTypeDefinition["category"];
 export type Mechanism = Pick<Extract<NonNullable<PartTypeDefinition["model"]>, { schema: 3 }>, "bodies" | "joints" | "closures">;
 export type PartPosition = NonNullable<PartTypeDefinition["positions"]>[number];
+/** A part type's internal sections, the links between them and its schematic (\`parts.unitAirPath\`). */
+export type PartSection = NonNullable<PartTypeDefinition["sections"]>[number];
+export type PartSectionLink = NonNullable<PartTypeDefinition["sectionLinks"]>[number];
+export type PartSchematic = NonNullable<PartTypeDefinition["schematic"]>;
 /** One value a calculation returns (by key: "size_in", "velocity_fpm"). */
 export interface CalcValue { readonly key: string; readonly label: string; readonly value: number | string | boolean | null; readonly unit: string | null }
 /** An issue reported by any calculation, with the basis for the finding. */
@@ -7587,6 +7597,15 @@ export interface CutSheetVerificationResult {
   readonly curves: readonly Record<string, unknown>[];
   readonly issues: readonly { readonly severity: "error" | "warning"; readonly scope: string; readonly code: string; readonly message: string }[];
   readonly summary: string;
+}
+/** The saved EnergyPlus result of one packaged unit (\`thermal.unitAirStates\`). A null value gives its reason. */
+export interface UnitAirStatesSummary {
+  readonly status: "current" | "out_of_date" | "not_simulated";
+  readonly run: string | null;
+  readonly values: readonly { readonly key: string; readonly mode: string; readonly quantity: string; readonly value: number | null; readonly unit: string; readonly reason?: string }[];
+  /** The EnergyPlus object behind each section. A null sectionId is about the whole unit. */
+  readonly parts: readonly { readonly sectionId: string | null; readonly objectType: string; readonly objectName: string }[];
+  readonly notes: readonly string[];
 }
 export type SiteClimateSource = "override" | "authored" | "weather_station" | "nearest_reference_station" | "assumed_default";
 export interface ResolvedSiteClimate {
