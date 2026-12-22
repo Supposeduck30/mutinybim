@@ -121,6 +121,8 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["EarlyTrace", "SameUnion<K.EarlyTrace, R.EarlyTrace>"],
   ["StructuralLoadCriteriaReadResult", "Same<K.StructuralLoadCriteriaReadResult, R.StructuralLoadCriteriaReadResult>"],
   ["StructuralLoadCriterionKey", "SameUnion<K.StructuralLoadCriterionKey, R.StructuralLoadCriterionKey>"],
+  ["EquipmentWeightInput", "Same<Parameters<typeof K.structural.equipmentWeight>[0], R.EquipmentWeightInput>"],
+  ["EquipmentWeightResult", "Same<ReturnType<typeof K.structural.equipmentWeight>, R.EquipmentWeightResult>"],
   ["StructuralSimpleBeamInput", "Same<Parameters<typeof K.structural.simpleBeamFromCriteria>[1], R.StructuralSimpleBeamFromCriteriaInput>"],
   // The nested calculation uses the same public RunResult as ctx.calc.
   ["StructuralSimpleBeamResult", 'Same<Omit<K.StructuralSimpleBeamFromCriteriaResult, "calculation">, Omit<R.StructuralSimpleBeamFromCriteriaResult, "calculation">>'],

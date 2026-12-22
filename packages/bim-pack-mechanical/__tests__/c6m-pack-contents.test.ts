@@ -46,7 +46,7 @@ describe("the Mechanical add-on", () => {
     // round-1 commands' cases for its kinds (`claims`), which are never parsed under their own type.
     // The seventh: `mechanical.create_control_points`.
     expect(count(COMMAND_POINT)).toBe(7);
-    expect(count(BLOCK_TABLE_POINT)).toBe(6);
+    expect(count(BLOCK_TABLE_POINT)).toBe(7);
     expect(count(OUTDOOR_AIR_READER_POINT)).toBe(1);
     expect(count(PRESSURE_TARGET_POINT)).toBe(1);
     expect(count(CALC_POINT)).toBeGreaterThanOrEqual(4);
@@ -93,6 +93,7 @@ describe("the Mechanical add-on", () => {
       "mech.psychrometric_coil_table",
       "mech.building_envelope_table",
       "mech.load_assumptions_table",
+      "mech.load_report_table",
     ]);
   });
 

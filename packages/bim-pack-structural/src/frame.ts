@@ -1,8 +1,8 @@
 import { readFootingOutline } from "./footing-outline";
 import { elementsOfKind, kindsWrittenSince, paramValue } from "@permitzip/bim-kernel";
 import { elementPlacementOf, elementTypeValue } from "@permitzip/bim-pack/runtime";
-import type { BimElement, ElementId, ModelState, Vec2 } from "@permitzip/bim-kernel/types";
-import { fromCanonical, qty, type Quantity } from "@permitzip/bim-units";
+import type { BimElement, ElementId, ModelState, PartInstance, PartTypeElement, Vec2 } from "@permitzip/bim-kernel/types";
+import { fromCanonical, qty, STANDARD_GRAVITY, type Quantity } from "@permitzip/bim-units";
 import { memberSectionById, sectionById, type MemberSection } from "./sections";
 import { withFlangeWidth } from "./sections-precast";
 
@@ -40,13 +40,21 @@ export const STRUCT_KEYS = {
 /** Where `struct.operating_weight` is stored on a part (the baseline set's storage name), and its stored unit. */
 export const OPERATING_WEIGHT_STORAGE = { name: "weight", unit: "lb" } as const;
 
+/** Effective operating mass from the same stored aliases and parameter rules
+ * for frame loads and equipment studies. Keep an invalid override unknown. */
+export function equipmentOperatingMass(part: PartInstance, type: PartTypeElement | undefined): Quantity<"mass"> | null {
+  const read = (key: string) => type ? paramValue(type.definition, part.values, key) : part.values[key];
+  const raw = read(OPERATING_WEIGHT_STORAGE.name) ?? read("operating_weight") ?? read(STRUCT_KEYS.operatingWeight);
+  return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? qty("mass", raw, OPERATING_WEIGHT_STORAGE.unit) : null;
+}
+
 /** A member's section at its stored flange width (a double tee cut down or cast wider), else as catalogued. */
 function sectionAt(sec: MemberSection | null, flangeWidthMm: unknown): MemberSection | null {
   return sec ? withFlangeWidth(sec, flangeWidthMm) : null;
 }
 
-/** Standard gravity (ISO 80000-3; the lbf definition), turning a mass into its weight. */
-export const STANDARD_GRAVITY = 9.80665;
+/** Retain the structural pack's public export. */
+export { STANDARD_GRAVITY };
 
 export interface FrameBeam {
   readonly id: string;
@@ -353,11 +361,9 @@ function read(elements: Elements): Frame {
 
   for (const part of elementsOfKind(elements, "part")) {
     const type = elements[part.typeId];
-    const readWeight = (key: string) => (type?.kind === "part_type" ? paramValue(type.definition, part.values, key) : part.values[key]);
-    const raw = readWeight(OPERATING_WEIGHT_STORAGE.name) ?? readWeight("operating_weight") ?? readWeight(STRUCT_KEYS.operatingWeight);
-    if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) continue;
-    // Mass in pounds times standard gravity: the weight in newtons.
-    const weight = fromCanonical("force", qty("mass", raw, OPERATING_WEIGHT_STORAGE.unit) * STANDARD_GRAVITY);
+    const mass = equipmentOperatingMass(part, type?.kind === "part_type" ? type : undefined);
+    if (mass === null) continue;
+    const weight = fromCanonical("force", mass * STANDARD_GRAVITY);
     const h = part.host;
     const host: EquipmentHost = h?.kind === "element" ? { kind: "line", elementId: h.elementId, stationMm: h.stationMm } : h?.kind === "slab" ? { kind: "slab", elementId: h.elementId } : null;
     equipment.push({ id: part.id, label: part.mark.trim() || part.id, levelId: part.levelId, position: part.position, host, weight });

@@ -17,6 +17,7 @@ import { promisify } from "node:util";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import { danglingReferences, entityCounts, exportIfc, importIfc, readStep, type StepToken } from "@permitzip/bim-ifc";
 import { buildSheetSceneFor, buildViewScene, builtinPartType, dimensionLabels, elementsAabb, executeCommand, fieldText, landImport, lengthText, measureElement, partConnector, ringPoint, runNeighbours, sceneToSvg, segmentRings, sheetDrawingArea, withUpgradePolicy, type BimElement, type DrawingItem, type ModelState } from "@permitzip/bim-kernel";
+import { renderLoadReportTable } from "@permitzip/bim-pack-mechanical";
 import { evaluateClashReport, KIT_EXAMPLES, KIT_EXAMPLE_SOURCES, referenceTopic, searchReference, sliceModel, units, type ClashReport } from "@permitzip/bim-script";
 import { OPT_IN_EXAMPLE_SOURCES } from "../../bim-script/src/examples.generated";
 import { runExample as runExampleWith, runScriptThroughCoreTools as runScriptWith, type ExampleRun } from "../src/examples";
@@ -769,6 +770,21 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.report).toMatchObject([{ label: "Zone air balance", value: {
       ok: true, run: { detail: { zones: [{ zoneId: "zone-thermal-rtu1" }], building: null, heat: [] } },
     } }]);
+  }, 120_000);
+
+  it("load-calculation-report puts the same numbers on its sheet as in its report, with what to confirm", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["load-calculation-report"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const value = (label: string) => (result.report as readonly { label: string; value: unknown }[]).find((r) => r.label === label)?.value;
+    const building = value("Building") as { rooms: number; heatingBtuh: number };
+    const units = value("Units at their own peak hour") as { unit: string; note: string }[];
+    expect(units.map((u) => u.unit)).toContain("RTU-1");
+    for (const unit of units) expect(unit.note).not.toBe("");
+    expect((value("Confirm before use") as unknown[]).length).toBeGreaterThan(0);
+    const blocks = Object.values(result.model.elements).flatMap((e) => (e.kind === "drawing_item" && e.block?.table?.kind === "mech.load_report_table" && !e.id.startsWith("blk-m310") ? [e.block.table] : []));
+    expect(blocks.map((t) => t.section).sort()).toEqual(["assumptions", "rooms", "summary"]);
+    const summary = renderLoadReportTable(result.model, { section: "summary" }).text;
+    expect(summary).toContain(`Rooms | ${building.rooms} |`);
+    expect(summary).toContain(`Heating | ${building.heatingBtuh.toLocaleString("en-US")} | Btu/h`);
   }, 120_000);
 
   it("room-airflow sizes the M-301 rooms from their own loads at two supply air temperatures without saving", async () => {

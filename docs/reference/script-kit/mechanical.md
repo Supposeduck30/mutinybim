@@ -21,6 +21,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`mechanical.ductAcoustics`](#mechanicalductacoustics): What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss.
 - [`mechanical.roomCrosstalk`](#mechanicalroomcrosstalk): How much sound passes from one room to another by a return opening, its duct and the ceiling plenum: the level difference per octave band and its mean over 500 to 4000 Hz.
 - [`mechanical.designDayLoads`](#mechanicaldesigndayloads): Computes ASHRAE design-day cooling (sensible, latent, total Btu/h & tons), heating (Btu/h), and supply airflow (CFM) per space from 3D space boundaries and site design days.
+- [`mechanical.loadCalculationReport`](#mechanicalloadcalculationreport): One load calculation report as data: each unit's coil load at its own peak hour (or, in `incompleteUnits`, why it can't be worked), every room (cooling, heating, supply airflow and what set it, outdoor air), what makes up the load, whether the loads saved in the model still agree with this calculation, and `toConfirm`: every input that was assumed and every room or unit left out, with where.
+- [`mechanical.placeLoadReport`](#mechanicalplaceloadreport): Places one part of the load calculation report on a sheet as a live table: `summary`, `rooms`, or `assumptions` (what to confirm).
 - [`mechanical.thermalDesignDayBasis`](#mechanicalthermaldesigndaybasis): Review the prepared EnergyPlus design-day inputs for the script's model slice, with exact epJSON checksum, units, and missing authored facts.
 - [`mechanical.envelopeSchedule`](#mechanicalenvelopeschedule): Extracts the EnergyPlus 26.1-synced ASHRAE 90.1 / 183 building envelope schedule (`assemblies` with U-factor, R-eff, SHGC, `thermalMassMode`, `heatCapacityJPerM2K`, EnergyPlus construction names, `byOrientation` and per-surface `surfaces` separating `planNorthLabel` from `trueAzimuthDeg` / `trueCardinal`, Climate Zone prescriptive checks) and per-space HVAC load assumptions (LPD, EPD, occupancy, infiltration ACH, OA, setpoints, compiled epJSON digest).
 - [`mechanical.setSpaceThermalLoads`](#mechanicalsetspacethermalloads): Sets or clears per-space thermal internal-load parameters (`mechanical.lighting_w_per_m2`, `mechanical.plug_load_w_per_m2`, `mechanical.infiltration_ach`, cooling/heating setpoints) via typed `bim-units` measures so EnergyPlus 26.1, design-day loads, Sheet M-303, and the editable Space Thermal Loads Schedule stay synchronized.
@@ -1001,6 +1003,61 @@ export default defineScript({
   run(ctx) {
     const loads = mechanical.designDayLoads(ctx);
     ctx.report("Design-day loads", { tons: loads.coolingTons, heatBtuh: loads.heatingTotalBtuh, cfm: loads.supplyCfm, supplyAirBelowRoomF: loads.supplyDeltaTF, units: loads.units.map((u) => ({ mark: u.mark, hour: u.hour, grossBtuh: u.totalBtuh, ratingBasis: u.ratedFrom })), incompleteUnits: loads.incompleteUnits });
+  },
+});
+```
+
+</details>
+
+## mechanical.loadCalculationReport
+
+One load calculation report as data: each unit's coil load at its own peak hour (or, in `incompleteUnits`, why it can't be worked), every room (cooling, heating, supply airflow and what set it, outdoor air), what makes up the load, whether the loads saved in the model still agree with this calculation, and `toConfirm`: every input that was assumed and every room or unit left out, with where. The loads are a design-day reference calculation, not an EnergyPlus run. Changes nothing. Show `toConfirm` to the engineer with the numbers. Put it on sheets with `mechanical.placeLoadReport`. Example `load-calculation-report`.
+
+```ts
+loadCalculationReport(ctx: ScriptContext, spec?: LoadCalculationReportSpec): LoadCalculationReportResult
+```
+
+Topics: mechanical, hvac, load calculation report, load report, loads, manual n, block load, room loads, cooling, heating, assumptions, load summary, equipment sizing, submittal, saved loads out of date, what the load calculation assumed, inputs to confirm, is EnergyPlus used for the loads, which method works the loads, last hour worked
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "route",
+  reads: { all: true, calc: ["mech.load_calculation_report"] },
+  parameters: {},
+  run(ctx) {
+    const report = mechanical.loadCalculationReport(ctx);
+    ctx.report("Load report", report.ok ? { units: report.units.map((u) => ({ mark: u.mark, coilLoadBtuh: u.totalBtuh })), notWorked: report.incompleteUnits.map((u) => ({ mark: u.mark, reason: u.reason })), heatingBtuh: report.building?.heatingBtuh, savedLoads: report.savedLoads?.message, toConfirm: report.toConfirm } : { problem: report.problem });
+  },
+});
+```
+
+</details>
+
+## mechanical.placeLoadReport
+
+Places one part of the load calculation report on a sheet as a live table: `summary`, `rooms`, or `assumptions` (what to confirm). A list longer than 40 rows goes on in the next `page`; `mechanical.loadCalculationReport(ctx).pages` says how many there are. The table prints in the model's units and follows the model until the sheet is issued.
+
+```ts
+placeLoadReport(ctx: ScriptContext, sheetRef: string, options: PlaceLoadReportOptions): string
+```
+
+Topics: mechanical, hvac, load calculation report, load report, sheet, schedule, table, submittal
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["sheet", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "M-310", name: "Load Calculation Report" });
+    mechanical.placeLoadReport(ctx, sheet, { section: "summary", at: { x: units.mm(45), y: units.mm(45) } });
+    mechanical.placeLoadReport(ctx, sheet, { section: "assumptions", at: { x: units.mm(420), y: units.mm(45) } });
   },
 });
 ```
