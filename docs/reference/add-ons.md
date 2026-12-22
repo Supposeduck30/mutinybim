@@ -80,7 +80,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Drawn-source checks | 1 |
 | Field providers | 2 |
 | Field resolvers | 4 |
-| Fitting families | 60 |
+| Fitting families | 61 |
 | Form schedules | 3 |
 | Gravity outfalls | 1 |
 | Linked model categories in plans | 2 |
@@ -98,6 +98,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Serves relationships | 1 |
 | Service inline codes | 12 |
 | Services | 22 |
+| Services that allow intentional open ends | 2 |
 | Services that branch off other services | 1 |
 | Sheet chart kinds | 2 |
 | Starter connection types | 91 |
