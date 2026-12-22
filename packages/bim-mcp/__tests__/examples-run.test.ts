@@ -723,7 +723,7 @@ describe("examples: every showcase script runs through the core tools", () => {
   it("room-airflow sizes the M-301 rooms from their own loads at two supply air temperatures without saving", async () => {
     const start = freshShowcase();
     const result = await runExample(KIT_EXAMPLE_SOURCES["room-airflow"] ?? "", { repoRoot: REPO_ROOT, start });
-    const [rooms, system] = result.report as readonly { label: string; value: unknown }[];
+    const [rooms, system, unit] = result.report as readonly { label: string; value: unknown }[];
     const rows = rooms?.value as { room: string; coilSensibleBtuh: number; roomSensibleBtuh: number; outdoorAirCfm: number; setBy: string; cfmAssumed: number; cfmSelected: number }[];
     expect(rows).toHaveLength(7);
     const conference = rows.find((r) => r.room === "201 CONFERENCE");
@@ -739,6 +739,12 @@ describe("examples: every showcase script runs through the core tools", () => {
     const { assumed, selected } = system?.value as Record<"assumed" | "selected", { supplyCfm: number; ev: number; outdoorAirIntakeCfm: number }>;
     expect(selected.supplyCfm).toBeGreaterThan(assumed.supplyCfm);
     expect(assumed.ev).toBeGreaterThan(0.5);
+    // RTU-1 at its own peak hour: less than its rooms' peaks added up, and within its rating.
+    expect(unit?.label).toBe("RTU-1 at its own peak hour");
+    const peak = unit?.value as Record<"roomsBtuh" | "outdoorAirBtuh" | "fanHeatBtuh" | "totalBtuh" | "ratedBtuh" | "sumOfRoomPeaksBtuh", number>;
+    expect(Math.abs(peak.roomsBtuh + peak.outdoorAirBtuh + peak.fanHeatBtuh - peak.totalBtuh)).toBeLessThanOrEqual(2);
+    expect(peak.totalBtuh).toBeLessThan(peak.sumOfRoomPeaksBtuh);
+    expect(peak.totalBtuh).toBeLessThan(peak.ratedBtuh);
     expect(result.model.elements).toEqual(start.elements);
   }, 120_000);
 

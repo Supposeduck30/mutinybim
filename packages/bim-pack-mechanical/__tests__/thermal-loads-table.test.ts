@@ -101,6 +101,17 @@ describe("Sheet M-301 HVAC Loads & Psychrometric Coil block tables (#307)", () =
     expect(block.dependsOn).toContain("sp-104");
   });
 
+  it("adds a load typed without a total to a room that has one", () => {
+    const model = makeModelWithLoads();
+    const added = withUpgradePolicy(() => true, () => executeCommand(model, {
+      type: "create_load",
+      loads: [{ id: asElementId("lp-av"), anchor: { kind: "space", id: asElementId("sp-104") }, basis: "lump", values: { custom: [{ name: "hvac.cooling_sensible", value: 1000, unit: "W", add: "sum" }] } }],
+    }));
+    if (!added.ok) throw new Error(added.error.message);
+    // 5,392 W saved + 1,000 W typed = 6,392 W = 21,810 Btu/h.
+    expect(renderHvacLoadsTable(added.model, { kind: "model" }).text).toContain("21,810 Btu/h");
+  });
+
   it("renders Psychrometric & Coil schedule comparing RTU DB vs DOAS Peak Enthalpy at site pressure", () => {
     const model = makeModelWithLoads();
     const block = renderPsychrometricCoilTable(model, { kind: "model" });

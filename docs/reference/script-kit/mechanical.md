@@ -804,7 +804,7 @@ Computes ASHRAE design-day cooling (sensible, latent, total Btu/h & tons), heati
 designDayLoads(ctx: ScriptContext, spec?: DesignDayLoadsSpec): DesignDayLoadsResult
 ```
 
-Topics: mechanical, hvac, thermal, loads, cooling, heating, design day, energyplus, tonnage, load_point, cfm, supply airflow, room airflow, supply air temperature, unit peak hour, block load, rated capacity, equipment check, solar gains, true bearings
+Topics: mechanical, hvac, thermal, loads, cooling, heating, design day, energyplus, tonnage, load_point, cfm, supply airflow, room airflow, supply air temperature, unit peak hour, block load, rated capacity, rooftop unit, is the unit big enough, equipment check, solar gains, true bearings
 
 <details><summary>Example script</summary>
 

@@ -15343,6 +15343,10 @@ Run it: `npm run example -- room-airflow --showcase`, or paste it to an assistan
  * which needs more of it for the same room. The script works both, then runs
  * the ASHRAE 62.1 multiple-zone check with each set of airflows.
  *
+ * It ends with each unit's load at its own peak hour: every room it serves at
+ * the same hour, its outdoor air and its fan's heat, beside its rated
+ * capacity. Size a unit with that, not with the sum of the room peaks.
+ *
  * The script reads the model it runs on and changes nothing. On Showcase it
  * works the rooms of sheet M-301. To save the loads, add `apply: true`.
  * Run it: `npm run example -- room-airflow --showcase`.
@@ -15394,8 +15398,19 @@ export default defineScript({
     ctx.report("System", {
       assumed: { supplyAirF: room_f - assumed.supplyDeltaTF, ...systemOutdoorAir("Assumed supply air", assumed) },
       selected: { supplyAirF: supply_f, ...systemOutdoorAir("Unit's supply air", selected) },
-      note: "The coil load is the same in both. Only the airflow moves.",
+      note: "The room loads are the same in both. Only the airflow, and the fan heat it adds, moves.",
     });
+    for (const unit of assumed.units) {
+      ctx.report(`${unit.mark} at its own peak hour`, {
+        when: `${unit.conditionId}, hour ${unit.hour}`,
+        roomsBtuh: Math.round(unit.roomSensibleBtuh + unit.roomLatentBtuh),
+        outdoorAirBtuh: Math.round(unit.outdoorAirSensibleBtuh + unit.outdoorAirLatentBtuh),
+        fanHeatBtuh: Math.round(unit.fanHeatBtuh),
+        totalBtuh: Math.round(unit.totalBtuh),
+        ratedBtuh: unit.ratedBtuh === null ? null : Math.round(unit.ratedBtuh),
+        sumOfRoomPeaksBtuh: Math.round(unit.sumOfRoomPeaksBtuh),
+      });
+    }
   },
 });
 ```

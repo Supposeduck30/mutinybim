@@ -181,8 +181,9 @@ function readSpaceThermalLoads(
       latSum += measureIn(lat, "Btu/h");
       hasLat = true;
     }
-    if (tot !== null) {
-      totSum += measureIn(tot, "Btu/h");
+    // A record typed without a total counts as its sensible plus latent, beside records that have one.
+    if (tot !== null || sens !== null || lat !== null) {
+      totSum += tot !== null ? measureIn(tot, "Btu/h") : (sens ? measureIn(sens, "Btu/h") : 0) + (lat ? measureIn(lat, "Btu/h") : 0);
       hasTot = true;
     }
     if (heat !== null) {
@@ -200,11 +201,7 @@ function readSpaceThermalLoads(
 
   const coolingSensibleBtuh = hasSens ? sensSum : null;
   const coolingLatentBtuh = hasLat ? latSum : null;
-  const coolingTotalBtuh = hasTot
-    ? totSum
-    : hasSens || hasLat
-      ? sensSum + latSum
-      : null;
+  const coolingTotalBtuh = hasTot ? totSum : null;
 
   return {
     coolingSensibleBtuh,

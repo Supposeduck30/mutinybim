@@ -202,11 +202,6 @@ function readSpaceThermalLoadBtuh(
 ): number | null {
   let totalSum = 0
   let hasTotal = false
-  let sensSum = 0
-  let hasSens = false
-  let latSum = 0
-  let hasLat = false
-
   for (const lp of allLoads) {
     if (lp.anchor?.kind !== 'space' || lp.anchor.id !== spaceId) continue
     if (kind === 'heating') {
@@ -223,21 +218,17 @@ function readSpaceThermalLoadBtuh(
       } else {
         const sens = firstBagMeasure(lp.values, COOLING_SENSIBLE_KEYS, 'thermal_power')
         const lat = firstBagMeasure(lp.values, COOLING_LATENT_KEYS, 'thermal_power')
-        if (sens !== null) {
-          sensSum += measureIn(sens, 'Btu/h')
-          hasSens = true
-        }
-        if (lat !== null) {
-          latSum += measureIn(lat, 'Btu/h')
-          hasLat = true
+        // A load typed without a total counts as its sensible plus latent, beside records that have one.
+        for (const part of [sens, lat]) {
+          if (part === null) continue
+          totalSum += measureIn(part, 'Btu/h')
+          hasTotal = true
         }
       }
     }
   }
 
-  if (hasTotal) return totalSum
-  if (kind === 'cooling' && (hasSens || hasLat)) return sensSum + latSum
-  return null
+  return hasTotal ? totalSum : null
 }
 
 function buildLoadDensityHeatmap(

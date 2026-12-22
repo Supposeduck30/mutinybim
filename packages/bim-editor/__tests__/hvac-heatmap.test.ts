@@ -91,6 +91,10 @@ describe('3D HVAC space & duct scalar heatmap builder (#354)', () => {
     expect(Number(all.stats.avgBtuhPerFt2)).toBeLessThanOrEqual(60)
     expect(Number(all.stats.peakBtuhPerFt2)).toBe(peak)
 
+    // A load typed without a total adds to the room: 1,000 W in 201 is 9.0 Btu/h·ft² more.
+    const typed = runCmd(showcase, { type: 'create_load', loads: [{ id: asElementId('lp-av'), anchor: { kind: 'space', id: asElementId('sp-201') }, basis: 'lump', values: { custom: [{ name: 'hvac.cooling_sensible', value: 1000, unit: 'W', add: 'sum' }] } }] })
+    expect(Number(buildHvacHeatmap(typed, 'cooling_density').stats.peakBtuhPerFt2)).toBeCloseTo(73.1, 1)
+
     // Level filtering (L1 only)
     const l1 = buildHvacHeatmap(showcase, 'cooling_density', asElementId('L1'))
     expect(l1.overlay).not.toBeNull()

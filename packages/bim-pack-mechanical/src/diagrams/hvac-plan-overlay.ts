@@ -284,14 +284,17 @@ function spaceLoadDensityBtuhPerFt2(
 ): number | null {
   if (floorAreaFt2 <= 0.1) return null;
   const channel = kind === "cooling" ? "hvac.cooling_total" : "hvac.heating_total";
+  // A cooling load typed without a total counts as its sensible plus latent.
+  const parts = kind === "cooling" ? ["hvac.cooling_sensible", "hvac.cooling_latent"] : [];
   let totalW = 0;
   let found = false;
   for (const lp of elementsOfKind(model.elements, "load_point")) {
     const anchor = loadAnchorOf(lp);
     if (anchor?.kind !== "space" || anchor.id !== space.id) continue;
-    const ch = bagMeasure(lp.values, channel, "thermal_power");
-    if (ch && Number.isFinite(ch.value) && ch.value > 0) {
-      totalW += ch.value;
+    const total = bagMeasure(lp.values, channel, "thermal_power");
+    const watts = total ? total.value : parts.reduce((sum, name) => sum + (bagMeasure(lp.values, name, "thermal_power")?.value ?? 0), 0);
+    if (Number.isFinite(watts) && watts > 0) {
+      totalW += watts;
       found = true;
     }
   }
