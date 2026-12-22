@@ -6,8 +6,9 @@
  * Rooms peak at different hours: an east room in the morning, a west room late
  * in the afternoon. Adding each room's own peak gives a load the unit never
  * sees. Here every room on the unit is added at the same design day and hour,
- * then the unit's outdoor air and its supply fan's heat go on top. The largest
- * of those hours is the load to compare with the unit's capacity.
+ * then the stated outdoor air and supply fan heat go on top. Without a
+ * verified model path this is a hypothetical load scenario only. It does
+ * not certify the capacity of any installed unit.
  *
  * Method: ASHRAE Handbook—Fundamentals, nonresidential cooling and heating
  * load calculations (block load). Needs licensed review.
