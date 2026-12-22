@@ -1637,6 +1637,33 @@ export default defineScript({
     ],
   },
   {
+    name: "building.moveMembers",
+    summary:
+      "Move whole beams, columns and footings by a plan delta (`by`), as dragging them in the editor does: a beam's two ends go together, so length and direction stay, and levels, heights, section, material and values stay. Footings anchored to a moved column follow it; beams and unanchored footings that only meet it stay unless named. A locked element refuses the whole move. One `move_elements`, one undo step.",
+    signature: "moveMembers(ctx: ScriptContext, ids: string | readonly string[], delta: PlanPoint): void",
+    example: layout(`    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+    const column = building.column(ctx, { level, at: at(0, 0), width: units.in(16), depth: units.in(16), height: units.ft(12) });
+    const beam = building.beam(ctx, { level, from: at(0, 0), to: at(20, 0), width: units.in(8), depth: units.in(18) });
+    building.moveMembers(ctx, [column, beam], at(0, 10));`, '{ levels: true, kinds: ["beam", "column", "component"] }'),
+    topics: ["beam", "column", "footing", "move beam", "move column", "move footing", "move members", "relocate frame", "translate beam", "move_elements", "brace"],
+    searchPhrases: ["move a whole beam", "move a column", "relocate a structural frame", "shift beams and columns"],
+  },
+  {
+    name: "building.copyMembers",
+    summary:
+      "Copy beams, columns, footings and placed parts by a plan delta, as Copy and Paste do; returns the new ids in order. Copies keep level, heights, section, material and values, and start unlocked with no mark and no IFC identity; references and anchors join copies of what was copied together and are dropped otherwise. One `copy_elements`, one undo step.",
+    signature: "copyMembers(ctx: ScriptContext, ids: string | readonly string[], delta: PlanPoint): string[]",
+    example: layout(`    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+    const column = building.column(ctx, { level, at: at(0, 0), width: units.in(16), depth: units.in(16), height: units.ft(12) });
+    const beam = building.beam(ctx, { level, from: at(0, 0), to: at(20, 0), width: units.in(8), depth: units.in(18) });
+    // A second bay line 24 ft north.
+    building.copyMembers(ctx, [column, beam], at(0, 24));`, '{ levels: true, kinds: ["beam", "column", "component"] }'),
+    topics: ["beam", "column", "footing", "copy beam", "copy column", "copy members", "duplicate frame", "paste", "copy_elements", "repeat bay"],
+    searchPhrases: ["copy a beam", "duplicate columns", "repeat a structural bay", "copy and paste a frame"],
+  },
+  {
     name: "building.moveBeamEnd",
     summary:
       "Stretch or shorten one end of an existing straight beam in plan: the same change as dragging its end grip. The other end, section, material, roll and both end heights stay. Snapping to a column or beam is only a choice of `to`; no connection or support is recorded. Refused in words: an id that is not a beam, a curved beam, an end moved onto the other end. One `set_element_placement`, one undo step. Read the beams (`reads.kinds: [\"beam\"]`) and levels.",

@@ -1472,6 +1472,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["floor finish", "coverage", "finish zone", "uncovered area", "flooring gaps", "exclusions"],
   },
   {
+    name: "move-copy-frame",
+    title: "Move a structural bay and copy it to the next grid line",
+    builds: "Builds two columns, a girder and anchored footings, moves the bay with building.moveMembers, copies it with building.copyMembers and reports the moved members' ids and the copies' new ids.",
+    topics: ["structural", "move beam", "move column", "copy beam", "copy column", "copy and paste", "repeat bay", "footing anchor", "move_elements", "copy_elements"],
+  },
+  {
     name: "beam-roll",
     title: "Roll a rectangular beam onto a sloping rafter",
     builds: "Turns a square purlin about its bottom line with set_element_placement and rollDeg. Checks for a clash with the rafter when flat, lowered and seated flush.",

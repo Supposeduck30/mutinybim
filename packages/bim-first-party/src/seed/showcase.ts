@@ -263,6 +263,7 @@ import { EXCLUDE_FOUNDATION_ANCHORS, showcaseFoundationAnchors, showcaseFoundati
 import { showcaseSectionOutlines, showcaseSectionOutlinesSheet } from "./showcase-section-outlines";
 import { showcaseTypicalDetailSheet, showcaseTypicalDetailSource } from "./showcase-typical-details";
 import { showcaseBeamEndStretch, showcaseBeamEndStretchMembers, showcaseBeamEndStretchSheet } from "./showcase-beam-end-stretch";
+import { MEMBER_MOVE_GROUP, showcaseMemberMoveCopy, showcaseMemberMoveCopySheet } from "./showcase-member-move-copy";
 import { showcaseSlabTypes } from "./showcase-slab-types";
 import { FOUNDATION_TYPES_GROUP, showcaseFoundationTypes } from "./showcase-foundation-types";
 import { showcaseGridHeads } from "./showcase-grid-heads";
@@ -3911,6 +3912,7 @@ function buildShowcase(modelId: string): ModelState {
             EXCLUDE_ANCHORAGE,
             EXCLUDE_SECONDARY_GIRDER,
             { path: "group_id", op: "not_equals", value: FOUNDATION_TYPES_GROUP },
+            { path: "group_id", op: "not_equals", value: MEMBER_MOVE_GROUP },
           ],
         },
       },
@@ -8268,6 +8270,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseBeamEndStretchMembers());
   m = runCmds(m, showcaseBeamEndStretch(m));
   m = runCmds(m, showcaseBeamEndStretchSheet(m));
+  // S-532: a bay of columns and girder moved whole, then copied with its anchored footings.
+  m = runCmds(m, showcaseMemberMoveCopy());
+  m = runCmds(m, showcaseMemberMoveCopySheet());
   // S-526: a typical detail drawn once, saved as a reusable drawing (captureDetailAssembly) and placed again.
   m = runCmds(m, showcaseTypicalDetailSource());
   m = runCmds(m, showcaseTypicalDetailSheet(m));
