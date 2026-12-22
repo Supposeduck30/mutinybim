@@ -1291,7 +1291,7 @@ export default defineScript({
 
 ## Generate Building Automation drawings
 
-Create four coordinated RTU-1 sheets with a controls schematic, sequence, alarms, commissioning, BACnet objects and trends.
+Create five coordinated RTU-1 sheets with a controls schematic, sequence, alarms, commissioning, BACnet objects, trends and state points.
 
 Run it: `npm run example -- rtu-drawings --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/rtu-drawings.ts`](../../packages/bim-script/examples/rtu-drawings.ts).
 
@@ -1320,7 +1320,7 @@ export default defineScript({
     }
     const set = automation.drawings(ctx, { equipmentId, start });
     if (set.created) {
-      ctx.note({ publicNote: "Create four coordinated Building Automation sheets for " + equipmentId + "." });
+      ctx.note({ publicNote: "Create five coordinated Building Automation sheets for " + equipmentId + "." });
     }
     ctx.report("Building Automation drawings", set);
     ctx.report("Printed frames", set.sheets.map(({ number, viewId }) => {
@@ -7988,7 +7988,7 @@ export default defineScript({
 
 ## Verify a saved script edit
 
-Add a draft note on Showcase G-025 or a new exercise sheet. After approval, compare the saved revision with verification.evidence and inspect any mismatch or new findings.
+Add a draft note on Showcase G-025 or a new exercise sheet. Compare the saved revision with verification.evidence. Set largeEdit to true for 60 notes and a partial agent read.
 
 Run it: `npm run example -- verify-saved-edit`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/verify-saved-edit.ts`](../../packages/bim-script/examples/verify-saved-edit.ts).
 
@@ -8000,11 +8000,23 @@ import { defineScript, documents } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
   reads: { kinds: ["sheet"] },
-  parameters: {},
-  run(ctx) {
+  parameters: { largeEdit: { type: "boolean", label: "Try a partial read with 60 numbered notes", default: false } },
+  run(ctx, values) {
     const itemId = "note-saved-edit-exercise";
     const ownerId = ctx.model.ofKind("sheet").find(sheet => sheet.id === "sheet-g025-title")?.id
       ?? documents.sheet(ctx, { number: "QA-125", name: "Saved edit exercise", discipline: "general" });
+    if (values.largeEdit) {
+      ctx.note({ publicNote: "Compare the numbered notes on the reopened sheet with the IDs the agent checked." });
+      ctx.label("Add 60 numbered notes for a partial read");
+      for (let n = 1; n <= 60; n++) {
+        const number = String(n).padStart(2, "0");
+        ctx.edit({ type: "create_text_note", itemId: itemId + "-" + number, ownerId,
+          at: { x: 28 + 5 * (n - 1), y: 189 }, width: 5, textSize: 2.4,
+          paragraphs: [{ runs: [{ text: number }] }] });
+      }
+      ctx.report("Check after saving", { ownerId, notes: 60, expected: "Partial read. Reopen the sheet and check notes 01 through 60." });
+      return;
+    }
     ctx.note({ publicNote: "Place a draft note so reviewers can compare the approved edit with the independently reopened sheet." });
     ctx.label("Add one draft note for independent readback");
     ctx.edit({ type: "create_text_note", itemId, ownerId, at: { x: 28, y: 189 }, width: 290,
@@ -16974,7 +16986,7 @@ export default defineScript({
 
 ## Coil load with a ceiling plenum return
 
-An open office served by a rooftop unit whose type says where its cooling coil is. As placed, the unit asks where its return air comes from. Once its return port is marked open to the ceiling plenum with parts.setConnectorDisposition, mechanical.designDayLoads gives its coil load: rooms, outdoor air and fan heat at one hour. Ducting the return to grilles gives the same load.
+An open office served by a rooftop unit whose type says where its cooling coil is. As placed, the unit asks where its return air comes from. Once its return port is marked open to the ceiling plenum with parts.setConnectorDisposition, mechanical.designDayLoads gives its coil load: rooms, outdoor air and fan heat at one hour. Ducting the return to grilles gives the same load. Compare dedicated outdoor air to the room and to the return.
 
 Run it: `npm run example -- plenum-return-coil-load --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/plenum-return-coil-load.ts`](../../packages/bim-script/examples/plenum-return-coil-load.ts).
 
@@ -17056,6 +17068,25 @@ export default defineScript({
     read("As placed");
     parts.setConnectorDisposition(ctx, unit.id, "return", { status: "open_as_designed", reason: "Open to the ceiling plenum" });
     read("With the return open to the ceiling plenum");
+
+    // Alternative to the RTU intake, with no outdoor air counted a second time.
+    // Room air equal to the fresh dry-air mass leaves the building.
+    const day = building.siteLocation(ctx).designConditions.find(d => d.id === "summer-0.4-enth");
+    if (day) {
+      for (const destination of ["room", "return"] as const) {
+        const study = mechanical.outdoorAirDelivery(ctx, {
+          spaceId: office, conditionId: day.id, destination,
+          room: { dryBulbC: 24, relativeHumidity: 0.5 }, primaryDryAirKgPerS: 1, fanHeatW: 600,
+          supply: { dryAirKgPerS: 0.2, leaving: { dryBulbC: 17, relativeHumidity: 0.65 } },
+        });
+        const row = study.netPeak;
+        ctx.report("Fixed-flow alternative, dedicated outdoor air to " + destination, {
+          primaryDryAirKgPerS: 1, outdoorDryAirKgPerS: row.exhaustKgPerS, fanHeatW: study.fanHeatW,
+          hour: row.hour, roomW: row.spaceLoad.totalW, residualW: row.residual.totalW,
+          warnings: row.warnings, inletC: row.inletDryBulbC, coilW: row.coil.totalW, upstreamW: row.upstream.totalW, netW: row.netW,
+        });
+      }
+    }
   },
 });
 ```
@@ -19812,6 +19843,35 @@ export default defineScript({
       documents.place(ctx, sheet, view, { x: mm(high ? 520 : 280), y: mm(255) }, 48);
     }
     ctx.report("Wall symbol", { id: device.id, mark: device.mark, sheet });
+  },
+});
+```
+
+## Check wall fire rating metadata
+
+Compares a temporary wall named for a rating to the structured rating on M-204.
+
+Run it: `npm run example -- wall-rating-metadata --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/wall-rating-metadata.ts`](../../packages/bim-script/examples/wall-rating-metadata.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, ids: ["m204-barrier"] },
+  parameters: {},
+  notes: { publicNote: "Check how a temporary wall with a rating claim is reviewed." },
+  run(ctx) {
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const typeId = ctx.id("review-type");
+    const elementId = ctx.id("review-wall");
+    ctx.edit({ type: "create_element_type", typeId, name: "2-hour shaft wall", forKinds: ["wall"] });
+    ctx.edit({ type: "create_element", kind: "wall", typeId, elementId, levelId,
+      placement: { kind: "line", start: { x: 310000, y: 0 }, end: { x: 313000, y: 0 } },
+      size: { heightMm: 3000, thicknessMm: 100 } });
+    ctx.report("Review rating", checks.clashes(ctx, { onlyRules: ["architecture.wall_rating_metadata"],
+      ids: [elementId, "m204-barrier"], scope: "all", includeLinked: false }));
   },
 });
 ```

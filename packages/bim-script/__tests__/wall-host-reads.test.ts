@@ -104,3 +104,20 @@ it("keeps native comparison walls on their own levels without treating a linked 
   expect(walls(m.head)).toEqual([["linked", "partition"]]);
   expect(walls(sliceAsModel(allWalls))).toEqual(walls(m.head));
 });
+
+it("brings only the mounted part's host type and checks its inherited rating", () => {
+  const m = fixture();
+  for (const id of ["shaft", "other"]) {
+    m.ok({ type: "create_element_type", typeId: id, name: "1-hour " + id, forKinds: ["wall"] });
+  }
+  m.ok({ type: "set_element_type", elementIds: ["partition"], typeId: "shaft" });
+  const check = () => {
+    const slice = sliceModel(m.head, { ids: ["sleeve"] });
+    expect(slice.elements.shaft).toBeDefined();
+    expect(slice.elements.other).toBeUndefined();
+    return evaluateClashes(sliceAsModel(slice), { onlyRules: ["architecture.wall_rating_metadata"] }, [], slice);
+  };
+  expect(check()).toMatchObject([{ elementIds: ["partition"] }]);
+  m.ok({ type: "set_element_values", elementIds: ["shaft"], values: { "arch.fire_resistance": 1 } });
+  expect(check()).toEqual([]);
+});

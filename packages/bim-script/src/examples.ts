@@ -444,7 +444,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "verify-saved-edit",
     title: "Verify a saved script edit",
-    builds: "Add a draft note on Showcase G-025 or a new exercise sheet. After approval, compare the saved revision with verification.evidence and inspect any mismatch or new findings.",
+    builds: "Add a draft note on Showcase G-025 or a new exercise sheet. Compare the saved revision with verification.evidence. Set largeEdit to true for 60 notes and a partial agent read.",
     topics: ["verify saved edit", "post-apply verification", "readback", "preservation", "bim_apply_output"],
   },
   {
@@ -1192,8 +1192,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "plenum-return-coil-load",
     title: "Coil load with a ceiling plenum return",
     fixture: "showcase",
-    builds: "An open office served by a rooftop unit whose type says where its cooling coil is. As placed, the unit asks where its return air comes from. Once its return port is marked open to the ceiling plenum with parts.setConnectorDisposition, mechanical.designDayLoads gives its coil load: rooms, outdoor air and fan heat at one hour. Ducting the return to grilles gives the same load.",
-    topics: ["packaged unit", "coil load", "plenum return", "ceiling plenum", "return air", "open return", "return airflow", "outdoor air", "mechanical.designDayLoads", "parts.setConnectorDisposition"],
+    builds: "An open office served by a rooftop unit whose type says where its cooling coil is. As placed, the unit asks where its return air comes from. Once its return port is marked open to the ceiling plenum with parts.setConnectorDisposition, mechanical.designDayLoads gives its coil load: rooms, outdoor air and fan heat at one hour. Ducting the return to grilles gives the same load. Compare dedicated outdoor air to the room and to the return.",
+    topics: ["packaged unit", "coil load", "plenum return", "ceiling plenum", "return air", "open return", "return airflow", "outdoor air", "mechanical.designDayLoads", "parts.setConnectorDisposition", "mechanical.outdoorAirDelivery", "DOAS", "ERV"],
   },
   {
     name: "unit-components-once",
@@ -1433,6 +1433,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     fixture: "showcase",
     builds: "Two hidden-line plans of Showcase R-01 with the same wall symbol. Only the second includes the overhead duct in its view range.",
     topics: ["wall symbol", "hidden receptacle", "overhead mask", "paper symbol", "wall-mounted symbol", "wall annotation", "missing outlet", "duct masking", "annotation visibility", "wall symbol under run"],
+  },
+  {
+    name: "wall-rating-metadata",
+    title: "Check wall fire rating metadata",
+    fixture: "showcase",
+    builds: "Compares a temporary wall named for a rating to the structured rating on M-204.",
+    topics: ["architecture.wall_rating_metadata", "checks.clashes", "arch.fire_resistance", "shaft"],
   },
   {
     name: "rated-wall-elevations",

@@ -995,7 +995,10 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         const words = withPackSet(input.packs, () => pinnedReadMissingWords(id, input.slice, activePackSet(), input.carriedAddOns)) ?? `No add-on read "${id}" on this model. ctx.reads() lists them`;
         throw new ScriptRunError(`${words}${missingTradesWords(input.slice)}.`);
       }
-      const out: unknown = withPackSet(input.packs, () => def.run(working, readInput ?? {}, { holdsAll: (kind) => sliceHoldsAll(input.slice, kind) }));
+      const out: unknown = withPackSet(input.packs, () => def.run(working, readInput ?? {}, {
+        complete: input.slice.complete === true,
+        holdsAll: (kind) => sliceHoldsAll(input.slice, kind),
+      }));
       if (isRefusal(out)) throw new ScriptRunError(`${def.label}: ${out.refused}`);
       return out as T;
     },

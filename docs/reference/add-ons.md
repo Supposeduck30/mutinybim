@@ -141,7 +141,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Network adapters | 1 |
 | Network couplings | 3 |
 | Outdoor-air readers | 1 |
-| Pack reads | 11 |
+| Pack reads | 12 |
 | Parameter sets | 5 |
 | Pressure targets | 1 |
 | Route constraints | 3 |
@@ -186,7 +186,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | IFC import rules | 3 |
 | IFC relationships | 3 |
 | Linked model categories in plans | 5 |
-| Lint rules | 13 |
+| Lint rules | 14 |
 | Material layer sets | 9 |
 | Materials | 42 |
 | Parameter sets | 1 |

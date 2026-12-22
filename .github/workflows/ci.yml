@@ -60,7 +60,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: npm
       # Before the install: npm ci accepts most of what this catches.
       - name: Check that the lockfiles match package.json
         run: $REPORT --kind lines --name "Lockfiles" -- node scripts/check-lockfiles.mjs
@@ -118,7 +117,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: npm
       - name: Install
         run: $REPORT --kind lines --name "Install" -- bash -c "$INSTALL"
       - name: Install the model server's own dependencies (the typecheck covers it too)
@@ -276,7 +274,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: npm
       - name: Install
         working-directory: services/bim-authority
         run: node "$GITHUB_WORKSPACE/.github/scripts/ci-report.cjs" run --kind lines --name "Install" -- bash -c "$INSTALL"
@@ -319,7 +316,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: npm
       - name: Install
         run: $REPORT --kind lines --name "Install" -- bash -c "$INSTALL"
       - name: Docker build (not pushed)
@@ -359,7 +355,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: npm
       - name: Install EnergyPlus 26.1.0
         run: |
           $REPORT --kind lines --name "Install EnergyPlus" -- bash -c '
@@ -446,7 +441,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: npm
       - name: Install
         run: bash -c "$INSTALL" && mkdir -p "$OUT"
 

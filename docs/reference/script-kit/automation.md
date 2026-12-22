@@ -6,14 +6,14 @@ Building automation and HVAC controls. Review rooftop unit points, assign I/O an
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
-- [`automation.drawings`](#automationdrawings): Preview four live Building Automation sheets for one rooftop unit with DX cooling and gas heat.
+- [`automation.drawings`](#automationdrawings): Preview five live Building Automation sheets for one rooftop unit.
 - [`automation.review`](#automationreview): Trace connected supply outlets and return grilles by level in airflow.
 - [`automation.configure`](#automationconfigure): Preview a rooftop unit's control assignments using its linked controller. changes.channels sets controller terminals and changes.bacnet.instances sets object instances (0 to 4194302), each by a control point's mark or id; both are saved on the control points themselves, so the drawings, the points list and the BACnet list show the same ones.
 - [`automation.simulate`](#automationsimulate): Run a built-in RTU sequence scenario offline using an ID from automation.review(ctx, spec).operation.tests.
 
 ## automation.drawings
 
-Preview four live Building Automation sheets for one rooftop unit with DX cooling and gas heat. The set covers airflow and controls, sequence, alarms and commissioning, and BACnet points and trends. Pass equipmentId and optionally start (101 by default). Returns sheet and view IDs. An existing matching set returns created=false. Conflicts stop the whole set. Include view, sheet and viewport alongside the controls reads shown in the example.
+Preview five live Building Automation sheets for one rooftop unit. The set covers airflow and controls, sequence, alarms and commissioning, BACnet points and trends, and state points with their EnergyPlus parts. What the model doesn't have prints as missing. Pass equipmentId and optionally start (101 by default). Returns sheet and view IDs. An existing matching set returns created=false. Conflicts stop the whole set. Include view, sheet and viewport alongside the controls reads shown in the example.
 
 ```ts
 drawings(ctx: ScriptContext, spec: RtuDrawingSpec): RtuDrawingSet
@@ -48,7 +48,7 @@ export default defineScript({
     }
     const set = automation.drawings(ctx, { equipmentId, start });
     if (set.created) {
-      ctx.note({ publicNote: "Create four coordinated Building Automation sheets for " + equipmentId + "." });
+      ctx.note({ publicNote: "Create five coordinated Building Automation sheets for " + equipmentId + "." });
     }
     ctx.report("Building Automation drawings", set);
     ctx.report("Printed frames", set.sheets.map(({ number, viewId }) => {

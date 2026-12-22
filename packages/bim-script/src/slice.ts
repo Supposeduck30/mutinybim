@@ -539,6 +539,10 @@ export function sliceModel(
     const wall = model.elements[wallId];
     if (!isLiveElement(wall) || wall.kind !== "wall") continue;
     elements[wallId] = wall;
+    // An implicit host needs its type for inherited properties, just as a hosted
+    // opening does. Carry that one live definition without loading a catalogue.
+    const type = wall.typeId ? model.elements[wall.typeId] : undefined;
+    if (isLiveElement(type) && type.kind === "element_type") elements[type.id] ??= type;
     for (const id of hostedIds(model.elements, wallId)) {
       const cut = model.elements[id];
       if (isLiveElement(cut) && cutsWall(cut.kind)) elements[id] = cut;

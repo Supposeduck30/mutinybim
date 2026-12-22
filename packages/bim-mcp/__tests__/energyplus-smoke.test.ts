@@ -171,15 +171,15 @@ describe("energyplus-smoke", () => {
       const rtu = Object.values(model.elements).find((e) => e.kind === "part" && e.mark === "RTU-C1");
       const type = rtu?.kind === "part" ? model.elements[rtu.typeId] : undefined;
       if (type?.kind !== "part_type") throw new Error("the example has no RTU-C1");
-      /** Outdoor airflow through a humid day held near 76 °F, as a multiple of the unit's minimum. */
-      const humidDay = (name: string, limits: Record<string, number>) => {
+      /** Outdoor airflow at a stated design condition, as a multiple of the unit's minimum. */
+      const testDay = (name: string, limits: Record<string, number>, db = 24.8, wb = 23.6, range = 1) => {
         const typeValues = { ...type.definition.typeValues, economizer: true, ...limits };
         const compiled = compileModelToEpJson({ ...model, elements: { ...model.elements, [type.id]: { ...type, definition: { ...type.definition, typeValues } } } }, { hvacMode: "auto" });
         const epJson = structuredClone(compiled.epJson) as Record<string, Record<string, Record<string, unknown>>>;
         const [controller] = Object.values(epJson["Controller:OutdoorAir"]!);
         const days = epJson["SizingPeriod:DesignDay"]!;
         const [summer] = Object.values(days).filter((d) => d.day_type === "SummerDesignDay");
-        epJson["SizingPeriod:DesignDay"] = { ...days, HUMID_76F: { ...summer, maximum_dry_bulb_temperature: 24.8, daily_dry_bulb_temperature_range: 1, humidity_condition_type: "WetBulb", wetbulb_or_dewpoint_at_maximum_dry_bulb: 23.6 } };
+        epJson["SizingPeriod:DesignDay"] = { ...days, ECONOMIZER_DAY: { ...summer, maximum_dry_bulb_temperature: db, daily_dry_bulb_temperature_range: range, humidity_condition_type: "WetBulb", wetbulb_or_dewpoint_at_maximum_dry_bulb: wb } };
         const watch = { mass: "System Node Mass Flow Rate", temp: "System Node Temperature", rh: "System Node Relative Humidity" };
         epJson["Output:Variable"] = Object.fromEntries(Object.values(watch).map((variable_name, i) => [`Watch ${i}`, { key_value: controller!.actuator_node_name, variable_name, reporting_frequency: "Hourly" }]));
         const input = join(dir, `${name}.epJSON`);
@@ -189,7 +189,7 @@ describe("energyplus-smoke", () => {
         expect({ status: run.status, severe: readFileSync(join(out, "eplusout.err"), "utf8").split("\n").filter((l) => /\*\* (Severe|\s*Fatal)/.test(l)) }).toEqual({ status: 0, severe: [] });
         const lines = readFileSync(join(out, "eplusout.eso"), "utf8").split("\n");
         const id = (variable: string) => lines.find((l) => l.includes(`,${variable} [`))!.split(",")[0];
-        const day = lines.slice(lines.findIndex((l) => /^1,HUMID_76F,/i.test(l)));
+        const day = lines.slice(lines.findIndex((l) => /^1,ECONOMIZER_DAY,/i.test(l)));
         const series = (variable: string) => {
           const key = `${id(variable)},`;
           const end = day.findIndex((l, i) => i > 0 && l.startsWith("1,"));
@@ -200,14 +200,21 @@ describe("energyplus-smoke", () => {
         return mass.map((kgS, i) => ({ timesMinimum: kgS / minimumKgS, tempC: temp[i]!, rh: rh[i]! })).filter((h) => h.timesMinimum > 0.01);
       };
       // Without a limit the export compares dry bulb only: cooler than the return air, so the damper opens on wet air.
-      const unlimited = humidDay("economizer-no-limit", {});
+      const unlimited = testDay("economizer-no-limit", {});
       const open = unlimited.filter((h) => h.tempC > convert(74, "degF", "degC") && h.rh > 80 && h.timesMinimum > 1.5);
       expect(open.length).toBeGreaterThan(0);
       for (const [name, limits] of [["dry-bulb", { economizer_high_limit_f: 70 }], ["enthalpy", { economizer_high_limit_btu_lb: 28 }]] as const) {
-        const limited = humidDay(`economizer-${name}-limit`, limits);
+        const limited = testDay(`economizer-${name}-limit`, limits);
         expect(limited.length).toBeGreaterThan(0);
         expect(Math.max(...limited.map((h) => h.timesMinimum))).toBeLessThan(1.05);
       }
+      // Outdoor enthalpy below the cutoff is insufficient when the air is warmer than the return.
+      const hot = testDay("economizer-hot-dry", { economizer_high_limit_btu_lb: 28 }, 29, 14, 0);
+      expect(hot.length).toBeGreaterThan(0);
+      expect(Math.min(...hot.map((h) => h.tempC))).toBeGreaterThan(28);
+      expect(Math.max(...hot.map((h) => h.timesMinimum))).toBeLessThan(1.05);
+      const cool = testDay("economizer-cool-dry", { economizer_high_limit_btu_lb: 28 }, 20, 13, 0);
+      expect(cool.some((h) => h.timesMinimum > 1.5)).toBe(true);
     }, 600_000);
 
     describe("a rooftop unit with published capacity tables", () => {

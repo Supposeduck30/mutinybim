@@ -373,6 +373,17 @@ describe("@permitzip/bim-pack-thermal Track A2: real EnergyPlus 26.1.0 HVAC topo
     const ahuSummary = resA.summary.airLoops.find((a) => a.kind === "vav_ahu");
     expect(doasSummary?.hasEnergyRecovery).toBe(true);
     expect(ahuSummary?.cascadeFromAirLoop).toBe(doasSummary?.name);
+    // A central air loop and outside ventilation are not evidence of an installed economizer.
+    const controlTypes = (objects: typeof resA.objects) => Object.values(objects["Controller:OutdoorAir"] ?? {}).map((c) => c.economizer_control_type).sort();
+    expect(controlTypes(resA.objects)).toEqual(["NoEconomizer", "NoEconomizer"]);
+    const withRating = (economizer?: boolean) => withAddedElements(model, [{
+      ...ahuType,
+      definition: { ...ahuType.definition, typeValues: { ...ahuType.definition.typeValues, economizer_high_limit_f: 70, ...(economizer === undefined ? {} : { economizer }) } },
+    }]);
+    expect(controlTypes(compileHvacTopologyToEpJson(withRating(), zones).objects)).toEqual(["NoEconomizer", "NoEconomizer"]);
+    const rated = compileHvacTopologyToEpJson(withRating(true), zones);
+    expect(controlTypes(rated.objects)).toEqual(["DifferentialDryBulb", "NoEconomizer"]);
+    expect(Object.values(rated.objects["Controller:OutdoorAir"] ?? {})).toContainEqual(expect.objectContaining({ economizer_maximum_limit_dry_bulb_temperature: 21.111 }));
     expect(ahuSummary?.coolingCoilType).toBe("Coil:Cooling:Water");
     expect(ahuSummary?.heatingCoilType).toBe("Coil:Heating:Water");
     expect(ahuSummary?.fanType).toBe("Fan:VariableVolume");
@@ -1313,15 +1324,21 @@ describe("@permitzip/bim-pack-thermal HVAC systems from product data", () => {
         const noLimit = warnings.filter((w) => /no economizer high limit is stated/.test(w));
         return { controller: one(objects as EpObjects, "Controller:OutdoorAir")[1], noLimit, says: summary.equipment.find((e) => e.equipmentMark === "RTU-1")?.outdoorAir };
       };
+      for (const invalid of [true, "unverified", 0, -1, 101]) {
+        const rejected = compiled(blowThrough, { ...heating, economizer_high_limit_f: 72 }, { economizer: true, economizer_high_limit_f: invalid });
+        expect(one(rejected.objects as EpObjects, "Controller:OutdoorAir")[1].economizer_control_type).toBe("NoEconomizer");
+        expect(rejected.warnings.join(" ")).toContain("invalid economizer_high_limit_f");
+      }
+      expect(run({ economizer_high_limit_btu_lb: 61 }).controller.economizer_control_type).toBe("NoEconomizer");
       const dryBulb = run({ economizer_high_limit_f: 70 });
-      expect(dryBulb.controller).toMatchObject({ economizer_control_type: "FixedDryBulb", economizer_maximum_limit_dry_bulb_temperature: 21.111 });
+      expect(dryBulb.controller).toMatchObject({ economizer_control_type: "DifferentialDryBulb", economizer_maximum_limit_dry_bulb_temperature: 21.111 });
       expect(dryBulb.controller).not.toHaveProperty("economizer_maximum_limit_enthalpy");
       expect(dryBulb.says).toContain("closed to minimum above 70 °F outdoors");
       const both = run({ economizer_high_limit_f: 75, economizer_high_limit_btu_lb: 28 });
-      expect(both.controller).toMatchObject({ economizer_control_type: "FixedDryBulb", economizer_maximum_limit_dry_bulb_temperature: 23.889 });
+      expect(both.controller).toMatchObject({ economizer_control_type: "DifferentialDryBulb", economizer_maximum_limit_dry_bulb_temperature: 23.889 });
       // 28 Btu/lb is 47 kJ/kg: the two scales start from different zeros.
       expect(both.controller.economizer_maximum_limit_enthalpy as number).toBeCloseTo(47_264, -2);
-      expect(run({ economizer_high_limit_btu_lb: 28 }).controller).toMatchObject({ economizer_control_type: "FixedEnthalpy" });
+      expect(run({ economizer_high_limit_btu_lb: 28 }).controller).toMatchObject({ economizer_control_type: "DifferentialDryBulb" });
       // The damper section wins over the part type.
       expect(run({ economizer_high_limit_f: 65 }, { economizer_high_limit_f: 75 }).controller.economizer_maximum_limit_dry_bulb_temperature).toBeCloseTo(18.333, 3);
       expect(run({}, { economizer_high_limit_f: 75 }).controller.economizer_maximum_limit_dry_bulb_temperature).toBeCloseTo(23.889, 3);
@@ -1331,6 +1348,19 @@ describe("@permitzip/bim-pack-thermal HVAC systems from product data", () => {
       expect(none.controller.economizer_control_type).toBe("DifferentialDryBulb");
       expect(none.noLimit).toEqual([expect.stringMatching(/^RTU-1: .*no humidity limit/)]);
       expect(compiled(blowThrough, heating, { control: "fixed" }).warnings.join(" ")).not.toMatch(/economizer high limit/);
+    });
+
+    it("respects a fixed outdoor damper fed directly by the air connector without an intake section", () => {
+      const layout = unitSections({
+        connectors: oa,
+        sections: [
+          { id: "oa-damper", name: "1", role: "damper", params: { control: "fixed" } },
+          { id: "economizer", name: "2", role: "economizer" },
+        ],
+        sectionLinks: [{ id: "1", from: { kind: "connector", connectorId: "oa" }, to: { kind: "section", sectionId: "oa-damper" } }],
+      });
+      expect(layout.outdoorDamper?.id).toBe("oa-damper");
+      expect(sectionEconomizer(layout)).toBe(false);
     });
 
     it("isolates the return fan and its damper from the supply stream through a shared recovery section", () => {
