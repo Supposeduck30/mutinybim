@@ -5,7 +5,7 @@ import type { PackReadDef } from "@permitzip/bim-kernel/packs";
 import { controlContext, controlsVersion, missingRtuReads } from "./controls";
 import { csvRows, pointKey, rtuMap } from "./bacnet";
 import { FAN_PROOF_SIGNAL } from "../controls/older-record";
-import { unitControlsOf, wiredPointsOf, type UnitPoint } from "../controls/unit-controls";
+import { unitControlsOf, wiredPointsOf, type UnitControls, type UnitPoint } from "../controls/unit-controls";
 import { rtuOperation, simulateRtu } from "./sequence";
 import { supportsRtuDrawings } from "./drawing-set";
 import { supplyReview, traceAirflow } from "./airflow";
@@ -27,9 +27,15 @@ export function reviewRtu(elements: ModelState["elements"], equipmentId: string,
   return context ? reviewContext(elements, context, proof) : null;
 }
 
+/** Airflow of the exhaust fans whose control points run with this unit. Null: none, or a fan with no airflow. */
+function exhaustWithUnit(controls: UnitControls | null): number | null {
+  const fans = controls?.exhaust ?? [];
+  return fans.length === 0 ? null : fans.reduce((sum: number | null, f) => sum === null || f.cfm === null ? null : sum + f.cfm, 0);
+}
+
 function reviewContext(elements: ModelState["elements"], context: NonNullable<ReturnType<typeof controlContext>>,
   proof?: FanProofInput) {
-  const { unit, controller, sensors, config, spaces } = context;
+  const { unit, controller, sensors, config, spaces, onboard } = context;
   const equipmentId = unit.part.id;
   const active = controller && config?.controllerId === controller.part.id ? config : null;
   const controls = unitControlsOf(elements, equipmentId);
@@ -64,12 +70,13 @@ function reviewContext(elements: ModelState["elements"], context: NonNullable<Re
     exhaustCfm: context.exhaust?.cfm ?? null,
     authority: "DDC requests / OEM outputs" as const,
   };
-  if (!context.exhaust) issues.push("Assign an exhaust fan with design airflow and independent proof.");
-  else if (airflow.returnCfm == null || airflow.connectedCfm == null || Math.abs(airflow.connectedCfm - airflow.returnCfm - context.exhaust.cfm) > 0.01) {
+  const exhaustCfm = onboard ? exhaustWithUnit(controls) : integration.exhaustCfm;
+  if (exhaustCfm === null) issues.push("Assign an exhaust fan with design airflow and independent proof.");
+  else if (airflow.returnCfm == null || airflow.connectedCfm == null || Math.abs(airflow.connectedCfm - airflow.returnCfm - exhaustCfm) > 0.01) {
     issues.push("Supply, less return and exhaust, is not zero. Reconcile the three airflows.");
   }
   // An older record's sensor points count only while its sensor is still linked, in the space it was confirmed for.
-  const assigned = (p: UnitPoint) => p.terminal !== "" && (p.older !== "ZT" && p.older !== "ZCO2" || (context.confirmed && !!(p.older === "ZT" ? context.sensor?.measuresTemperature : context.sensor?.measuresCO2)))
+  const assigned = (p: UnitPoint) => p.terminal !== "" && p.controllerId !== null && (p.older !== "ZT" && p.older !== "ZCO2" || (context.confirmed && !!(p.older === "ZT" ? context.sensor?.measuresTemperature : context.sensor?.measuresCO2)))
     && (p !== proofPoint || integration.fanProof !== "unassigned");
   const points = wired.map(p => ({
     id: p.older ? equipmentId + "/" + p.older : p.id ?? equipmentId + "/" + p.purpose, key: pointKey(p), tag: p.tag, name: p.name, io: p.type, device: p.device, unit: p.units || p.range, trend: p.trend, check: p.fieldCheck,
@@ -77,8 +84,9 @@ function reviewContext(elements: ModelState["elements"], context: NonNullable<Re
   }));
   const onFan = (end: string) => points[wired.findIndex(p => p.hostId === equipmentId && p.purpose === fanId + end)] ?? null;
   const fan = { command: onFan(".start"), proof: onFan(".proof") };
-  if (integration.fanProof === "unassigned") issues.push("Select independent supply fan proof. A command or output echo cannot prove airflow.");
-  const open = points.filter((p, i) => !p.mapped && wired[i] !== proofPoint || !p.channel).map(p => p.tag);
+  if (integration.fanProof === "unassigned" && !onboard) issues.push("Select independent supply fan proof. A command or output echo cannot prove airflow.");
+  // A factory controller's own terminals are its maker's; a project controller's are this design's to assign.
+  const open = points.filter((p, i) => wired[i]?.controllerId !== equipmentId && (p.channel ? !p.mapped && wired[i] !== proofPoint : true)).map(p => p.tag);
   if (open.length) issues.push("No terminal assigned: " + open.join(", ") + ".");
   const label = unit.part.mark || equipmentId;
   const controllerMark = controller?.part.mark || controller?.part.id || "";

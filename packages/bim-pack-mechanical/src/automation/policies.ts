@@ -160,8 +160,15 @@ const timed = new Set<Tag>(["ZT", "SAT", "OAT", "ZCO2", "ZRH", "OA-CFM", "OA-CMD
 const tags: Tag[] = ["SF-CMD", "SF-STS", "SAT", "ZT", "ZCO2", "OA-CMD", "OAT", "OA-CFM", "ZRH", "SAFETY",
   "OVR", "HTG-CMD", "DX1-CMD", "DX2-CMD", "DH-CMD", "OCC", "OA-SP", "MODE", "ACK", "RESET", "FILTER", "HTG-SP", "CLG-SP", "COMM-FAIL",
   "RELIEF-CFM", "EA-CFM", "EF-CMD", "EF-STS", "RELIEF-SP"];
+/** How the offline run prints each reading: an amount's unit, or its two states. */
+const units: Readonly<Record<Tag, string>> = {
+  SAT: "°F", ZT: "°F", OAT: "°F", "HTG-SP": "°F", "CLG-SP": "°F", ZCO2: "ppm", ZRH: "% RH", "OA-CMD": "%",
+  "OA-CFM": "CFM", "OA-SP": "CFM", "RELIEF-CFM": "CFM", "RELIEF-SP": "CFM", "EA-CFM": "CFM",
+  "SF-CMD": "Off/On", "SF-STS": "Off/On", "EF-CMD": "Off/On", "EF-STS": "Off/On", "HTG-CMD": "Off/On", "DX1-CMD": "Off/On", "DX2-CMD": "Off/On", "DH-CMD": "Off/On", OCC: "Off/On",
+  SAFETY: "Normal/Trip", OVR: "Idle/Push", FILTER: "Clean/Dirty", "COMM-FAIL": "Normal/Fault", ACK: "Idle/Ack", RESET: "Idle/Reset", MODE: "",
+};
 export const trends = tags.map(tag => ({
-  tag, method: timed.has(tag) ? "Interval" : "On change",
+  tag, unit: units[tag], method: timed.has(tag) ? "Interval" : "On change",
   intervalSec: timed.has(tag) ? 300 : 0, retentionDays: timed.has(tag) ? 30 : 90,
 }));
 

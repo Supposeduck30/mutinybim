@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-import { rtuMap } from "../src/automation/bacnet";
 import { AlarmHistory, rules, TrendHistory, type Points } from "../src/automation/policies";
 import { scenarios, verify } from "../src/automation/scenarios";
 import { rtuOperation, simulateRtu } from "../src/automation/sequence";
@@ -31,12 +30,10 @@ describe("RTU-1 offline operation", () => {
     expect(() => simulateRtu("unknown")).toThrow(/Unknown RTU/);
   });
 
-  it("trends every point in the proposed BACnet list and ties every alarm to a recorded tag", () => {
+  it("trends every signal of the offline run and ties every alarm to a recorded tag", () => {
     const { trends, alarms } = rtuOperation();
     const tags = trends.map(t => t.tag).sort();
-    const proposed = rtuMap("RTU-1", "DDC-1", "Example", undefined, [], trends, true, true).points;
-    expect(tags).toEqual(proposed.map(p => p.tag).sort());
-    expect(tags).toHaveLength(29);
+    expect(tags).toEqual(Object.keys(base).sort());
     for (const row of alarms) expect(tags).toContain(row.tag);
     const trace = simulateRtu("occupied");
     expect(trace.samples.filter(s => s.atSec === 0).map(s => s.tag).sort()).toEqual(tags);

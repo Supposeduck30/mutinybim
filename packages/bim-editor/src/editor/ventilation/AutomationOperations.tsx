@@ -184,8 +184,8 @@ export function OperationReview({ review, program, mode, selectedId, onSelect }:
   review: Review; program: SequenceProgram | null; mode: Mode; selectedId: string; onSelect: (id: string) => void
 }) {
   const id = useId()
-  const { operation, bacnet } = review
-  const units = new Map(bacnet.points.map(p => [p.tag, p.unit]))
+  const { operation } = review
+  const units = new Map(operation.trends.map(t => [t.tag, t.unit]))
   const scenario = operation.tests.find(t => t.id === selectedId) ?? operation.tests[0]
   const scenarioId = scenario?.id
   const result = useMemo(() => scenarioId && simulateRtu(scenarioId), [scenarioId])

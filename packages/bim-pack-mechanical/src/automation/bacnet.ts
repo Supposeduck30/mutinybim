@@ -63,7 +63,7 @@ export interface BacnetPoint {
   readonly objectType: string;
   /** Null when no record gives one. */
   readonly instance: number | null;
-  /** The network object as stored, when it is not a BACnet one ("40012"). */
+  /** The network object as stored: "AI:4", or another protocol's own ("40012"). */
   readonly object: string;
   readonly property: string;
   readonly access: string;
@@ -83,20 +83,22 @@ export interface BacnetPoint {
 /** The key an edit names a point by: its own id, or its mark in an older record. */
 export const pointKey = (p: UnitPoint): string | null => p.older ?? p.id;
 
-/** A unit's BACnet objects: its control points, wired ones first. Nothing here is made up; what no record gives is open. */
+/** A unit's BACnet objects: its control points, wired ones first, by type and instance. Nothing here is made up; what no record gives is open. */
 export function rtuMap(equipment: string, controller: string, network: string, deviceId: number | null, controls: UnitControls | null) {
   const row = (p: UnitPoint, wired: boolean): BacnetPoint => {
     const object = networkObject(p.network);
     const bacnet = object && object.type in OBJECT_TYPES ? object : null;
     return {
       id: p.id, key: pointKey(p), tag: p.tag, name: p.name, device: p.device,
-      objectType: OBJECT_TYPES[(bacnet?.type ?? p.type) as ControlPointType] ?? p.type, instance: bacnet?.instance ?? null, object: bacnet ? "" : p.network,
+      objectType: OBJECT_TYPES[(bacnet?.type ?? p.type) as ControlPointType] ?? p.type, instance: bacnet?.instance ?? null, object: p.network,
       property: "Present_Value", access: p.access || "Read", channel: p.terminal, wired,
       unit: p.units && p.range ? `${p.units}, ${p.range}` : p.units || p.range, setpoint: p.setpoint, trend: p.trend, alarm: p.alarm, furnished: p.furnished, description: p.fieldCheck,
       mapped: network !== "" && deviceId !== null && bacnet !== null && (!wired || p.terminal !== ""),
     };
   };
-  const points = controls ? [...wiredPointsOf(controls).map(p => row(p, true)), ...controls.values.map(p => row(p, false))] : [];
+  const listed = (points: readonly UnitPoint[], wired: boolean) => points.map(p => row(p, wired))
+    .sort((a, b) => a.objectType.localeCompare(b.objectType, "en-US") || (a.instance ?? Infinity) - (b.instance ?? Infinity) || 0);
+  const points = controls ? [...listed(wiredPointsOf(controls), true), ...listed(controls.values, false)] : [];
   const csv = csvRows([
     ["Equipment", "Controller", "Network", "Device ID", "Object name", "Tag", "Function", "Device", "Object type", "Instance", "Property",
       "BAS access", "Terminal", "Units or states", "Setpoint", "Trend", "Alarm", "Field check", "Status"],

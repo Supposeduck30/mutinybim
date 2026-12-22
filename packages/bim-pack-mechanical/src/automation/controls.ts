@@ -140,7 +140,7 @@ export function controlContext(elements: Elements, equipmentId: string) {
     return [{ ...from, linkId: l.link.id }];
   });
   const linked = sources(unit.part, "controls");
-  // A unit with a factory controller and no other on its controls port is its own.
+  // A unit with a factory controller and no other on its controls port is its own, and takes its room sensor directly.
   const controllers = linked.length === 0 && ownControllerSection(elements, unit.part) ? [{ ...unit, linkId: unit.part.id }] : linked;
   const controller = controllers.length === 1 ? controllers[0] : undefined;
   const sensors = controller ? sources(controller.part, "sensor").map(s => ({
@@ -156,7 +156,7 @@ export function controlContext(elements: Elements, equipmentId: string) {
   const confirmed = !!sensor?.spaceId && spaces.has(sensor.spaceId) && config?.spaceId === sensor.spaceId;
   const chosen = config?.exhaustId && config.controllerId === controller?.part.id ? config.exhaustId : unitPointsOf(elements, equipmentId).exhaust[0]?.host?.id;
   const exhaust = chosen ? exhaustFan(elements, chosen) : null;
-  return { unit, exhaust, controllers, controller, sensors, sensor, zones, spaces, confirmed, config };
+  return { unit, exhaust, controllers, controller, sensors, sensor, zones, spaces, confirmed, config, onboard: controller?.part.id === unit.part.id };
 }
 
 /** The control point an edit names on this unit: by its id, its mark, or an older mark's purpose. Null: the unit has none. */
@@ -279,6 +279,14 @@ export const CONFIGURE_RTU: PackCommandDef = {
         if (channels.ZT && !sensor.measuresTemperature) refuse("invalid_value", "The room sensor must declare zone_temperature for ZT.");
         if (channels.ZCO2 && !sensor.measuresCO2) refuse("invalid_value", "The room sensor must declare zone_co2 for ZCO2.");
         for (const ref of [sensor.part.id, sensor.part.typeId, sensor.linkId, sensor.spaceId, ...zones.map(z => z.id)]) reader.get(ref);
+      }
+      const own = unitPointsOf(model.elements, equipmentId).byPurpose;
+      for (const [purpose, reading] of [["space.temperature", "zone_temperature"], ["space.co2", "zone_co2"], ["space.humidity", "zone_humidity"]] as const) {
+        const r = own.get(purpose);
+        const sensor = r && assigned.values.get(r)?.[POINT.terminal] ? sensors.find(s => s.part.id === r.host?.id) : undefined;
+        if (r && sensor && !sensor.def.sections?.some(s => s.role === "sensor" && s.params?.[reading] === true)) {
+          refuse("invalid_value", "The room sensor must declare " + reading + " for " + r.point.tag + ".", [sensor.part.id]);
+        }
       }
       const network = changes.network ?? (fresh ? "" : config.network);
       if (bacnet && !network) refuse("invalid_value", "Enter the network name for this BACnet device.");

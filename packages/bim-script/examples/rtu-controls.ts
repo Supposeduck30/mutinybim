@@ -9,7 +9,7 @@ export default defineScript({
     kinds: ["part", "part_type", "service_link", "mechanical.rtu_controls", "mechanical.control_point", "mechanical.sequence_step", "mechanical.sequence_test", "space", "room", "zone", "mep_system", "run_segment", "run_fitting", "load_point"],
   },
   parameters: {
-    assignCo2: { type: "boolean", label: "Move zone CO2 to AI4 on DDC-1", default: false },
+    assignCo2: { type: "boolean", label: "Move zone CO2 to AI8 on DDC-1", default: false },
     remap: { type: "boolean", label: "Move the ZCO2 BACnet object to analog input 103", default: false },
     scenario: { type: "text", label: "Offline scenario", default: "fan-failure", maxLength: 40 },
     test: { type: "text", label: "Field test key", default: "fan_failure", maxLength: 140 },
@@ -36,12 +36,12 @@ export default defineScript({
     if (assignCo2 || remap) {
       const notes = [];
       if (remap) notes.push("Change the proposed ZCO2 object on DDC-1 to analog input 103.");
-      if (assignCo2) notes.push("Assign the RTU-1 zone CO2 point to AI4 on DDC-1 so the point schedule identifies the room sensor termination.");
+      if (assignCo2) notes.push("Assign the RTU-1 zone CO2 point to AI8 on DDC-1 so the point schedule identifies the room sensor termination.");
       ctx.note({ publicNote: notes.join(" ") });
       automation.configure(ctx, {
         equipmentId, controllerId: "ddc-1",
         changes: {
-          ...(assignCo2 ? { sensorId: "zts-1", spaceId: "sp-104", channels: { ZCO2: "AI4" } } : {}),
+          ...(assignCo2 ? { sensorId: "zts-1", spaceId: "sp-104", channels: { ZCO2: "AI8" } } : {}),
           ...(remap ? { bacnet: { instances: { ZCO2: 103 } } } : {}),
         },
       });

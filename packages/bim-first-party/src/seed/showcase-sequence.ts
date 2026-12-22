@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { controlsIndexOf, CREATE_CONTROL_POINTS, CREATE_SEQUENCE_STEPS, isHardwarePoint, rtuDrawingCommands, starterPointsOf, starterSequenceOf, type ControlPointInput } from "@permitzip/bim-pack-mechanical";
 import { unitAirPath } from "@permitzip/bim-pack-thermal";
+import { signal } from "./showcase-coordination";
 import { asElementId, parseCommand, type Command, type ModelState, type PartSection, type PartTypeDefinition } from "@permitzip/bim-kernel";
 
 /**
@@ -18,13 +19,14 @@ import { asElementId, parseCommand, type Command, type ModelState, type PartSect
 export const SEQUENCE_GROUP = "group-ba201-sequence";
 export const SEQUENCE_UNIT = "ba201-rtu";
 const FAN = "ba201-ef";
+const ROOM_SENSOR = "ba201-zts";
 const ROOM = "sp-218";
 const SUPPLY_SYSTEM = "ba201-sa";
 /** Four supply outlets down the room and two return grilles between the lights, in feet from the unit. */
 const OUTLETS = [2, 7, 12, 17].map((y, i) => ({ id: `ba201-sd-${i + 1}`, y, cfm: 400 }));
 const GRILLES = [[-6, 4], [7, 11]].map(([x = 0, y = 0], i) => ({ id: `ba201-rg-${i + 1}`, x, y, cfm: 650 }));
 /** The building's schematics leave this equipment out. */
-export const SEQUENCE_PART_IDS: readonly string[] = [SEQUENCE_UNIT, FAN, SUPPLY_SYSTEM, ...[...OUTLETS, ...GRILLES].map((t) => t.id)];
+export const SEQUENCE_PART_IDS: readonly string[] = [SEQUENCE_UNIT, FAN, ROOM_SENSOR, SUPPLY_SYSTEM, ...[...OUTLETS, ...GRILLES].map((t) => t.id)];
 
 const FT = 304.8;
 const IN = 25.4;
@@ -54,6 +56,16 @@ const airPath = unitAirPath({
   fan: "draw_through", economizer: true, damperActuators: "separate", relief: "barometric", filterMerv: 13, reheat: "hot_gas", heat: "electric",
   coolingStages: 2, smokeDetectors: ["return"], connectors: { supply: "supply", return: "return" },
 });
+/** Factory sensors in the airstream, so the drawings can show each where it is: two in the return, one in the supply. */
+const RETURN_SENSORS = [section("co2", "Return CO2", "sensor", { sensor_kind: "co2" }), section("humidity", "Return humidity", "sensor", { sensor_kind: "humidity" })];
+const SUPPLY_SENSOR = section("supply_temp", "Supply air temperature", "sensor", { sensor_kind: "temperature" });
+type AirLink = NonNullable<PartTypeDefinition["sectionLinks"]>[number];
+const inPath = (link: AirLink, ids: readonly string[]): readonly AirLink[] => {
+  const stops = [link.from, ...ids.map((sectionId): AirLink["from"] => ({ kind: "section", sectionId })), link.to];
+  return stops.slice(1).flatMap((to, i) => { const from = stops[i]; return from ? [{ ...link, id: i === 0 ? link.id : `${link.id}_${i + 1}`, from, to }] : []; });
+};
+const AIR_LINKS = airPath.sectionLinks.flatMap((l) =>
+  l.from.kind === "connector" && l.from.connectorId === "return" ? inPath(l, RETURN_SENSORS.map((s) => s.id)) : l.to.kind === "connector" && l.to.connectorId === "supply" ? inPath(l, [SUPPLY_SENSOR.id]) : [l]);
 /** What the product data says about sections the air path only names. */
 const DATA: Readonly<Record<string, PartSection["params"]>> = { cooling_coil: { cooling_tons: 4 }, heating_section: { stages: 2 }, supply_fan: { supply_cfm: 1600 } };
 const RECT = { width: 24 * IN, height: 8 * IN };
@@ -62,23 +74,26 @@ const port = (id: string, label: string, systemKind: string, x: number, flowDire
 const ROOFTOP_UNIT: PartTypeDefinition = {
   ...definition("Electric heat, hot gas reheat", "Rooftop unit", [96, 60, 42], {
     supply_cfm: ["Supply airflow", 1600], outdoor_cfm: ["Outdoor airflow", 500], cooling_stage_1_airflow_cfm: ["Stage 1 airflow", 1100], cooling_stage_2_airflow_cfm: ["Stage 2 airflow", 1600],
-  }, [], [port("return", "Return", "return_air", -24, "in"), port("supply", "Supply", "supply_air", 24, "out")]),
-  sectionLinks: airPath.sectionLinks,
+  }, [], [
+    port("return", "Return", "return_air", -24, "in"), port("supply", "Supply", "supply_air", 24, "out"),
+    { ...signal("bas", "Room sensor and network", [-48 * IN, 0, 24 * IN], [-1, 0, 0]), role: "load", flowDirection: "in" },
+  ]),
+  sectionLinks: AIR_LINKS,
   schematic: airPath.schematic,
   sections: [
     ...airPath.sections.map((s) => (DATA[s.id] ? { ...s, params: { ...s.params, ...DATA[s.id] } } : s)),
-    section("co2", "Return CO2", "sensor", { sensor_kind: "co2" }),
-    section("humidity", "Return humidity", "sensor", { sensor_kind: "humidity" }),
-    section("supply_temp", "Supply air temperature", "sensor", { sensor_kind: "temperature" }),
+    ...RETURN_SENSORS,
+    SUPPLY_SENSOR,
     section("controller", "Unit controller", "controls"),
   ].map((s, order) => ({ ...s, order })),
 };
 
 /** The unit's centre, over the south end of room 218. */
 const at = (xFt: number, yFt: number) => ({ x: Math.round(67_056 + xFt * FT), y: Math.round(8_500 + yFt * FT) });
-const CEILING = 3048;
-/** Centre of the supply main, between the ceiling lights and the roof deck. */
-const MAIN = 3442;
+/** The campus's 9'-6" ceiling line, which the terminals sit in. */
+const CEILING = Math.round(9.5 * FT);
+/** Centre of the 8" deep supply main: its top is at the campus's 11'-4" limit for ducts. */
+const MAIN = 3352;
 
 /** RTU-81 on the roof, its exhaust fan, and the roof openings for the unit's two ports. */
 export function showcaseSequenceEquipment(model: ModelState): readonly Command[] {
@@ -94,6 +109,14 @@ export function showcaseSequenceEquipment(model: ModelState): readonly Command[]
       types: [
         { typeId: TYPES.unit, definition: ROOFTOP_UNIT },
         { typeId: TYPES.fan, definition: definition("Roof", "Exhaust fan", [24, 24, 24], { exhaust_cfm: ["Exhaust airflow", 300] }, [section("fan", "Fan", "fan")], [duct("inlet", "Exhaust", "exhaust_air", 0, "in")]) },
+        {
+          typeId: "showcase.ba201.room-sensor",
+          definition: {
+            ...definition("Temperature", "Room sensor", [4.7, 1.2, 4.7], {}, [section("room", "Room temperature", "sensor", { sensor_kind: "temperature", zone_temperature: true })],
+              [{ ...signal("out", "Signal out", [60, 0, 50], [1, 0, 0]), role: "source", flowDirection: "out" }]),
+            schematic: { mode: "auto" },
+          },
+        },
       ],
     },
     { type: "set_element_placement", elementId: deck.id, placement: { ...deck.placement, outline, holes: [...(deck.placement.holes ?? []).map((h) => [...h]), opening(-2), opening(2)] } },
@@ -102,6 +125,12 @@ export function showcaseSequenceEquipment(model: ModelState): readonly Command[]
     ...OUTLETS.map((o) => grille(o.id, "showcase:design-diffuser-10@1", 2, o.y, o.cfm)),
     ...GRILLES.map((g) => grille(g.id, "builtin:return-grille-24@1", g.x, g.y, g.cfm)),
     { type: "set_parameters", id: SEQUENCE_UNIT, scope: "instance", connectorDispositions: { return: { status: "open_as_designed", reason: "Open to the ceiling plenum over room 218" } } },
+    { type: "place_part", partId: ROOM_SENSOR, typeId: "showcase.ba201.room-sensor", levelId: "L1", position: at(-7.5, 12), offsetMm: 1400, mark: "ZTS-81" },
+    {
+      type: "create_service_link", linkId: "ba201-room-signal", adapter: "mechanical", sourceId: ROOM_SENSOR, sourcePort: "out",
+      members: [{ elementId: SEQUENCE_UNIT, connector: "bas" }], description: "Room 218 temperature to the unit's own controller",
+      design: { mechanical: { kind: "signal", service: "electrical.controls", label: "ZT" } },
+    },
     { type: "create_zone", zoneId: "zone-thermal-ba201", name: "RTU-81 · NOC 218", purpose: "thermal", spaceIds: [ROOM], servedBy: SEQUENCE_UNIT },
   ];
 }
@@ -177,13 +206,13 @@ const RTU_1: Program = {
   ],
   setpoints: { ...SHARED, "unit.heating_setpoint": "68", "unit.cooling_setpoint": "74", "space.co2_setpoint": "1,000", "space.co2_release": "900", "outdoor.co2_airflow": "700", "economizer.high_limit": "70" },
   alarmLimits: { "space.co2": "1,200 ppm for 2 min", "space.humidity": "60% RH for 10 min" },
-  terminals: { "supply.temperature": "AI1", "space.temperature": "AI2", "space.co2": "AI3" },
+  terminals: { "supply_fan.start": "BO1", "supply_fan.proof": "BI1", "supply.temperature": "AI1", "space.temperature": "AI2", "space.co2": "AI3", "oa_damper.command": "AO1" },
 };
 
 const RTU_81: Program = {
   unitId: SEQUENCE_UNIT, fanId: FAN,
   field: [
-    { purpose: "space.temperature", hostId: SEQUENCE_UNIT, name: "Space temperature", tag: "ZT", type: "AI", units: "°F", trend: true, furnished: "Field" },
+    { purpose: "space.temperature", hostId: ROOM_SENSOR, servesId: SEQUENCE_UNIT, sectionId: "room", name: "Space temperature", tag: "ZT", type: "AI", units: "°F", trend: true, furnished: "Field" },
     { purpose: "outdoor.temperature", hostId: SEQUENCE_UNIT, sectionId: "oa_hood", name: "Outdoor air temperature", tag: "OAT", type: "AI", units: "°F", trend: true, furnished: "Factory" },
   ],
   setpoints: {
@@ -226,7 +255,7 @@ function pointCommands(model: ModelState, p: Program, points: readonly Purposed[
   if (points.length === 0) return [];
   return [checked({
     type: CREATE_CONTROL_POINTS,
-    points: landed(model, p, points).map((point) => ({ ...point, onSchematic: false, ...(p.linkId && point.hostId === p.unitId ? { linkId: p.linkId } : {}), id: `seq-${p.unitId}-${point.purpose}` })),
+    points: landed(model, p, points).map((point) => ({ ...point, onSchematic: isHardwarePoint(point.type), ...(p.linkId && point.hostId === p.unitId ? { linkId: p.linkId } : {}), id: `seq-${p.unitId}-${point.purpose}` })),
   })];
 }
 

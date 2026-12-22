@@ -2,21 +2,33 @@
 import { composeCasingSchematic, type ParamValue, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { unitStatePoints } from "@permitzip/bim-pack-thermal";
 import { unitAirBalance, type UnitAirBalance, type UnitDescription } from "../units/unit-description";
+import { casingGlyphReachMm } from "../diagrams/casing-glyphs";
 import type { Drawing } from "./drawing-paper";
 
 /** Where one section landed on the drawing, for whatever is tagged to it. */
 export interface UnitPictureSection {
   readonly id: string;
   readonly role: string;
-  /** Centre along the drawing, and the duct walls above and below it. */
+  /** The main duct, the duct over it, or the leg between them. */
+  readonly row: "main" | "upper" | "throat";
+  /** Its centre, and the duct walls above and below it. */
   readonly x: number;
+  readonly y: number;
   readonly top: number;
   readonly bottom: number;
+  /** Where a leader starts: the duct wall, or the far side of the motor or detector that stands on it. */
+  readonly lead: number;
+  /** In the leg, the same to its right. */
+  readonly right: number;
 }
 export interface UnitPicture {
   readonly sections: ReadonlyMap<string, UnitPictureSection>;
-  /** Inside the supply opening. */
-  readonly supplyEnd: { readonly x: number; readonly y: number };
+  /** Inside the supply opening, for a reading no section takes. */
+  readonly supply: UnitPictureSection;
+  /** The leg between the ducts. Null: one straight duct. */
+  readonly throat: { readonly left: number; readonly right: number } | null;
+  /** What the sheet says about the airflows, a line each. */
+  readonly words: readonly { readonly text: string; readonly bold: boolean }[];
 }
 
 export interface UnitPictureInput {
@@ -59,8 +71,10 @@ export function drawUnitPicture(p: Drawing, input: UnitPictureInput): UnitPictur
   const sections = new Map<string, UnitPictureSection>();
   for (const [id, s] of drawn.sections) {
     const c = p.from(s.box.center);
-    const half = s.row === "throat" ? s.box.heightMm / 2 / p.mm : FRAME.casing / 2;
-    sections.set(id, { id, role: s.section.role, x: c.x, top: c.y - half, bottom: c.y + half });
+    const row = s.row === "main" || s.row === "throat" ? s.row : "upper";
+    const half = row === "throat" ? s.box.heightMm / 2 / p.mm : FRAME.casing / 2;
+    const reach = casingGlyphReachMm(s.section) / p.mm;
+    sections.set(id, { id, role: s.section.role, row, x: c.x, y: c.y, top: c.y - half, bottom: c.y + half, lead: c.y - half - reach, right: p.from(s.max).x + reach });
   }
   for (const point of unitStatePoints(def)) {
     const s = drawn.sections.get(point.sectionId);
@@ -75,12 +89,12 @@ export function drawUnitPicture(p: Drawing, input: UnitPictureInput): UnitPictur
     p.text(x, y - 5, tag, 4.8, "center", 34, true);
     p.text(x, y + 6, cfm(flow), 4.4, "center", 34);
   };
-  let supplyEnd = { x: FRAME.right - 40, y: FRAME.lower as number };
+  let supplyAt = { x: FRAME.right - 40, y: FRAME.lower as number };
   for (const o of drawn.openings) {
     const c = p.from(o.at);
     if (o.row === "main" && o.direction === "out") {
       stream(c.x - 32, c.y, "SA", air.supplyCfm);
-      supplyEnd = { x: c.x - 58, y: c.y };
+      supplyAt = { x: c.x - 52, y: c.y };
     } else if (o.row === "main") {
       const outside = sections.get(o.sectionId)?.role === "intake";
       stream(c.x + 32, c.y, outside ? "OA" : "RA", outside ? air.outdoorCfm : air.returnCfm);
@@ -97,33 +111,51 @@ export function drawUnitPicture(p: Drawing, input: UnitPictureInput): UnitPictur
   }
 
   const throat = [...drawn.sections.values()].filter((s) => s.row === "throat").at(-1);
-  if (throat) {
-    const c = p.from(throat.min);
-    p.text(c.x - 4, 121, "RECIRCULATION", 3.9, "right", 60, true);
-    p.text(c.x - 4, 131, cfm(air.recirculatedCfm) + (air.recirculatedFrom === "supply_less_outdoor" ? " (SA - OA)" : ""), 4.2, "right", 60);
-    const linked = [...drawn.sections.values()].find((s) => s.row === "main" && s.section.role === "damper" && s.section.params?.["actuators"] === "linked");
+  const walls = throat ? { left: p.from(throat.min).x, right: p.from(throat.max).x } : null;
+  if (throat && walls) {
+    const { y } = p.from(throat.box.center);
+    p.text(walls.left - 4, 121, "RECIRCULATION", 3.9, "right", 60, true);
+    p.text(walls.left - 4, 131, cfm(air.recirculatedCfm) + (air.recirculatedFrom === "supply_less_outdoor" ? " (SA - OA)" : ""), 4.2, "right", 60);
+    const linked = [...sections.values()].find((s) => s.row === "main" && s.role === "damper" && drawn.sections.get(s.id)?.section.params?.["actuators"] === "linked");
     if (linked) {
-      // One motor, linked to both dampers.
-      const oa = p.from(linked.box.center).x;
-      p.line(oa, FRAME.lower - FRAME.casing / 2, oa, c.y + 5, "thin", true);
-      p.line(oa + 5, c.y, c.x, c.y, "thin", true);
-      p.box(oa - 5, c.y - 5, 10, 10, "medium");
-      p.text(oa, c.y, "M", 4.2, "center", 9, true);
+      // One motor, on the outdoor air damper and linked to the other one.
+      const motor = linked.top - 11;
+      p.line(linked.x, linked.top, linked.x, motor + 5, "thin");
+      p.box(linked.x - 5, motor - 5, 10, 10, "medium");
+      p.text(linked.x, motor, "M", 4.2, "center", 9, true);
+      const turn = walls.left - 4;
+      p.poly([[linked.x + 5, motor], [turn, motor], [turn, y], [walls.left, y]], "thin", true);
+      sections.set(linked.id, { ...linked, lead: motor - 5 });
     }
   }
 
-  // Clear of the relief tag at the upper left.
-  p.text(FRAME.right, 46, "AIRFLOWS IN CFM AT MINIMUM OUTDOOR AIR", 4.1, "right", 380, true);
   const wrong = airflowProblems(air, input.outlets);
-  p.text(FRAME.right, 54.5, wrong.length ? "AIRFLOWS DON'T BALANCE: " + wrong.join(" ") : balanceWords(air), 4, "right", 380, wrong.length > 0);
-  p.text(FRAME.right, 63, returnWords(unit, air) + " " + (input.outlets.cfm === null ? "Supply outlet airflow is missing." : cfm(input.outlets.cfm) + " CFM at " + input.outlets.count + " supply outlets."), 4, "right", 380);
   const missing = [
     ...(def.sections?.some((s) => s.role === "damper" && s.params?.["control"] === "modulating" && s.params["actuators"] === undefined) ? ["damper actuator not stated"] : []),
     // Sensors and controllers are on no air path: panel 02 and the tags show them.
     ...drawn.unlinked.filter((s) => s.role !== "sensor" && s.role !== "controls").map((s) => s.name + " is not linked, so not drawn"),
   ];
-  if (missing.length) p.text(FRAME.right, 71.5, "MISSING: " + missing.join("; "), 4, "right", 380, true);
-  return { sections, supplyEnd };
+  const words = [
+    { text: "AIRFLOWS IN CFM AT MINIMUM OUTDOOR AIR", bold: true },
+    { text: wrong.length ? "AIRFLOWS DON'T BALANCE: " + wrong.join(" ") : balanceWords(air), bold: wrong.length > 0 },
+    { text: returnWords(unit, air) + " " + (input.outlets.cfm === null ? "Supply outlet airflow is missing." : cfm(input.outlets.cfm) + " CFM at " + input.outlets.count + " supply outlets."), bold: false },
+    ...(missing.length ? [{ text: "MISSING: " + missing.join("; "), bold: true }] : []),
+  ];
+  const inside = { row: "main", x: supplyAt.x, y: supplyAt.y, top: supplyAt.y + 7, bottom: supplyAt.y + FRAME.casing / 2, lead: supplyAt.y + 7, right: supplyAt.x } as const;
+  return { sections, supply: { id: "", role: "", ...inside }, throat: walls, words };
+}
+
+/**
+ * The airflow notes, over the return duct where no tag stands: at its right
+ * end, else its left, else under it at the right.
+ */
+export function drawAirflowWords(p: Drawing, words: UnitPicture["words"], over: readonly (readonly [number, number])[]): void {
+  const size = 4;
+  const w = Math.min(380, Math.max(...words.map((q) => p.measure(q.text, size, q.bold)))) + 6;
+  const clear = (from: number, to: number) => !over.some(([a, b]) => b > from && a < to);
+  const [x, y, align, pitch] = clear(FRAME.right - w, FRAME.right) ? [FRAME.right, 46, "right", 8.5] as const
+    : clear(FRAME.left, FRAME.left + w) ? [FRAME.left, 46, "left", 8.5] as const : [FRAME.right, 117.5, "right", 6.5] as const;
+  words.forEach((q, i) => p.text(x, y + i * pitch, q.text, size, align, 380, q.bold));
 }
 
 /** Every pair of airflows that disagrees, with the gap. Nothing is adjusted to close it. */

@@ -21,7 +21,8 @@ const sensor = (kind: string): Finder => ({ roles: ["sensor"], match: (s) => s.p
 const DEVICES = {
   sf: [at(["fan"], "start")],
   sfp: [at(["fan"], "proof")],
-  oad: [["outdoor.damper"], at(["damper", "mixing_box"], "command")],
+  // The outdoor damper by its section id. A unit that lists no such section can still have a damper in its mixing box, or one damper.
+  oad: [["outdoor.damper", "oa_damper.command"], at(["mixing_box"], "command"), { roles: ["damper"], match: (s) => s.id !== "ra_damper", keys: ["command"] }],
   oaf: [["outdoor.airflow"]],
   oat: [["outdoor.temperature"]],
   sat: [["supply.temperature", "supply_temp.value"]],

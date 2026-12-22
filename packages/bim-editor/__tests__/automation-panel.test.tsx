@@ -15,12 +15,14 @@ const props = () => ({
 })
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
 const tab = (name: string) => fireEvent.click(screen.getByRole('radio', { name }))
+const CO2 = 'seq-rtu-1-space.co2'
+const all = reviewRtu(model.elements, 'rtu-1')!.points.length
 const channel = () => screen.getByLabelText('ZCO2 channel')
 
 it('locates linked records and opens only the selected unit’s drawings', () => {
   const p = props()
   render(<AutomationPanel {...p} />)
-  expect(screen.getByText('6/6 assigned')).toBeVisible()
+  expect(screen.getByText(all + '/' + all + ' assigned')).toBeVisible()
   expect(screen.getAllByText('2,000')).toHaveLength(2)
   expect(screen.getByText('0')).toBeVisible()
   fireEvent.click(screen.getByText(/^Served spaces/))
@@ -37,7 +39,7 @@ it('locates linked records and opens only the selected unit’s drawings', () =>
   expect(p.onOpenView).toHaveBeenCalledWith('view-bas-points')
   fireEvent.change(screen.getByLabelText('Supply unit'), { target: { value: screen.getByRole('option', { name: 'ERV-1' }).getAttribute('value') } })
   expect(screen.queryByText('Open RTU-1 Control Points')).toBeNull()
-  expect(channel()).toBeDisabled()
+  for (const field of screen.queryAllByLabelText(/ channel$/)) expect(field).toBeDisabled()
   expect(p.onCommand).not.toHaveBeenCalled()
 })
 
@@ -59,16 +61,16 @@ it('retains a refused assignment, submits a corrected one through the host and s
   expect(screen.getByRole('alert')).toHaveTextContent('already assigned')
   expect(channel()).toHaveValue('AI2')
   expect(current).toBe(model)
-  fireEvent.change(channel(), { target: { value: 'ai4' } })
+  fireEvent.change(channel(), { target: { value: 'ai8' } })
   click('Save changes')
   expect(submit.mock.calls[1]?.[0]).toEqual({
-    type: 'mechanical.configure_rtu', equipmentId: 'rtu-1', controllerId: 'ddc-1', expectedVersion: controlsVersion(model.elements, 'rtu-1'), changes: { channels: { ZCO2: 'AI4' } },
+    type: 'mechanical.configure_rtu', equipmentId: 'rtu-1', controllerId: 'ddc-1', expectedVersion: controlsVersion(model.elements, 'rtu-1'), changes: { channels: { [CO2]: 'AI8' } },
   })
   rerender(<AutomationPanel {...p} model={current} initial="points" />)
-  expect(screen.getByText('6/6 assigned')).toBeVisible()
-  expect(channel()).toHaveValue('AI4')
+  expect(screen.getByText(all + '/' + all + ' assigned')).toBeVisible()
+  expect(channel()).toHaveValue('AI8')
   expect(screen.getByText('Download CSV')).toBeEnabled()
-  expect(reviewRtu(current.elements, 'rtu-1')?.csv).toContain('"AI4"')
+  expect(reviewRtu(current.elements, 'rtu-1')?.csv).toContain('"AI8"')
 })
 
 it('keeps editing disabled during a block while allowing offline tests without a write', () => {
@@ -152,7 +154,7 @@ it('maps BACnet objects independently of physical I/O and validates every pendin
   click('Save changes')
   show()
   expect(submit.mock.calls[1]?.[0]).toMatchObject({
-    type: 'mechanical.configure_rtu', changes: { bacnet: { deviceId: 1200, instances: { ZCO2: 0 } } },
+    type: 'mechanical.configure_rtu', changes: { bacnet: { deviceId: 1200, instances: { [CO2]: 0 } } },
   })
   expect(read().bacnet.points.find(point => point.tag === 'ZCO2')).toMatchObject({ channel: 'AI3', instance: 0 })
   expect(screen.getByLabelText('ZCO2 instance')).toHaveValue(0)
