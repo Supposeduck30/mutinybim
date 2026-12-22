@@ -128,3 +128,16 @@ test("checks.rebaseCommands: refuses partial working model, accepts complete rea
   expect(typedRebase.report).toEqual({ status: "clean", conflicts: 0 });
   expect(JSON.stringify(base)).toBe(before);
 });
+
+test("missing link geometry is distinct from no clashes, and unresolved merges have no clash verdict", async () => {
+  const script = defineScript({
+    kind: "layout", reads: { all: true }, parameters: {},
+    run(ctx) {
+      expect(checks.mergeBranches(ctx, { base, theirs, compareClashes: true }).clashComparison?.linked).toBeNull();
+      const conflict = checks.mergeBranches(ctx, { base: model, theirs, compareClashes: true });
+      expect(conflict.clean).toBe(false);
+      expect(conflict.clashComparison).toBeUndefined();
+    },
+  });
+  await runScript(script, { slice: sliceModel(base, script.manifest.reads, [], []), values: {}, scriptHash: "merge-conflict" });
+});
