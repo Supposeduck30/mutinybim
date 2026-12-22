@@ -771,8 +771,8 @@ describe("examples: every showcase script runs through the core tools", () => {
     } }]);
   }, 120_000);
 
-  it("rooftop-unit-coil-load gives a unit its coil load once the return is open to the plenum", async () => {
-    const result = await runExample(KIT_EXAMPLE_SOURCES["rooftop-unit-coil-load"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+  it("plenum-return-coil-load gives a unit its coil load once the return is open to the plenum", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["plenum-return-coil-load"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     const [placed, open] = result.report as readonly { label: string; value: Record<string, unknown> }[];
     expect(placed?.value).toEqual({ stillNeeded: "Connect the return duct, or mark the return port as open if it takes air from the rooms or the ceiling plenum." });
     const { roomsBtuh, outdoorAirBtuh, fanHeatBtuh, coilLoadBtuh } = open?.value as Record<string, number>;

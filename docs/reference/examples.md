@@ -15815,11 +15815,11 @@ export default defineScript({
 });
 ```
 
-## Rooftop unit with a plenum return
+## Coil load with a ceiling plenum return
 
 An open office served by a rooftop unit whose type says where its cooling coil is. As placed, the unit asks where its return air comes from. Once its return port is marked open to the ceiling plenum with parts.setConnectorDisposition, mechanical.designDayLoads gives its coil load: rooms, outdoor air and fan heat at one hour. Ducting the return to grilles gives the same load.
 
-Run it: `npm run example -- rooftop-unit-coil-load --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/rooftop-unit-coil-load.ts`](../../packages/bim-script/examples/rooftop-unit-coil-load.ts).
+Run it: `npm run example -- plenum-return-coil-load --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/plenum-return-coil-load.ts`](../../packages/bim-script/examples/plenum-return-coil-load.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
@@ -15835,7 +15835,7 @@ Run it: `npm run example -- rooftop-unit-coil-load --showcase`, or paste it to a
  * with the end type `mechanical.plenum` on its return.
  *
  * Every number for the unit is synthetic. On Showcase the room is drawn clear
- * of the campus. Run it: `npm run example -- rooftop-unit-coil-load --showcase`.
+ * of the campus. Run it: `npm run example -- plenum-return-coil-load --showcase`.
  */
 import { building, defineScript, equipment, mechanical, parts, units } from "@permitzip/bim-script";
 

@@ -11,7 +11,7 @@
  * with the end type `mechanical.plenum` on its return.
  *
  * Every number for the unit is synthetic. On Showcase the room is drawn clear
- * of the campus. Run it: `npm run example -- rooftop-unit-coil-load --showcase`.
+ * of the campus. Run it: `npm run example -- plenum-return-coil-load --showcase`.
  */
 import { building, defineScript, equipment, mechanical, parts, units } from "@permitzip/bim-script";
 

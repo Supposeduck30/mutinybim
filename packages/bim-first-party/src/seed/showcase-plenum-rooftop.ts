@@ -21,7 +21,7 @@ const pt = (xFt: number, yFt: number): Vec2 => ({ x: Math.round(600_000 + xFt * 
  *
  * As on M-306, the room is drawn in a copy of the model that is never saved,
  * because every whole-building check would count it. The
- * `rooftop-unit-coil-load` example draws the same thing.
+ * `plenum-return-coil-load` example draws the same thing.
  */
 export const PLENUM_ROOFTOP = {
   sheetId: "sheet-m311-plenum-rooftop",
