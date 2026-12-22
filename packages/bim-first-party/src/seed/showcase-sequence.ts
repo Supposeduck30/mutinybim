@@ -69,7 +69,7 @@ const AIR_LINKS = airPath.sectionLinks.flatMap((l) =>
 /** What the product data says about sections the air path only names. */
 const DATA: Readonly<Record<string, PartSection["params"]>> = { cooling_coil: { cooling_tons: 4 }, heating_section: { stages: 2 }, supply_fan: { supply_cfm: 1600 } };
 const RECT = { width: 24 * IN, height: 8 * IN };
-const port = (id: string, label: string, systemKind: string, x: number, flowDirection: "in" | "out"): Connector => ({ ...duct(id, label, systemKind, x, flowDirection), ...RECT, widthAxis: [0, 1, 0] });
+const port = (id: string, label: string, systemKind: string, x: number, flowDirection: "in" | "out"): Connector => ({ ...duct(id, label, systemKind, x, flowDirection), ...RECT, widthAxis: [1, 0, 0] });
 
 const ROOFTOP_UNIT: PartTypeDefinition = {
   ...definition("Electric heat, hot gas reheat", "Rooftop unit", [96, 60, 42], {
@@ -99,7 +99,7 @@ const MAIN = 3352;
 export function showcaseSequenceEquipment(model: ModelState): readonly Command[] {
   const deck = model.elements["deck-dh-roof"];
   if (deck?.kind !== "slab" || deck.placement?.kind !== "area") throw new Error("Showcase sequence: Building B's roof deck is missing");
-  const opening = (xFt: number) => ([[-5, -13], [5, -13], [5, 13], [-5, 13]] as const).map(([x, y]) => at(xFt + x / 12, y / 12));
+  const opening = (xFt: number) => ([[-13, -5], [13, -5], [13, 5], [-13, 5]] as const).map(([x, y]) => at(xFt + x / 12, y / 12));
   const outline = deck.placement.outline.map((v) => ({ ...v }));
   const place = (partId: string, typeId: string, x: number, y: number, offsetMm: number, mark: string): Command => ({ type: "place_part", partId, typeId, levelId: "L2", position: at(x, y), offsetMm, mark });
   const grille = (id: string, typeId: string, x: number, y: number, airflow: number): Command => ({ type: "place_part", partId: id, typeId, levelId: "L1", position: at(x, y), offsetMm: CEILING, mark: "", values: { airflow, room: "NOC 218" } });
@@ -112,8 +112,8 @@ export function showcaseSequenceEquipment(model: ModelState): readonly Command[]
         {
           typeId: "showcase.ba201.room-sensor",
           definition: {
-            ...definition("Temperature", "Room sensor", [4.7, 1.2, 4.7], {}, [section("room", "Room temperature", "sensor", { sensor_kind: "temperature", zone_temperature: true })],
-              [{ ...signal("out", "Signal out", [60, 0, 50], [1, 0, 0]), role: "source", flowDirection: "out" }]),
+            ...definition("Temperature", "Room sensor", [1.2, 4.7, 4.7], {}, [section("room", "Room temperature", "sensor", { sensor_kind: "temperature", zone_temperature: true })],
+              [{ ...signal("out", "Signal out", [0, 60, 50], [0, 1, 0]), role: "source", flowDirection: "out" }]),
             schematic: { mode: "auto" },
           },
         },
@@ -125,7 +125,8 @@ export function showcaseSequenceEquipment(model: ModelState): readonly Command[]
     ...OUTLETS.map((o) => grille(o.id, "showcase:design-diffuser-10@1", 2, o.y, o.cfm)),
     ...GRILLES.map((g) => grille(g.id, "builtin:return-grille-24@1", g.x, g.y, g.cfm)),
     { type: "set_parameters", id: SEQUENCE_UNIT, scope: "instance", connectorDispositions: { return: { status: "open_as_designed", reason: "Open to the ceiling plenum over room 218" } } },
-    { type: "place_part", partId: ROOM_SENSOR, typeId: "showcase.ba201.room-sensor", levelId: "L1", position: at(-7.5, 12), offsetMm: 1400, mark: "ZTS-81" },
+    // Its back is on the face of the room's west wall.
+    { type: "place_part", partId: ROOM_SENSOR, typeId: "showcase.ba201.room-sensor", levelId: "L1", position: at(-7.614, 12), offsetMm: 1400, mark: "ZTS-81" },
     {
       type: "create_service_link", linkId: "ba201-room-signal", adapter: "mechanical", sourceId: ROOM_SENSOR, sourcePort: "out",
       members: [{ elementId: SEQUENCE_UNIT, connector: "bas" }], description: "Room 218 temperature to the unit's own controller",
