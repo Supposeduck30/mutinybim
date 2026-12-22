@@ -1264,6 +1264,19 @@ describe("@permitzip/bim-pack-thermal HVAC systems from product data", () => {
       expect(declared({ controls: "Economizer disabled" }, "Unit with economizer")).toBe(false);
     });
 
+    it("keeps an installation qualifier after a comma with the right accessory", () => {
+      for (const text of ["Economizer, not fitted", "R-454B, economiser, not selected, controls", "Economizer, not supplied"]) {
+        expect([text, declared({}, text)]).toEqual([text, false]);
+      }
+      for (const text of ["Economizer, by others", "Economizer, available as an option", "Economizer, future option",
+        "Economizer, N/A", "Economizer, optional factory kit", "Economizer, $700"]) {
+        expect([text, declared({ package: text })]).toEqual([text, undefined]);
+      }
+      expect(declared({}, "Cooling only, economizer, no heat")).toBe(true);
+      expect(declared({}, "Factory economizer, optional hail guards")).toBe(true);
+      expect(declared({ economizer: true }, "Economizer, by others")).toBe(true);
+    });
+
     it("reads an economizer in a list of features, whatever the list says about the other features", () => {
       for (const text of [
         "Medium staged gas heat, R-454B, economizer and controls. Require a project selection for humidity control.",

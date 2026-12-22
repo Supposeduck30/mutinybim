@@ -152,6 +152,28 @@ function textOf(v: unknown): string {
   return typeof v === "string" ? v.toLowerCase() : "";
 }
 
+// A comma can introduce the next feature ("no powered outlet") or qualify
+// the preceding one ("not fitted"). Keep the latter with its accessory.
+function* accessoryPhrases(value: string) {
+  for (const sentence of value.split(/[.;\n]/)) {
+    let phrase = "";
+    for (const item of sentence.split(",")) {
+      const part = item.trim();
+      if (!part) continue;
+      const qualifier = part === "no" || /^(?:none|n\/a|disabled|removed|excluded|omitted|absent|off|not\s+(?:installed|included|furnished|provided|fitted|selected|supplied|ordered|available|enabled|present|applicable))\b/.test(part);
+      const uncertain = /^(?:(?:by others|tbd|available|provision|ready|price|cost|quote)\b|[$€£?])/.test(part)
+        || /^(?:future|optional)(?: (?:factory |field )?(?:kit|option|upgrade|only))?$/.test(part);
+      if (phrase && (qualifier || uncertain) && !/\beconomi[sz]er\b/.test(part)) {
+        phrase += ", " + part;
+      } else {
+        if (phrase) yield phrase;
+        phrase = part;
+      }
+    }
+    if (phrase) yield phrase;
+  }
+}
+
 /**
  * Older catalogues put installed accessories in arbitrary text fields. Read
  * those fields independently so a quote or a provision never proves operation.
@@ -171,11 +193,10 @@ function productEconomizer({ def, values }: HvacProductDataInput): Sourced<boole
       if (raw === false || /^(?:false|no|off|disabled|not installed|none)$/.test(value.trim())) return denied(key);
       if (raw === true || /^(?:true|yes|on|enabled|installed|included)$/.test(value.trim())) evidence = key;
     }
-    // A comma starts the next feature ("R-454B, economizer and controls"), unless what follows qualifies this one ("economizer, not installed").
-    for (const phrase of value.split(/[.;\n]|,(?!\s*(?:no(?:t|ne)?|disabled|removed|excluded|omitted|optional|off|by others|tbd|future)\s*(?:$|[.;,\n]|installed|included|furnished|provided))/)) {
+    for (const phrase of accessoryPhrases(value)) {
       if (!/\beconomi[sz]er\b/.test(phrase)) continue;
       if (/\b(?:no|not|without|never|none|absent|disabled|off|excluded|removed|bypass(?:ed)?|omit(?:ted)?|w\/o)\b/.test(phrase)) return denied(key);
-      if (/[$€£?]|\b(?:price|pricing|cost|quote|available|option(?:al)?|provision|ready|access|clearance|water *side|tbd|future|verify|allowance|capable)\b/.test(phrase)) continue;
+      if (/[$€£?]|\b(?:price|pricing|cost|quote|available|option(?:al)?|provision|ready|access|clearance|water *side|tbd|future|verify|allowance|capable|by others|n\/a)\b/.test(phrase)) continue;
       if (/(?:^\s*|\b(?:with|and|includes?|factory|installed|standard|integrated|fitted|supplied|outdoor air|air side|enthalpy|dry bulb)\s+|\bw\/\s*)(?:an?\s+)?economi[sz]er\b|\beconomi[sz]er\s+(?:installed|enabled|included|standard)\b/.test(phrase)) {
         evidence = key === "description" ? "product description" : key;
       }
