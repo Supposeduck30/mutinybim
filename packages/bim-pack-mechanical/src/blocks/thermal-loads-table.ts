@@ -9,8 +9,6 @@ import {
   elementsOfKind,
   extractModelAnalyticalBoundaries,
   leafSpaceIndex,
-  paramValue,
-  resolveField,
   SITE_ID,
   siteBarometricPressurePa,
   siteElevationMm,
@@ -42,6 +40,7 @@ import {
 } from "../calc/psychrometrics/engine";
 import {
   evaluateMultiZoneSystemFromModel,
+  scheduledUnitAirflows,
   type MultiZoneVentilationResult,
 } from "../calc/ventilation/multi-zone";
 import { isCalculatedRoomLoad, outOfDateAirflowMessage, savedAirflowBasis, savedAirflowIsOutOfDate, type SavedAirflowBasis } from "@permitzip/bim-pack-thermal";
@@ -76,18 +75,14 @@ const INDOOR_COOLING_RH = 0.5;
 /** Standard DX cooling coil leaving-air condition (55 °F DB / 95% RH). */
 const LEAVING_COIL_DB_F = 55;
 const LEAVING_COIL_RH = 0.95;
-/** Fallback winter outdoor RH when a winter design condition omits moisture. */
-const DEFAULT_WINTER_RH = 0.5;
+/** Fallback outdoor RH when a winter design condition omits moisture. */
+const DEFAULT_REFERENCE_RH = 0.5;
 
 const COOLING_SENSIBLE_KEYS = ["hvac.cooling_sensible", THERMAL_LOAD_CHANNELS.coolingSensible.name] as const;
 const COOLING_LATENT_KEYS = ["hvac.cooling_latent", THERMAL_LOAD_CHANNELS.coolingLatent.name] as const;
 const COOLING_TOTAL_KEYS = ["hvac.cooling_total", THERMAL_LOAD_CHANNELS.coolingTotal.name] as const;
 const HEATING_TOTAL_KEYS = ["hvac.heating_total", THERMAL_LOAD_CHANNELS.heatingTotal.name] as const;
 const SUPPLY_AIRFLOW_KEYS = ["hvac.supply_airflow", "supply_airflow"] as const;
-
-const UNIT_RATED_TONS_PARAMS = ["cooling_tons", "rated_cooling_tons", "tons"] as const;
-const UNIT_SUPPLY_CFM_PARAMS = ["supply_cfm", "primary_cfm", "total_cfm", "airflow", "design_airflow_cfm"] as const;
-const UNIT_OUTDOOR_CFM_PARAMS = ["outdoor_cfm", "oa_cfm", "outdoor_air_cfm"] as const;
 
 const fmtInt = (v: number): string => Math.round(v).toLocaleString("en-US");
 const fmtFixed = (v: number, digits: number): string =>
@@ -159,15 +154,16 @@ function readSpaceThermalLoads(
     const cfmMeasure = firstBagMeasure(lp.values, SUPPLY_AIRFLOW_KEYS, "flow_air");
     // The generic cfm field can also be exhaust, return or outside air.
     const thermal = !!(sens || lat || tot || heat);
+    const calculated = isCalculatedRoomLoad(lp);
     const cfmVal =
       cfmMeasure !== null
         ? measureIn(cfmMeasure, "cfm")
-        : (thermal || isCalculatedRoomLoad(lp)) && typeof lp.values.cfm === "number" && Number.isFinite(lp.values.cfm) && lp.values.cfm >= 0
+        : (thermal || calculated) && typeof lp.values.cfm === "number" && Number.isFinite(lp.values.cfm) && lp.values.cfm >= 0
           ? lp.values.cfm
           : null;
 
-    if (!thermal && cfmVal === null) continue;
-    if (isCalculatedRoomLoad(lp)) roomCalculations++;
+    if (!thermal && cfmVal === null && !calculated) continue;
+    if (calculated) roomCalculations++;
 
     loadPointIds.push(lp.id);
     if (sens !== null) {
@@ -516,32 +512,6 @@ export function renderHvacLoadsTable(
 
 // ------------------------------------------------------------------ Psychrometric & Coil Table
 
-function readPartNumericParam(elements: Elements, part: PartInstance, keys: readonly string[]): number | null {
-  const ptEl = elements[part.typeId];
-  const def = ptEl?.kind === "part_type" ? ptEl.definition : null;
-  for (const key of keys) {
-    const resolved = resolveField(elements, part.id, `param.${key}`).value;
-    if (typeof resolved === "number" && Number.isFinite(resolved)) return resolved;
-    if (def) {
-      const pv = paramValue(def, part.values, key);
-      if (typeof pv === "number" && Number.isFinite(pv)) return pv;
-    }
-  }
-  return null;
-}
-
-function readPartTextParam(elements: Elements, part: PartInstance, key: string): string | null {
-  const ptEl = elements[part.typeId];
-  const def = ptEl?.kind === "part_type" ? ptEl.definition : null;
-  const resolved = resolveField(elements, part.id, `param.${key}`).value;
-  if (typeof resolved === "string" && resolved.trim().length > 0) return resolved.trim();
-  if (def) {
-    const pv = paramValue(def, part.values, key);
-    if (typeof pv === "string" && pv.trim().length > 0) return pv.trim();
-  }
-  return null;
-}
-
 /** A model can contain several systems. Match the loaded leaf rooms to one whole unit. */
 function selectPrimaryHvacUnit(elements: Elements, loaded: ReadonlyMap<ElementId, SpaceThermalLoads>, deps: Set<ElementId>): PartInstance | null {
   const leaves = leafSpaceIndex(elements);
@@ -555,21 +525,14 @@ function selectPrimaryHvacUnit(elements: Elements, loaded: ReadonlyMap<ElementId
     }
     served.set(zone.servedBy, rooms);
   }
-  const matches = [...served].filter(([, rooms]) =>
-    rooms.size === loaded.size && [...rooms].every((id) => loaded.has(id)),
-  );
-  if (matches.length === 1 && matches[0]) {
-    const unit = elements[matches[0][0]];
-    return unit?.kind === "part" ? unit : null;
-  }
-  if (served.size || loaded.size) return null;
-  // A stand-alone design condition can use one rated unit without any room loads.
-  const parts = elementsOfKind(elements, "part").filter((p) => {
-    const type = elements[p.typeId];
-    return type?.kind === "part_type" && type.definition.category === "mechanical_equipment" &&
-      (readPartNumericParam(elements, p, UNIT_RATED_TONS_PARAMS) !== null || readPartNumericParam(elements, p, UNIT_SUPPLY_CFM_PARAMS) !== null);
-  });
-  return parts.length === 1 ? parts[0] ?? null : null;
+  // A second unit serving even one of these rooms makes the assignment ambiguous.
+  const matches = [...served].filter(([, rooms]) => [...rooms].some((id) => loaded.has(id)));
+  const match = matches[0];
+  if (matches.length !== 1 || !match) return null;
+  const [unitId, rooms] = match;
+  if (rooms.size !== loaded.size || ![...rooms].every((id) => loaded.has(id))) return null;
+  const unit = elements[unitId];
+  return unit?.kind === "part" ? unit : null;
 }
 
 function stateFromDesignCondition(
@@ -611,7 +574,7 @@ function stateFromDesignCondition(
   return {
     state: psychrometricState({
       dryBulbC: dc.dryBulbC,
-      relativeHumidity: DEFAULT_WINTER_RH,
+      relativeHumidity: DEFAULT_REFERENCE_RH,
       barometricPressurePa,
     }),
     assumedRh: true,
@@ -649,31 +612,31 @@ function formatPsychStateRow(metric: boolean, pointLabel: string, basisLabel: st
 }
 
 /**
- * Each zone's primary airflow Vpz from its rooms' saved airflows. A zone with
- * an out-of-date room airflow gets none: an airflow that reads too high makes
- * the 62.1 check ask for too little outdoor air.
+ * Each zone's Vpz at the room-sum scenario. Missing or overlapping zones
+ * invalidate that scenario. A fallback to terminal or unit flow would mix
+ * different operating points in the same intake calculation.
  */
 function buildZoneAirflowsFromSpaceLoads(
   elements: Elements,
   unitId: ElementId,
   loads: ReadonlyMap<ElementId, SpaceThermalLoads>,
-): Record<string, number> {
+): Record<string, number> | null {
   const out: Record<string, number> = {};
+  const counted = new Set<ElementId>();
   const leaves = leafSpaceIndex(elements);
   for (const z of zonesServedBy(elements, unitId)) {
     const ids = new Set(spacesOfZone(elements, z.id).flatMap((space) => leaves(space.id)));
     let zoneCfm = 0;
     for (const id of ids) {
       const room = loads.get(id);
-      if (!room || room.supplyOutOfDate || room.supplyCfm === null || room.supplyCfm <= 0) {
-        zoneCfm = 0;
-        break;
-      }
+      if (counted.has(id) || !room || room.supplyOutOfDate || room.supplyCfm === null || room.supplyCfm <= 0) return null;
+      counted.add(id);
       zoneCfm += room.supplyCfm;
     }
-    if (zoneCfm > 0) out[z.id] = zoneCfm;
+    if (zoneCfm <= 0) return null;
+    out[z.id] = zoneCfm;
   }
-  return out;
+  return counted.size === loads.size ? out : null;
 }
 
 const PSYCH_STATE_HEADER = [
@@ -754,8 +717,6 @@ export function renderPsychrometricCoilTable(
   const { spaces } = scopedSpaceBoundaries(fullModel, scope);
   const allLoads = elementsOfKind(elements, "load_point");
   const loaded = new Map<ElementId, SpaceThermalLoads>();
-  let spaceCoolingBtuh = 0;
-  let hasSpaceCooling = false;
   let spaceSupplyCfm = 0;
   let suppliedRooms = 0;
   let supplyOutOfDate = 0;
@@ -765,10 +726,6 @@ export function renderPsychrometricCoilTable(
     const l = readSpaceThermalLoads(allLoads, b.spaceId);
     for (const lpId of l.loadPointIds) deps.add(lpId);
     if (l.loadPointIds.length) loaded.set(b.spaceId, l);
-    if (l.coolingTotalBtuh !== null) {
-      spaceCoolingBtuh += l.coolingTotalBtuh;
-      hasSpaceCooling = true;
-    }
     if (l.supplyCfm !== null && l.supplyCfm > 0) {
       spaceSupplyCfm += l.supplyCfm;
       suppliedRooms += 1;
@@ -778,15 +735,13 @@ export function renderPsychrometricCoilTable(
 
   // Primary HVAC equipment + ASHRAE 62.1 Multi-Zone evaluation
   const unit = selectPrimaryHvacUnit(elements, loaded, deps);
-  const missingUnit = !unit && (loaded.size > 0 || spaces.length > 0 || scope.kind !== "model");
   const incomplete = suppliedRooms !== loaded.size;
-  const unitMark = unit ? unit.mark || unit.id : "RTU";
-  const unitMfr = unit ? readPartTextParam(elements, unit, "manufacturer") : null;
-  const unitModel = unit ? readPartTextParam(elements, unit, "model") : null;
-  const unitTitle = [unitMfr, unitModel].filter(Boolean).join(" ") || unitMark;
-  const ratedTons = unit ? readPartNumericParam(elements, unit, UNIT_RATED_TONS_PARAMS) : null;
-  const ratedSupplyCfm = unit ? readPartNumericParam(elements, unit, UNIT_SUPPLY_CFM_PARAMS) : null;
-  const ratedOaCfm = unit ? readPartNumericParam(elements, unit, UNIT_OUTDOOR_CFM_PARAMS) : null;
+  const roomAirflowsKnown = !!unit && !incomplete && supplyOutOfDate === 0;
+  const unitMark = unit?.mark || unit?.id || "RTU";
+  const scheduled = unit ? scheduledUnitAirflows(elements, unit) : null;
+  const supply = scheduled?.supplyCfm ?? null;
+  const outdoor = scheduled?.outdoorCfm ?? null;
+  const minimum = scheduled?.minimumOutdoorCfm ?? null;
 
   let multiZone: MultiZoneVentilationResult | null = null;
   if (unit) {
@@ -797,64 +752,33 @@ export function renderPsychrometricCoilTable(
       deps.add(z.id);
       for (const sp of spacesOfZone(elements, z.id)) deps.add(sp.id);
     }
-    if (served.length > 0 && !incomplete) {
+    if (served.length > 0 && roomAirflowsKnown) {
       const zoneAirflows = buildZoneAirflowsFromSpaceLoads(elements, unit.id, loaded);
-      multiZone = evaluateMultiZoneSystemFromModel(elements, unit.id, {
-        standard: "ashrae_62_1",
-        method: "appendix_a",
-        ...(Object.keys(zoneAirflows).length > 0 ? { zoneAirflows } : {}),
-      });
+      if (zoneAirflows) {
+        multiZone = evaluateMultiZoneSystemFromModel(elements, unit.id, {
+          standard: "ashrae_62_1",
+          method: "appendix_a",
+          zoneAirflows,
+        });
+      }
     }
   }
 
-  // An out-of-date room airflow never sizes the coil, so the coil prints no load until the design-day loads run again.
-  const coilAirflowKnown = !missingUnit && !incomplete && supplyOutOfDate === 0;
-  const designSupplyCfm = suppliedRooms > 0 && coilAirflowKnown ? spaceSupplyCfm : (ratedSupplyCfm ?? 2000);
-  const aboveRated = coilAirflowKnown && ratedSupplyCfm !== null && designSupplyCfm > ratedSupplyCfm + 1e-6;
-  const designOaCfm = Math.min(
-    designSupplyCfm,
-    Math.max(0, ratedOaCfm ?? multiZone?.votCfm ?? Math.round(designSupplyCfm * 0.2)),
-  );
-  const designRaCfm = Math.max(0, designSupplyCfm - designOaCfm);
-  const oaPct = designSupplyCfm > 0 ? (designOaCfm / designSupplyCfm) * 100 : 0;
-  const raPct = Math.max(0, 100 - oaPct);
-
-  const mixed = mixAir(
-    designRaCfm > 1e-6 && designOaCfm > 1e-6
-      ? [
-          { state: oaSummer.state, airflowM3PerS: convert(designOaCfm, "cfm", "m3/s") },
-          { state: raState, airflowM3PerS: convert(designRaCfm, "cfm", "m3/s") },
-        ]
-      : [
-          {
-            state: designOaCfm > 1e-6 ? oaSummer.state : raState,
-            airflowM3PerS: convert(Math.max(designSupplyCfm, 1), "cfm", "m3/s"),
-          },
-        ],
-  );
-
-  const coil = coilProcess(mixed.state, laState, convert(designSupplyCfm, "cfm", "m3/s"));
-  const coilSensBtuh = Math.abs(convert(coil.sensibleWatts, "W", "Btu/h"));
-  const coilLatBtuh = Math.abs(convert(coil.latentWatts, "W", "Btu/h"));
-  const coilTotBtuh = Math.abs(convert(coil.totalWatts, "W", "Btu/h"));
-  const coilTons = convert(coilTotBtuh, "Btu/h", "ton_r");
-  const condensateLbHr = convert(coil.condensateKgPerS, "kg/s", "lb/h");
-
-  // Optional 100% OA DOAS coil check when a peak-enthalpy design condition is present
-  const doasCoil =
-    oaDoas && designOaCfm > 0
-      ? coilProcess(oaDoas.state, laState, convert(designOaCfm, "cfm", "m3/s"))
-      : null;
+  // A sum of room peaks can illustrate a mixing process, never establish the
+  // coincident load on the equipment. Do not invent, substitute or clip OA.
+  const aboveScheduled = roomAirflowsKnown && supply !== null && supply > 0 && spaceSupplyCfm > supply + 1e-6;
+  const scenario = roomAirflowsKnown && supply !== null && supply > 0 &&
+    outdoor !== null && outdoor >= 0 && outdoor <= supply && outdoor <= spaceSupplyCfm &&
+    (minimum === null || (minimum >= 0 && outdoor >= minimum))
+    ? { supply: spaceSupplyCfm, outdoor }
+    : null;
 
   const unitOf = tableUnits(model);
   const power = unitOf("Btu/h", "thermal_power", 0, 2);
-  const capacity = unitOf("ton_r", "thermal_power", 2);
   const air = unitOf("cfm", "flow_air", 0);
   const condensate = unitOf("lb/h", "mass_flow", 1);
   const metric = !power.same;
   const flow = (cfm: number): string => `${air.text(cfm)} ${air.symbol}`;
-  const capacityText = (tons: number, ipDigits = 2): string =>
-    fmtFixed(convert(tons, "ton_r", capacity.unit), metric ? 2 : ipDigits);
   const temperature = (state: PsychrometricState, degF: number): string =>
     metric ? `${fmtFixed(state.dryBulbC, 1)}°C` : `${degF}°F`;
   const lines = [metric
@@ -863,135 +787,82 @@ export function renderPsychrometricCoilTable(
   const stateRow = (label: string, basis: string, state: PsychrometricState): void => {
     lines.push(formatPsychStateRow(metric, label, basis, state));
   };
-  stateRow("OA — Summer DB (RTU)", summerDbCond.label, oaSummer.state);
-  if (oaDoas && doasEnthCond) stateRow("OA — Peak Enthalpy (DOAS)", doasEnthCond.label, oaDoas.state);
-  if (oaWinter && winterCond) {
-    stateRow("OA — Winter Heating", oaWinter.assumedRh ? `${winterCond.label} (50% RH ref)` : winterCond.label, oaWinter.state);
+  const outdoorBasis = (condition: SiteDesignCondition, assumedRh: boolean): string =>
+    assumedRh ? `${condition.label} (${DEFAULT_REFERENCE_RH * 100}% RH assumed)` : condition.label;
+  stateRow("OA — Summer DB (RTU)", outdoorBasis(summerDbCond, oaSummer.assumedRh), oaSummer.state);
+  if (oaDoas && doasEnthCond) {
+    const basis = doasEnthCond.basis === "peak_enthalpy" ? "Peak Enthalpy" : "Alternate";
+    stateRow(`OA — ${basis} (DOAS)`, outdoorBasis(doasEnthCond, oaDoas.assumedRh), oaDoas.state);
   }
-  stateRow("RA — Indoor Return", `${temperature(raState, INDOOR_COOLING_DB_F)} / ${INDOOR_COOLING_RH * 100}% RH Design`, raState);
-  if (coilAirflowKnown) stateRow("MA — Mixed Air", `${fmtFixed(oaPct, 0)}% OA (${flow(designOaCfm)}) / ${fmtFixed(raPct, 0)}% RA`, mixed.state);
-  stateRow("LA — Leaving Coil", `${temperature(laState, LEAVING_COIL_DB_F)} / ${Math.round(LEAVING_COIL_RH * 100)}% RH Leaving`, laState);
+  if (oaWinter && winterCond) stateRow("OA — Winter Heating", outdoorBasis(winterCond, oaWinter.assumedRh), oaWinter.state);
+  stateRow("RA — Indoor Return", `${temperature(raState, INDOOR_COOLING_DB_F)} / ${INDOOR_COOLING_RH * 100}% RH assumed`, raState);
+  const mixed = scenario && mixAir([
+    { state: oaSummer.state, airflowM3PerS: convert(scenario.outdoor, "cfm", "m3/s") },
+    { state: raState, airflowM3PerS: convert(scenario.supply - scenario.outdoor, "cfm", "m3/s") },
+  ]);
+  if (scenario && mixed) {
+    const oaPct = scenario.outdoor / scenario.supply * 100;
+    stateRow("MA — Mixed Air", `${fmtFixed(oaPct, 0)}% OA (${flow(scenario.outdoor)}) / ${fmtFixed(100 - oaPct, 0)}% RA`, mixed.state);
+  }
+  stateRow("LA — Leaving Coil", `${temperature(laState, LEAVING_COIL_DB_F)} / ${Math.round(LEAVING_COIL_RH * 100)}% RH assumed`, laState);
 
-  // Subtable: Coil Load, Equipment Capacity Verification, and Multi-Zone ASHRAE 62.1 Ev / Vot
-  lines.push("Section: COOLING COIL, EQUIPMENT & ASHRAE 62.1 MULTI-ZONE VERIFICATION");
-  lines.push("Check / Parameter | Calculated / Design | Unit | Basis / Rated Verification");
-  if (coilAirflowKnown) {
+  lines.push("Section: HYPOTHETICAL COIL • RETURN + RAW OUTDOOR AIR • NO RECOVERY");
+  lines.push("Scenario | Value | Unit | Assumptions");
+  if (unit) {
+    lines.push(`${unitMark} Room sum / Scheduled | ${air.text(roomAirflowsKnown ? spaceSupplyCfm : null)} / ${air.text(supply !== null && supply > 0 ? supply : null)} | ${air.symbol} | Room peaks may occur at different hours`);
+  }
+  if (scenario && mixed) {
+    const coil = coilProcess(mixed.state, laState, convert(scenario.supply, "cfm", "m3/s"));
+    // Positive loads remove heat. Do not turn humidification or heating into
+    // an apparent cooling load by taking the absolute value.
+    const coilSensBtuh = -convert(coil.sensibleWatts, "W", "Btu/h");
+    const coilLatBtuh = -convert(coil.latentWatts, "W", "Btu/h");
+    const coilTotBtuh = -convert(coil.totalWatts, "W", "Btu/h");
+    const coilTons = convert(coilTotBtuh, "Btu/h", "ton_r");
+    const condensateLbHr = convert(coil.condensateKgPerS, "kg/s", "lb/h");
     lines.push(
-      `Coil Sensible Load | ${power.text(coilSensBtuh)} | ${power.symbol} | MA→LA @ ${flow(designSupplyCfm)} (SHR ${fmtFixed(coil.sensibleHeatRatio, 2)})`,
-    );
-    lines.push(
+      `Coil Sensible Load | ${power.text(coilSensBtuh)} | ${power.symbol} | MA→LA @ ${flow(scenario.supply)} (SHR ${fmtFixed(coil.sensibleHeatRatio, 2)})`,
       `Coil Latent Load | ${power.text(coilLatBtuh)} | ${power.symbol} | Condensate ${condensate.text(condensateLbHr)} ${condensate.symbol}`,
     );
-    // On SI sheets show the dry-air mass flow and enthalpy drop used by the
-    // coil calculation instead of the density-corrected IP shortcut factors.
     const coilBasis = metric
-      ? `${fmtFixed(coil.dryAirMassFlowKgPerS, 3)} kg/s × ${fmtFixed(Math.abs(coil.entering.enthalpyKJPerKg - coil.leaving.enthalpyKJPerKg), 2)} kJ/kg`
+      ? `${fmtFixed(coil.dryAirMassFlowKgPerS, 3)} kg/s × ${fmtFixed(coil.entering.enthalpyKJPerKg - coil.leaving.enthalpyKJPerKg, 2)} kJ/kg`
       : `${fmtFixed(coilTons, 2)} tons (1.08→${fmtFixed(coil.sensibleFactorIp, 2)}, 4.5→${fmtFixed(coil.totalFactorIp, 2)})`;
     lines.push(`Coil Total Load | ${power.text(coilTotBtuh)} | ${power.symbol} | ${coilBasis}`);
 
-    if (doasCoil) {
-      const doasTotBtuh = Math.abs(convert(doasCoil.totalWatts, "W", "Btu/h"));
-      const doasCapacity = metric ? "" : `${fmtFixed(convert(doasTotBtuh, "Btu/h", "ton_r"), 2)} tons @ `;
+    if (oaDoas && scenario.outdoor > 0) {
+      const doas = coilProcess(oaDoas.state, laState, convert(scenario.outdoor, "cfm", "m3/s"));
       lines.push(
-        `DOAS Peak-Enthalpy OA Load | ${power.text(doasTotBtuh)} | ${power.symbol} | ${doasCapacity}${flow(designOaCfm)} OA (SHR ${fmtFixed(doasCoil.sensibleHeatRatio, 2)})`,
+        `DOAS alternate | ${power.text(-convert(doas.totalWatts, "W", "Btu/h"))} | ${power.symbol} | ${flow(scenario.outdoor)} OA only • Do not add to coil`,
       );
     }
   } else {
-    lines.push(`Coil Total Load | — | ${power.symbol} | Needs current room airflows`);
-  }
-
-  const calcSpaceTons = hasSpaceCooling ? convert(spaceCoolingBtuh, "Btu/h", "ton_r") : null;
-  // A sum of room peaks at different hours cannot verify equipment capacity.
-  const governingTons = !coilAirflowKnown || aboveRated || loaded.size > 1 ? null : calcSpaceTons ?? coilTons;
-  if (unit && (loaded.size > 1 || aboveRated)) {
-    const rated = ratedSupplyCfm === null ? "—" : air.text(ratedSupplyCfm);
-    lines.push(`${unitMark} Room Supply / Rated | ${coilAirflowKnown ? air.text(spaceSupplyCfm) : "—"} / ${rated} | ${air.symbol} | Check coincident peak and product data`);
-  }
-  const governingLabel = calcSpaceTons !== null ? "space peak" : "coil load";
-
-  if (ratedTons !== null && governingTons !== null) {
-    const utilPct = ratedTons > 0 ? (governingTons / ratedTons) * 100 : 0;
-    const statusWord = governingTons <= ratedTons + 1e-6 ? "MEETS" : "EXCEEDS";
-    lines.push(
-      `${unitMark} Cooling Capacity Check | ${capacityText(governingTons)} / ${capacityText(ratedTons)} | ${capacity.symbol} | ${unitTitle} (${fmtFixed(utilPct, 0)}% util — ${statusWord})`,
-    );
+    lines.push(`Coil Total Load | — | ${power.symbol} | ${roomAirflowsKnown ? "Verify scheduled supply and outdoor air" : "Needs current room airflows"}`);
   }
 
   if (multiZone && multiZone.ev !== null && multiZone.votCfm !== null) {
     const critLabel = multiZone.criticalZoneName ?? "Single zone";
     lines.push(
       `ASHRAE 62.1 Multi-Zone Ev | ${fmtFixed(multiZone.ev, 3)} | — | Critical: ${critLabel} (Xs = ${multiZone.xs !== null ? fmtFixed(multiZone.xs, 3) : "—"})`,
+      `Vot / Scheduled OA | ${air.text(multiZone.votCfm)} / ${air.text(scenario?.outdoor ?? null)} | ${air.symbol} | Vou = ${flow(multiZone.vouCfm)}, Vps = ${flow(multiZone.vpsCfm)}`,
     );
-    const oaCheckText = multiZone.unitOutdoorAirCfm !== null
-      ? `${air.text(multiZone.votCfm)} / ${air.text(multiZone.unitOutdoorAirCfm)}`
-      : air.text(multiZone.votCfm);
-    const oaCheck = aboveRated || !coilAirflowKnown ? " (verify supply)" : multiZone.unitComparison === "meets"
-      ? ` (MEETS, +${flow(multiZone.unitMarginCfm ?? 0)})`
-      : multiZone.unitComparison === "short"
-        ? ` (SHORT by ${flow(Math.abs(multiZone.unitMarginCfm ?? 0))})`
-        : "";
-    const oaBasis = `Vou = ${flow(multiZone.vouCfm)}, Vps = ${flow(multiZone.vpsCfm)}${oaCheck}`;
-    lines.push(`ASHRAE 62.1 Required Intake Vot | ${oaCheckText} | ${air.symbol} | ${oaBasis}`);
-  } else if (unit && !incomplete) {
+  } else if (roomAirflowsKnown) {
     unresolved.push("multi_zone_ventilation");
-    lines.push(
-      `ASHRAE 62.1 Multi-Zone Ev | — | — | ${multiZone?.issues[0]?.message ?? `Assign zones to ${unitMark} to evaluate Ev & Vot.`}`,
-    );
+    lines.push("ASHRAE 62.1 Multi-Zone Ev | — | — | Verify zone airflows and outdoor air rates");
   }
-
-  // Result + PASS/FAIL status banners + footnotes
-  const summaryBits: string[] = [];
-  if (ratedTons !== null && governingTons !== null) {
-    const coilText = coilAirflowKnown ? ` (${capacityText(coilTons)} ${capacity.symbol} coil, SHR ${fmtFixed(coil.sensibleHeatRatio, 2)})` : "";
-    summaryBits.push(
-      `${unitMark} (${unitTitle}) ${capacityText(ratedTons, 1)}${metric ? ` ${capacity.symbol}` : "-ton"} rated vs. ${capacityText(governingTons)} ${capacity.symbol} ${governingLabel}${coilText}`,
-    );
-  } else if (coilAirflowKnown) {
-    const tons = metric ? "" : `${fmtFixed(coilTons, 2)} tons, `;
-    summaryBits.push(`Coil load ${power.text(coilTotBtuh)} ${power.symbol} (${tons}SHR ${fmtFixed(coil.sensibleHeatRatio, 2)})`);
-  }
-  if (multiZone && multiZone.ev !== null && multiZone.votCfm !== null) {
-    summaryBits.push(`ASHRAE 62.1 Ev = ${fmtFixed(multiZone.ev, 3)}, Vot = ${flow(multiZone.votCfm)}`);
-  }
-  if (summaryBits.length > 0) lines.push(`Result: ${summaryBits.join("; ")}.`);
-
-  if (ratedTons !== null && governingTons !== null) {
-    const marginTons = ratedTons - governingTons;
-    if (marginTons >= -1e-6) {
-      lines.push(
-        `PASS: ${unitMark} (${unitTitle}) ${capacityText(ratedTons, 1)} ${capacity.symbol} >= ${capacityText(governingTons)} ${capacity.symbol} ${governingLabel} (+${capacityText(Math.max(0, marginTons))} ${capacity.symbol} reserve).`,
-      );
+  lines.push("Reference: Positive loads remove heat. Verify coincident airflows and product data before sizing. No capacity or compliance verdict.");
+  if (!scenario || aboveScheduled) {
+    unresolved.push("hvac_loads.supply_airflow");
+    if (!unit) {
+      lines.push("CAN'T CHECK: match the loaded rooms to all rooms served by one unit.");
+    } else if (incomplete) {
+      lines.push("CAN'T CHECK: each served room needs one current supply airflow. Check missing or duplicate load records.");
+    } else if (supplyOutOfDate > 0) {
+      lines.push(`CAN'T CHECK: the coil load or intake. ${outOfDateAirflowMessage(supplyOutOfDate, suppliedRooms)}`);
+    } else if (!scenario) {
+      lines.push("CAN'T CHECK: enter scheduled supply and outdoor air. Verify outdoor air against its minimum and both supply flows.");
     } else {
-      lines.push(
-        `FAIL: ${unitMark} (${unitTitle}) ${capacityText(ratedTons, 1)} ${capacity.symbol} < ${capacityText(governingTons)} ${capacity.symbol} ${governingLabel} (short ${capacityText(Math.abs(marginTons))} ${capacity.symbol}).`,
-      );
+      lines.push(`CAN'T CHECK: room airflow exceeds ${unitMark} scheduled supply. Verify coincident airflow before using the intake comparison.`);
     }
-  }
-
-  if (aboveRated) {
-    unresolved.push("hvac_loads.supply_airflow");
-    lines.push(`CAN'T CHECK: room airflow exceeds ${unitMark} rated supply. Verify coincident airflow before using the intake comparison.`);
-  } else if (coilAirflowKnown && multiZone && multiZone.ev !== null && multiZone.votCfm !== null && multiZone.unitOutdoorAirCfm !== null) {
-    if (multiZone.unitComparison === "meets") {
-      lines.push(
-        `PASS: ${unitMark} OA intake ${flow(multiZone.unitOutdoorAirCfm)} >= ASHRAE 62.1 Vot ${flow(multiZone.votCfm)} (Ev = ${fmtFixed(multiZone.ev, 3)}, critical zone: ${multiZone.criticalZoneName ?? "—"}).`,
-      );
-    } else if (multiZone.unitComparison === "short") {
-      lines.push(
-        `FAIL: ${unitMark} OA intake ${flow(multiZone.unitOutdoorAirCfm)} < ASHRAE 62.1 Vot ${flow(multiZone.votCfm)} (short ${flow(Math.abs(multiZone.unitMarginCfm ?? 0))}).`,
-      );
-    }
-  }
-
-  if (missingUnit || incomplete) {
-    unresolved.push("hvac_loads.supply_airflow");
-    lines.push(missingUnit
-      ? "CAN'T CHECK: match the loaded rooms to all rooms served by one unit."
-      : "CAN'T CHECK: each served room needs one current supply airflow. Check missing or duplicate load records.");
-  }
-  if (supplyOutOfDate > 0) {
-    unresolved.push("hvac_loads.supply_airflow");
-    lines.push(`CAN'T CHECK: the coil load. ASHRAE 62.1 figures leave out the rooms' saved airflows. ${outOfDateAirflowMessage(supplyOutOfDate, suppliedRooms)}`);
   }
   lines.push(formatSiteLine(model));
   if (metric) lines.push("Reference: Moist-air enthalpy in kJ/kg of dry air, ASHRAE SI datum at 0 °C.");

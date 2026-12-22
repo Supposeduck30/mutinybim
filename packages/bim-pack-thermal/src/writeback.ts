@@ -85,7 +85,10 @@ export function thermalLoadTargets(model: ModelState, idPrefix?: string): (space
     bySpace.set(el.anchor.id, bySpace.has(el.anchor.id) ? null : el);
   }
   const reserved = new Set<ElementId>();
+  const requested = new Set<ElementId>();
   return (spaceId) => {
+    if (requested.has(spaceId)) return { reason: `Room ${spaceId} appears more than once in this calculation.` };
+    requested.add(spaceId);
     const existing = bySpace.get(spaceId);
     if (existing === null) return { reason: `Room ${spaceId} has multiple calculated thermal load records. Reconcile them before saving.` };
     if (existing) return { id: existing.id, existing };
@@ -231,9 +234,16 @@ export function planThermalLoadWriteback(
   const edits: Command[] = [];
   const skipped: ThermalWritebackSkip[] = [];
 
-  for (const space of sortedSpaces) {
+  for (const [i, space] of sortedSpaces.entries()) {
     const spaceEl = model.elements[space.spaceId];
     if (spaceEl?.kind !== "space") continue;
+    // Never choose between conflicting rows for the same room, even when a
+    // third-party solver sends them in separate parts of a result.
+    if (sortedSpaces[i - 1]?.spaceId === space.spaceId) continue;
+    if (sortedSpaces[i + 1]?.spaceId === space.spaceId) {
+      skipped.push({ spaceId: space.spaceId, reason: `Room ${space.spaceId} appears more than once in this calculation.` });
+      continue;
+    }
     if (!isWritable(space)) {
       skipped.push({
         spaceId: space.spaceId,

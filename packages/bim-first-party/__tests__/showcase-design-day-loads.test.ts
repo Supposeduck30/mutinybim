@@ -34,10 +34,12 @@ describe("Showcase M-301: design-day loads worked from the model", () => {
 
   it("uses the unit serving the seven loaded rooms and withholds a verdict at excess airflow", () => {
     const coil = block("blk-m301-psych");
-    expect(coil).toContain("RTU-1 Room Supply / Rated | 2,246 / 2,000 | CFM");
-    expect(coil).toContain("ASHRAE 62.1 Required Intake Vot | 306 / 400 | CFM");
-    expect(coil).toContain("room airflow exceeds RTU-1 rated supply");
-    expect(coil).not.toMatch(/Data Hall|PASS:|MEETS|Cooling Capacity Check/);
+    expect(coil).toContain("RTU-1 Room sum / Scheduled | 2,246 / 2,000 | CFM");
+    expect(coil).toContain("Vot / Scheduled OA | 306 / 400 | CFM");
+    expect(coil).toContain("room airflow exceeds RTU-1 scheduled supply");
+    expect(coil).toContain("HYPOTHETICAL COIL • RETURN + RAW OUTDOOR AIR • NO RECOVERY");
+    expect(coil).toContain("400 CFM OA only • Do not add to coil");
+    expect(coil).not.toMatch(/Data Hall|PASS:|FAIL:|MEETS|Cooling Capacity Check/);
     const loads = block("blk-m301-loads");
     expect(loads).toContain("Cooling totals and intensity cover 7 of 20 rooms with saved loads (2,142 ft²)");
   });

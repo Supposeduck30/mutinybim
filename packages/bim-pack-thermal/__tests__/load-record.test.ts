@@ -99,6 +99,18 @@ describe("saved room airflow", () => {
     expect(planThermalLoadWriteback(duplicate, solved)).toMatchObject({ commands: [], skipped: [{ spaceId: ROOM, reason: expect.stringContaining("multiple calculated") }] });
   });
 
+  it("refuses conflicting results for one room before creating or editing its record", async () => {
+    const model = oneRoom();
+    const solved = await new AnalyticalDesignDaySolver().solve({ model });
+    const saved = apply(model, buildThermalLoadWritebackCommands(model, solved));
+    const repeated = { ...solved, spaces: [...solved.spaces, ...solved.spaces.map((space) => ({ ...space, coolingTotalW: 12_345 }))] };
+    for (const target of [model, saved]) {
+      expect(planThermalLoadWriteback(target, repeated)).toMatchObject({
+        commands: [], skipped: [{ spaceId: ROOM, reason: expect.stringContaining("more than once") }],
+      });
+    }
+  });
+
   it("does not overwrite a different room or save an unavailable airflow as zero", async () => {
     const model = oneRoom();
     const solved = await new AnalyticalDesignDaySolver().solve({ model });
