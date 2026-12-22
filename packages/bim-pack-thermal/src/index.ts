@@ -36,3 +36,4 @@ export * from "./pack";
 export * from "./climate";
 export * from "./code-limits";
 export * from "./epjson/glazed-wall";
+export * from "./design-air";

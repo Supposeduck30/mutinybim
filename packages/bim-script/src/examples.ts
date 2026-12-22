@@ -98,7 +98,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "check-door-travel", title: "Check the Showcase hinge door", fixture: "showcase",
     builds: "Reports the first contact bracket for HD-1 from its saved angle to the end of its swing.", topics: ["hinge", "travel", "first contact"] },
   { name: "rtu-drawings", title: "Generate Building Automation drawings", fixture: "showcase",
-    builds: "Create four coordinated RTU-1 sheets with a controls schematic, sequence, alarms, commissioning, BACnet objects and trends.",
+    builds: "Create five coordinated RTU-1 sheets with a controls schematic, sequence, alarms, commissioning, BACnet objects, trends and state points.",
     topics: ["automation.drawings", "RTU", "controls flow diagram", "BAS", "Building Automation", "HVAC controls", "BA-101", "sheet generator"] },
   { name: "rtu-controls", title: "Rooftop unit controls", fixture: "showcase",
     builds: "Review RTU-1 airflow, BACnet objects, sequence, alarm events, trends and commissioning. Preview optional wiring and BACnet mapping changes. Field entry requires a separate observed result.",
@@ -444,7 +444,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "verify-saved-edit",
     title: "Verify a saved script edit",
-    builds: "Add a draft note on Showcase G-025 or a new exercise sheet. After approval, compare the saved revision with verification.evidence and inspect any mismatch or new findings.",
+    builds: "Add a draft note on Showcase G-025 or a new exercise sheet. Compare the saved revision with verification.evidence. Set largeEdit to true for 60 notes and a partial agent read.",
     topics: ["verify saved edit", "post-apply verification", "readback", "preservation", "bim_apply_output"],
   },
   {
@@ -874,8 +874,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "standby-sources",
     title: "Standby sources",
-    builds: "A one-line tree with a generator and an automatic transfer switch feeding an emergency panel, then reads ctx.read(\"electrical.standby\") for what GEN-1 backs up and the emergency loads (an unfed exit sign, an office light on a normal panel) that no standby source reaches.",
-    topics: ["electrical", "generator", "transfer switch", "ats", "ups", "inverter", "standby", "emergency", "life safety", "one-line", "electrical.standby", "add-on read"],
+    builds: "A one-line tree with a generator and an automatic transfer switch feeding an emergency panel, then reads ctx.read(\"electrical.standby\") for what GEN-1 backs up and the emergency loads (an unfed exit sign, an office light on a normal panel) that no standby source reaches. Try declareInverter on a disposable copy to declare a generic unit with electrical.setStandbyRole and inspect its empty load list.",
+    topics: ["electrical", "generator", "transfer switch", "ats", "ups", "inverter", "standby", "emergency", "life safety", "one-line", "electrical.standby", "electrical.setStandbyRole", "add-on read"],
   },
   {
     name: "school-lighting",
@@ -1192,8 +1192,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "plenum-return-coil-load",
     title: "Coil load with a ceiling plenum return",
     fixture: "showcase",
-    builds: "An open office served by a rooftop unit whose type says where its cooling coil is. As placed, the unit asks where its return air comes from. Once its return port is marked open to the ceiling plenum with parts.setConnectorDisposition, mechanical.designDayLoads gives its coil load: rooms, outdoor air and fan heat at one hour. Ducting the return to grilles gives the same load.",
-    topics: ["packaged unit", "coil load", "plenum return", "ceiling plenum", "return air", "open return", "return airflow", "outdoor air", "mechanical.designDayLoads", "parts.setConnectorDisposition"],
+    builds: "An open office served by a rooftop unit whose type says where its cooling coil is. As placed, the unit asks where its return air comes from. Once its return port is marked open to the ceiling plenum with parts.setConnectorDisposition, mechanical.designDayLoads gives its coil load: rooms, outdoor air and fan heat at one hour. Ducting the return to grilles gives the same load. Compare dedicated outdoor air to the room and to the return.",
+    topics: ["packaged unit", "coil load", "plenum return", "ceiling plenum", "return air", "open return", "return airflow", "outdoor air", "mechanical.designDayLoads", "parts.setConnectorDisposition", "mechanical.outdoorAirDelivery", "DOAS", "ERV"],
   },
   {
     name: "unit-components-once",
@@ -1435,6 +1435,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall symbol", "hidden receptacle", "overhead mask", "paper symbol", "wall-mounted symbol", "wall annotation", "missing outlet", "duct masking", "annotation visibility", "wall symbol under run"],
   },
   {
+    name: "wall-rating-metadata",
+    title: "Check wall fire rating metadata",
+    fixture: "showcase",
+    builds: "Compares a temporary wall named for a rating to the structured rating on M-204.",
+    topics: ["architecture.wall_rating_metadata", "checks.clashes", "arch.fire_resistance", "shaft"],
+  },
+  {
     name: "rated-wall-elevations",
     title: "Check rated wall crossings across levels",
     fixture: "showcase",
@@ -1663,7 +1670,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "apply-consequences",
     title: "Read what an apply would really do",
-    builds: "Draws two sample walls on Level 1. Run again with `rework` on, it moves the first wall 2 ft and deletes the second, then reports `ctx.consequences()`: added, changed and deleted counts, the families (DELETES first, then the move as geometry) and each changed element's before → after values. The same reading comes from the staged steps and the model, not the run's label, and is what the preview's `consequences` and the person's approval show. With `showcase` on, it stages a rework of Showcase Level 1 under the label \"Tidy Level 1\" (G-705): the preview still lists DELETES for wall w-l1-n-main and its door, and the move of w-l1-print-w; decline it and nothing changes.",
+    builds: "Draws two sample walls on Level 1. Run again with `rework` on, it moves the first wall 2 ft and deletes the second, then reports `ctx.consequences()`: added, changed and deleted counts, the families (DELETES first, then the move as geometry) and each changed element's sample, the move along y in the model’s units. The same reading comes from the staged steps and the model, not the run's label, and is what the preview's `consequences` and the person's approval show. With `showcase` on, it stages a rework of Showcase Level 1 under the label \"Tidy Level 1\" (G-705): the preview still lists DELETES for wall w-l1-n-main and its door, and the move of w-l1-print-w along x; decline it and nothing changes.",
     topics: ["consequences", "what an apply does", "approval", "showcase", "review before apply", "delete", "bulk change", "export", "before and after", "preview", "staged edits", "diff"],
   },
   {

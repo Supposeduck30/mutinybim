@@ -74,6 +74,7 @@ export function unitDescription(elements: ModelState["elements"], unitId: string
   const relief = known(flowAt("exhaust_air", "out"), "The unit lists no relief airflow.");
 
   const returnPort = def.connectors.find((c) => c.domain === "duct" && c.systemKind === "return_air" && c.flowDirection === "in");
+  const limit = economizerHighLimit(unitSections(def), (name) => paramValue(def, part.values, name));
   return {
     unitId: part.id,
     sections,
@@ -83,7 +84,8 @@ export function unitDescription(elements: ModelState["elements"], unitId: string
     reheat: kindOf(withRole("reheat")),
     fan: fan ? { sectionId: fan.id, position: coil ? (sections.indexOf(fan) < sections.indexOf(coil) ? "blow_through" : "draw_through") : null } : null,
     economizer: damper?.params?.["economizer"] === true || withRole("economizer") ? true : control === "fixed" ? false : null,
-    economizerLimit: economizerHighLimit(unitSections(def), (name) => paramValue(def, part.values, name)),
+    // A limit the export refuses reads as not stated, so the sequence asks for one.
+    economizerLimit: "invalid" in limit ? {} : limit,
     relief: withRole("powered_exhaust") ? "powered" : withRole("relief") ? "barometric" : null,
     airflow: { supply, outdoor, return: ret, relief },
     returnPath: returnOpensToPlenum(part, def) ? "plenum" : returnPort && part.links?.[returnPort.id] ? "ducted" : "unknown",
