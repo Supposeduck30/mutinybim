@@ -56,7 +56,7 @@ it('opens a model that takes this computer a minute to take in, and keeps that c
   const { sockets, received, stop } = connecting(60_000)
   await jest.advanceTimersByTimeAsync(10 * 60_000)
   expect(received).toHaveLength(1)
-  // 25 s, then 50 s, were not enough; the third connection waits 100 s.
+  // 25 s was not enough, and starting over again and again would never be: the next connection waits longer.
   expect(sockets.map(s => s.readyState)).toEqual([3, 3, 1])
   stop()
 })
@@ -80,5 +80,18 @@ it('is as quick as ever to notice a line that dies once the server has been hear
   session.askedSince = Date.now()
   await jest.advanceTimersByTimeAsync(STALE_CONNECTION_MS + 2 * LIVENESS_CHECK_MS)
   expect(sockets.length).toBe(open + 1)
+  stop()
+})
+
+it('keeps a connection whose answer came in while the page was busy drawing', async () => {
+  const { sockets, received, session, stop } = connecting(60_000)
+  // The page did nothing for 40 s. This check runs first; the answer is read right after it.
+  await jest.advanceTimersByTimeAsync(0)
+  session.askedSince = Date.now() - 40_000
+  session.checkLiveness()
+  sockets[0]!.emit('message', { data: '{"type":"welcome"}' })
+  session.checkLiveness()
+  expect(received).toHaveLength(1)
+  expect(sockets.map(s => s.readyState)).toEqual([1])
   stop()
 })

@@ -47,7 +47,7 @@ export function ConnectionStatusChip({
   readonly onRetry: () => void
 }) {
   const badge = statusBadge(status, save, problem, editPaused)
-  const canRetry = status !== 'read_only' && (status !== 'live' || problem !== null || editPaused !== null) && problem?.kind !== 'no_model' && problem?.kind !== 'no_access' && status !== 'denied'
+  const canRetry = status !== 'read_only' && (status !== 'live' || problem !== null || editPaused !== null) && problem?.kind !== 'no_model' && problem?.kind !== 'loading' && problem?.kind !== 'no_access' && status !== 'denied'
   return (
     <Popover>
       <PopoverTrigger asChild>

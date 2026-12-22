@@ -52,3 +52,25 @@ export class IdlePace {
     for (const type of INPUT) this.page?.removeEventListener(type, this.onInput, { capture: true });
   }
 }
+
+/**
+ * Calls `changed` whenever a method of `type` is called, and once more when
+ * the promise it returned settles, unless `reads` names the method. A method
+ * nobody listed counts as a change: forgetting one costs a few drawings,
+ * never a stale picture.
+ */
+export function announceCalls<T extends object>(type: { readonly prototype: T }, reads: ReadonlySet<string>, changed: (on: T) => void): void {
+  for (const [name, { value, ...rest }] of Object.entries(Object.getOwnPropertyDescriptors(type.prototype))) {
+    if (name === "constructor" || typeof value !== "function" || reads.has(name)) continue;
+    const method = value as (this: T, ...args: unknown[]) => unknown;
+    Object.defineProperty(type.prototype, name, { ...rest, value(this: T, ...args: unknown[]) {
+      changed(this);
+      const answer = method.apply(this, args);
+      if (answer instanceof Promise) {
+        const settled = () => changed(this);
+        answer.then(settled, settled);
+      }
+      return answer;
+    } });
+  }
+}

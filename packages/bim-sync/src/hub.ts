@@ -79,6 +79,8 @@ export interface JoinTiming {
   readonly elements: number;
 }
 
+/** A welcome longer than this goes out in parts of this size to a client that reads them. */
+export const WELCOME_PART_CHARS = 256 * 1024;
 const JOIN_HISTORY = 50;
 const MAX_WELCOME_READS = 4;
 /** After a fresh copy runs out of reads (or a read fails), it is tried again after this delay, doubling up to the cap. */
@@ -812,7 +814,13 @@ export class SyncHub {
       ...(branch ? { branch } : {}) } satisfies ServerMessage);
     const sent = performance.now();
     this.metrics.bytesOut += data.length;
-    conn.send(data);
+    if (data.length > WELCOME_PART_CHARS && peerHas(this.peers.get(conn.id), PROTOCOL_FEATURES.welcomeParts)) {
+      const count = Math.ceil(data.length / WELCOME_PART_CHARS);
+      for (let index = 0; index < count; index += 1) {
+        const text = data.slice(index * WELCOME_PART_CHARS, (index + 1) * WELCOME_PART_CHARS);
+        conn.send(JSON.stringify({ type: "welcome_part", index, count, text } satisfies ServerMessage));
+      }
+    } else conn.send(data);
     this.metrics.joins.push({
       authorizeMs: headStarted - authorizeStarted,
       headMs: sliceStarted - headStarted,
