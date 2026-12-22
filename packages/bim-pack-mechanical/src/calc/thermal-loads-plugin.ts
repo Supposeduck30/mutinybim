@@ -282,6 +282,9 @@ export function runDesignDayLoads(model: ModelState, args: z.output<typeof input
       sumOfRoomPeaksBtuh: toBtuh(load.sumOfRoomPeaksW),
       supplyCfm: round2(load.supplyCfm),
       outdoorAirCfm: round2(load.outdoorAirCfm),
+      returnAirCfm: round2(load.returnAirCfm),
+      reliefAirCfm: round2(load.reliefAirCfm),
+      openReturn: load.openReturn,
       ratedBtuh: load.ratedW === null ? null : toBtuh(load.ratedW),
       ratedFrom: load.ratedFrom,
       fanAssumed: load.fanAssumed,
@@ -356,6 +359,9 @@ export function runDesignDayLoads(model: ModelState, args: z.output<typeof input
     severity: "warning", message: `${u.mark} coil load incomplete. ${u.reason}`, cite: [],
   }));
   for (const u of units) {
+    if (u.openReturn) {
+      issues.push({ severity: "info", message: `${u.mark} assumes room conditions at the open return. Verify the return path and any ceiling plenum heat pickup separately.`, cite: [] });
+    }
     if (u.ratedBtuh !== null) {
       issues.push({ severity: "warning", message: `${u.mark}: verify total and sensible capacity at design conditions. The nameplate rating is for reference only.`, cite: [] });
     }
