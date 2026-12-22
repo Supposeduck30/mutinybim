@@ -125,6 +125,7 @@ describe("the catalogue", () => {
       "mech.duct_friction",
       "mech.duct_system_pressure",
       "mech.heat_pump_electrical",
+      "mech.load_calculation_report",
       "mech.makeup_air_heat",
       "mech.pressurization",
       "mech.psychrometric_coil",

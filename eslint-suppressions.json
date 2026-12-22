@@ -2019,6 +2019,11 @@
       "count": 2
     }
   },
+  "packages/bim-lint/src/engine.ts": {
+    "permitzip-mutinybim-lint-rules/no-silent-catch": {
+      "count": 1
+    }
+  },
   "packages/bim-lint/src/geometry/convex.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 15
@@ -2049,9 +2054,19 @@
       "count": 1
     }
   },
+  "packages/bim-lint/src/rules/connector-integrity.ts": {
+    "permitzip-mutinybim-lint-rules/no-silent-catch": {
+      "count": 1
+    }
+  },
   "packages/bim-lint/src/rules/packs/coordination.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 7
+    }
+  },
+  "packages/bim-lint/src/rules/packs/linked-drawings.ts": {
+    "permitzip-mutinybim-lint-rules/no-silent-catch": {
+      "count": 1
     }
   },
   "packages/bim-lint/src/rules/packs/requirements.ts": {
@@ -2064,9 +2079,17 @@
       "count": 3
     }
   },
+  "packages/bim-lint/src/rules/packs/systems.ts": {
+    "permitzip-mutinybim-lint-rules/no-silent-catch": {
+      "count": 1
+    }
+  },
   "packages/bim-lint/src/shapes.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 30
+    },
+    "permitzip-mutinybim-lint-rules/no-silent-catch": {
+      "count": 2
     }
   },
   "packages/bim-mcp-packs/src/drawings/audience-workbook.ts": {
@@ -2180,6 +2203,11 @@
   },
   "packages/bim-pack-architecture/src/acoustic-treatment.ts": {
     "@typescript-eslint/no-non-null-assertion": {
+      "count": 2
+    }
+  },
+  "packages/bim-pack-architecture/src/building-code-geometry.ts": {
+    "permitzip-mutinybim-lint-rules/no-silent-catch": {
       "count": 2
     }
   },
@@ -2482,6 +2510,11 @@
       "count": 1
     }
   },
+  "packages/bim-pack-electrical/src/lint/electrical.ts": {
+    "permitzip-mutinybim-lint-rules/no-silent-catch": {
+      "count": 1
+    }
+  },
   "packages/bim-pack-electrical/src/lint/photometrics.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -2611,6 +2644,11 @@
   },
   "packages/bim-pack-mechanical/src/lint/tap-rim.ts": {
     "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    }
+  },
+  "packages/bim-pack-openings/src/door-facts.ts": {
+    "permitzip-mutinybim-lint-rules/no-silent-catch": {
       "count": 1
     }
   },

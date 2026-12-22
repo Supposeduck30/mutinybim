@@ -1806,6 +1806,13 @@ export default defineScript({
     topics: ["annotate column", "column annotation", "base plate", "foundation annotation", "footing annotation", "anchor", "grade note", "struct.base_plate", "struct.footing", "structure"],
   },
   {
+    name: "documents.gridHeads",
+    summary: "Controls how a plan prints its grid heads (the bubbles). New plans jog overlapping bubbles automatically. Older plans keep their original layout until you set `auto: true`. Only the drawing changes: the grid lines, names, ids and dimensions never move, and the same model and view always print the same jogs. `place` puts a head where you want it (the grid's id or name, the `end` of the grid line, and `offset`, the signed paper length from the line in paper millimetres, within 60); a placed head is never moved by the automatic layout. `clear` restores paired `setView` offsets if present, otherwise the view layout (grid names, or \"all\"). `auto: false` disables automatic jogging without clearing manual placements. Offsets are paper millimetres, so they hold when the plan's scale changes. Only this view changes.",
+    signature: "gridHeads(ctx: ScriptContext, viewId: string, spec: GridHeadsSpec): void",
+    example: layout(`${PLAN}\n    building.grid(ctx, { level: "L1", label: "J", from: { x: units.ft(0), y: units.ft(-6) }, to: { x: units.ft(0), y: units.ft(26) } });\n    building.grid(ctx, { level: "L1", label: "K", from: { x: units.ft(1), y: units.ft(-6) }, to: { x: units.ft(1), y: units.ft(26) } });\n    documents.gridHeads(ctx, plan, { place: [{ grid: "K", end: "start", offset: units.mm(-12) }] });`, '{ levels: true, kinds: ["grid", "view"] }'),
+    topics: ["grid", "grid head", "grid bubble", "jog", "jogged grid", "overlapping bubbles", "grid labels", "plan annotation", "view properties", "drafting", "structure"],
+  },
+  {
     name: "documents.structuralAnnotation",
     summary: "Sets a plan view's structural annotation: `notation` (`\"compact\"` prints each steel beam and column with the compact key; `\"legacy\"` keeps the earlier labels) and `references`, the engineer's reference tops of steel. Each reference has an `id`, a marker position `at`, a datum (`level` with an optional `offset`, or a stated `elevation`), an optional `region` it governs (absent: the whole plan) and a `label`. Beams print their offset from the reference, `[-6\"]`, worked out at draw time and never stored; none when at the reference. Two references that could both apply print nothing rather than a guess. Replaces the view's whole record. A new floor plan made with `discipline: \"structure\"` starts on `\"compact\"` with no references.",
     signature: "structuralAnnotation(ctx: ScriptContext, viewId: string, spec: StructuralAnnotationSpec): void",
@@ -5035,6 +5042,20 @@ export default defineScript({
     signature: "designDayLoads(ctx: ScriptContext, spec?: DesignDayLoadsSpec): DesignDayLoadsResult",
     example: route(`    const loads = mechanical.designDayLoads(ctx);\n    ctx.report("Design-day loads", { tons: loads.coolingTons, heatBtuh: loads.heatingTotalBtuh, cfm: loads.supplyCfm, supplyAirBelowRoomF: loads.supplyDeltaTF, units: loads.units.map((u) => ({ mark: u.mark, hour: u.hour, grossBtuh: u.totalBtuh, ratingBasis: u.ratedFrom })), incompleteUnits: loads.incompleteUnits });`, '{ levels: true, kinds: ["site", "space", "zone", "wall", "opening", "slab", "architecture.roof", "load_point", "part", "part_type"], calc: ["mech.thermal_design_day_loads"] }'),
     topics: ["mechanical", "hvac", "thermal", "loads", "cooling", "heating", "design day", "energyplus", "tonnage", "load_point", "cfm", "supply airflow", "room airflow", "supply air temperature", "unit peak hour", "block load", "rated capacity", "rooftop unit", "is the unit big enough", "equipment check", "solar gains", "true bearings"],
+  },
+  {
+    name: "mechanical.loadCalculationReport",
+    summary: "One load calculation report as data: each unit's coil load at its own peak hour (or, in `incompleteUnits`, why it can't be worked), every room (cooling, heating, supply airflow and what set it, outdoor air), what makes up the load, whether the loads saved in the model still agree with this calculation, and `toConfirm`: every input that was assumed and every room or unit left out, with where. The loads are a design-day reference calculation, not an EnergyPlus run. Changes nothing. Show `toConfirm` to the engineer with the numbers. Put it on sheets with `mechanical.placeLoadReport`. Example `load-calculation-report`.",
+    signature: "loadCalculationReport(ctx: ScriptContext, spec?: LoadCalculationReportSpec): LoadCalculationReportResult",
+    example: route(`    const report = mechanical.loadCalculationReport(ctx);\n    ctx.report("Load report", report.ok ? { units: report.units.map((u) => ({ mark: u.mark, coilLoadBtuh: u.totalBtuh })), notWorked: report.incompleteUnits.map((u) => ({ mark: u.mark, reason: u.reason })), heatingBtuh: report.building?.heatingBtuh, savedLoads: report.savedLoads?.message, toConfirm: report.toConfirm } : { problem: report.problem });`, '{ all: true, calc: ["mech.load_calculation_report"] }'),
+    topics: ["mechanical", "hvac", "load calculation report", "load report", "loads", "manual n", "block load", "room loads", "cooling", "heating", "assumptions", "load summary", "equipment sizing", "submittal", "saved loads out of date", "what the load calculation assumed", "inputs to confirm", "is EnergyPlus used for the loads", "which method works the loads", "last hour worked"],
+  },
+  {
+    name: "mechanical.placeLoadReport",
+    summary: "Places one part of the load calculation report on a sheet as a live table: `summary`, `rooms`, or `assumptions` (what to confirm). A list longer than 40 rows goes on in the next `page`; `mechanical.loadCalculationReport(ctx).pages` says how many there are. The table prints in the model's units and follows the model until the sheet is issued.",
+    signature: "placeLoadReport(ctx: ScriptContext, sheetRef: string, options: PlaceLoadReportOptions): string",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "M-310", name: "Load Calculation Report" });\n    mechanical.placeLoadReport(ctx, sheet, { section: "summary", at: { x: units.mm(45), y: units.mm(45) } });\n    mechanical.placeLoadReport(ctx, sheet, { section: "assumptions", at: { x: units.mm(420), y: units.mm(45) } });`, '{ levels: true, kinds: ["sheet", "drawing_item"] }'),
+    topics: ["mechanical", "hvac", "load calculation report", "load report", "sheet", "schedule", "table", "submittal"],
   },
   {
     name: "mechanical.thermalDesignDayBasis",
