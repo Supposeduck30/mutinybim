@@ -1,0 +1,66 @@
+/**
+ * @jest-environment node
+ *
+ * Showcase A-1104: a gable roof hosts openings for two ducts, a hatch and a
+ * skylight across its ridge. Each duct and curb comes up through its opening,
+ * so the clash check is quiet; close the openings and it names all four.
+ */
+import { asElementId, buildViewScene, executeCommand, measureElement, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_LINT_CONFIG, elementShape, LintEngine } from "@permitzip/bim-lint";
+import { createShowcaseDemoModel } from "../src/seed";
+import { installFirstPartyAddOns } from "../src";
+import { ROOF_OPENINGS, ROOF_OPENINGS_DUCTS, ROOF_OPENINGS_IDS, ROOF_OPENINGS_SHEET, ROOF_OPENINGS_VIEWS } from "../src/seed/showcase-roof-openings";
+
+const { roof, hatch, skylight } = ROOF_OPENINGS_IDS;
+const THROUGH = [`${ROOF_OPENINGS_DUCTS.rect}-s1`, `${ROOF_OPENINGS_DUCTS.round}-s1`, hatch, skylight];
+
+function clashes(m: ModelState): string[] {
+  const engine = new LintEngine();
+  engine.build(m);
+  return engine
+    .check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "coordination" }, onlyRules: ["clash-hard", "clash-soft"], ids: [roof, ...THROUGH] })
+    .filter((f) => f.elementIds.includes(roof))
+    .flatMap((f) => f.elementIds.filter((id) => id !== roof))
+    .sort();
+}
+
+describe("Showcase A-1104: openings through a pitched roof", () => {
+  let m: ModelState;
+  beforeAll(() => {
+    installFirstPartyAddOns();
+    m = createShowcaseDemoModel();
+  });
+
+  it("passes everything through its opening, and reports all four with the openings closed", () => {
+    expect(THROUGH.filter((id) => !m.elements[id])).toEqual([]);
+    expect(clashes(m)).toEqual([]);
+    const el = m.elements[roof] as unknown as { readonly outline: readonly { readonly x: number; readonly y: number }[]; readonly levelId: string };
+    const closed = executeCommand(m, { type: "set_element_placement", elementId: roof, placement: { kind: "area", levelId: el.levelId, vertical: "bottom", offsetMm: 0, outline: el.outline, holes: [] } } as unknown as Command);
+    if (!closed.ok) throw new Error(closed.error.message);
+    expect(clashes(closed.model)).toEqual([...THROUGH].sort());
+  });
+
+  it("measures the roof less its openings, on its slopes too", () => {
+    const FT2 = 0.3048 ** 2;
+    const openings = Object.values(ROOF_OPENINGS).reduce((sum, o) => sum + (o.widthIn * o.depthIn) / 144, 0);
+    const values = measureElement(m.elements, m.elements[asElementId(roof)]!)?.values;
+    // The kernel's plan unit is a whole millimetre, so the openings' edges round.
+    expect((values?.["qto.area"] ?? 0) / FT2).toBeCloseTo(960 - openings, 0);
+    expect((values?.["qto.area_surface"] ?? 0) / (values?.["qto.area"] ?? 1)).toBeCloseTo(Math.hypot(1, 1 / 3), 3);
+  });
+
+  it("draws on its own sheet and nowhere near anything else", () => {
+    expect(m.elements[ROOF_OPENINGS_SHEET]).toMatchObject({ number: "A-1104" });
+    const lines = buildViewScene(m, ROOF_OPENINGS_VIEWS.plan).scene.primitives.flatMap((p) => (p.kind === "line" && p.pen === "medium" && Math.abs(p.a.y - p.b.y) < 1e-6 ? [p] : []));
+    // The south eave, the north eave, and the ridge in two parts, one each side of the skylight.
+    const at = new Map<string, number>();
+    for (const l of lines) at.set(l.a.y.toFixed(2), (at.get(l.a.y.toFixed(2)) ?? 0) + 1);
+    expect([...at.values()].sort()).toEqual([1, 1, 2]);
+    expect(JSON.stringify(buildViewScene(m, ROOF_OPENINGS_VIEWS.area).scene)).toContain("930 ft²");
+    const near = Object.values(m.elements).filter((el) => {
+      const points = elementShape(m.elements, el, () => 0)?.pieces().flatMap((piece) => piece.points) ?? [];
+      return points.some((p) => p.x > 620_000 && p.x < 672_000 && p.y > -320_000 && p.y < -272_000);
+    }).map((el) => el.id).filter((id) => !id.startsWith("a1104"));
+    expect(near).toEqual([]);
+  });
+});

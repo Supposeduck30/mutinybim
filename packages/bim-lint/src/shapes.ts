@@ -653,15 +653,18 @@ export function openingVoidBox(elements: Elements, el: BimElement, levelElevatio
   return aabbOfPoints(points);
 }
 
-/** Build the material between the roof's underside and top at each planar facet. */
-function roofShape(elements: Elements, el: BimElement): ElementShape | null {
+/**
+ * What stands between a roof's underside and top over some of its plan: its material (`"material"`, the footprint less
+ * every opening) or its openings themselves (`"openings"`), one convex piece per planar facet. Null when it isn't a roof.
+ */
+function roofPieces(elements: Elements, el: BimElement, part: "material" | "openings"): Convex[] | null {
   const row = surfaceFaceRow(el.kind);
   if (row?.role !== "roof") return null;
   const outer = row.footprint(el, elements);
   const facets = row.planarFacets?.(el, elements);
   if (!outer || !facets?.length) return null;
   const holes = planHostHoles(elements, el);
-  const footprint = areaConvexPieces(outer, holes);
+  const footprint = part === "material" ? areaConvexPieces(outer, holes) : holes.flatMap((hole) => areaConvexPieces(hole));
   // Split only at changes of roof plane. A gable ridge can be higher than
   // every perimeter corner. Clipping also preserves cutouts and concavities.
   const regions = facets.length === 1 && facets[0] === outer ? footprint :
@@ -680,7 +683,17 @@ function roofShape(elements: Elements, el: BimElement): ElementShape | null {
     }
     pieces.push(loftConvex(lower, upper));
   }
-  return pieces.length ? { role: "roof", box: aabbOfPoints(pieces.flatMap(p => p.points)), pieces: () => pieces } : null;
+  return pieces;
+}
+
+function roofShape(elements: Elements, el: BimElement): ElementShape | null {
+  const pieces = roofPieces(elements, el, "material");
+  return pieces?.length ? { role: "roof", box: aabbOfPoints(pieces.flatMap(p => p.points)), pieces: () => pieces } : null;
+}
+
+/** A roof's openings as solids that follow its slopes, drawn or hosted. Empty when nothing cuts it. */
+export function roofOpeningPieces(elements: Elements, el: BimElement): readonly Convex[] {
+  return roofPieces(elements, el, "openings") ?? [];
 }
 
 /** A modelled bend whose port legs have no length. Its body comes from the swept rings. */

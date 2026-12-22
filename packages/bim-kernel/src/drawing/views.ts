@@ -111,7 +111,7 @@ import { DEFAULT_LOOK, categoryLook, hasCategoryOverrides, lookTone, resolveChai
 import { SYSTEM_LINE_PATTERNS, SYSTEM_PATTERN_DASH } from "../routing/system-graphics";
 import { layerJointPoint, layerJointsOf } from "../joins/layer-joints";
 import { lineJoinsOf } from "../joins/solve";
-import { BUILDING_ROLE, elementSolid, hull2, kindHasBody, planPointsOf, viewSolid3d, type ElementSolid, type SolidRole } from "./solids";
+import { BUILDING_ROLE, drawnSolid, elementSolid, hull2, kindHasBody, planPointsOf, viewSolid3d, type ElementSolid, type SolidRole } from "./solids";
 import { slabSlopeGradient, slabTopRange } from "../placement/slab-top";
 import { readSlabEdgeThickenings } from "../placement/slab-edge-thickening";
 import { cameraProjector, projectSolidInBox } from "./view3d-drawing";
@@ -2560,7 +2560,9 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
     }
     const solid = elementSolid(model, el, ownFloor(model, el, floor), "display", standing);
     if (!solid) continue;
-    const proj = projectSolid(solid, projector);
+    const cutBody = projectSolid(solid, projector);
+    // A body divided round its openings is cut as its pieces, whose cuts fill as one, and seen beyond the cut as whole plates.
+    const proj = solid.divided ? { ...projectSolid(drawnSolid(solid), projector), cuts: cutBody.cuts, cutFills: cutBody.cutFills } : cutBody;
     if (proj.faces.length === 0 && proj.cuts.length === 0 && proj.cutFills.length === 0 && proj.edges.length === 0 && proj.centerline.length === 0) continue;
     display.note(el);
     projected.push(proj);

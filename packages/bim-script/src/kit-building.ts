@@ -229,6 +229,23 @@ export interface FloorOpeningSpec {
   readonly depth?: Measure;
 }
 const FLOOR_CUT_KEYS = knownOptionKeys<FloorOpeningSpec>({ floor: true, center: true, diameter: true, width: true, depth: true });
+/** `building.roofOpening`: the same cut, through a roof. */
+export type RoofOpeningSpec = Omit<FloorOpeningSpec, "floor"> & { readonly roof: string };
+const ROOF_CUT_KEYS = knownOptionKeys<RoofOpeningSpec>({ roof: true, center: true, diameter: true, width: true, depth: true });
+
+/** The plan ring of one opening through a floor or a roof, mm. */
+function openingRing(spec: Omit<FloorOpeningSpec, "floor">): { x: number; y: number }[] {
+  const { x, y } = planMm(spec.center, "Opening center");
+  const half = (value: Measure, label: string) => {
+    const n = mm(value, label);
+    if (!Number.isFinite(n) || n <= 0) throw new Error(label + " must be positive.");
+    return n / 2;
+  };
+  if (spec.diameter !== undefined && spec.width === undefined && spec.depth === undefined) return roundBore({ x, y }, mm(spec.diameter, "Diameter"));
+  if (spec.diameter !== undefined || spec.width === undefined || spec.depth === undefined) throw new Error("Specify diameter or both width and depth.");
+  const a = half(spec.width, "Width"), b = half(spec.depth, "Depth");
+  return [{ x: x-a, y: y-b }, { x: x+a, y: y-b }, { x: x+a, y: y+b }, { x: x-a, y: y+b }];
+}
 
 /**
  * A slab's (or ceiling's, room's, any area element's) plan area, read with its
@@ -2032,23 +2049,21 @@ export const building = {
   floorOpening(ctx: ScriptContext, spec: FloorOpeningSpec): string {
     assertKnownOptions(spec, FLOOR_CUT_KEYS, "floorOpening");
     const floor = ctx.model.get(spec.floor);
+    if (asRoof(floor)) throw new Error(`${spec.floor} is a roof. Cut it with building.roofOpening.`);
     if (floor.kind !== "slab" || floor.placement?.kind !== "area") throw new Error("Expected a floor slab.");
-    const { x, y } = planMm(spec.center, "Opening center");
-    const positive = (value: Measure, label: string) => {
-      const n = mm(value, label);
-      if (!Number.isFinite(n) || n <= 0) throw new Error(label + " must be positive.");
-      return n / 2;
-    };
-    let ring: { x: number; y: number }[];
-    if (spec.diameter !== undefined && spec.width === undefined && spec.depth === undefined) {
-      ring = roundBore({ x, y }, mm(spec.diameter, "Diameter"));
-    } else if (spec.diameter === undefined && spec.width !== undefined && spec.depth !== undefined) {
-      const a = positive(spec.width, "Width"), b = positive(spec.depth, "Depth");
-      ring = [{ x: x-a, y: y-b }, { x: x+a, y: y-b }, { x: x+a, y: y+b }, { x: x-a, y: y+b }];
-    } else throw new Error("Specify diameter or both width and depth.");
     ctx.edit({ type: "set_element_placement", elementId: floor.id,
-      placement: { ...floor.placement, holes: [...(floor.placement.holes ?? []), ring] } });
+      placement: { ...floor.placement, holes: [...(floor.placement.holes ?? []), openingRing(spec)] } });
     return floor.id;
+  },
+  /** Append a plumb through-hole to a roof of any form, preserving its slope, all previous openings and its identity. */
+  roofOpening(ctx: ScriptContext, spec: RoofOpeningSpec): string {
+    assertKnownOptions(spec, ROOF_CUT_KEYS, "roofOpening");
+    const el = ctx.model.get(spec.roof);
+    const roof = asRoof(el);
+    if (!roof) throw new Error(el.kind === "slab" ? `${spec.roof} is a slab. Cut it with building.floorOpening.` : `${spec.roof} is a ${el.kind}. Give the id of a roof drawn with building.roof.`);
+    ctx.edit({ type: "set_element_placement", elementId: roof.id,
+      placement: { kind: "area", levelId: roof.levelId, outline: [...roof.outline], holes: [...(roof.holes ?? []).map((hole) => [...hole]), openingRing(spec)], offsetMm: 0, vertical: "bottom" } });
+    return roof.id;
   },
   /**
    * A turned-down or thickened edge on a slab: concrete `width` wide inside its edge, hanging `depth` below its underside
@@ -2197,7 +2212,7 @@ export const building = {
   roof(
     ctx: ScriptContext,
     spec: Omit<ChainSpec, "closed" | "topLevel" | "topOffset" | "top" | "base"> & {
-      /** Openings through flat or shed roofs, each a ring of corners in plan. */
+      /** Openings through a roof of any form, each a ring of corners in plan. Cut a roof already drawn with `building.roofOpening`. */
       readonly holes?: readonly (readonly PlanPoint[])[];
       readonly form?: "flat" | "shed" | "gable" | "hip";
       readonly slopeRise?: number;

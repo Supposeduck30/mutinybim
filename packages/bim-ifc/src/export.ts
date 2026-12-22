@@ -112,6 +112,7 @@ import {
   keptSetsOf,
   roomBody,
   roomFloorPlacement,
+  wholePlates,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { SYSTEM_SLOPE_BANDS } from "./system-slope-evidence";
@@ -1872,7 +1873,8 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
             }
             body = geo.mesh(shifted, shape.indices, false);
           } else if (shape) {
-            const blocks = shape.form === "prisms" ? shape.blocks : [shape];
+            // A body divided round its openings (a roof) is written as its whole plates, the openings as holes in their profiles.
+            const blocks = shape.form !== "prisms" ? [shape] : shape.divided ? wholePlates(shape.blocks) : shape.blocks;
             body = geo.blocks(blocks.map((b) => ({ ...b, z0: b.z0 - floorMm, z1: b.z1 - floorMm })));
             // One flat body (a flat roof): its layers are built down from its top face.
             const [first] = blocks;
