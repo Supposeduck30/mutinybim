@@ -18,7 +18,7 @@ const airflow = ({ supply = 2000, outdoor = 400, relief = null }: Air): UnitDesc
 function draw(spec: UnitAirPathSpec | null, returnCfm: number | null, air: Air = {}, returnPath: UnitDescription["returnPath"] = "ducted", outlets = 2000) {
   const def: PartTypeDefinition = { ...BASE, ...(spec ? unitAirPath(spec) : {}) };
   const unit: UnitDescription = {
-    unitId: "u" as UnitDescription["unitId"], sections: def.sections ?? [], cooling: null, coolingStages: null, heat: null, reheat: null, fan: null, economizer: spec?.economizer ?? null,
+    unitId: "u" as UnitDescription["unitId"], sections: def.sections ?? [], cooling: null, coolingStages: null, heat: null, reheat: null, fan: null, economizer: spec?.economizer ?? null, economizerLimit: {},
     relief: spec?.relief ?? null, airflow: airflow(air), returnPath,
   };
   const p = new Drawing("n");

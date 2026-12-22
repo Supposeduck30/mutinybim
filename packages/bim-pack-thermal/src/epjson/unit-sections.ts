@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { orderedPartSections, sectionFlowTracer, type PartSection, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { convert } from "@permitzip/bim-units";
+import { HVAC_RATING_PARAMS } from "./hvac-product-data";
 
 /**
  * What a packaged unit's sections say about it: which section does what, by
@@ -67,4 +69,45 @@ export function sectionEconomizer({ all, outdoorDamper }: UnitSections): boolean
   const capability = outdoorDamper?.params?.economizer;
   if (typeof capability === "boolean") return capability;
   return all.some((s) => s.role === "economizer") ? true : undefined;
+}
+
+/** The outdoor conditions above which the unit's economizer returns to minimum outdoor air. */
+export interface EconomizerHighLimit {
+  readonly dryBulbF?: number;
+  /** Outdoor air enthalpy, Btu/lb of dry air. */
+  readonly enthalpyBtuLb?: number;
+}
+
+/** The unit's stated high limit: its outdoor air damper's, then its economizer section's, then the part's own (`part` reads a part parameter). */
+export function economizerHighLimit({ all, outdoorDamper }: UnitSections, part: (name: string) => unknown): EconomizerHighLimit {
+  // A type can list its economizer damper without linking its sections.
+  const sections = [outdoorDamper, ...all.filter((s) => s.role === "economizer" || s.params?.economizer === true)];
+  const stated = (name: string): number | undefined =>
+    [...sections.map((s) => s?.params?.[name]), part(name)].map((v) => (v === undefined || v === null || v === "" ? Number.NaN : Number(v))).find((v) => Number.isFinite(v) && v > 0);
+  const [dryBulbF, enthalpyBtuLb] = [stated(HVAC_RATING_PARAMS.economizerHighLimitF), stated(HVAC_RATING_PARAMS.economizerHighLimitBtuLb)];
+  return { ...(dryBulbF !== undefined ? { dryBulbF } : {}), ...(enthalpyBtuLb !== undefined ? { enthalpyBtuLb } : {}) };
+}
+
+/** Enthalpy counts from 0 °F dry air in Btu/lb and from 0 °C in J/kg: dry air's 0.240 Btu/lb·°F over 32 °F. */
+const ENTHALPY_ZERO_BTU_LB = 0.24 * 32;
+
+/** The limit as "70 °F", "28 Btu/lb" or both, or null when none is stated. */
+export function economizerLimitText({ dryBulbF, enthalpyBtuLb }: EconomizerHighLimit, joined: "and" | "or" = "and"): string | null {
+  const limits = [...(dryBulbF !== undefined ? [`${dryBulbF} °F`] : []), ...(enthalpyBtuLb !== undefined ? [`${enthalpyBtuLb} Btu/lb`] : [])];
+  return limits.length ? limits.join(` ${joined} `) : null;
+}
+
+/** The limit in words, for the report. */
+export function economizerControlText(limit: EconomizerHighLimit): string {
+  const limits = economizerLimitText(limit, "or");
+  return limits ? `closed to minimum above ${limits} outdoors` : "differential dry bulb, no high limit stated";
+}
+
+/** `Controller:OutdoorAir` economizer fields. EnergyPlus tests every limit given, whichever control type is named. */
+export function economizerControllerFields({ dryBulbF, enthalpyBtuLb }: EconomizerHighLimit): Record<string, string | number> {
+  return {
+    economizer_control_type: dryBulbF !== undefined ? "FixedDryBulb" : enthalpyBtuLb !== undefined ? "FixedEnthalpy" : "DifferentialDryBulb",
+    ...(dryBulbF !== undefined ? { economizer_maximum_limit_dry_bulb_temperature: Math.round(convert(dryBulbF, "degF", "degC") * 1000) / 1000 } : {}),
+    ...(enthalpyBtuLb !== undefined ? { economizer_maximum_limit_enthalpy: Math.round((enthalpyBtuLb - ENTHALPY_ZERO_BTU_LB) * convert(1, "Btu/lb", "J/kg")) } : {}),
+  };
 }

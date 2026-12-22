@@ -15,7 +15,7 @@ import { sectionEconomizer, unitSections, type PartGraph } from "./unit-sections
 export type UnitAirMode = CoolingMode | "economizer" | "heating";
 export const UNIT_AIR_MODES = ["cooling", "subcooling", "hot_gas_reheat", "economizer", "heating"] as const satisfies readonly UnitAirMode[];
 
-/** One EnergyPlus object. A null section: the object models something the part has no section for. */
+/** One EnergyPlus object. A null section: a control or a container, not equipment in the airstream. */
 export interface UnitSimulationPart {
   readonly sectionId: string | null;
   readonly objectType: string;
@@ -106,6 +106,16 @@ function loopObjects(objects: EpJsonObjects, airLoopName: string) {
 
 const outletOf = (coil: Readonly<Record<string, unknown>> | undefined): string => text(coil?.air_outlet_node_name) || text(coil?.evaporator_outlet_node_name);
 
+/** How many stages the simulated cooling coil runs. */
+function coolingSpeeds(objects: EpJsonObjects, { found, cooling }: ReturnType<typeof loopObjects>): number | undefined {
+  const type = found.find((f) => f.body === cooling)?.type;
+  if (type === "Coil:Cooling:DX:SingleSpeed") return 1;
+  if (type === "Coil:Cooling:DX:TwoSpeed") return 2;
+  const mode = objects["Coil:Cooling:DX:CurveFit:Performance"]?.[text(cooling?.performance_object_name)]?.base_operating_mode;
+  const body = objects["Coil:Cooling:DX:CurveFit:OperatingMode"]?.[text(mode)];
+  return body ? Object.keys(body).filter((k) => /^speed_\d+_name$/.test(k)).length : undefined;
+}
+
 const HEATING_MEDIUM: Readonly<Record<string, readonly string[]>> = {
   "Coil:Heating:Electric": ["electric", "electric_resistance"],
   "Coil:Heating:Fuel": ["gas", "natural_gas", "propane"],
@@ -132,8 +142,6 @@ export function unitSimulationMap(objects: EpJsonObjects, airLoopName: string, d
   // The heating coil in the main position, then the supplemental one after it.
   const heatingObjects = [got.heating, got.supplemental].filter((b) => b !== undefined);
   const heatingSection = (body: Readonly<Record<string, unknown>>): PartSection | undefined => s.heating[heatingObjects.indexOf(body)];
-  /** The last section with a state point: the air it leaves is the supply air. */
-  const last = [s.mixing, s.coolingCoil, s.reheat, s.fan, ...s.heating].filter((x) => x !== undefined).sort((a, b) => s.all.indexOf(a) - s.all.indexOf(b)).at(-1);
 
   for (const { type, name, body } of got.found) {
     let section: PartSection | undefined;
@@ -145,7 +153,6 @@ export function unitSimulationMap(objects: EpJsonObjects, airLoopName: string, d
     else if (type.startsWith("Coil:Cooling:DX:CurveFit:OperatingMode")) section = s.reheat;
     else if (type.startsWith("Coil:Cooling:")) section = s.coolingCoil;
     else if (type.startsWith("Coil:Heating:")) section = heatingSection(body);
-    else if (type.startsWith("SetpointManager:")) section = text(body.setpoint_node_or_nodelist_name) === got.mixedNode ? s.mixing : last;
     parts.push({ sectionId: section?.id ?? null, objectType: type, objectName: name });
     const media = HEATING_MEDIUM[type];
     const medium = text(section?.params?.medium);
@@ -160,6 +167,7 @@ export function unitSimulationMap(objects: EpJsonObjects, airLoopName: string, d
     if (section.role === "filter") return "EnergyPlus has no filter object. Its pressure drop counts only when it is in the fan's pressure rise.";
     if (section.role === "relief") return "EnergyPlus lets out as much air as comes in. The relief damper and the building's pressure are not simulated.";
     if (section.role === "powered_exhaust") return "The simulation has no relief fan, so its power is left out.";
+    if (section.role === "sensor") return "A sensor does not change the air.";
     if (section.role === "smoke_detector") return "A smoke detector does not change the air.";
     if (section === s.reheat) return "The reheat coil is not in the simulation. The unit needs published reheat capacity and a humidity setpoint.";
     if (s.heating.includes(section)) return "The simulated unit has no matching heating coil.";
@@ -173,6 +181,11 @@ export function unitSimulationMap(objects: EpJsonObjects, airLoopName: string, d
   const control = sectionEconomizer(s);
   if (s.outdoorDamper && control !== undefined && got.oaController && control !== economizer) {
     mismatches.push({ sectionId: s.outdoorDamper.id, message: control ? "The part's outdoor air damper modulates; the simulation keeps it at its minimum." : "The part's outdoor air damper is fixed; the simulation opens it for free cooling." });
+  }
+  const stages = Number(s.coolingCoil?.params?.stages);
+  const simulatedStages = coolingSpeeds(objects, got);
+  if (s.coolingCoil && stages > 1 && simulatedStages !== undefined && simulatedStages < stages) {
+    mismatches.push({ sectionId: s.coolingCoil.id, message: `The unit has ${stages} cooling stages. It is simulated as ${simulatedStages === 1 ? "one stage" : `${simulatedStages} stages`}, at full airflow, because ${reheats ? "EnergyPlus's reheat coil runs at one stage only" : "its data gives no capacity for each stage"}.` });
   }
   if (s.heatRecovery && !hx) mismatches.push({ sectionId: s.heatRecovery.id, message: "The part has heat recovery; the simulation has none." });
 

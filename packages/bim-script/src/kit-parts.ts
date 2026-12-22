@@ -613,6 +613,10 @@ export interface HvacRatings {
   readonly afue?: number;
   /** Whether the unit has an air-side economizer. The energy export gives free cooling only to a unit that says so. A unit built with `parts.unitAirPath` says it there. */
   readonly economizer?: boolean;
+  /** The economizer returns to minimum outdoor air above this outdoor dry bulb, °F. A limit on the outdoor air damper section wins. */
+  readonly economizerHighLimitF?: number;
+  /** The economizer returns to minimum outdoor air above this outdoor enthalpy, Btu/lb. */
+  readonly economizerHighLimitBtuLb?: number;
 }
 const HVAC_RATING_KEYS: Readonly<Record<Exclude<keyof HvacRatings, "heating" | "economizer">, string>> = {
   coolingBtuh: HVAC_RATING_PARAMS.coolingCapacityBtuh,
@@ -626,6 +630,8 @@ const HVAC_RATING_KEYS: Readonly<Record<Exclude<keyof HvacRatings, "heating" | "
   eer: HVAC_RATING_PARAMS.eer,
   cop47: HVAC_RATING_PARAMS.cop47,
   afue: HVAC_RATING_PARAMS.afue,
+  economizerHighLimitF: HVAC_RATING_PARAMS.economizerHighLimitF,
+  economizerHighLimitBtuLb: HVAC_RATING_PARAMS.economizerHighLimitBtuLb,
 };
 const HVAC_RATING_OPTIONS = knownOptionKeys<HvacRatings>({ heating: true, economizer: true, ...Object.fromEntries(Object.keys(HVAC_RATING_KEYS).map((k) => [k, true])) } as Record<keyof HvacRatings, true>);
 const COOLING_TABLE_OPTIONS = knownOptionKeys<CoolingCapacityTableSpec>({ basis: true, source: true, stages: true });
@@ -1058,8 +1064,8 @@ export class PartBuilder {
    * The unit's manufacturer ratings as typed type parameters the energy export
    * reads (`thermal.compileEpJson`): `heating_type` (heat_pump,
    * electric_resistance, gas, hot_water, none) and, where given, rated
-   * capacities, airflow, SEER2 / EER2 / HSPF2 / EER / COP47 / AFUE and
-   * `economizer`. A rated
+   * capacities, airflow, SEER2 / EER2 / HSPF2 / EER / COP47 / AFUE,
+   * `economizer` and its high limit (dry bulb, enthalpy or both). A rated
    * value becomes a hard-sized EnergyPlus input; one left out is autosized.
    */
   hvacRatings(ratings: HvacRatings): this {
@@ -2005,7 +2011,7 @@ export interface RegisteredSystemKind {
   readonly lineCode: string | null;
 }
 
-const UNIT_AIR_PATH_OPTIONS = knownOptionKeys<UnitAirPathSpec>({ fan: true, economizer: true, damperActuators: true, relief: true, filterMerv: true, coolingStages: true, reheat: true, heat: true, smokeDetectors: true, connectors: true });
+const UNIT_AIR_PATH_OPTIONS = knownOptionKeys<UnitAirPathSpec>({ fan: true, economizer: true, economizerHighLimitF: true, economizerHighLimitBtuLb: true, damperActuators: true, relief: true, filterMerv: true, coolingStages: true, reheat: true, heat: true, smokeDetectors: true, connectors: true });
 
 export const parts = {
   previewParameterDefinitions,

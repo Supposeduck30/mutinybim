@@ -7,7 +7,7 @@ import { sequenceProgramOf } from "./program";
 import { sequenceIndexOf, type SequenceProblemKind } from "./resolve";
 import { SEQUENCE_STEP_KIND } from "./steps";
 import { MISSING } from "./text";
-import { energyHumidityOf } from "./unit";
+import { energyHumidityOf, unitFactsOf } from "./unit";
 
 /**
  * Sequence checks. They read the index the sheets print, so a finding names
@@ -17,6 +17,7 @@ import { energyHumidityOf } from "./unit";
  *   sequence-step-no-value         a live value in its text has nothing to read
  *   sequence-alarm-no-value        an alarm on BA-103 has no limit or delay
  *   sequence-energy-humidity       the sequence and the unit's EnergyPlus run hold different humidity
+ *   sequence-energy-economizer     the sequence and the unit's EnergyPlus run close free cooling at different limits
  *   sequence-exhaust-over-outdoor  the design balance pulls the building negative in some case
  */
 
@@ -66,6 +67,14 @@ export const sequenceRules: readonly RuleDef[] = [
     const point = sequenceProgramOf(ctx.model.elements, el.id)?.names.rhsp?.point;
     const sequence = Number(point?.setpoint || Number.NaN);
     if (energy !== null && point && Number.isFinite(sequence) && sequence !== energy) emit([point.id], `${el.mark || el.id} dehumidifies at ${sequence}% RH in its sequence and at ${energy}% RH in its EnergyPlus run`, "make the point's setpoint and the unit's dehumidification_setpoint_rh_pct the same");
+  }),
+  unitRule("sequence-energy-economizer", "Economizer limit that differs from the unit's EnergyPlus run", (ctx, el, emit) => {
+    const facts = unitFactsOf(ctx.model.elements, el.id);
+    const point = sequenceProgramOf(ctx.model.elements, el.id)?.names.ehi?.point;
+    if (!facts?.economizer || !point?.setpoint) return;
+    const stated = facts.economizerLimit.dryBulbF;
+    if (stated !== undefined && Number(point.setpoint) === stated) return;
+    emit([point.id], `${el.mark || el.id} closes free cooling above ${point.setpoint} °F in its sequence, and ${stated === undefined ? "the unit states no dry bulb limit for its EnergyPlus run" : `at ${stated} °F in its EnergyPlus run`}`, "set economizer_high_limit_f on the unit's outdoor air damper section to the sequence's value, or write {unit.economizer_limit} in the step");
   }),
   {
     id: "sequence-exhaust-over-outdoor", version: 1, pack: "systems", severity: "warning", scope: "element", kinds: ["part"], reads: READS, partialModelReadIssue,

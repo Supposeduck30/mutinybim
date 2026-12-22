@@ -139,7 +139,8 @@ describe("energyplus-smoke", () => {
       const out = join(dir, "recorded-out");
       const run = spawnSync(BIN, ["--design-day", "-d", out, input], { encoding: "utf8", timeout: 300_000 });
       expect(run.status).toBe(0);
-      const fresh = readUnitAirStates(compiled.hvacReport, readFileSync(join(out, "eplusout.eso"), "utf8")).filter((u) => RECORDED_UNITS.includes(u.equipmentMark ?? ""));
+      const states = readUnitAirStates(compiled.hvacReport, readFileSync(join(out, "eplusout.eso"), "utf8"));
+      const fresh = RECORDED_UNITS.flatMap((mark) => states.filter((u) => u.equipmentMark === mark));
       expect(fresh.map((u) => u.equipmentMark)).toEqual(RECORDED_UNITS);
       if (process.env.RECORD_SHOWCASE_ENERGY === "1") {
         const units = fresh.map((u) => ({ ...u, values: u.values.map((v) => (v.value === null ? v : { ...v, value: Number(v.value.toPrecision(5)) })) }));
@@ -162,6 +163,50 @@ describe("energyplus-smoke", () => {
           return Math.abs(v.value - was) > (v.unit === "degC" ? 0.5 : Math.max(Math.abs(v.value) * 0.05, 1e-4));
         });
         expect(off).toEqual([]);
+      }
+    }, 600_000);
+
+    it("holds minimum outdoor air on a humid 76 °F day above the unit's economizer limit", async () => {
+      const { model } = await runExample(KIT_EXAMPLE_SOURCES["rtu-real-performance"] ?? "", { repoRoot: REPO_ROOT, modelId: "economizer-limit", ...(runner ? { runner } : {}) });
+      const rtu = Object.values(model.elements).find((e) => e.kind === "part" && e.mark === "RTU-C1");
+      const type = rtu?.kind === "part" ? model.elements[rtu.typeId] : undefined;
+      if (type?.kind !== "part_type") throw new Error("the example has no RTU-C1");
+      /** Outdoor airflow through a humid day held near 76 °F, as a multiple of the unit's minimum. */
+      const humidDay = (name: string, limits: Record<string, number>) => {
+        const typeValues = { ...type.definition.typeValues, economizer: true, ...limits };
+        const compiled = compileModelToEpJson({ ...model, elements: { ...model.elements, [type.id]: { ...type, definition: { ...type.definition, typeValues } } } }, { hvacMode: "auto" });
+        const epJson = structuredClone(compiled.epJson) as Record<string, Record<string, Record<string, unknown>>>;
+        const [controller] = Object.values(epJson["Controller:OutdoorAir"]!);
+        const days = epJson["SizingPeriod:DesignDay"]!;
+        const [summer] = Object.values(days).filter((d) => d.day_type === "SummerDesignDay");
+        epJson["SizingPeriod:DesignDay"] = { ...days, HUMID_76F: { ...summer, maximum_dry_bulb_temperature: 24.8, daily_dry_bulb_temperature_range: 1, humidity_condition_type: "WetBulb", wetbulb_or_dewpoint_at_maximum_dry_bulb: 23.6 } };
+        const watch = { mass: "System Node Mass Flow Rate", temp: "System Node Temperature", rh: "System Node Relative Humidity" };
+        epJson["Output:Variable"] = Object.fromEntries(Object.values(watch).map((variable_name, i) => [`Watch ${i}`, { key_value: controller!.actuator_node_name, variable_name, reporting_frequency: "Hourly" }]));
+        const input = join(dir, `${name}.epJSON`);
+        writeFileSync(input, JSON.stringify(epJson));
+        const out = join(dir, `${name}-out`);
+        const run = spawnSync(BIN, ["-d", out, input], { encoding: "utf8", timeout: 300_000 });
+        expect({ status: run.status, severe: readFileSync(join(out, "eplusout.err"), "utf8").split("\n").filter((l) => /\*\* (Severe|\s*Fatal)/.test(l)) }).toEqual({ status: 0, severe: [] });
+        const lines = readFileSync(join(out, "eplusout.eso"), "utf8").split("\n");
+        const id = (variable: string) => lines.find((l) => l.includes(`,${variable} [`))!.split(",")[0];
+        const day = lines.slice(lines.findIndex((l) => /^1,HUMID_76F,/i.test(l)));
+        const series = (variable: string) => {
+          const key = `${id(variable)},`;
+          const end = day.findIndex((l, i) => i > 0 && l.startsWith("1,"));
+          return (end > 0 ? day.slice(0, end) : day).filter((l) => l.startsWith(key)).map((l) => Number(l.split(",")[1]));
+        };
+        const minimumKgS = (controller!.minimum_outdoor_air_flow_rate as number) * 1.2;
+        const [mass, temp, rh] = [series(watch.mass), series(watch.temp), series(watch.rh)];
+        return mass.map((kgS, i) => ({ timesMinimum: kgS / minimumKgS, tempC: temp[i]!, rh: rh[i]! })).filter((h) => h.timesMinimum > 0.01);
+      };
+      // Without a limit the export compares dry bulb only: cooler than the return air, so the damper opens on wet air.
+      const unlimited = humidDay("economizer-no-limit", {});
+      const open = unlimited.filter((h) => h.tempC > convert(74, "degF", "degC") && h.rh > 80 && h.timesMinimum > 1.5);
+      expect(open.length).toBeGreaterThan(0);
+      for (const [name, limits] of [["dry-bulb", { economizer_high_limit_f: 70 }], ["enthalpy", { economizer_high_limit_btu_lb: 28 }]] as const) {
+        const limited = humidDay(`economizer-${name}-limit`, limits);
+        expect(limited.length).toBeGreaterThan(0);
+        expect(Math.max(...limited.map((h) => h.timesMinimum))).toBeLessThan(1.05);
       }
     }, 600_000);
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { paramValue, EXHAUST_CFM_PARAMS, type BimElement, type PartInstance, type PartSection } from "@permitzip/bim-kernel";
+import type { EconomizerHighLimit } from "@permitzip/bim-pack-thermal";
 import { controlName, controlsIndexOf, type ResolvedControlPoint } from "../controls/resolve";
 import { unitDescription, type UnitAirflow } from "../units/unit-description";
 
@@ -27,6 +28,8 @@ export interface UnitFacts {
   readonly reheat: "hot_gas" | "electric" | "other" | null;
   readonly outdoorDamper: PartSection | null;
   readonly economizer: boolean;
+  /** What the unit states, and its energy model uses. */
+  readonly economizerLimit: EconomizerHighLimit;
   readonly relief: "barometric" | "powered" | null;
   readonly smoke: readonly PartSection[];
   readonly airflow: { readonly supply: Airflow; readonly outdoor: Airflow; readonly stages: readonly number[] };
@@ -75,6 +78,7 @@ export function unitFactsOf(elements: Elements, unitId: string): UnitFacts | nul
     reheat: !reheat ? null : reheat.medium === "hot_gas" ? "hot_gas" : reheat.medium === "electric" ? "electric" : "other",
     outdoorDamper,
     economizer: described.economizer ?? outdoorDamper?.params?.control === "modulating",
+    economizerLimit: described.economizerLimit,
     relief,
     smoke: sections.filter((s) => s.role === "smoke_detector" || (s.role === "sensor" && s.params?.sensor_kind === "smoke")),
     airflow: { supply: airflow.supply, outdoor: airflow.outdoor, stages },

@@ -14,6 +14,7 @@ import {
   describedRecordWords,
   directTouchedIdsOf,
   lastResortFittingWords,
+  liveSheetById,
   elementsOfKind,
   executeCommand,
   isEditBatchCommand,
@@ -841,7 +842,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         throw new ScriptRunError('ctx.render requires { kind: "sheet" | "view", targetId, label }.');
       }
       const cleanLabel = (request.label ?? "").trim().slice(0, 160) || `${request.kind} ${request.targetId}`;
-      renders.push({ ...request, targetId: request.targetId.trim(), label: cleanLabel });
+      const sheet = request.kind === "sheet" ? liveSheetById(working, request.targetId) : undefined;
+      renders.push({ ...request, targetId: sheet?.id ?? request.targetId.trim(), label: cleanLabel });
     },
     export(request) {
       readsOnly("ctx.export");
@@ -876,7 +878,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
           : scope.kind === "view"
             ? { kind: "view" as const, viewId: scope.viewId.trim() }
             : scope.kind === "sheet"
-              ? { kind: "sheet" as const, sheetId: scope.sheetId.trim() }
+              ? { kind: "sheet" as const, sheetId: liveSheetById(working, scope.sheetId)?.id ?? scope.sheetId.trim() }
               : scope.kind === "sheets"
                 ? { kind: "sheets" as const, sheetIds: [...scope.sheetIds] }
                 : scope.kind === "elements"

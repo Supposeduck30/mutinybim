@@ -48,13 +48,13 @@ describe("the EnergyPlus object behind each section", () => {
     const at = (id: string | null) => parts.filter((p) => p.sectionId === id).map((p) => p.objectType).sort();
     expect(at("oa_hood")).toEqual(["OutdoorAir:NodeList"]);
     expect(at("oa_damper")).toEqual(["Controller:OutdoorAir"]);
-    expect(at("mixing_box")).toEqual(["OutdoorAir:Mixer", "SetpointManager:MixedAir"]);
+    expect(at("mixing_box")).toEqual(["OutdoorAir:Mixer"]);
     expect(at("supply_fan")).toEqual(["Fan:OnOff"]);
     expect(at("cooling_coil")).toEqual(["Coil:Cooling:DX"]);
     expect(at("reheat_coil")).toEqual(["Coil:Cooling:DX:CurveFit:OperatingMode", "Coil:Cooling:DX:CurveFit:OperatingMode"]);
-    expect(at("heating_section")).toEqual(["Coil:Heating:Electric", "SetpointManager:SingleZone:Cooling"]);
-    expect(at(null)).toEqual(["AirLoopHVAC", "AirLoopHVAC:OutdoorAirSystem", "AirLoopHVAC:UnitarySystem", "AvailabilityManager:Scheduled", "ZoneControl:Humidistat"]);
-    expect(notSimulated.map((n) => n.sectionId)).toEqual(["return_smoke", "ra_damper", "relief", "filter", "supply_smoke"]);
+    expect(at("heating_section")).toEqual(["Coil:Heating:Electric"]);
+    expect(at(null)).toEqual(["AirLoopHVAC", "AirLoopHVAC:OutdoorAirSystem", "AirLoopHVAC:UnitarySystem", "AvailabilityManager:Scheduled", "SetpointManager:MixedAir", "SetpointManager:SingleZone:Cooling", "ZoneControl:Humidistat"]);
+    expect(notSimulated.map((n) => n.sectionId)).toEqual(["return_air", "return_smoke", "ra_damper", "relief", "filter", "supply_smoke"]);
     expect(mismatches).toEqual([]);
     expect(modes).toEqual(["cooling", "subcooling", "hot_gas_reheat", "economizer", "heating"]);
   });
@@ -168,6 +168,42 @@ describe("the air each section leaves, by mode", () => {
     const [atMinimum] = readUnitAirStates([system], eso(system, { ...given, [`${outdoor}|System Node Standard Density Volume Flow Rate`]: [0.1, 0.1, 0.1, 0.1, 0.1, 0.1] }, 6));
     const [heated] = readUnitAirStates([system], eso(system, { ...given, [status]: [0, 0, 0, 0, 0, 1], [`${outdoor}|System Node Standard Density Volume Flow Rate`]: [0.1, 0.1, 0.1, 0.1, 0.1, 0.6] }, 6));
     for (const unit of [atMinimum!, heated!]) expect(unit.modes.find((m) => m.mode === "economizer")).toEqual({ mode: "economizer", at: null, reason: "Free cooling without the compressor did not happen in this simulation." });
+  });
+
+  it("takes the largest load while the room is at its occupied setpoint, and says when a mode never ran then", () => {
+    const zone = system.controlZoneName!;
+    const setpoints = { [`${zone}|Zone Thermostat Cooling Setpoint Temperature`]: [24, 28, 28, 24, 24, 24], [`${zone}|Zone Thermostat Heating Setpoint Temperature`]: [21, 21, 21, 21, 21, 15.5] };
+    const units = readUnitAirStates([system], eso(system, { ...given, ...setpoints }, 6));
+    const mode = (name: string) => units[0]!.modes.find((m) => m.mode === name);
+    // The larger load at 14:20 is at the setback setpoint.
+    expect(mode("cooling")).toMatchObject({ at: { time: "07/21 14:10" }, occupied: true });
+    expect(mode("subcooling")).toMatchObject({ at: { time: "07/21 14:40" }, occupied: true });
+    expect(mode("heating")).toMatchObject({ at: { time: "07/21 15:00" }, occupied: false });
+    expect(got!.modes.every((m) => m.occupied === undefined)).toBe(true);
+  });
+
+  it("passes over the recovery from a night with the unit off when the room later holds its setpoint", () => {
+    const zone = system.controlZoneName!;
+    const setpoint = { [`${zone}|Zone Thermostat Cooling Setpoint Temperature`]: Array.from({ length: 6 }, () => 24) };
+    const modes = (room: number[]) => readUnitAirStates([system], eso(system, { ...given, ...setpoint, [`${zone}|Zone Mean Air Temperature`]: room }, 6))[0]!.modes;
+    // 9 kW at 14:20 with the room at 30 °C, 5 kW at 14:10 with it at 24 °C.
+    expect(modes([24, 30, 30, 24, 24, 24])[0]).toMatchObject({ mode: "cooling", at: { time: "07/21 14:10" }, occupied: true, settled: true });
+    expect(modes([30, 30, 30, 30, 30, 30])[0]).toMatchObject({ mode: "cooling", at: { time: "07/21 14:20" }, occupied: true, settled: false });
+  });
+
+  it("says when a unit with two cooling stages is simulated as one", () => {
+    const { system: staged } = compile({ ...FULL, coolingStages: 2 });
+    expect(staged.sections!.mismatches).toEqual([{ sectionId: "cooling_coil", message: expect.stringMatching(/2 cooling stages. It is simulated as one stage, at full airflow, because EnergyPlus's reheat coil runs at one stage only/) }]);
+  });
+
+  it("reads hot gas reheat as the refrigerant's, never as a gas burner", () => {
+    const heatIn = (spec: UnitAirPathSpec) => compile(spec, { heating_type: undefined, heating_capacity_btuh: undefined }).objects;
+    const electric = heatIn(FULL);
+    expect(Object.keys(electric["Coil:Heating:Electric"] ?? {})).toHaveLength(1);
+    expect(electric["Coil:Heating:Fuel"]).toBeUndefined();
+    const noHeat: UnitAirPathSpec = { fan: "blow_through", economizer: true, reheat: "hot_gas" };
+    // With no heater listed the export asks for the type; it does not add a furnace.
+    expect(() => heatIn(noHeat)).toThrow(/heating type unknown/);
   });
 
   it("gives no number between coils EnergyPlus models as one, nor for a mode that did not run", () => {

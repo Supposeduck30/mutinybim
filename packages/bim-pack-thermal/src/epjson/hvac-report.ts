@@ -80,6 +80,11 @@ export const HVAC_ZONE_VARIABLES = {
   relativeHumidityPct: "Zone Air Relative Humidity",
 } as const;
 
+/** The control room's thermostat setpoints: how a timestep is known to be occupied. */
+export const HVAC_SETPOINT_VARIABLES = {
+  heatingC: "Zone Thermostat Heating Setpoint Temperature",
+  coolingC: "Zone Thermostat Cooling Setpoint Temperature",
+} as const;
 /** Read once per air loop: 1 while the outdoor air damper is open past its minimum for free cooling. */
 export const HVAC_ECONOMIZER_VARIABLE = "Air System Outdoor Air Economizer Status";
 /** Read with `HVAC_NODE_VARIABLES` at each section's node. */
@@ -92,6 +97,7 @@ function sectionSeries(system: HvacReportSystem): readonly (readonly [key: strin
   const nodes = [...new Set(system.sections.points.flatMap((p) => (p.node ? [p.node] : [])))];
   return [
     ...(system.sections.modes.includes("economizer") ? [[system.airLoopName, HVAC_ECONOMIZER_VARIABLE] as const] : []),
+    ...(system.controlZoneName ? Object.values(HVAC_SETPOINT_VARIABLES).map((v) => [system.controlZoneName ?? "", v] as const) : []),
     ...nodes.flatMap((node) => [...(own.has(node) ? [] : Object.values(HVAC_NODE_VARIABLES)), HVAC_NODE_HUMIDITY_VARIABLE].map((v) => [node, v] as const)),
   ];
 }

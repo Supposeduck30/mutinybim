@@ -8,7 +8,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 - [`sequence.starter`](#sequencestarter): What a starting sequence of operation for a unit would be, from the sections its type has: gas or electric heat, compressor stages, economizer, reheat, barometric or powered relief, CO2 control, exhaust interlock and smoke shutdown each give a step only when the unit has them. `settings` lists the setpoints and times the text reads that have no point yet, and `missing` the device points.
 - [`sequence.addStarter`](#sequenceaddstarter): Add the starting sequence as one record per step, and a control point for each setpoint and time its text reads.
-- [`sequence.addStep`](#sequenceaddstep): Add one step in your own words. `{name.setpoint}`, `{name.tag}`, `{name.name}` and `{name.limits}` read the control point `refs` calls `name`; `{unit.supply_air}`, `{unit.outdoor_air}`, `{unit.stage_1_air}`, `{unit.heating_stages}`, `{unit.cooling_stages}` and `{unit.param.<parameter>}` read the unit.
+- [`sequence.addStep`](#sequenceaddstep): Add one step in your own words. `{name.setpoint}`, `{name.tag}`, `{name.name}` and `{name.limits}` read the control point `refs` calls `name`; `{unit.supply_air}`, `{unit.outdoor_air}`, `{unit.stage_1_air}`, `{unit.heating_stages}`, `{unit.cooling_stages}`, `{unit.economizer_limit}` and `{unit.param.<parameter>}` read the unit.
 - [`sequence.setStep`](#sequencesetstep): Change a step's title, text, order, group, sections or what a name in its text stands for (`refs`).
 - [`sequence.removeSteps`](#sequenceremovesteps): Delete steps.
 - [`sequence.review`](#sequencereview): The unit's steps as BA-102 and BA-103 print them, with `problems` (a point, device or section that is gone, or a value the model doesn't have).
@@ -108,7 +108,7 @@ export default defineScript({
 
 ## sequence.addStep
 
-Add one step in your own words. `{name.setpoint}`, `{name.tag}`, `{name.name}` and `{name.limits}` read the control point `refs` calls `name`; `{unit.supply_air}`, `{unit.outdoor_air}`, `{unit.stage_1_air}`, `{unit.heating_stages}`, `{unit.cooling_stages}` and `{unit.param.<parameter>}` read the unit. Use `refs` for every number, so the step follows the model. A value the model doesn't have prints MISSING.
+Add one step in your own words. `{name.setpoint}`, `{name.tag}`, `{name.name}` and `{name.limits}` read the control point `refs` calls `name`; `{unit.supply_air}`, `{unit.outdoor_air}`, `{unit.stage_1_air}`, `{unit.heating_stages}`, `{unit.cooling_stages}`, `{unit.economizer_limit}` and `{unit.param.<parameter>}` read the unit. Use `refs` for every number, so the step follows the model. A value the model doesn't have prints MISSING.
 
 ```ts
 addStep(ctx: ScriptContext, spec: SequenceStepSpec): string

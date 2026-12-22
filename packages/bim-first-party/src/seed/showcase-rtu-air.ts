@@ -153,7 +153,7 @@ export function showcaseRtuBranches(floorHeight: number, plenum: number): Comman
     opening("w-l2-wet", 5.7, loft),
     outlet("sd-5", small.typeId, "L1", 12.7, 22.5, 120, "Restroom 102"),
     outlet("sd-6", small.typeId, "L1", 53.8, 22.1, 120, "Print / Plotter 105"),
-    outlet("sd-7", SHOWCASE_DIFFUSER.id, "L2", 15, 7.5, 260, "Conference 201"),
+    outlet("sd-7", SHOWCASE_DIFFUSER.id, "L2", 15, 6.5, 260, "Conference 201"),
     outlet("sd-8", small.typeId, "L2", 5.7, 22.8, 100, "Restroom 202"),
     outlet("sd-9", large.typeId, "L2", 25.7, 7.5, 420, "Mezzanine Loft 203"),
     // Continue west of the return, and turn up the east side of the return drop to reach Print.
@@ -185,7 +185,7 @@ export function showcaseRtuBranches(floorHeight: number, plenum: number): Comman
     {
       ...loftDuct, idPrefix: "sa-201", size: round(8),
       from: { kind: "run_branch", segmentId: "sa-loft-s6" },
-      points: [at(15, 10.5), at(15, 7.5)], to: neck("sd-7"),
+      points: [at(15, 10.5), at(15, 6.5)], to: neck("sd-7"),
     },
     {
       ...loftDuct, idPrefix: "sa-202", size: round(6),
