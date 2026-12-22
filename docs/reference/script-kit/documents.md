@@ -8,6 +8,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 - [`documents.componentCatalogDigest`](#documentscomponentcatalogdigest): Pin one retained component catalog.
 - [`documents.reviewComponentRatings`](#documentsreviewcomponentratings): Compare exactly matching variant and measured conditions.
+- [`documents.gridHeads`](#documentsgridheads): Controls how a plan prints its grid heads (the bubbles).
 - [`documents.structuralAnnotation`](#documentsstructuralannotation): Sets a plan view's structural annotation: `notation` (`"compact"` prints each steel beam and column with the compact key; `"legacy"` keeps the earlier labels) and `references`, the engineer's reference tops of steel.
 - [`documents.previewPublicationMetadata`](#documentspreviewpublicationmetadata): Review client correspondence address, physical site location, official contact, contract ID and drawing code as separate sourced facts.
 - [`documents.stagePublicationMetadata`](#documentsstagepublicationmetadata): Stage the exact reviewed registry and an optional fresh native paper draft for ordinary model approval.
@@ -274,6 +275,35 @@ export default defineScript({
       conditions: { ...conditions, ambient: { value: -20, unit: "degC" } }, metrics: ["heating_output"],
     });
     ctx.report("Outside the tested extent", colder);
+  },
+});
+```
+
+</details>
+
+## documents.gridHeads
+
+Controls how a plan prints its grid heads (the bubbles). New plans jog overlapping bubbles automatically. Older plans keep their original layout until you set `auto: true`. Only the drawing changes: the grid lines, names, ids and dimensions never move, and the same model and view always print the same jogs. `place` puts a head where you want it (the grid's id or name, the `end` of the grid line, and `offset`, the signed paper length from the line in paper millimetres, within 60); a placed head is never moved by the automatic layout. `clear` restores paired `setView` offsets if present, otherwise the view layout (grid names, or "all"). `auto: false` disables automatic jogging without clearing manual placements. Offsets are paper millimetres, so they hold when the plan's scale changes. Only this view changes.
+
+```ts
+gridHeads(ctx: ScriptContext, viewId: string, spec: GridHeadsSpec): void
+```
+
+Topics: grid, grid head, grid bubble, jog, jogged grid, overlapping bubbles, grid labels, plan annotation, view properties, drafting, structure
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["grid", "view"] },
+  parameters: {},
+  run(ctx) {
+    const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plan", scale: 48 });
+    building.grid(ctx, { level: "L1", label: "J", from: { x: units.ft(0), y: units.ft(-6) }, to: { x: units.ft(0), y: units.ft(26) } });
+    building.grid(ctx, { level: "L1", label: "K", from: { x: units.ft(1), y: units.ft(-6) }, to: { x: units.ft(1), y: units.ft(26) } });
+    documents.gridHeads(ctx, plan, { place: [{ grid: "K", end: "start", offset: units.mm(-12) }] });
   },
 });
 ```

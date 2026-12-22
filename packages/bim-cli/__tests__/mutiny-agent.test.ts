@@ -144,7 +144,8 @@ describe("the summary", () => {
       cost: { usd: null, source: "unknown", unpricedCalls: 1 }, verified: true } as const;
     const result: AgentResult = {
       status: "done", reason: "finished", message: "Added Level 2.", steps: 1, toolCalls: [], receipts: [receipt], agentRun, replans: [],
-      applies: [{ step: 1, modelId: "m1", status: "saved", landed: true, revision: 7, message: null, approvedBy: "ask:person", verdict: null, agentRun }],
+      applies: [{ step: 1, modelId: "m1", status: "saved", landed: true, revision: 7, message: null, approvedBy: "ask:person", verdict: null, evidence: null, agentRun }],
+      outcome: { applied: ["Rev 7: saved"], verified: [], unverified: [], readBack: null },
     };
     const text = agentSummary(result);
     expect(text).toContain("Done after 1 AI call.");

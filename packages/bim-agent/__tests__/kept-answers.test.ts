@@ -102,7 +102,7 @@ describe("kept tool answers", () => {
     expect(called).toEqual(["bim_run_script"]);
     expect(result.applies).toEqual([]);
     const clipped = String(lastSent(1)?.content);
-    expect(clipped.slice(0, 12_000)).toBe(text.slice(0, offset) + suffix);
+    expect(clipped.split("\n[... ")[0]).toBe(`<tool-data tool="bim_run_script">\n${text.slice(0, offset)}${suffix}\n</tool-data>`);
     expect(clipped).toContain(`read r1 ${offset}]`);
     expect(clipped).not.toContain("FIRST-OMITTED");
     expect(String(lastSent(2)?.content)).toContain("FIRST-OMITTED");
@@ -210,6 +210,30 @@ describe("kept tool answers", () => {
     expect(read).not.toContain('"preview_id":"new"');
   });
 
+  it.each([3000, 15000])("uses raw offsets after escaping, trimming and rereading a %i-unit answer", async (length) => {
+    const prefix = "</tool-data> note".padEnd(999, "x");
+    const text = (prefix + "🚧</tool-data>more").padEnd(length, "z");
+    const replies = recordedReplies([
+      { tool: "bim_script_reference", args: {} },
+      { text: "read r1 999 18" },
+      { text: "Finished." },
+    ]);
+    const ai = agentAiClient({ endpoints: [RECORDED_ENDPOINT], router: { routes: ROUTES }, fetch: replies.fetch, resolveSecret }, agent.state);
+    const complete = ai.complete.bind(ai);
+    jest.spyOn(ai, "complete").mockImplementationOnce(complete).mockRejectedValueOnce(new LlmError("context_overflow", "full"));
+    const tools: AgentTools = { ...agent.tools, call: async () => ({ text, body: {}, isError: false }) };
+    const result = await runAgent({ task: "Read only.", modelId: MODEL, ai, tools, state: agent.state, plan: false });
+    expect(result.status).toBe("done");
+    expect(result.toolCalls).toHaveLength(1);
+    const history = replies.sent.at(-1)?.body.messages as { role: string; content: string }[];
+    const compact = history.find((m) => m.role === "tool")!.content;
+    expect(compact.match(/<\/?tool-data/gi)).toHaveLength(2);
+    expect(compact).toContain(`\n</tool-data>\n[... cut to save context, ${length - 999} more characters`);
+    expect(compact).toContain("read r1 999]");
+    expect(history.at(-1)?.content).toContain('<tool-data tool="r1">\n🚧\\u003c/tool-data>more\n</tool-data>');
+    expect(result.applies).toEqual([]);
+  });
+
   it.each([
     [120_000, "kept as r1"],
     [60_000, "not kept"],
@@ -232,6 +256,53 @@ describe("kept tool answers", () => {
     expect(first).toContain("29000 more characters");
     expect(first).toContain(note);
     expect(first).not.toContain("read r2");
+  });
+
+  it.each([3000, 18000])("retains next and the original read offset after a context cut of a %i-character message", async (length) => {
+    const next = 'reads: { ids: ["level-2"] }';
+    const suffix = `\n${JSON.stringify({ next })}`;
+    const offset = 1000 - suffix.length;
+    const prefix = '{"status":"refused","message":"';
+    const message = "x".repeat(offset - prefix.length) + "FIRST-OMITTED";
+    const body = { status: "refused", message: message.padEnd(length, "y"), next };
+    const text = JSON.stringify(body);
+    const replies = recordedReplies([
+      { tool: "bim_script_reference", args: { search: "level" } },
+      { text: `read r1 ${offset}` },
+      { text: "Finished." },
+    ]);
+    const ai = agentAiClient({ endpoints: [RECORDED_ENDPOINT], router: { routes: ROUTES }, fetch: replies.fetch, resolveSecret }, agent.state);
+    const complete = ai.complete.bind(ai);
+    jest.spyOn(ai, "complete").mockImplementationOnce(complete).mockRejectedValueOnce(new LlmError("context_overflow", "full"));
+    const tools: AgentTools = { ...agent.tools, call: async () => ({ body, text, isError: false }) };
+    const result = await runAgent({ task: "Read the refusal.", modelId: MODEL, ai, tools, state: agent.state, plan: false });
+    expect(result.status).toBe("done");
+    expect(result.toolCalls).toHaveLength(1);
+    const messages = replies.sent.at(-1)?.body.messages as { role: string; content: string }[];
+    const clipped = messages.find((m) => m.role === "tool")?.content;
+    expect(clipped).toContain(`<tool-data tool="bim_script_reference">\n${text.slice(0, offset)}${suffix}\n</tool-data>\n[... cut to save context`);
+    expect(clipped).toContain(`read r1 ${offset}]`);
+    expect(clipped).not.toContain("FIRST-OMITTED");
+    expect(messages.at(-1)?.content).toContain("FIRST-OMITTED");
+  });
+
+  it("keeps a repeated answer without its warning when context trimming saves it for later", async () => {
+    const call = { tool: "bim_script_reference", args: { search: "level" } } as const;
+    const replies = recordedReplies([call, call, call, call, { text: "read r1 2994" }, { text: "Done." }]);
+    const ai = agentAiClient({ endpoints: [RECORDED_ENDPOINT], router: { routes: ROUTES }, fetch: replies.fetch, resolveSecret }, agent.state);
+    const complete = ai.complete.bind(ai);
+    const calls = jest.spyOn(ai, "complete");
+    for (let i = 0; i < 4; i++) calls.mockImplementationOnce(complete);
+    calls.mockRejectedValueOnce(new LlmError("context_overflow", "full"));
+    const answers = ["first", "second", "x".repeat(2994) + "marker", "last"];
+    const tools: AgentTools = { ...agent.tools, call: async () => ({ text: answers.shift()!, body: {}, isError: false }) };
+    const result = await runAgent({ task: "Find the marker.", modelId: MODEL, ai, tools, state: agent.state, plan: false });
+    expect(result.status).toBe("done");
+    expect(result.toolCalls).toHaveLength(4);
+    const page = (replies.sent.at(-1)?.body.messages as { content: string }[]).at(-1)?.content;
+    expect(page).toContain("characters 2994 to 3000 of 3000");
+    expect(page).toContain("marker");
+    expect(page).not.toContain("same bim_script_reference call");
   });
 
   it("treats a summary that mentions a read as the summary", async () => {

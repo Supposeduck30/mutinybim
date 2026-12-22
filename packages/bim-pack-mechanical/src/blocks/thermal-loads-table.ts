@@ -116,7 +116,7 @@ function firstBagMeasure(bag: QuantityBag | undefined, names: readonly string[],
   return null;
 }
 
-interface SpaceThermalLoads {
+export interface SpaceThermalLoads {
   readonly coolingSensibleBtuh: number | null;
   readonly coolingLatentBtuh: number | null;
   readonly coolingTotalBtuh: number | null;
@@ -132,7 +132,7 @@ interface SpaceThermalLoads {
   readonly loadPointIds: readonly ElementId[];
 }
 
-function pointsByRoom(elements: Elements) {
+export function pointsByRoom(elements: Elements) {
   const byRoom = new Map<ElementId, LoadPointElement[]>();
   for (const lp of elementsOfKind(elements, "load_point")) {
     const anchor = loadAnchorOf(lp);
@@ -144,7 +144,7 @@ function pointsByRoom(elements: Elements) {
   return byRoom;
 }
 
-function readSpaceThermalLoads(
+export function readSpaceThermalLoads(
   allLoads: readonly LoadPointElement[],
 ): SpaceThermalLoads {
   let sensSum = 0;
@@ -677,7 +677,7 @@ function buildZoneAirflowsFromSpaceLoads(
 }
 
 /** "8 AM", "12 PM", "3 PM". */
-const hourText = (hour: number): string => `${((hour + 11) % 12) + 1} ${hour < 12 ? "AM" : "PM"}`;
+export const hourText = (hour: number): string => `${((hour + 11) % 12) + 1} ${hour < 12 ? "AM" : "PM"}`;
 
 /** " (72% recovered)" beside an outdoor air load that energy recovery cuts. */
 const recovered = (share: number | undefined): string => (share ? ` (${fmtFixed(share * 100, 0)}% recovered)` : "");

@@ -773,6 +773,8 @@ export interface GridBubbleGeometry {
   /** Visible dashed shaft and its hit target. pA and pB retain the full datum for dimensions. */
   readonly shaft: { readonly a: Vec2; readonly b: Vec2 };
   readonly hasJog: boolean;
+  /** Both ends deliberately placed, including explicit zero. */
+  readonly pairedOffsetMm?: number;
   readonly pA: Vec2;
   readonly pB: Vec2;
   readonly bubbleA: Vec2;
@@ -788,7 +790,7 @@ export function gridBubbleEndpoints(
   boundsMin: Vec2,
   boundsMax: Vec2,
   toPaper: (p: Vec2) => Vec2,
-  offsetMm = 0,
+  offsetMm?: number,
 ): GridBubbleGeometry | null {
   const gdx = end.x - start.x;
   const gdy = end.y - start.y;
@@ -814,7 +816,8 @@ export function gridBubbleEndpoints(
   const pay = pdy / plen;
   const r = GRID_BUBBLE_RADIUS_MM;
   const hasBubbleB = plen > 65;
-  const shift = Number.isFinite(offsetMm) ? offsetMm : 0;
+  const paired = typeof offsetMm === "number" && Number.isFinite(offsetMm);
+  const shift = paired ? offsetMm : 0;
   // The jog stays in the last 5 paper mm of the 7 mm extension.
   const inset = Math.min(5, plen / 3);
   const dx = -pay * shift;
@@ -822,6 +825,7 @@ export function gridBubbleEndpoints(
   return {
     pA,
     pB,
+    ...(paired ? { pairedOffsetMm: shift } : {}),
     hasJog: shift !== 0,
     shaft: shift ? {
       a: { x: pA.x + pax * inset, y: pA.y + pay * inset },
