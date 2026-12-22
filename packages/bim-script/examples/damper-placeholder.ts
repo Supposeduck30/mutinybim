@@ -5,6 +5,7 @@ export default defineScript({
   kind: "layout",
   reads: { all: true },
   parameters: {},
+  notes: { publicNote: "Review a temporary frame with a text-only duct reference." },
   run(ctx) {
     const partId = ctx.id("frame");
     const frame = parts.part("FSD frame", { type: "Coordination only", category: "duct_accessory" });
