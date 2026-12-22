@@ -1607,7 +1607,7 @@ export default defineScript({
 
 ## mechanical.setSpaceThermalLoads
 
-Sets or clears per-space thermal internal-load parameters (`mechanical.lighting_w_per_m2`, `mechanical.plug_load_w_per_m2`, `mechanical.infiltration_ach`, cooling/heating setpoints) via typed `bim-units` measures so EnergyPlus 26.1, design-day loads, Sheet M-303, and the editable Space Thermal Loads Schedule stay synchronized. Pass `null` on any field to revert to its default. `people`, `lights` and `equipment` set the heat they give off and how it splits: activity or watts per person, light mounting, and the return air, radiant, visible, latent and vented shares. EnergyPlus and the built-in quick estimate read the same values.
+Sets or clears per-space thermal internal-load parameters (`mechanical.lighting_w_per_m2`, `mechanical.plug_load_w_per_m2`, `mechanical.infiltration_ach`, cooling/heating setpoints) via typed `bim-units` measures so EnergyPlus 26.1, design-day loads, Sheet M-303, and the editable Space Thermal Loads Schedule stay synchronized. Pass `null` on any field to revert to its default. `people`, `lights` and `equipment` set the heat they give off and how it splits: activity or watts per person, light mounting, and the return air, radiant, visible, latent and vented shares. EnergyPlus and the built-in quick estimate read the same values. For partial edits, include the spaces in reads. Each room’s lighting and equipment shares are checked separately against 100%, including saved shares and earlier edits in this script. If one room fails, the call changes none of them.
 
 ```ts
 setSpaceThermalLoads(ctx: ScriptContext, spec: SpaceThermalLoadsSpec): SpaceThermalLoadsResult
