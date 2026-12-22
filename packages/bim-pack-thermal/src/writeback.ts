@@ -115,7 +115,7 @@ function buildSpaceMark(model: ModelState, spaceId: ElementId): string {
 
 function buildSpaceNote(space: SolvedThermalSpaceLoadResult): string {
   const airflow = space.airflowBasis ? `; airflow set by room ${space.airflowBasis.governedBy === "ventilation" ? "outdoor air" : space.airflowBasis.governedBy}` : "";
-  const raw = `Peak cooling (${space.peakCoolingConditionId}): ${Math.round(space.coolingTotalW)} W; heating (${space.peakHeatingConditionId}): ${Math.round(space.heatingTotalW)} W; coil loads with outdoor air${airflow}`;
+  const raw = `Peak cooling (${space.peakCoolingConditionId}): ${Math.round(space.coolingTotalW)} W; heating (${space.peakHeatingConditionId}): ${Math.round(space.heatingTotalW)} W; room + outdoor air${airflow}`;
   return raw.slice(0, 200);
 }
 
