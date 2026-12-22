@@ -15677,8 +15677,8 @@ Run it: `npm run example -- return-plenum`, or paste it to an assistant connecte
  *
  * Two offices share one ceiling plenum under a flat roof. The rooms' air goes
  * up into the plenum, picks up the roof's heat and part of the lights' heat,
- * and then reaches the unit. The room is cooler for it and the coil sees
- * warmer return air: the total is the same heat, in a different place.
+ * and then reaches the unit. Check the outlet temperature and the amount
+ * recirculated after relief. The return path cannot prove an outdoor airflow.
  *
  * 1. `thermal.returnPlenum` draws the plenum as a space on a ceiling level. The
  *    file room under it returns its air in duct instead.
@@ -15687,8 +15687,10 @@ Run it: `npm run example -- return-plenum`, or paste it to an assistant connecte
  *    which rooms return through it.
  * 3. `thermal.runEnergyPlus` runs it. Each unit in the result's `hvacSystems`
  *    lists its `returnPlenums`: the room air, the air leaving the plenum, and
- *    the heat picked up between them. That heat is `plenumHeat` in
- *    `mechanical.selectUnit`.
+ *    the sensible change in watts. For a separate selection at this hour,
+ *    pass only verified positive recirculated gain to mechanical.selectUnit
+ *    as plenumHeat: units.of("thermal_power", watts, "W"). A bare number
+ *    means Btu/h. Do not count lighting twice or add it to a coil result.
  *
  * The share of the lights' heat that goes to the return air is an input: take
  * it from the light's data. Every number for the unit is synthetic. Needs
@@ -15713,7 +15715,8 @@ export default defineScript({
   },
   run(ctx, { lights_to_return }) {
     // A model with no weather yet gets a synthetic site; one with its own keeps it.
-    if (thermal.compileEpJson(ctx).summary.defaultDesignDays) {
+    const site = building.siteLocation(ctx);
+    if (!site.location && !site.climate && site.designConditions.length === 0) {
       building.setSiteLocation(ctx, {
         location: { latitudeDeg: 37.5, longitudeDeg: -77.3, elevation: ft(160), timeZoneOffsetHours: -5, label: "Synthetic site" },
         climate: { climateZone: "4A" },

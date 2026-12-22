@@ -7,7 +7,7 @@ Script-first EnergyPlus 26.1 epJSON compilation, `.epjson` file export, and host
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`thermal.compileEpJson`](#thermalcompileepjson): Set infiltrationAch (0–50 air changes per hour) for a trial envelope rate, or omit it to preserve space values.
-- [`thermal.returnPlenum`](#thermalreturnplenum): Draws a ceiling return plenum over rooms on one level: a space with the role `plenum` on a ceiling level (made at `ceilingHeight` above the rooms' floor, or the one already there), from the ceiling up by `depth`.
+- [`thermal.returnPlenum`](#thermalreturnplenum): Draws an unconditioned ceiling space above rooms on one level.
 - [`thermal.exportEpJson`](#thermalexportepjson): Queue a downloadable EnergyPlus 26.1 `.epjson` file export via `EXPORT_TARGET_POINT` (`target: "epjson"`) for the whole model or a single level.
 - [`thermal.runEnergyPlus`](#thermalrunenergyplus): Pass infiltrationAch (0–50) to replace space rates for this run, with zero for interior zones.
 - [`thermal.verifyEquipmentCutSheet`](#thermalverifyequipmentcutsheet): Synchronously verify every `PerformanceCurve` authored on a `part_type` and its composable `sections` (structural validity, physical bounds, monotonicity, and optional manufacturer cut-sheet operating points).
@@ -51,7 +51,7 @@ export default defineScript({
 
 ## thermal.returnPlenum
 
-Draws a ceiling return plenum over rooms on one level: a space with the role `plenum` on a ceiling level (made at `ceilingHeight` above the rooms' floor, or the one already there), from the ceiling up by `depth`. Each room takes `ceilingHeight` as its ceiling. In the EnergyPlus model (`hvacMode: "auto"`) it is an unconditioned zone the rooms' return air passes through (`AirLoopHVAC:ReturnPlenum`), so roof heat reaches the coil instead of the rooms. `ductedRooms` return in duct. `lightingToReturnPct` is the share of lighting heat carried off at the lights, from the light's data; left out, all of it stays in the room. `summary.hvacTopology.returnPlenums` lists the rooms on each path; a run's `hvacSystems[].returnPlenums` gives `heatPickupW` at the cooling peak, which `mechanical.selectUnit` takes as `plenumHeat`. One plenum goes to one air loop, so draw one per unit. Read all elements. Needs licensed review.
+Draws an unconditioned ceiling space above rooms on one level. Each room takes `ceilingHeight` as its ceiling. The plenum extends up by `depth`. In EnergyPlus auto mode check `summary.hvacTopology.returnPlenums` for the room paths. Draw one plenum per loop. Name direct returns in `ductedRooms`. Set `lightingToReturnPct` from lighting data. A run reports the sensible change to the outlet in `hvacSystems[].returnPlenums[].heatPickupW`. Check recirculation and relief separately from outdoor air. For a separate selection at the same hour pass only verified positive recirculated gain as `plenumHeat: units.of('thermal_power', watts, 'W')`. A bare number means Btu/h. Do not add the same heat twice. Read all elements. Needs licensed review.
 
 ```ts
 returnPlenum(ctx: ScriptContext, spec: ReturnPlenumSpec): ReturnPlenumPlaced
@@ -70,8 +70,8 @@ Search phrases: return air plenum, plenum heat pickup, open plenum return, ceili
  *
  * Two offices share one ceiling plenum under a flat roof. The rooms' air goes
  * up into the plenum, picks up the roof's heat and part of the lights' heat,
- * and then reaches the unit. The room is cooler for it and the coil sees
- * warmer return air: the total is the same heat, in a different place.
+ * and then reaches the unit. Check the outlet temperature and the amount
+ * recirculated after relief. The return path cannot prove an outdoor airflow.
  *
  * 1. `thermal.returnPlenum` draws the plenum as a space on a ceiling level. The
  *    file room under it returns its air in duct instead.
@@ -80,8 +80,10 @@ Search phrases: return air plenum, plenum heat pickup, open plenum return, ceili
  *    which rooms return through it.
  * 3. `thermal.runEnergyPlus` runs it. Each unit in the result's `hvacSystems`
  *    lists its `returnPlenums`: the room air, the air leaving the plenum, and
- *    the heat picked up between them. That heat is `plenumHeat` in
- *    `mechanical.selectUnit`.
+ *    the sensible change in watts. For a separate selection at this hour,
+ *    pass only verified positive recirculated gain to mechanical.selectUnit
+ *    as plenumHeat: units.of("thermal_power", watts, "W"). A bare number
+ *    means Btu/h. Do not count lighting twice or add it to a coil result.
  *
  * The share of the lights' heat that goes to the return air is an input: take
  * it from the light's data. Every number for the unit is synthetic. Needs
@@ -106,7 +108,8 @@ export default defineScript({
   },
   run(ctx, { lights_to_return }) {
     // A model with no weather yet gets a synthetic site; one with its own keeps it.
-    if (thermal.compileEpJson(ctx).summary.defaultDesignDays) {
+    const site = building.siteLocation(ctx);
+    if (!site.location && !site.climate && site.designConditions.length === 0) {
       building.setSiteLocation(ctx, {
         location: { latitudeDeg: 37.5, longitudeDeg: -77.3, elevation: ft(160), timeZoneOffsetHours: -5, label: "Synthetic site" },
         climate: { climateZone: "4A" },

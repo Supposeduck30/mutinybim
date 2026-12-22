@@ -5,7 +5,9 @@ import {
   loadAnchorOf,
   loadPointQuantities,
   pinnedUse,
+  registeredPressureTargets,
   registeredVentilationReader,
+  spaceLabel,
   spaceRoleOf,
   type ElementId,
   type ModelState,
@@ -57,6 +59,29 @@ export const SPACE_THERMAL_PARAM = {
   /** Share of the room's lighting heat its return air carries off at the lights, percent. Blank: none, all of it is a room load. */
   lightingToReturnPct: "mechanical.lighting_to_return_pct",
 } as const;
+
+/**
+ * Flag a modeled shared return serving a room with a negative-pressure
+ * target or exhaust requirement. Neither establishes a measured exhaust
+ * rate or permission to recirculate. Leave the actual air balance open.
+ */
+export function sharedReturnReview(elements: ModelState["elements"], ids: readonly ElementId[]): string | null {
+  const rooms = new Set(ids);
+  if (rooms.size < 2) return null;
+  const pressure = registeredPressureTargets();
+  const reader = registeredVentilationReader();
+  const labels: string[] = [];
+  for (const id of rooms) {
+    const room = elements[id];
+    if (room?.kind !== "space") continue;
+    const ventilation = reader?.space(elements, id);
+    const exhaust = ventilation?.standards[ventilation.governing.standard].exhaust;
+    if (pressure?.(room)?.target === "negative" || (exhaust && to(exhaust, "cfm") > 0)) labels.push(spaceLabel(room));
+  }
+  if (labels.length === 0) return null;
+  const names = labels.length > 5 ? [...labels.slice(0, 5), `${labels.length - 5} more`] : labels;
+  return `Check exhaust and make-up air for ${names.join(", ")}. The model assumes a shared return. Verify separation and recirculation before using the unit load. No exhaust flow is inferred.`;
+}
 
 /** How a room under a return plenum returns its air: through the plenum (blank or `"plenum"`), or in duct (`"ducted"`). */
 export const RETURN_AIR_PATH_PARAM = "mechanical.return_air_path";

@@ -2,6 +2,7 @@
 
 import {
   SPACE_ROLE_KEY,
+  spaceRoleOf,
   asElementId,
   elementsOfKind,
   organizationOf,
@@ -479,27 +480,28 @@ function ensureEpJsonFileName(raw: string): string {
 export const thermal = {
   /**
    * Draws a ceiling return plenum over rooms: a space on a ceiling level, with
-   * the role `"plenum"`. In the energy model it is an unconditioned zone the
-   * rooms' return air passes through on its way to the unit
-   * (`AirLoopHVAC:ReturnPlenum`), so the unit sees the roof's heat, and the
-   * lights' share of it when that is given. A run reports the heat picked up
-   * (`hvacSystems[].returnPlenums`); pass it to `mechanical.selectUnit` as
-   * `plenumHeat`. EnergyPlus gives a plenum one air loop, so draw one per unit.
+   * the role `"plenum"`. Check the compiled return path separately from
+   * outdoor air. EnergyPlus reports the sensible change to the outlet as
+   * `heatPickupW`. For a separate selection at the same hour, pass only
+   * verified recirculated gain as `plenumHeat: units.of("thermal_power", watts, "W")`.
+   * Do not count lighting twice or add a pickup to an existing coil result.
    * Read all elements (`reads: { all: true }`).
    */
   returnPlenum(ctx: ScriptContext, spec: ReturnPlenumSpec): ReturnPlenumPlaced {
     const what = "thermal.returnPlenum";
     const pct = spec.lightingToReturnPct;
-    if (pct !== undefined && !(pct >= 0 && pct <= 100)) throw new ScriptRunError(`${what}: lightingToReturnPct is a percent from 0 to 100, such as 30.`);
+    if (pct !== undefined && !(Number.isFinite(pct) && pct >= 0 && pct <= 100)) throw new ScriptRunError(`${what}: lightingToReturnPct is a percent from 0 to 100, such as 30.`);
     if (spec.ceilingHeight.kind !== "length" || spec.depth.kind !== "length") throw new ScriptRunError(`${what}: ceilingHeight and depth are lengths, such as units.ft(9).`);
     const ceilingMm = measureIn(spec.ceilingHeight, "mm");
     if (!(ceilingMm > 0) || !(measureIn(spec.depth, "mm") > 0)) throw new ScriptRunError(`${what}: ceilingHeight and depth must both be more than zero.`);
+    if (new Set(spec.rooms).size !== spec.rooms.length) throw new ScriptRunError(`${what}: list each room only once.`);
     const stray = (spec.ductedRooms ?? []).filter((id) => !spec.rooms.includes(id));
     if (stray.length > 0) throw new ScriptRunError(`${what}: ${stray.join(", ")} is in ductedRooms but not in rooms.`);
     const { floor, ceiling } = onWorking(ctx, what, (model) => {
       const levels = spec.rooms.map((id) => {
         const room = model.elements[asElementId(id)];
         if (room?.kind !== "space") throw new ScriptRunError(`${what}: "${id}" isn't a room this script read or made.`);
+        if (spaceRoleOf(room) === "plenum") throw new ScriptRunError(`${what}: "${id}" is already a plenum. Name a room below it.`);
         const on = room.levelId ? model.elements[room.levelId] : undefined;
         if (on?.kind !== "level") throw new ScriptRunError(`${what}: room "${id}" is on no level.`);
         return on;

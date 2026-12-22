@@ -323,8 +323,18 @@ function readSystem(system: HvacReportSystem, eso: EsoSeries): HvacSystemResult 
       dryBulbC: at("roomsDryBulbC", z.zoneName, HVAC_ZONE_VARIABLES.dryBulbC),
     }));
     const flow = rooms.reduce((sum, z) => sum + (z.massKgPerS ?? 0), 0);
-    const known = rooms.every((z) => z.massKgPerS !== null && z.dryBulbC !== null) && flow > 0;
+    const known = rooms.every((z) => z.massKgPerS !== null && z.massKgPerS >= 0 && z.dryBulbC !== null) && flow > 0;
     const fromRooms = known ? rooms.reduce((sum, z) => sum + (z.massKgPerS ?? 0) * (z.dryBulbC ?? 0), 0) / flow : null;
+    // This compiled plenum has only the named inlets and one outlet. Allow
+    // output rounding, never infer an inlet or use a negative flow as a credit.
+    const balanced = mass !== null && mass > 0 && Math.abs(mass - flow) <= 1e-6 * Math.max(flow, mass);
+    const heatPickupW = fromRooms !== null && leaving !== null && humidityRatio !== null && humidityRatio >= 0 && balanced
+      ? r(mass * (CP_DRY_AIR + CP_VAPOR * humidityRatio) * (leaving - fromRooms), 1)
+      : null;
+    if (peak >= 0 && heatPickupW === null && mass !== null && humidityRatio !== null && leaving !== null &&
+        rooms.every((z) => z.massKgPerS !== null && z.dryBulbC !== null)) {
+      unavailable.push({ field: `returnPlenums.${p.zoneName}.heatPickupW`, reason: "Check the return humidity ratio and flow directions. The room flows must sum to a positive plenum outlet flow at the cooling peak." });
+    }
     return {
       spaceId: p.plenumSpaceId,
       zoneName: p.zoneName,
@@ -332,10 +342,7 @@ function readSystem(system: HvacReportSystem, eso: EsoSeries): HvacSystemResult 
       airDryBulbC: air === null ? null : r(air, 2),
       roomsDryBulbC: fromRooms === null ? null : r(fromRooms, 2),
       leavingDryBulbC: leaving === null ? null : r(leaving, 2),
-      heatPickupW:
-        fromRooms === null || leaving === null || humidityRatio === null || mass === null
-          ? null
-          : r(mass * (CP_DRY_AIR + CP_VAPOR * humidityRatio) * (leaving - fromRooms), 1),
+      heatPickupW,
     };
   });
   return { equipmentId: system.equipmentId, equipmentMark: system.equipmentMark, airLoopName: system.airLoopName, cooling, heating, dehumidification, zones, returnPlenums, unavailable };

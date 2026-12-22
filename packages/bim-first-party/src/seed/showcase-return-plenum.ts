@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { elementsOfKind, SPACE_ROLE_KEY, type AnalyticalSurface, type Command, type ModelState } from "@permitzip/bim-kernel";
-import { compileModelToEpJson } from "@permitzip/bim-pack-thermal";
+import { compileModelToEpJson, sharedReturnReview } from "@permitzip/bim-pack-thermal";
 import { convert } from "@permitzip/bim-units";
 
 /**
- * M-309: the ceiling space over rooms 102 and 103 as RTU-1's return plenum.
+ * M-309: the ceiling space over room 103 as RTU-1's return plenum.
  *
  * The space is drawn on the L1 Ceiling level with the role "plenum", what
  * `thermal.returnPlenum` draws. The sheet prints the return path and the
@@ -14,7 +14,7 @@ import { convert } from "@permitzip/bim-units";
  */
 export const RETURN_PLENUM_SHEET = "sheet-m309";
 export const RETURN_PLENUM_SPACE = "sp-pl-1";
-export const RETURN_PLENUM_ROOMS = ["sp-102", "sp-103"] as const;
+export const RETURN_PLENUM_ROOMS = ["sp-103"] as const;
 
 const FT = 304.8;
 const at = (xFt: number, yFt: number): { x: number; y: number } => ({ x: Math.round(xFt * FT), y: Math.round(yFt * FT) });
@@ -30,7 +30,7 @@ export function showcaseReturnPlenum(): readonly Command[] {
         number: "PL-1",
         name: "RETURN PLENUM",
         ceilingHeightMm: Math.round(2.5 * FT),
-        outline: [at(0, 28), at(34, 28), at(34, 0), at(18, 0), at(18, 21), at(0, 21)],
+        outline: [at(18, 28), at(34, 28), at(34, 0), at(18, 0)],
       }],
     },
     { type: "set_element_values", elementIds: [RETURN_PLENUM_SPACE], values: { [SPACE_ROLE_KEY]: "plenum" } },
@@ -39,6 +39,7 @@ export function showcaseReturnPlenum(): readonly Command[] {
 
 export interface ReturnPlenumStudy {
   readonly airLoopName: string;
+  readonly returnReview: string | null;
   readonly rooms: readonly { readonly label: string; readonly through: "plenum" | "straight to the unit" }[];
   readonly sides: readonly { readonly side: string; readonly areaFt2: number; readonly faces: string; readonly boundary: string; readonly assembly: string }[];
 }
@@ -53,7 +54,7 @@ export function returnPlenumStudy(model: ModelState): ReturnPlenumStudy {
   const unit = compiled.hvacTopology?.equipment.find((e) => e.airLoopName === path?.airLoopName);
   if (!path || !unit) throw new Error("M-309: the plenum is in no unit's return path.");
   const label = new Map(elementsOfKind(model.elements, "space").map((s) => [s.id as string, `${s.number} ${s.name}`]));
-  const spaceOf = new Map([...compiled.spaceToZoneName].map(([spaceId, zone]) => [zone, spaceId as string]));
+  const spaceOf = new Map([...compiled.spaceToZoneName].map(([spaceId, zone]) => [zone, spaceId]));
   const roomLabel = (zone: string): string => label.get(spaceOf.get(zone) ?? "") ?? zone;
   const plenum = compiled.boundaries.spaces.find((s) => s.spaceId === RETURN_PLENUM_SPACE);
   if (!plenum) throw new Error("M-309: the plenum is not in the energy model.");
@@ -70,6 +71,7 @@ export function returnPlenumStudy(model: ModelState): ReturnPlenumStudy {
   }));
   return {
     airLoopName: path.airLoopName,
+    returnReview: sharedReturnReview(model.elements, unit.zoneNames.flatMap((zone) => spaceOf.get(zone) ?? [])),
     rooms: unit.zoneNames.map((zone) => ({ label: roomLabel(zone), through: path.roomZoneNames.includes(zone) ? "plenum" : "straight to the unit" })),
     sides,
   };
@@ -89,8 +91,9 @@ export function showcaseReturnPlenumSheet(model: ModelState): readonly Command[]
   });
   return [
     { type: "create_sheet", sheetId: RETURN_PLENUM_SHEET, number: "M-309", name: "CEILING RETURN PLENUM", discipline: "mechanical", group: "Mechanical", sortOrder: 409 },
-    note("basis", 45, 34, 710, "THE CEILING SPACE OVER ROOMS 102 AND 103 RETURNS RTU-1'S AIR", [
-      "Space PL-1 stands on the L1 Ceiling level with the role \"plenum\". In the EnergyPlus model it is a zone with no people, thermostat, ventilation or supply air. The rooms' return air passes through it before the unit, so heat from the lights, walls and floor above that reaches the ceiling space reaches the coil, not the room.",
+    note("basis", 45, 34, 710, "MODELED RETURN PATH FOR ROOM 103 TO RTU-1", [
+      "The EnergyPlus model routes return air through PL-1, an unconditioned space below Level 2. The model assigns no people, thermostat, ventilation or supply air to PL-1. This return path does not verify an outdoor air connection or flow.",
+      study.returnReview ?? "Check room exhaust and make-up air separately. The return path alone does not establish whether recirculation is permitted.",
       "A script draws one with thermal.returnPlenum(ctx, { rooms, outline, ceilingHeight, depth, number }). A room that returns in duct is named in ductedRooms.",
     ]),
     note("path", 45, 80, 280, `RETURN PATH OF ${study.airLoopName.replace(/^RTU_/, "")}`, ["Room | Return air goes", ...study.rooms.map((r) => `${r.label} | ${r.through === "plenum" ? "through PL-1" : r.through}`)]),
@@ -100,7 +103,7 @@ export function showcaseReturnPlenumSheet(model: ModelState): readonly Command[]
       "The floor is each room's own ceiling and the top is each upper room's own floor, so heat crosses to the right room. An outside wall takes the assembly of the solid room wall it continues. Over a partition no heat is taken to cross.",
     ]),
     note("run", 45, 212, 710, "WHAT A NATIVE RUN REPORTS", [
-      "thermal.runEnergyPlus with hvacMode \"auto\" returns, for each unit, hvacSystems[].returnPlenums at the cooling peak: the air in the plenum, the rooms' air, the air leaving the plenum, and heatPickupW, the heat gained between them. Give that heat to mechanical.selectUnit as plenumHeat to check the unit against its published capacity (M-308).",
+      "At the cooling peak, hvacSystems[].returnPlenums reports the sensible heat change from the rooms to the plenum outlet in watts. Check the actual recirculated share after relief air. Use units.of('thermal_power', watts, 'W') for a verified positive plenumHeat in a separate selection at that hour. Do not add heat already in the coil load or count the lights twice.",
       "Lighting heat carried off at the lights is a value on each room (mechanical.lighting_to_return_pct, from the light's data). Left blank, all of it stays in the room.",
       "One plenum goes to one air loop: draw one for each unit. Ideal-loads runs return no air through a plenum. Run the return-plenum example for the full path. Needs licensed review.",
     ]),
