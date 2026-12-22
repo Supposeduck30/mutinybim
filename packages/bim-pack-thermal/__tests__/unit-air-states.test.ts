@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * @jest-environment node
+ *
+ * Which EnergyPlus object stands for each section of a packaged unit, and the
+ * air each section leaves in each mode. The unit is made up and the series are
+ * typed in; runs of the real program are in bim-mcp's energyplus-smoke test.
+ */
+import { asElementId, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { buildCoolingCapacityTables, compileModelToEpJson, hvacReportSeries, readUnitAirStates, unitAirPath, unitSimulationMap, type EpJsonObjects, type HvacReportSystem, type UnitAirPathSpec } from "../src";
+import { partTypeWith, syntheticSpec } from "./synthetic-unit-table";
+
+const core = { version: 1, authoredRev: {} };
+const outline = [{ x: 0, y: 0 }, { x: 8000, y: 0 }, { x: 8000, y: 7000 }, { x: 0, y: 7000 }];
+const FULL: UnitAirPathSpec = { fan: "blow_through", economizer: true, relief: "barometric", filterMerv: 13, reheat: "hot_gas", heat: "electric", smokeDetectors: ["supply", "return"] };
+
+/** The made-up unit's sections, with the dampers' control stated. */
+const airPath = (spec: UnitAirPathSpec) => {
+  const path = unitAirPath(spec);
+  return { ...path, sections: path.sections.map((s) => (s.role === "damper" ? { ...s, params: { ...s.params, control: spec.economizer ? "modulating" : "fixed" } } : s)) };
+};
+
+function modelWith(spec: UnitAirPathSpec, typeValues: Record<string, unknown> = {}, sections = true): ModelState {
+  const built = buildCoolingCapacityTables(syntheticSpec(true));
+  const table = partTypeWith(built.curves, built.stageAirflowCfm);
+  const definition = {
+    familyName: "Packaged rooftop unit", typeName: "Made up", category: "mechanical_equipment", geometry: [], params: [],
+    connectors: [{ id: "sa", label: "Supply", domain: "duct", systemKind: "supply_air" }, { id: "ra", label: "Return", domain: "duct", systemKind: "return_air" }],
+    ...table,
+    typeValues: { ...table.typeValues, heating_type: "electric_resistance", heating_capacity_btuh: 51200, outdoor_cfm: 250, eer2: 11, dehumidification_setpoint_rh_pct: 55, ...typeValues },
+    ...(sections ? airPath(spec) : {}),
+  };
+  const elements = [
+    { ...core, id: "L1", kind: "level", name: "L1", elevationMm: 0, buildingStory: true },
+    { ...core, id: "A", kind: "space", number: "A", name: "Room", levelId: "L1", bounds: { kind: "outline", outline }, origin: { kind: "drawn" }, ceilingHeightMm: 2700, values: {} },
+    { ...core, id: "pt", kind: "part_type", definition },
+    { ...core, id: "rtu", kind: "part", typeId: "pt", levelId: "L1", mark: "RTU-1", values: {}, position: { x: 1000, y: 1000 }, rotation: 0 },
+  ];
+  return { modelId: "unit", revision: 1, connections: [], elements: Object.fromEntries(elements.map((e) => [asElementId(e.id), e as unknown as BimElement])) } as unknown as ModelState;
+}
+const compile = (spec: UnitAirPathSpec, typeValues?: Record<string, unknown>, sections?: boolean) => {
+  const compiled = compileModelToEpJson(modelWith(spec, typeValues, sections), { hvacMode: "auto" });
+  const system = compiled.hvacReport[0];
+  if (!system) throw new Error(JSON.stringify([compiled.hvacTopology?.equipment, compiled.warnings]));
+  return { system, objects: compiled.epJson as EpJsonObjects, definition: airPath(spec) };
+};
+const nodeOf = (system: HvacReportSystem, id: string) => system.sections!.points.find((p) => p.sectionId === id);
+
+describe("the EnergyPlus object behind each section", () => {
+  it("lists the objects of the exported unit, each at its section", () => {
+    const { system, objects } = compile(FULL);
+    const { parts, notSimulated, mismatches, modes } = system.sections!;
+    for (const p of parts) expect(objects[p.objectType]?.[p.objectName]).toBeDefined();
+    const at = (id: string | null) => parts.filter((p) => p.sectionId === id).map((p) => p.objectType).sort();
+    expect(at("oa_hood")).toEqual(["OutdoorAir:NodeList"]);
+    expect(at("oa_damper")).toEqual(["Controller:OutdoorAir"]);
+    expect(at("mixing_box")).toEqual(["OutdoorAir:Mixer", "SetpointManager:MixedAir"]);
+    expect(at("supply_fan")).toEqual(["Fan:OnOff"]);
+    expect(at("cooling_coil")).toEqual(["Coil:Cooling:DX"]);
+    expect(at("reheat_coil")).toEqual(["Coil:Cooling:DX:CurveFit:OperatingMode", "Coil:Cooling:DX:CurveFit:OperatingMode"]);
+    expect(at("heating_section")).toEqual(["Coil:Heating:Electric", "SetpointManager:SingleZone:Cooling"]);
+    expect(at(null)).toEqual(["AirLoopHVAC", "AirLoopHVAC:OutdoorAirSystem", "AirLoopHVAC:UnitarySystem", "AvailabilityManager:Scheduled", "ZoneControl:Humidistat"]);
+    expect(notSimulated.map((n) => n.sectionId)).toEqual(["return_smoke", "ra_damper", "relief", "filter", "supply_smoke"]);
+    expect(mismatches).toEqual([]);
+    expect(modes).toEqual(["cooling", "subcooling", "hot_gas_reheat", "economizer", "heating"]);
+  });
+
+  it("does not depend on the words in a section's name", () => {
+    const { system, objects, definition } = compile(FULL);
+    const renamed = { ...definition, sections: definition.sections.map((s, i) => ({ ...s, name: `Zone fan heater ${i}` })) };
+    expect(unitSimulationMap(objects, system.airLoopName, renamed, system.dehumidification!.modes)).toEqual(system.sections);
+  });
+
+  it.each(["blow_through", "draw_through"] as const)("runs the air through a %s unit in the part's order", (fan) => {
+    const { system, objects } = compile({ ...FULL, fan });
+    const unit = Object.values(objects["AirLoopHVAC:UnitarySystem"]!)[0]!;
+    const body = (type: string) => Object.values(objects[type]!)[0]! as Record<string, string>;
+    const [coil, blower, heat] = [body("Coil:Cooling:DX"), body("Fan:OnOff"), body("Coil:Heating:Electric")];
+    expect(unit.fan_placement).toBe(fan === "blow_through" ? "BlowThrough" : "DrawThrough");
+    const order = fan === "blow_through"
+      ? [blower.air_inlet_node_name, blower.air_outlet_node_name, coil.evaporator_inlet_node_name, coil.evaporator_outlet_node_name, heat.air_inlet_node_name, heat.air_outlet_node_name]
+      : [coil.evaporator_inlet_node_name, coil.evaporator_outlet_node_name, heat.air_inlet_node_name, heat.air_outlet_node_name, blower.air_inlet_node_name, blower.air_outlet_node_name];
+    expect(order[0]).toBe(unit.air_inlet_node_name);
+    expect(order[1]).toBe(order[2]);
+    expect(order[3]).toBe(order[4]);
+    expect(order[5]).toBe(unit.air_outlet_node_name);
+    expect(system.sections!.mismatches).toEqual([]);
+    expect(system.nodes.coilEntering).toBe(coil.evaporator_inlet_node_name);
+    expect(nodeOf(system, "supply_fan")).toEqual({ sectionId: "supply_fan", node: blower.air_outlet_node_name, ...(fan === "draw_through" ? { except: { heating: expect.stringMatching(/puts the heater before/) } } : {}) });
+    expect(nodeOf(system, "heating_section")!.node).toBe(unit.air_outlet_node_name);
+  });
+
+  it("follows the outdoor damper's own control", () => {
+    const damper = (control: string) => {
+      const m = modelWith(FULL);
+      const type = m.elements[asElementId("pt")] as Extract<BimElement, { kind: "part_type" }>;
+      const sections = type.definition.sections!.map((s) => (s.id === "oa_damper" ? { ...s, params: { control } } : s));
+      const system = compileModelToEpJson({ ...m, elements: { ...m.elements, pt: { ...type, definition: { ...type.definition, sections } } } } as ModelState, { hvacMode: "auto" });
+      return Object.values((system.epJson as EpJsonObjects)["Controller:OutdoorAir"]!)[0]!.economizer_control_type;
+    };
+    expect(damper("fixed")).toBe("NoEconomizer");
+    expect(damper("modulating")).toBe("DifferentialDryBulb");
+  });
+
+  it("names a heater of the wrong kind, and a section nothing simulates", () => {
+    const { system } = compile({ ...FULL, heat: "gas" }, { dehumidification_setpoint_rh_pct: undefined });
+    expect(system.sections!.mismatches).toEqual([{ sectionId: "heating_section", message: "The part's heat is gas; the simulation runs Coil:Heating:Electric." }]);
+    expect(system.sections!.notSimulated.find((n) => n.sectionId === "reheat_coil")?.reason).toMatch(/humidity setpoint/);
+    expect(system.sections!.modes).not.toContain("subcooling");
+  });
+
+  it("has no map for a part without sections", () => {
+    expect(compile(FULL, {}, false).system.sections).toBeUndefined();
+  });
+});
+
+/** An ESO file with one value per series and timestep; a series not given is constant. */
+function eso(system: HvacReportSystem, given: Record<string, readonly number[]>, steps: number, leaveOut: string[] = []): string {
+  const names = [...new Set(hvacReportSeries(system).map(([k, v]) => `${k}|${v}`))].filter((n) => !leaveOut.includes(n));
+  for (const k of Object.keys(given)) if (!names.includes(k)) throw new Error(`${k} is not asked for`);
+  return [
+    ...names.map((n, i) => `${100 + i},1,${n.split("|")[0]},${n.split("|")[1]} [] !TimeStep`),
+    "End of Data Dictionary",
+    "1,SUMMER,  37.54, -77.44,  -5.00,  49.99",
+    ...Array.from({ length: steps }, (_, t) => [`2,1,7,21, 0,15,${t * 10}.00,${(t + 1) * 10}.00,SummerDesignDay`, ...names.map((n, i) => `${100 + i},${given[n]?.[t] ?? 0}`)]).flat(),
+    "End of Data",
+  ].join("\n");
+}
+
+describe("the air each section leaves, by mode", () => {
+  const { system } = compile(FULL);
+  const [coil, fan, heater] = [system.coolingCoilName, system.fanName, system.heatingCoilName!];
+  const mixed = nodeOf(system, "mixing_box")!.node!;
+  const coilOut = nodeOf(system, "cooling_coil")!.node!;
+  // Timesteps: normal cooling, more of it, subcooling at 0.4 then 0.7 of the hour, free cooling, heating.
+  const given = {
+    [`${coil}|Cooling Coil Total Cooling Rate`]: [5000, 9000, 8000, 7000, 0, 0],
+    [`${coil}|Cooling Coil Sensible Cooling Rate`]: [4000, 7000, 5000, 4000, 0, 0],
+    [`${coil}|Cooling Coil Runtime Fraction`]: [0.5, 1, 1, 0.9, 0.9, 0.9],
+    [`${coil}|SubcoolReheat Cooling Coil Operation Mode`]: [1, 1, 2, 2, 2, 2],
+    [`${coil}|SubcoolReheat Cooling Coil Operation Mode Ratio`]: [0, 0, 0.4, 0.7, 0.7, 0.7],
+    [`${system.airLoopName}|Air System Outdoor Air Economizer Status`]: [0, 0, 0, 0, 1, 0],
+    [`${heater}|Heating Coil Heating Rate`]: [0, 0, 0, 0, 0, 6000],
+    [`${fan}|Fan Electricity Rate`]: [700, 710, 720, 730, 740, 750],
+    [`${mixed}|System Node Temperature`]: [24, 25, 26, 27, 14, 15],
+    [`${coilOut}|System Node Temperature`]: [14, 13, 16, 17, 14.5, 15.5],
+  };
+  const text = eso(system, given, 6);
+  const [got] = readUnitAirStates([system], text);
+  const value = (mode: string, key: string, quantity: string, from = got) => from!.values.find((v) => v.mode === mode && v.key === key && v.quantity === quantity);
+
+  it("reads each mode at one timestep of the run", () => {
+    expect(got!.modes.map((m) => [m.mode, m.at?.time ?? m.reason])).toEqual([
+      ["cooling", "07/21 14:20"],
+      ["subcooling", "07/21 14:40"],
+      ["hot_gas_reheat", "Hot gas reheat did not run in this simulation."],
+      ["economizer", "07/21 14:50"],
+      ["heating", "07/21 15:00"],
+    ]);
+    expect(value("cooling", "mixing_box", "dry_bulb")).toMatchObject({ value: 25, unit: "degC" });
+    expect(value("cooling", "cooling_coil", "dry_bulb")!.value).toBe(13);
+    expect(value("cooling", "cooling_coil", "coil_total")!.value).toBe(9000);
+    expect(value("cooling", "supply_fan", "fan_power")!.value).toBe(710);
+    expect(value("subcooling", "reheat_coil", "dry_bulb")!.value).toBe(17);
+    expect(value("subcooling", "reheat_coil", "run_share")!.value).toBe(0.63);
+    expect(value("economizer", "mixing_box", "dry_bulb")!.value).toBe(14);
+    expect(value("heating", "heating_section", "coil_total")!.value).toBe(6000);
+    expect(value("economizer", "cooling_coil", "coil_total")).toBeUndefined();
+  });
+
+  it("gives no number between coils EnergyPlus models as one, nor for a mode that did not run", () => {
+    expect(value("subcooling", "cooling_coil", "dry_bulb")).toMatchObject({ value: null, reason: expect.stringMatching(/as one, so it reports no air between them/) });
+    const idle = got!.values.filter((v) => v.mode === "hot_gas_reheat");
+    expect(idle.length).toBeGreaterThan(20);
+    expect(idle.every((v) => v.value === null && v.reason === "Hot gas reheat did not run in this simulation.")).toBe(true);
+    expect(got!.values.every((v) => v.value !== null || v.reason)).toBe(true);
+  });
+
+  it("gives the reason, not a number, for a series missing from the file or no file", () => {
+    const [cut] = readUnitAirStates([system], eso(system, Object.fromEntries(Object.entries(given).filter(([k]) => k !== `${mixed}|System Node Temperature`)), 6, [`${mixed}|System Node Temperature`]));
+    expect(value("cooling", "mixing_box", "dry_bulb", cut)).toMatchObject({ value: null, reason: `EnergyPlus did not report System Node Temperature for ${mixed}.` });
+    expect(value("cooling", "cooling_coil", "dry_bulb", cut)!.value).toBe(13);
+    const [none] = readUnitAirStates([system], undefined);
+    expect(none!.modes.every((m) => m.at === null && /no time series/.test(m.reason ?? ""))).toBe(true);
+    expect(none!.values.every((v) => v.value === null && v.reason)).toBe(true);
+    expect(none!.parts).toEqual(got!.parts);
+  });
+});
