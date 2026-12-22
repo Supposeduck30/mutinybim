@@ -55,6 +55,7 @@ import {
   type Sourced,
 } from "./hvac-product-data";
 import { measureIn } from "@permitzip/bim-units";
+import { sectionEconomizer, sectionFanPosition } from "./unit-sections";
 
 /**
  * Real EnergyPlus 26.1.0 `AirLoopHVAC`, `PlantLoop` (CHW, HW, CW, storage/buffer
@@ -1745,7 +1746,12 @@ export function compileHvacTopologyToEpJson(
     const ervSec = findSectionByRole(rp.sections, /heat_recovery|energy_recovery|\berv\b|\bhrv\b|enthalpy_wheel/);
     const oaConnector = rp.def.connectors.some((c) => /outside_air|outdoor_air/.test(String(c.systemKind ?? "").toLowerCase()));
     const hasOa = oaConnector || oaFlow !== undefined || ervSec !== undefined || folded !== undefined;
-    const economizer = hasOa && data.economizer?.value === true;
+    // The outdoor air damper's own control decides; a part without one is read by its description.
+    const damperModulates = sectionEconomizer(rp.def);
+    const economizer = hasOa && (damperModulates ?? data.economizer?.value === true);
+    const economizerFrom = damperModulates ? "outdoor air section" : (data.economizer?.from ?? "");
+    /** The part's section order places the fan; a part without sections keeps it before the coil. */
+    const drawThrough = sectionFanPosition(rp.def) === "draw_through";
     const continuousFan = hasOa;
 
     const supplyInletNode = `${loopName}_SupplyInletNode`;
@@ -1834,18 +1840,24 @@ export function compileHvacTopologyToEpJson(
       });
       outdoorAir = [
         `Controller:OutdoorAir, minimum ${oaFlow ? `${cfmText(oaFlow.value)} (${oaFlow.from})` : "autosized from the zones' outdoor-air requirements (an outdoor-air connection, no stated airflow)"}`,
-        economizer ? `differential dry-bulb economizer (${data.economizer!.from})` : "no economizer",
+        economizer ? `differential dry-bulb economizer (${economizerFrom})` : "no economizer",
         ...(hxSource ? [`HeatExchanger:AirToAir:SensibleAndLatent from ${hxSource}`] : []),
       ].join("; ");
     } else {
       outdoorAir = "not modelled: no outdoor-air connection, outdoor airflow or ERV/DOAS feeding it in the model";
     }
 
-    // Supply fan, DX cooling, the stated heating, and a heat pump's supplemental heater, blow-through.
+    // Supply fan, DX cooling, the stated heating, and a heat pump's supplemental heater. A draw-through fan follows the coils and the main heater.
     const fanName = `${usName}_SupplyFan`;
     const fanOut = `${usName}_FanOutNode`;
     const coolOut = `${usName}_CoolCoilOutNode`;
     const heatOut = `${usName}_HeatCoilOutNode`;
+    const coolIn = drawThrough ? usInlet : fanOut;
+    const fanIn = !drawThrough ? usInlet : heating.value === "none" ? coolOut : heatOut;
+    // Only a heat pump has a coil after a draw-through fan: its supplemental heater.
+    const fanLeaving = drawThrough && !heatPump ? supplyOutletNode : fanOut;
+    /** Leaving the main heating coil, when a supplemental one does not follow it. */
+    const mainHeatOut = drawThrough ? heatOut : supplyOutletNode;
     const fanSchedName = resolveScheduleFromModel(ctx, fanSec?.scheduleKey ?? rp.def.scheduleKey, schedName);
     putObj(objects, "Fan:OnOff", fanName, {
       availability_schedule_name: fanSchedName,
@@ -1854,8 +1866,8 @@ export function compileHvacTopologyToEpJson(
       maximum_flow_rate: flow(sizing.airflowM3s),
       motor_efficiency: 0.9,
       motor_in_airstream_fraction: 1.0,
-      air_inlet_node_name: usInlet,
-      air_outlet_node_name: fanOut,
+      air_inlet_node_name: fanIn,
+      air_outlet_node_name: fanLeaving,
     });
     const coolSec = findSectionByRole(rp.sections, /cooling_coil|dx_coil|evaporator/);
     const coolCoilName = `${usName}_CoolingCoil_DX`;
@@ -1871,7 +1883,7 @@ export function compileHvacTopologyToEpJson(
       gross_rated_sensible_heat_ratio: "Autosize",
       gross_rated_cooling_cop: roundN(sizing.coolCop, 3),
       rated_air_flow_rate: flow(sizing.airflowM3s),
-      air_inlet_node_name: fanOut,
+      air_inlet_node_name: coolIn,
       air_outlet_node_name: coolOut,
       total_cooling_capacity_function_of_temperature_curve_name: capFt,
       total_cooling_capacity_function_of_flow_fraction_curve_name: capFf,
@@ -1888,7 +1900,7 @@ export function compileHvacTopologyToEpJson(
     let usedHwLoopName: string | undefined;
     let heatingCapacityRow: HvacSizingRow | undefined = sizing.rows.heatingCapacity;
     let heatingEfficiencyRow: HvacSizingRow | undefined = sizing.rows.heatingEfficiency;
-    let lastOut = coolOut;
+    let lastOut = drawThrough ? supplyOutletNode : coolOut;
     if (heatPump) {
       heatingCoilType = "Coil:Heating:DX:SingleSpeed";
       heatCoilName = `${usName}_HeatingCoil_DX`;
@@ -1919,7 +1931,7 @@ export function compileHvacTopologyToEpJson(
         availability_schedule_name: heatSched,
         efficiency: 1.0,
         nominal_capacity: supp ? roundN(supp.value, 1) : "Autosize",
-        air_inlet_node_name: heatOut,
+        air_inlet_node_name: drawThrough ? fanOut : heatOut,
         air_outlet_node_name: supplyOutletNode,
       });
       heatingCapacityRow = {
@@ -1940,7 +1952,7 @@ export function compileHvacTopologyToEpJson(
           burner_efficiency: roundN(heat.efficiency ?? DEFAULT_BURNER_EFFICIENCY, 3),
           nominal_capacity: heat.capacity,
           air_inlet_node_name: coolOut,
-          air_outlet_node_name: supplyOutletNode,
+          air_outlet_node_name: mainHeatOut,
         });
       } else if (heating.value === "electric_resistance") {
         heatingCoilType = "Coil:Heating:Electric";
@@ -1950,7 +1962,7 @@ export function compileHvacTopologyToEpJson(
           efficiency: 1.0,
           nominal_capacity: heat.capacity,
           air_inlet_node_name: coolOut,
-          air_outlet_node_name: supplyOutletNode,
+          air_outlet_node_name: mainHeatOut,
         });
       } else {
         heatingCoilType = "Coil:Heating:Water";
@@ -1965,7 +1977,7 @@ export function compileHvacTopologyToEpJson(
           water_inlet_node_name: waterIn,
           water_outlet_node_name: waterOut,
           air_inlet_node_name: coolOut,
-          air_outlet_node_name: supplyOutletNode,
+          air_outlet_node_name: mainHeatOut,
           performance_input_method: heat.capacity === "Autosize" ? "UFactorTimesAreaAndDesignWaterFlowRate" : "NominalCapacity",
           rated_capacity: heat.capacity,
           rated_inlet_water_temperature: options.defaultHwSupplyTempC ?? 82.0,
@@ -1993,7 +2005,7 @@ export function compileHvacTopologyToEpJson(
       air_outlet_node_name: supplyOutletNode,
       supply_fan_object_type: "Fan:OnOff",
       supply_fan_name: fanName,
-      fan_placement: "BlowThrough",
+      fan_placement: drawThrough ? "DrawThrough" : "BlowThrough",
       supply_air_fan_operating_mode_schedule_name: continuousFan ? fanContinuousSchedule() : fanCyclesSchedule(),
       ...(heatCoilName ? { heating_coil_object_type: heatingCoilType, heating_coil_name: heatCoilName } : {}),
       cooling_coil_object_type: "Coil:Cooling:DX:SingleSpeed",
@@ -2108,8 +2120,8 @@ export function compileHvacTopologyToEpJson(
       putObj(objects, "SetpointManager:MixedAir", `${loopName}_MixedAirSetpoint`, {
         control_variable: "Temperature",
         reference_setpoint_node_name: supplyOutletNode,
-        fan_inlet_node_name: usInlet,
-        fan_outlet_node_name: fanOut,
+        fan_inlet_node_name: fanIn,
+        fan_outlet_node_name: fanLeaving,
         setpoint_node_or_nodelist_name: mixedNode,
       });
     }

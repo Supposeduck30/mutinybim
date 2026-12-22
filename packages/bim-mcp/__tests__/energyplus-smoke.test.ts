@@ -25,6 +25,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
+import type { ModelState } from "@permitzip/bim-kernel";
 import { compileModelToEpJson, parseEnergyPlusSummaryOutput, planThermalLoadWriteback, sumThermalSpaceLoads } from "@permitzip/bim-pack-thermal";
 import { KIT_EXAMPLE_SOURCES, RUNNER_CONTRACT } from "@permitzip/bim-script";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
@@ -75,6 +76,26 @@ describe("energyplus-smoke", () => {
       expect(eio).toMatch(/AirLoopHVAC:UnitarySystem, AHU_AHU-1_UNITARYSYSTEM/i);
       expect(eio).toMatch(/ZoneHVAC:PackagedTerminalAirConditioner, PTAC_PTAC-1/i);
       expect(eio).toMatch(/ZoneHVAC:PackagedTerminalHeatPump, PTHP_VPAK-1/i);
+    }, 600_000);
+
+    it("simulates the same air handler with its fan after the coils, as its sections show it", async () => {
+      const { model } = await runExample(KIT_EXAMPLE_SOURCES["hvac-zone-map"] ?? "", { repoRoot: REPO_ROOT, modelId: "hvac-draw-through", ...(runner ? { runner } : {}) });
+      const ahu = Object.values(model.elements).find((e) => e.kind === "part" && e.mark === "AHU-1");
+      const type = ahu?.kind === "part" ? model.elements[ahu.typeId] : undefined;
+      if (type?.kind !== "part_type") throw new Error("the example has no AHU-1");
+      const sections = ["mixing_box", "cooling_coil", "heating_coil", "fan"].map((role, order) => ({ id: `s${order}`, name: `Section ${order + 1}`, role, order, params: {} }));
+      const sectioned = { ...model, elements: { ...model.elements, [type.id]: { ...type, definition: { ...type.definition, sections } } } } as ModelState;
+      const compiled = compileModelToEpJson(sectioned, { hvacMode: "auto" });
+      const [unitary] = Object.values((compiled.epJson as Record<string, Record<string, Record<string, unknown>>>)["AirLoopHVAC:UnitarySystem"] ?? {});
+      expect(unitary?.fan_placement).toBe("DrawThrough");
+      const input = join(dir, "draw-through.epJSON");
+      writeFileSync(input, compiled.jsonText);
+      const out = join(dir, "draw-through-out");
+      const run = spawnSync(BIN, ["-d", out, input], { encoding: "utf8", timeout: 300_000 });
+      const err = readFileSync(join(out, "eplusout.err"), "utf8");
+      const severe = err.split("\n").filter((l) => /\*\* (Severe|\s*Fatal)/.test(l));
+      expect({ status: run.status, severe }).toEqual({ status: 0, severe: [] });
+      expect(err).toMatch(/EnergyPlus Completed Successfully-- \d+ Warning; 0 Severe Errors/);
     }, 600_000);
 
     it("simulates the full Showcase export with no severe error, every window inside its base surface", () => {

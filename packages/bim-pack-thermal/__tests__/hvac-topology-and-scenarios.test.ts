@@ -946,11 +946,14 @@ function expectConnectedAirLoop(objects: EpObjects, loopName: string): { termina
     const us = objects["AirLoopHVAC:UnitarySystem"]![usComp.component_name!]!;
     expect(str(us, "air_inlet_node_name")).toBe(usComp.component_inlet_node_name);
     expect(str(us, "air_outlet_node_name")).toBe(usComp.component_outlet_node_name);
-    // Blow-through: fan, cooling coil, heating coil, supplemental heat, in that order.
+    // Cooling coil, heating coil, supplemental heat; the fan is before them, or after the main heater when draw-through.
+    const fan = objects[str(us, "supply_fan_object_type")]?.[str(us, "supply_fan_name")];
+    const drawThrough = us.fan_placement === "DrawThrough";
     const chain = [
-      objects[str(us, "supply_fan_object_type")]?.[str(us, "supply_fan_name")],
+      ...(drawThrough ? [] : [fan]),
       objects[str(us, "cooling_coil_object_type")]?.[str(us, "cooling_coil_name")],
       ...(us.heating_coil_name ? [objects[str(us, "heating_coil_object_type")]?.[str(us, "heating_coil_name")]] : []),
+      ...(drawThrough ? [fan] : []),
       ...(us.supplemental_heating_coil_name ? [objects[str(us, "supplemental_heating_coil_object_type")]?.[str(us, "supplemental_heating_coil_name")]] : []),
     ];
     for (const c of chain) expect(c).toBeDefined();
@@ -1211,5 +1214,56 @@ describe("@permitzip/bim-pack-thermal HVAC systems from product data", () => {
     expect(res.summary.equipment.find((e) => e.equipmentMark === "ERV-1")?.zoneNames.length).toBeGreaterThan(0);
     const [, fuel] = one(objects, "Coil:Heating:Fuel");
     expect(fuel).toMatchObject({ nominal_capacity: expect.closeTo(54000 * BTUH, 0), burner_efficiency: expect.closeTo(54 / 67, 3) });
+  });
+
+  describe("a packaged unit whose part shows its sections", () => {
+    const oa = [{ ...supplyAir[0]!, id: "oa", label: "Outdoor air", systemKind: "outdoor_air", flowDirection: "in" as const }];
+    const flowLinks = (ids: readonly string[]): PartTypeDefinition["sectionLinks"] =>
+      ids.slice(1).map((id, i) => ({ id: `l${i}`, from: { kind: "section" as const, sectionId: ids[i]! }, to: { kind: "section" as const, sectionId: id }, kind: "flow" as const }));
+    /** The unit's sections in airflow order. Their names say nothing about what they do. */
+    const unit = (order: readonly string[], heating: Record<string, number | string>, damperControl?: string, description?: string): EpObjects => {
+      const base = freshShowcase("hvac-unitary-sections");
+      const { zones, levelId } = zoneInputsFromShowcase(base, 2);
+      const sections = order.map((role, i) => ({ id: `s_${role}`, name: `Section ${i + 1}`, role, order: i, ...(role === "damper" && damperControl ? { params: { control: damperControl } } : {}) }));
+      const type = makePartType("pt-rtu", {
+        familyName: "Rooftop unit", typeName: "5 ton", category: "mechanical_equipment", connectors: [...supplyAir, ...oa], sections, sectionLinks: flowLinks(sections.map((x) => x.id)),
+        typeValues: { cooling_capacity_btuh: 60000, supply_airflow_cfm: 2000, outdoor_cfm: 400, eer2: 11, ...heating, ...(description ? { description } : {}) },
+      });
+      const model = withAddedElements(withoutExistingHvac(base), [type, makePart("eq-rtu-1", "pt-rtu", levelId, "RTU-1", { x: 0, y: 0 }), makeZone("zone-rtu", "RTU-1 zones", zones.map((z) => z.spaceId), "eq-rtu-1")]);
+      return compileHvacTopologyToEpJson(model, zones).objects as EpObjects;
+    };
+    const blowThrough = ["intake", "damper", "mixing_box", "filter", "fan", "cooling_coil", "heating_coil"];
+    const drawThrough = ["intake", "damper", "mixing_box", "filter", "cooling_coil", "heating_coil", "fan"];
+
+    it.each([
+      ["gas", { heating_type: "gas", heating_mbh: 54, input_mbh: 67 }],
+      ["electric", { heating_type: "electric_resistance", heating_kw: 15 }],
+      ["heat pump", { heating_type: "heat_pump", heating_capacity_btuh: 54000, supplemental_heat_kw: 10 }],
+      ["cooling only", { heating_type: "none" }],
+    ])("puts the fan where the sections show it: %s", (_name, heating) => {
+      for (const [order, placement] of [[blowThrough, "BlowThrough"], [drawThrough, "DrawThrough"]] as const) {
+        const objects = unit(order, heating);
+        const [loopName] = one(objects, "AirLoopHVAC");
+        expect(one(objects, "AirLoopHVAC:UnitarySystem")[1].fan_placement).toBe(placement);
+        expectConnectedAirLoop(objects, loopName);
+      }
+    });
+
+    it("gives free cooling to a unit whose outdoor air damper modulates, and takes the fan's heat off its mixed air", () => {
+      const heating = { heating_type: "gas", heating_mbh: 54, input_mbh: 67 };
+      for (const order of [blowThrough, drawThrough]) {
+        const objects = unit(order, heating, "modulating");
+        expect(one(objects, "Controller:OutdoorAir")[1].economizer_control_type).toBe("DifferentialDryBulb");
+        const [, fan] = one(objects, "Fan:OnOff");
+        expect(one(objects, "SetpointManager:MixedAir")[1]).toMatchObject({ fan_inlet_node_name: fan.air_inlet_node_name, fan_outlet_node_name: fan.air_outlet_node_name });
+      }
+    });
+
+    it("follows the damper over the description, and the description when the damper doesn't say", () => {
+      const heating = { heating_type: "gas", heating_mbh: 54, input_mbh: 67 };
+      const control = (damper?: string): unknown => one(unit(blowThrough, heating, damper, "Rooftop unit with economizer"), "Controller:OutdoorAir")[1].economizer_control_type;
+      expect(control("fixed")).toBe("NoEconomizer");
+      expect(control()).toBe("DifferentialDryBulb");
+    });
   });
 });
