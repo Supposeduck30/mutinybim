@@ -2722,7 +2722,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     const cls = primaryClass(registry, index, link);
     for (const field of cls && fields.getClass(cls.id) ? fields.fieldsFor(cls.id) : []) {
       if (!field.ifc || !field.read) continue;
-      const value = field.read(link, { elements: els });
+      const value = field.read(link, { elements: els, connectorToleranceMm: model.settings.connectorToleranceMm });
       if (typeof value === "number" && Number.isFinite(value)) {
         bag.put(field.ifc, { kind: "number", name: field.label, value, unit: field.unit });
       } else if (typeof value === "boolean") {

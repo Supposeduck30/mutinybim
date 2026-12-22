@@ -27,10 +27,15 @@ it('hits the printed grid shaft and keeps shifted heads connected while extendin
   expect(Number(grip.getAttribute('x1'))).toBeCloseTo(shaft.a.x)
   expect(Number(grip.getAttribute('x2'))).toBeCloseTo(shaft.b.x)
   expect(Number(head.getAttribute('cy'))).toBeCloseTo(shaft.a.y + 14)
+  // The datum extends beyond the plan crop. Its grip and printed bubble
+  // have separate SVG roots, both of which need to show that extension.
+  const drawing = screen.getByTestId('drawing-paper').firstElementChild!
+  expect(drawing.classList.contains('[&>svg]:overflow-visible')).toBe(true)
   const svg = head.closest('svg')!
+  expect(svg.classList.contains('overflow-visible')).toBe(true)
   jest.spyOn(svg, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: scene.paper.x, height: scene.paper.y } as DOMRect)
   head.setPointerCapture = jest.fn()
-  const pointer = (type: string, x: number, y: number) => fireEvent(head, new MouseEvent(type, { bubbles: true, clientX: x, clientY: y }))
+  const pointer = (type: string, x: number, y: number, shiftKey = false) => fireEvent(head, new MouseEvent(type, { bubbles: true, shiftKey, clientX: x, clientY: y }))
   pointer('pointerdown', 10, 20)
   pointer('pointermove', 15, 25)
   const preview = grip.parentElement!.querySelectorAll(':scope > g > line')
@@ -39,4 +44,14 @@ it('hits the printed grid shaft and keeps shifted heads connected while extendin
   expect(Number(preview[1]!.getAttribute('x2'))).toBeCloseTo(Number(head.getAttribute('cx')))
   pointer('pointerup', 15, 25)
   expect(submit.mock.calls[0]?.[0]).toMatchObject({ type: 'set_element_placement', elementId: 'grid-b', placement: { start: { x: 480, y: 0 }, end: { x: 12000, y: 0 } } })
+  // The horizontal start head begins 14 mm below the axis. Shift-drag moves
+  // down another 5 mm. Only the view changes, even on an existing paired jog.
+  pointer('pointerdown', 10, 20, true)
+  pointer('pointermove', 15, 25, true)
+  pointer('pointerup', 15, 25, true)
+  expect(submit.mock.calls[1]?.[0]).toEqual({ type: 'set_view_properties', viewId: 'plan', props: { gridHeads: { auto: true, manual: { 'grid-b': { a: -19 } } } } })
+  pointer('pointerdown', 10, 20, true)
+  pointer('pointerup', 10, 20, true)
+  expect(submit.mock.calls[2]?.[0]).toEqual({ type: 'set_view_properties', viewId: 'plan', props: { gridHeads: { auto: true } } })
+  expect(submit).toHaveBeenCalledTimes(3)
 })

@@ -196,6 +196,7 @@ export * from "./part-model/clearance";
 export * from "./spatial";
 export * from "./commands/spatial";
 export * from "./annotation/callouts";
+export * from "./annotation/grid-heads";
 export * from "./drawing/polygon-clip";
 export * from "./annotation/figures";
 export * from "./organization/typicals";

@@ -6,7 +6,7 @@ import { fillTemplate, parseFieldTemplate, type TemplatePart } from "../fields/t
 import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet } from "../packs/scope";
 import { recognizes } from "../registry/recognition";
-import type { FieldValue, ObjectClass, Registry } from "../registry/types";
+import type { FieldReadContext, FieldValue, ObjectClass, Registry } from "../registry/types";
 import { isLiveElement } from "../store";
 import { asElementId, type BimElement, type ElementId, type ModelState, type PartInstance } from "../types";
 import { renderCalcBlock, type CalcBlockContext } from "./calc-block";
@@ -137,14 +137,14 @@ function registryText(v: FieldValue): string {
   return String(v.length);
 }
 
-function registryField(registry: Registry, elements: Elements, id: ElementId, path: string): string {
+function registryField(registry: Registry, elements: Elements, id: ElementId, path: string, context: Omit<FieldReadContext, "elements">): string {
   const el = elements[id];
   if (!el) return "";
   for (const cls of recognizedClasses(registry, el, elements)) {
     const def = registry.field(cls.id, path);
     if (!def?.read) continue;
     try {
-      const text = registryText(def.read(el, { elements }));
+      const text = registryText(def.read(el, { elements, ...context }));
       if (text) return text;
     } catch (err) {
       console.error("[blocks] a registry field reader failed; the token reads empty", { elementId: id, path, err });
@@ -173,13 +173,19 @@ export function renderFieldBlock(model: BlockTableModel, spec: FieldBlockSpec, o
   return renderTokens(model, spec, opts, {});
 }
 
+/** What live text reads: the elements, and the model's settings when the caller has them. */
+type LiveTextModel = Pick<ModelState, "elements"> & Partial<Pick<ModelState, "settings">>;
+
 /** Render text whose tokens name several elements. Same rules and result as `renderFieldBlock`; `dependsOn` lists every element it read or looked for. */
-export function renderLiveText(model: Pick<ModelState, "elements">, spec: LiveTextSpec, opts: Omit<BlockRenderOptions, "calc"> = {}): RenderedBlock {
+export function renderLiveText(model: LiveTextModel, spec: LiveTextSpec, opts: Omit<BlockRenderOptions, "calc"> = {}): RenderedBlock {
   return renderTokens(model, spec, opts, spec.refs);
 }
 
-function renderTokens(model: Pick<ModelState, "elements">, spec: Pick<FieldBlockSpec, "template" | "subjectId">, opts: BlockRenderOptions, refs: LiveTextSpec["refs"]): RenderedBlock {
+function renderTokens(model: LiveTextModel, spec: Pick<FieldBlockSpec, "template" | "subjectId">, opts: BlockRenderOptions, refs: LiveTextSpec["refs"]): RenderedBlock {
   const elements = model.elements;
+  const fieldContext: Omit<FieldReadContext, "elements"> = {
+    ...(typeof model.settings?.connectorToleranceMm === "number" ? { connectorToleranceMm: model.settings.connectorToleranceMm } : {}),
+  };
   const registry = opts.registry ?? fieldProviderRegistry();
   const fieldOpts: FieldOptions = opts.rules === undefined ? {} : { rules: opts.rules };
   const deps = new Set<ElementId>();
@@ -213,7 +219,7 @@ function renderTokens(model: Pick<ModelState, "elements">, spec: Pick<FieldBlock
     readFrom.add(id);
     const resolved = resolveField(elements, id, rest, fieldOpts).text;
     if (resolved) return resolved;
-    return isResolvableFieldPath(rest) && rest.includes(".") ? "" : registryField(registry, elements, id, rest);
+    return isResolvableFieldPath(rest) && rest.includes(".") ? "" : registryField(registry, elements, id, rest, fieldContext);
   };
 
   const lines = spec.template.split(/\r?\n/).map((line) => {
