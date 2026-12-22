@@ -977,8 +977,10 @@ function buildShowcase(modelId: string): ModelState {
           label: "Summer 0.4% Peak Enthalpy (DOAS)",
           season: "summer",
           basis: "peak_enthalpy",
-          dryBulbC: Number(convert(90, "degF", "degC").toFixed(2)),
-          enthalpyKJPerKg: 92,
+          // Richmond Intl AP (WMO 724010), 0.4% enthalpy, its mean coincident dry bulb and daily range.
+          dryBulbC: 32,
+          enthalpyKJPerKg: 80.2,
+          dailyRangeC: 10.4,
           month: 7,
           day: 21,
           windSpeedMPerS: Number(convert(7.5, "mph", "m/s").toFixed(2)),
