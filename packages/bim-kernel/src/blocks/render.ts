@@ -173,15 +173,12 @@ export function renderFieldBlock(model: BlockTableModel, spec: FieldBlockSpec, o
   return renderTokens(model, spec, opts, {});
 }
 
-/** What live text reads: the elements, and the model's settings when the caller has them. */
-type LiveTextModel = Pick<ModelState, "elements"> & Pick<BlockTableModel, "settings">;
-
 /** Render text whose tokens name several elements. Same rules and result as `renderFieldBlock`; `dependsOn` lists every element it read or looked for. */
-export function renderLiveText(model: LiveTextModel, spec: LiveTextSpec, opts: Omit<BlockRenderOptions, "calc"> = {}): RenderedBlock {
+export function renderLiveText(model: BlockTableModel, spec: LiveTextSpec, opts: Omit<BlockRenderOptions, "calc"> = {}): RenderedBlock {
   return renderTokens(model, spec, opts, spec.refs);
 }
 
-function renderTokens(model: LiveTextModel, spec: Pick<FieldBlockSpec, "template" | "subjectId">, opts: BlockRenderOptions, refs: LiveTextSpec["refs"]): RenderedBlock {
+function renderTokens(model: BlockTableModel, spec: Pick<FieldBlockSpec, "template" | "subjectId">, opts: BlockRenderOptions, refs: LiveTextSpec["refs"]): RenderedBlock {
   const elements = model.elements;
   const fieldContext: Omit<FieldReadContext, "elements"> = {
     ...(typeof model.settings?.connectorToleranceMm === "number" ? { connectorToleranceMm: model.settings.connectorToleranceMm } : {}),
