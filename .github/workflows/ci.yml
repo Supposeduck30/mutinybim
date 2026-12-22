@@ -280,18 +280,12 @@ jobs:
       - name: Typecheck
         working-directory: services/bim-authority
         run: node "$GITHUB_WORKSPACE/.github/scripts/ci-report.cjs" run --kind tsc --name "Typecheck the model server" -- npx tsc -p tsconfig.json
+      # On its own, so a failed build is never retried. A name that starts with "Docker build" lets
+      # main-ci-report.cjs tell a failed download from a failed check.
+      - name: "Docker build: download the base image"
+        run: $REPORT --kind lines --name "Download the base image" -- bash .github/scripts/pull-base-image.sh services/bim-authority/Dockerfile
       - name: Docker build (not pushed)
-        run: |
-          $REPORT --kind lines --name "Docker build" -- bash -eo pipefail -c '
-            build=(docker build --progress=plain -f services/bim-authority/Dockerfile -t mutinybim-authority:ci .)
-            log="$RUNNER_TEMP/model-server-build.log"
-            "${build[@]}" 2>&1 | tee "$log" && exit 0
-            status=$?
-            grep -Eq "https://public[.]ecr[.]aws/v2/docker/library/node/manifests/[^ ]+: 429 Too Many Requests" "$log" || exit "$status"
-            echo "Public ECR rate limited the Node manifest. Retrying once in 30 seconds."
-            sleep 30
-            exec "${build[@]}"
-          '
+        run: $REPORT --kind lines --name "Docker build" -- docker build $BASE_IMAGE_ARGS --progress=plain -f services/bim-authority/Dockerfile -t mutinybim-authority:ci .
       - name: Upload the full log
         if: failure() || cancelled()
         uses: actions/upload-artifact@v7
@@ -318,8 +312,10 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
       - name: Install
         run: $REPORT --kind lines --name "Install" -- bash -c "$INSTALL"
+      - name: "Docker build: download the base image"
+        run: $REPORT --kind lines --name "Download the base image" -- bash .github/scripts/pull-base-image.sh packages/bim-script-runner/Dockerfile
       - name: Docker build (not pushed)
-        run: $REPORT --kind lines --name "Docker build" -- docker build --progress=plain -f packages/bim-script-runner/Dockerfile -t mutinybim-script-runner .
+        run: $REPORT --kind lines --name "Docker build" -- docker build $BASE_IMAGE_ARGS --progress=plain -f packages/bim-script-runner/Dockerfile -t mutinybim-script-runner .
       # No network, no writes, no settings, nobody; a part script end to end; the kit's conformance suite.
       - name: Sealed container test
         env:

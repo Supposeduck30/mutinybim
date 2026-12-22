@@ -43,14 +43,14 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Measure rules | 1 |
 | Network adapters | 1 |
 | Pack reads | 21 |
-| Parameter sets | 5 |
+| Parameter sets | 6 |
 | Position policies | 1 |
 | Preview calculations | 1 |
 | Proposers | 1 |
 | Service inline codes | 1 |
 | Services | 8 |
 | Source supplies | 1 |
-| Symbols | 35 |
+| Symbols | 36 |
 | Tag style presets | 1 |
 | View graphics | 2 |
 

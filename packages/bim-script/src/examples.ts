@@ -874,8 +874,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "standby-sources",
     title: "Standby sources",
-    builds: "A one-line tree with a generator and an automatic transfer switch feeding an emergency panel, then reads ctx.read(\"electrical.standby\") for what GEN-1 backs up and the emergency loads (an unfed exit sign, an office light on a normal panel) that no standby source reaches.",
-    topics: ["electrical", "generator", "transfer switch", "ats", "ups", "inverter", "standby", "emergency", "life safety", "one-line", "electrical.standby", "add-on read"],
+    builds: "A one-line tree with a generator and an automatic transfer switch feeding an emergency panel, then reads ctx.read(\"electrical.standby\") for what GEN-1 backs up and the emergency loads (an unfed exit sign, an office light on a normal panel) that no standby source reaches. Try declareInverter on a disposable copy to declare a generic unit with electrical.setStandbyRole and inspect its empty load list.",
+    topics: ["electrical", "generator", "transfer switch", "ats", "ups", "inverter", "standby", "emergency", "life safety", "one-line", "electrical.standby", "electrical.setStandbyRole", "add-on read"],
   },
   {
     name: "school-lighting",
@@ -1670,7 +1670,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "apply-consequences",
     title: "Read what an apply would really do",
-    builds: "Draws two sample walls on Level 1. Run again with `rework` on, it moves the first wall 2 ft and deletes the second, then reports `ctx.consequences()`: added, changed and deleted counts, the families (DELETES first, then the move as geometry) and each changed element's before → after values. The same reading comes from the staged steps and the model, not the run's label, and is what the preview's `consequences` and the person's approval show. With `showcase` on, it stages a rework of Showcase Level 1 under the label \"Tidy Level 1\" (G-705): the preview still lists DELETES for wall w-l1-n-main and its door, and the move of w-l1-print-w; decline it and nothing changes.",
+    builds: "Draws two sample walls on Level 1. Run again with `rework` on, it moves the first wall 2 ft and deletes the second, then reports `ctx.consequences()`: added, changed and deleted counts, the families (DELETES first, then the move as geometry) and each changed element's sample, the move along y in the model’s units. The same reading comes from the staged steps and the model, not the run's label, and is what the preview's `consequences` and the person's approval show. With `showcase` on, it stages a rework of Showcase Level 1 under the label \"Tidy Level 1\" (G-705): the preview still lists DELETES for wall w-l1-n-main and its door, and the move of w-l1-print-w along x; decline it and nothing changes.",
     topics: ["consequences", "what an apply does", "approval", "showcase", "review before apply", "delete", "bulk change", "export", "before and after", "preview", "staged edits", "diff"],
   },
   {

@@ -4828,7 +4828,7 @@ function buildShowcase(modelId: string): ModelState {
           sort: [], groups: [], itemize: true, grandTotals: false,
           presentation: { kind: "list" },
           display: { textSizeMm: 2.3, emptyText: "—" },
-          footerNotes: ["Connectivity only. For individual loads, run electrical-outage and standby-sources with showcase = true."],
+          footerNotes: ["Connectivity only. Check the standby role on UPS-A1. Run electrical-outage and standby-sources with showcase = true."],
         },
       },
     },

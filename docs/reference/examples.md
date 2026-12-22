@@ -12091,7 +12091,7 @@ export default defineScript({
 
 ## Standby sources
 
-A one-line tree with a generator and an automatic transfer switch feeding an emergency panel, then reads ctx.read("electrical.standby") for what GEN-1 backs up and the emergency loads (an unfed exit sign, an office light on a normal panel) that no standby source reaches.
+A one-line tree with a generator and an automatic transfer switch feeding an emergency panel, then reads ctx.read("electrical.standby") for what GEN-1 backs up and the emergency loads (an unfed exit sign, an office light on a normal panel) that no standby source reaches. Try declareInverter on a disposable copy to declare a generic unit with electrical.setStandbyRole and inspect its empty load list.
 
 Run it: `npm run example -- standby-sources`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/standby-sources.ts`](../../packages/bim-script/examples/standby-sources.ts).
 
@@ -12119,9 +12119,11 @@ Run it: `npm run example -- standby-sources`, or paste it to an assistant connec
  * UPS-A1 backs up, and which emergency lights and exit signs have their
  * own battery packs. It changes nothing.
  *
+ * Set declareInverter to true on a disposable model to add a generic inverter
+ * and declare it as a standby source. It has no circuits, so it backs up no load.
  * Run it: `npm run example -- standby-sources`.
  */
-import { building, defineScript, equipment, units, type ScriptContext } from "@permitzip/bim-script";
+import { building, defineScript, electrical, equipment, parts, units, type ScriptContext } from "@permitzip/bim-script";
 
 const ft = units.ft;
 const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
@@ -12139,8 +12141,22 @@ export default defineScript({
   kind: "layout",
   // The check follows every circuit up from each emergency load and down from the source.
   reads: { levels: true, kinds: ["level", "part", "part_type", "service_link", "room", "space"] },
-  parameters: { showcase: { type: "boolean", label: "Check the Showcase (what UPS-A1 backs up) instead of building a one-line tree", default: false } },
-  run(ctx, { showcase }) {
+  parameters: {
+    showcase: { type: "boolean", label: "Check Showcase UPS-A1 instead of building a one-line tree", default: false },
+    declareInverter: { type: "boolean", label: "Add a standalone inverter instead (disposable model only)", default: false },
+  },
+  run(ctx, { showcase, declareInverter }) {
+    if (declareInverter && !showcase) {
+      ctx.note({ publicNote: "Show how a declared source enters the inventory without supplying any loads." });
+      ctx.label("Declare an unconnected inverter");
+      const unit = parts.part("Inverter", { type: "Example", category: "electrical_equipment" });
+      unit.box({ length: units.in(24), width: units.in(12), height: units.in(36) });
+      ctx.edit({ type: "save_part_types", types: [{ typeId: "example.inverter", definition: unit.build() }] });
+      const source = equipment.place(ctx, { type: "example.inverter", level: "L1", at: at(4, 4), mark: "INV-1" });
+      electrical.setStandbyRole(ctx, source, "inverter");
+      ctx.report("Declared inverter", ctx.read<Standby>("electrical.standby", { source: source.id }).backedUp);
+      return;
+    }
     if (!showcase) buildTree(ctx);
 
     const r = ctx.read<Standby>("electrical.standby", { source: showcase ? "UPS-A1" : "GEN-1" });
@@ -22033,7 +22049,7 @@ export default defineScript({
 
 ## Read what an apply would really do
 
-Draws two sample walls on Level 1. Run again with `rework` on, it moves the first wall 2 ft and deletes the second, then reports `ctx.consequences()`: added, changed and deleted counts, the families (DELETES first, then the move as geometry) and each changed element's before → after values. The same reading comes from the staged steps and the model, not the run's label, and is what the preview's `consequences` and the person's approval show. With `showcase` on, it stages a rework of Showcase Level 1 under the label "Tidy Level 1" (G-705): the preview still lists DELETES for wall w-l1-n-main and its door, and the move of w-l1-print-w; decline it and nothing changes.
+Draws two sample walls on Level 1. Run again with `rework` on, it moves the first wall 2 ft and deletes the second, then reports `ctx.consequences()`: added, changed and deleted counts, the families (DELETES first, then the move as geometry) and each changed element's sample, the move along y in the model’s units. The same reading comes from the staged steps and the model, not the run's label, and is what the preview's `consequences` and the person's approval show. With `showcase` on, it stages a rework of Showcase Level 1 under the label "Tidy Level 1" (G-705): the preview still lists DELETES for wall w-l1-n-main and its door, and the move of w-l1-print-w along x; decline it and nothing changes.
 
 Run it: `npm run example -- apply-consequences`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/apply-consequences.ts`](../../packages/bim-script/examples/apply-consequences.ts).
 
@@ -22041,8 +22057,9 @@ Run it: `npm run example -- apply-consequences`, or paste it to an assistant con
 // SPDX-License-Identifier: Apache-2.0
 // Read what an apply would really do before it is offered for approval. ctx.consequences() reads the
 // staged steps and the working copy, never the label: added, changed and deleted elements by family
-// (delete, export, sign-off, geometry, property, create), a short before → after sample, and flags for
-// deletes, file exports and bulk changes. The preview's `consequences` and the person's approval show
+// (delete, export, sign-off, geometry, property, create), a short sample (moves with
+// lengths in the model’s units, other values before → after), and flags for deletes, file exports and bulk
+// changes. The preview's `consequences` and the person's approval show
 // the same summary. Run it once to draw two sample walls; run it again with rework to move the first
 // wall and delete the second, and read the delete flag before you ask for approval. With showcase on, it
 // stages the same kind of rework on Showcase Level 1 (A-101) under an understated label,
@@ -22110,7 +22127,7 @@ function report(ctx: ScriptContext): void {
     added: what.added, changed: what.changed, deleted: what.deleted,
     deletes: what.deletes, exportsFiles: what.exportsFiles, bulk: what.bulk,
     families: what.groups.map((g) => ({ family: g.family, elements: g.elements, operations: g.operations.map((o) => o.type) })),
-    sample: what.groups.flatMap((g) => g.sample.slice(0, 1).map((s) => ({ family: g.family, id: s.id, fields: s.fields ?? [] }))),
+    sample: what.groups.flatMap((g) => g.sample.slice(0, 1).map((s) => ({ family: g.family, id: s.id, ...(s.summary ? { summary: s.summary } : {}), fields: s.fields ?? [] }))),
   });
 }
 ```

@@ -270,7 +270,8 @@ export interface ScriptContext {
    * What applying this run's edits so far would do, read from the staged
    * steps and the working copy, never from the label: added, changed and
    * deleted elements grouped by family (delete, export, sign-off, geometry,
-   * property, create, revert) with a bounded before → after sample, and
+   * property, create, revert) with a bounded sample (moves, turns and
+   * resizes in the model’s units; other values before → after), and
    * flags for deletes, file exports and bulk changes. The same summary the
    * preview (`consequences`) and the person's approval show; covers what
    * the script's reads brought in. The run's work note, recorded when the

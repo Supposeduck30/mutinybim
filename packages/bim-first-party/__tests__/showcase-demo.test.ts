@@ -1050,6 +1050,7 @@ describe("createShowcaseDemoModel", () => {
       const text = buildSheetSceneFor(m, "sheet-e201", { projectName: "Showcase" }).primitives
         .flatMap((p) => p.kind === "text" ? [p.text] : []).join(" ").replace(/\u00a0/g, " ");
       expect(text).toContain(`${outage.lost.length} loads lost, ${outage.rooms.length} rooms affected, ${outage.held.length} held`);
+      expect(text).toContain(" / 1 declared / ");
       expect(text).toContain("2 generators, 4 UPS");
       expect(text).toContain(`${lifeSafety.traced} traced, ${lifeSafety.onOwnBattery} on battery, ${lifeSafety.findings.length} untraced`);
       return { outage, lifeSafety };

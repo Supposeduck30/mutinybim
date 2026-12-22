@@ -125,7 +125,8 @@ describe("examples: every showcase script runs through the core tools", () => {
     const lines = (rework.preview?.consequences as { lines: string[] }).lines;
     expect(lines[0]).toBe("DELETES 1 element (delete_elements)");
     expect(lines).toContain("Moves, reshapes or resizes: 1 element (move_elements)");
-    expect(lines.find((l) => l.startsWith("  - wall ") && l.includes("start {\"x\":0,\"y\":0} → {\"x\":0,\"y\":609.6}"))).toBeDefined();
+    expect(lines).toContain("  - wall example-apply-consequences-wall-0-1 moved 2'-0\" in y");
+    expect(lines.join("\n")).not.toContain("{");
     expect(lines).toContain("Creates: 1 element (record_determination)");
     const report = (rework.preview?.report as { value: unknown }[] | undefined)?.[0]?.value;
     expect(report).toMatchObject({ added: 0, changed: 1, deleted: 1, deletes: true, families: [{ family: "delete", elements: 1 }, { family: "geometry", elements: 1 }] });
@@ -142,7 +143,8 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(preview.lines[0]).toMatch(/^DELETES \d+ elements? \(delete_elements\)$/);
     expect(preview.lines).toContain("  - wall w-l1-n-main");
     expect(preview.lines.some((l) => l.startsWith("  - opening d-105"))).toBe(true);
-    expect(preview.lines.some((l) => l.startsWith("  - wall w-l1-print-w") && l.includes("→"))).toBe(true);
+    expect(preview.lines).toContain("  - wall w-l1-print-w moved 2'-0\" in x");
+    expect(preview.lines.join("\n")).not.toContain("{");
     // Previewed only: the Showcase keeps both walls where they were.
     expect(run.model.elements["w-l1-n-main"]).toEqual(start.elements["w-l1-n-main"]);
     expect(run.model.elements["w-l1-print-w"]).toEqual(start.elements["w-l1-print-w"]);
@@ -255,6 +257,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(value<{ room: string }[]>("Rooms that lose service").length).toBeGreaterThan(0);
   }, 120_000);
 
+  it("standby-sources declares a generic inverter without inventing any connected load", async () => {
+    const run = await runScriptThroughCoreTools(freshShowcase(), KIT_EXAMPLE_SOURCES["standby-sources"] ?? "", {
+      repoRoot: REPO_ROOT, apply: true, values: { declareInverter: true },
+    });
+    expect(run.preview?.status).toBe("previewed");
+    expect(run.preview?.report).toMatchObject([{ label: "Declared inverter", value: {
+      source: { kind: "inverter", declared: true }, equipment: [], loads: [], alsoServed: [],
+    } }]);
+    const inverter = Object.values(run.model.elements).find(el => el.kind === "part" && el.typeId === "example.inverter");
+    expect(inverter).toMatchObject({ values: { "electrical.standby_role": "inverter" } });
+  }, 120_000);
+
   // E-201's standby note sends a person here: the data hall has generators and UPS modules, and the emergency lights carry their own batteries.
   it("standby-sources with showcase checks the Showcase's emergency lights and exit signs and changes nothing", async () => {
     const start = freshShowcase();
@@ -264,6 +278,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     const report = run.preview?.report as { label: string; value: unknown }[];
     const value = <T>(label: string) => report.find((r) => r.label === label)?.value as T;
     const sources = value<{ id: string; kind: string }[]>("Standby sources");
+    expect(sources.find(s => s.id === "dc-ups-a1")).toMatchObject({ kind: "ups", declared: true });
     expect(sources.filter((s) => s.kind === "generator").map((s) => s.id).sort()).toEqual(["dc-gen-a", "dc-gen-b"]);
     expect(sources.filter((s) => s.kind === "ups").map((s) => s.id).sort()).toEqual([
       "dc-ups-a1", "dc-ups-a2", "dc-ups-b1", "dc-ups-b2",
