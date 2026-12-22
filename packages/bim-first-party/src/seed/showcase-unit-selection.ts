@@ -142,7 +142,7 @@ export function showcaseUnitSelectionSheet(): readonly Command[] {
     return `${pct}% RH | ${run("cooling")} | ${run("subcooling")} | ${run("hot_gas_reheat")} | ${rh === null ? "not known" : `${rh.toFixed(1)}%`} | ${d?.holdsBoth ? "both held" : d?.roomDrift ? `${d.roomDrift.driftF.toFixed(1)} °F warmer` : "not known"}`;
   };
   const leavingLine = (r: UnitSelectionResult): string[] =>
-    (r.dehumidification?.modes ?? []).map((m) => `${m.label} | ${btuh(m.totalBtuh)} | ${btuh(m.sensibleBtuh)} | ${btuh(m.latentBtuh)} | ${m.totalBtuh ? (m.sensibleBtuh / m.totalBtuh).toFixed(2) : "not known"} | ${m.leaving ? `${m.leaving.dryBulbF.toFixed(1)} °F / ${m.leaving.wetBulbF.toFixed(1)} °F` : "not known"}`);
+    (r.dehumidification?.modes ?? []).map((m) => `${m.label} | ${btuh(m.totalBtuh)} | ${btuh(m.sensibleBtuh)} | ${btuh(m.latentBtuh)} | ${m.totalBtuh && m.sensibleBtuh !== null ? (m.sensibleBtuh / m.totalBtuh).toFixed(2) : "not known"} | ${m.leaving ? `${m.leaving.dryBulbF.toFixed(1)} °F / ${m.leaving.wetBulbF.toFixed(1)} °F` : "not known"}`);
   const fits = tables.stages.flatMap((stage) => [stage, ...Object.values(stage.modes)]).map(fitCoolingStage);
   const good = fits.flatMap((f) => (typeof f === "string" ? [] : [f]));
   const worst = (of: "totalMaxPct" | "sensibleMaxPct", mode?: "cooling"): string => Math.max(0, ...good.filter((f) => mode === undefined || f.mode === mode).map((f) => f.residual[of])).toFixed(1);
