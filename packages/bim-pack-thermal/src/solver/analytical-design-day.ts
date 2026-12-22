@@ -15,6 +15,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { DEFAULT_DESIGN_CONDITIONS, compileModelToEpJson, resolveSpaceInternalLoads } from "../epjson/compiler";
 import { plenumGeometry } from "../epjson/return-plenum";
+import { coolingDayGainFraction, roomGainSchedules, type RoomGainSchedule } from "../gain-schedules";
 import { resolveSpaceDesignOutdoorAir } from "../internal-loads";
 import { validateEpJsonDocument } from "../epjson/schema-check";
 import {
@@ -304,6 +305,7 @@ function evaluateSpaceCooling(
   indoorW: number,
   infiltrationAch: number,
   shadingSurfaces: readonly AnalyticalSurface[],
+  gains: RoomGainSchedule | undefined,
 ): { readonly coil: CoolingEval; readonly roomSensibleW: number; readonly hours: readonly RoomCoolingHour[] } {
   const month = cond.month ?? 7;
   const dailyRange = cond.dailyRangeC ?? 10.5;
@@ -351,10 +353,11 @@ function evaluateSpaceCooling(
       }
     }
 
-    const peopleSensibleW = loads.occupants * PEOPLE_SENSIBLE_W_EACH;
-    const peopleLatentW = loads.occupants * PEOPLE_LATENT_W_EACH;
-    const lightingW = loads.lightingW;
-    const equipmentW = loads.equipmentW;
+    const share = coolingDayGainFraction(gains, hour, { month, day: cond.day ?? 21 });
+    const peopleSensibleW = share * loads.occupants * PEOPLE_SENSIBLE_W_EACH;
+    const peopleLatentW = share * loads.occupants * PEOPLE_LATENT_W_EACH;
+    const lightingW = share * loads.lightingW;
+    const equipmentW = share * loads.equipmentW;
 
     const outdoorAirSensibleJPerM3 = rho * CP_AIR_J_PER_KG_K * (outdoorT - indoorTempC);
     const outdoorAirLatentJPerM3 = rho * H_FG_J_PER_KG * Math.max(0, outdoorW - indoorW);
@@ -524,6 +527,7 @@ export function evaluateAnalyticalDesignDaySpaces(options: EvaluateAnalyticalDes
   const indoorW = humidityRatioFromPw(indoorRh * saturationVaporPressurePa(indoorCoolC), barometricPa);
   const rhoIndoor = moistAirDensityKgPerM3(indoorCoolC, indoorW, barometricPa);
 
+  const roomGains = roomGainSchedules(options.model).bySpace;
   const spacesOut: AnalyticalSpaceLoadResult[] = [];
 
   for (const sp of boundaries.spaces) {
@@ -569,6 +573,7 @@ export function evaluateAnalyticalDesignDaySpaces(options: EvaluateAnalyticalDes
         spaceIndoorW,
         spaceInfiltrationAch,
         boundaries.shadingSurfaces,
+        roomGains.get(sp.spaceId),
       );
       roomCoolingSensibleW = Math.max(roomCoolingSensibleW, evaluated.roomSensibleW);
       coolingHours.push(...evaluated.hours);
