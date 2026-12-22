@@ -73,6 +73,30 @@ describe("a return plenum in the energy model", () => {
     pairs(twoStorey);
   });
 
+  it("closes the partition footprint without increasing heat exchange, and respects the slab underside", () => {
+    const building = model(
+      level("L1", 0, true), level("CLG", 2700, false), level("L2", 3750, true),
+      room("A", "L1", 0, 4.9, 2700), room("B", "L1", 5.1, 10, 2700),
+      room("P", "CLG", 0, 10, 900, PLENUM), room("C", "L2", 0, 10, 2700),
+    );
+    const geometry = plenumGeometry(building, extractModelAnalyticalBoundaries(building));
+    const surfaces = geometry.boundaries.spaces.find((s) => s.spaceId === "P")?.surfaces ?? [];
+    const floor = surfaces.filter((s) => s.category === "floor_interior");
+    expect(floor.filter((s) => s.adjacency.kind === "surface").map((s) => s.grossAreaM2)).toEqual([24.5, 24.5]);
+    expect(floor.find((s) => s.adjacency.kind === "adiabatic")?.grossAreaM2).toBeCloseTo(1);
+    const top = surfaces.find((s) => s.category === "ceiling");
+    expect(top?.verticesMm.map((v) => v[2])).toEqual([3600, 3600, 3600, 3600]);
+    expect(objects(building, "Zone").Zone_P_P).toMatchObject({ volume: 45, floor_area: 50 });
+    expect(pairs(building)).toBeGreaterThanOrEqual(6);
+  });
+
+  it("withholds an ambiguous plenum when the adjacent room extends past the outline", () => {
+    const m = model(level("L1", 0, true), level("CLG", 2700, false), room("A", "L1", 0, 6, 2700), room("P", "CLG", 0, 5, 900, PLENUM));
+    const geometry = plenumGeometry(m, extractModelAnalyticalBoundaries(m));
+    expect(geometry.roomsUnder.get(id("P"))).toEqual([]);
+    expect(geometry.warnings.join()).toContain("do not form a valid subdivision");
+  });
+
   it("does not face the outdoors over a partition", () => {
     // Only room A is under the plenum: its side over the A/B partition meets B's ceiling space.
     const overA = model(...storey, room("P", "CLG", 0, 6, 900, PLENUM));

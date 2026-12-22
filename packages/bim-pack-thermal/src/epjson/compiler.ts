@@ -926,8 +926,6 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       zoneNameToSpaceId.set(zoneName, sp.spaceId);
     }
 
-    // A plenum's floor is the ceilings under it, which leave out the walls between the rooms.
-    const ceilingsBelowM2 = isPlenum ? sp.surfaces.reduce((sum, s) => sum + (s.category === "floor_interior" ? s.grossAreaM2 : 0), 0) : 0;
     zonesObj[zoneName] = {
       direction_of_relative_north: 0,
       x_origin: 0,
@@ -936,7 +934,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       multiplier: 1,
       ceiling_height: roundN(sp.verticalBounds.heightMm / 1000, 4),
       volume: roundN(Math.max(0.01, sp.volumeM3), 4),
-      floor_area: roundN(Math.max(0.01, ceilingsBelowM2 || sp.floorAreaM2), 4),
+      floor_area: roundN(Math.max(0.01, sp.floorAreaM2), 4),
       ...(isPlenum ? { part_of_total_floor_area: "No" } : {}),
     };
 
