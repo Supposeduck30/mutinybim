@@ -3401,6 +3401,19 @@ function buildShowcase(modelId: string): ModelState {
     },
     {
       type: "create_3d_view",
+      viewId: "view-3d-walkthrough-door",
+      name: "3D Walkthrough — D101",
+      projection: "perspective",
+      camera: {
+        eye: { x: Math.round(9 * FT), y: -1900, z: 1650 },
+        target: { x: Math.round(9 * FT), y: 0, z: 1300 },
+        up: { x: 0, y: 0, z: 1 },
+        fovDeg: 70,
+        orthoHeightMm: 3000,
+      },
+    },
+    {
+      type: "create_3d_view",
       viewId: "view-3d-walkthrough-reception",
       name: "3D Walkthrough — Reception & Lounge (Realistic Eye-Level)",
       projection: "perspective",
@@ -3797,7 +3810,8 @@ function buildShowcase(modelId: string): ModelState {
     {
       type: "create_text_note", itemId: "note-a103-resize", ownerId: "sheet-a103",
       at: { x: 125, y: 581 }, width: 215, textSize: 2.5,
-      paragraphs: [{ runs: [{ text: "Preview resize-door with showcase set to true on a copy. Compare D102 in the door schedule after approval. Its mark, centre and wall stay the same." }] }],
+      paragraphs: [{ runs: [{ text: "Preview resize-door with showcase set to true on a copy. Compare D102 in the door schedule after approval. Its mark, centre and wall stay the same." }] },
+        { runs: [{ text: "Open 3D Walkthrough — D101. Face the doorway and press E to open or close both leaves. Esc ends the walk." }] }],
     },
     { type: "place_viewport", viewportId: "vp-sched-windows", sheetId: "sheet-a103", viewId: "view-sched-windows", center: { x: 605, y: 175 } },
     { type: "place_viewport", viewportId: "vp-sched-walls", sheetId: "sheet-a103", viewId: "view-sched-walls", center: { x: 605, y: 408 } },

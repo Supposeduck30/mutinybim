@@ -90,7 +90,7 @@ import {
 import { activePackSet, withModelPacks } from "@permitzip/bim-kernel/packs";
 import { kernelToScene, MM, planAngleToSceneYaw, type Vec3Tuple } from "./coords";
 import { buildProfileRunSolids } from "./cable-tray-geometry";
-import { clipHalfPlane2d, prismsSolid, type PrismBlock } from "./prism-mesh";
+import { clipHalfPlane2d, prismsSolid, type PrismBlock, type TravelRange } from "./prism-mesh";
 
 export type SolidShape = "box" | "cylinder" | "mesh";
 
@@ -140,6 +140,7 @@ export interface Solid {
     readonly uvs?: Float32Array;
     /** Exclusive index limits of closed prisms. Arbitrary meshes (terrain, sheet metal) may be open. */
     readonly prismEnds?: readonly number[];
+    readonly travel?: readonly TravelRange[];
   };
   /** 0xRRGGBB: the run's system colour, over the group's (pipe and duct runs on a system). */
   readonly tint?: number;
@@ -710,14 +711,38 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
         const h = el.height;
         const zBot = floor + wallBaseAtMm(el, len / 2);
         const zTop = zBot + h;
+        // The decorative storefront bypasses the normal wall mesh. Cut its
+        // rails, mullions and glass at the same hosted door voids.
+        const doors = model ? hostVoidsOf(model.elements, el.id).filter(v => {
+          const fill = model.elements[v.elementId];
+          return fill?.kind === "opening" && fill.openingType === "door";
+        }).map(({ profile }) => {
+          const stations = profile.map(p => p.x);
+          const heights = profile.map(p => zBot + p.y);
+          return { a: Math.min(...stations), b: Math.max(...stations), lo: Math.min(...heights), hi: Math.max(...heights) };
+        }) : [];
+        const strips = (a: number, b: number, d0: number, d1: number, lo: number, hi: number): PrismBlock[] => {
+          let pieces = [{ a, b, lo, hi }];
+          for (const cut of doors) {
+            pieces = pieces.flatMap(p => {
+              if (p.b <= cut.a || p.a >= cut.b || p.hi <= cut.lo || p.lo >= cut.hi) return [p];
+              const span = { a: Math.max(p.a, cut.a), b: Math.min(p.b, cut.b) };
+              return [
+                { ...p, b: cut.a }, { ...p, a: cut.b },
+                { ...span, lo: p.lo, hi: cut.lo }, { ...span, lo: cut.hi, hi: p.hi },
+              ].filter(q => q.b > q.a && q.hi > q.lo);
+            });
+          }
+          return pieces.map(p => boxBlock(p.a, p.b, d0, d1, p.lo, p.hi));
+        };
         const frameBlocks: PrismBlock[] = [
           // Bottom sill track & top head track
-          boxBlock(0, len, -halfD, halfD, zBot, zBot + 70),
-          boxBlock(0, len, -halfD, halfD, zTop - 70, zTop),
+          ...strips(0, len, -halfD, halfD, zBot, zBot + 70),
+          ...strips(0, len, -halfD, halfD, zTop - 70, zTop),
         ];
         // Horizontal transom rail at 2400 mm (8'-0") when wall is tall enough
         if (h > 2700) {
-          frameBlocks.push(boxBlock(0, len, -halfD, halfD, zBot + 2400 - 30, zBot + 2400 + 30));
+          frameBlocks.push(...strips(0, len, -halfD, halfD, zBot + 2400 - 30, zBot + 2400 + 30));
         }
         // Rhythmic vertical mullions every ~1200 mm (4'-0")
         const bays = Math.max(1, Math.round(len / 1200));
@@ -725,7 +750,7 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
           const s = (len * k) / bays;
           const s0 = Math.max(0, s - mulW / 2);
           const s1 = Math.min(len, s + mulW / 2);
-          frameBlocks.push(boxBlock(s0, s1, -halfD, halfD, zBot, zTop));
+          frameBlocks.push(...strips(s0, s1, -halfD, halfD, zBot, zTop));
         }
         const out: Solid[] = [];
         const rawMulMat = model ? elementTypeValue(model.elements, el, "architecture.mullion_material") : el.values?.["architecture.mullion_material"];
@@ -733,7 +758,7 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
         const frameSolid = prismsSolid(el.id, el.version, "filler", frameBlocks);
         if (frameSolid) out.push({ ...frameSolid, materialId: mullionMat });
         // Recessed continuous glazing pane inside the bronze mullion grid
-        const glassSolid = prismsSolid(el.id, el.version, "glazing", [boxBlock(mulW / 2, len - mulW / 2, -9, 9, zBot + 70, zTop - 70)]);
+        const glassSolid = prismsSolid(el.id, el.version, "glazing", strips(mulW / 2, len - mulW / 2, -9, 9, zBot + 70, zTop - 70));
         if (glassSolid) out.push(glassSolid);
         return out;
       }
@@ -1430,7 +1455,8 @@ export function classBodySolids(el: BimElement, parts: readonly ClassSolidPart[]
       continue;
     }
     const list = blocks.get(group) ?? [];
-    if (shape.form === "prism") list.push({ outline: shape.outline, z0: shape.z0, z1: shape.z1 });
+    if (shape.form === "prism") list.push({ outline: shape.outline, z0: shape.z0, z1: shape.z1, motion: part.openMotion });
+    else if (part.openMotion) for (const block of shape.blocks) list.push({ ...block, motion: part.openMotion });
     else list.push(...shape.blocks);
     blocks.set(group, list);
   }

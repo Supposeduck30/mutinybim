@@ -38,6 +38,7 @@ import { buildVectorUnderlayBatches, mountVectorUnderlays } from "./vector-under
 import { buildScalarHeatmapGroup, type ScalarHeatmapOverlay } from "./scalar-heatmap";
 import { SceneLightingController, SCENE_LIGHTING_PRESETS, type SceneLightEmitter, type SceneLightingPreset } from "./scene-lighting";
 import { buildPbrMaterial } from "./pbr-textures";
+import { registerWalkLeaf } from "./walk-doors";
 import { bandedHorizontalResolver, GameWalkController, type BandedHorizontalOptions } from "./game-walk";
 import { renderBackendFactory, type RenderBackend, type RenderBackendProgress } from "./render-backend";
 import type { RenderStyleDef } from "./render-style-point";
@@ -1415,6 +1416,7 @@ export class ModelViewer3D {
     const travelGhostSelection = this.travelGhostSelection;
     this.clearTravelGhost();
     this.clearPositionPreview(false);
+    this.gameWalk?.releaseDoorMeshes();
     this.lastAuthored = { accepted, view };
     const disposed = new Set<THREE.BufferGeometry>();
     for (const entry of this.nativeEntries) {
@@ -2766,6 +2768,7 @@ export class ModelViewer3D {
       const edges = shared && meshes ? meshes.outline(shared) : cleanEdgesGeometry(geometry, 30);
       mesh.add(new THREE.LineSegments(edges, this.palette.edge));
     }
+    if (s.mesh?.travel) registerWalkLeaf(mesh, s.elementId, s.mesh.travel);
     this.nativeRoot.add(mesh);
     const entry = { object: mesh, elementId: s.elementId, solids: [s] };
     this.nativeEntries.push(entry);
@@ -3746,6 +3749,7 @@ export class ModelViewer3D {
           rel?.();
         },
         (direction) => this.setWalkSpeed(Math.pow(10, Math.log10(this.walk.speedScale) + direction * WALK_SPEED_WHEEL_LOG_STEP)),
+        () => this.invalidateShadows(),
       );
       this.renderDirty = true;
       for (const listener of this.gameWalkListeners) listener(true);

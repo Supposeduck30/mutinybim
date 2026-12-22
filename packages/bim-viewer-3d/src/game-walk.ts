@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { isInstancedMesh, isMesh } from "./scene-objects";
+import { WalkDoors } from "./walk-doors";
 import { walkKeyOf, type WalkKey } from "./walk-keys";
 import type { CameraModeClaim } from "./viewer";
 
@@ -135,7 +136,8 @@ export class ColliderSpatialIndex {
     this.meshCount++;
   }
 
-  rebuild(roots: readonly THREE.Object3D[]): void {
+  rebuild(roots: readonly THREE.Object3D[], doors?: WalkDoors): void {
+    doors?.beginIndex();
     this.cells.clear();
     this.meshCount = 0;
     const visit = (obj: THREE.Object3D) => {
@@ -163,6 +165,7 @@ export class ColliderSpatialIndex {
           if (!geom.boundingBox) geom.computeBoundingBox();
           if (geom.boundingBox) {
             this.scratchBox.copy(geom.boundingBox).applyMatrix4(obj.matrixWorld);
+            doors?.index(obj, this.scratchBox);
             this.insertBox(obj, this.scratchBox);
           }
         }
@@ -545,6 +548,9 @@ export class GameWalkController {
   private readonly scratchDesiredVel = new THREE.Vector3();
   private readonly scratchStepDelta = new THREE.Vector3();
   private readonly spatialIndex = new ColliderSpatialIndex();
+  private readonly doors = new WalkDoors();
+  private useRequested = false;
+  private onDoorMove?: () => void;
   private collidersDirty = true;
   private groundSettled = false;
 
@@ -556,6 +562,11 @@ export class GameWalkController {
       ...config,
     };
     this.currentEyeHeight = this.config.eyeHeightM;
+  }
+
+  /** Release private buffers before the viewer disposes the shared draw. */
+  releaseDoorMeshes(): void {
+    this.doors.beginIndex();
   }
 
   /** Mark static collider geometry stale so the 2D spatial hash rebuilds lazily on the next step. */
@@ -593,6 +604,7 @@ export class GameWalkController {
     getColliders: () => readonly THREE.Object3D[],
     onExit?: () => void,
     onSpeedStep?: (direction: 1 | -1) => void,
+    onDoorMove?: () => void,
   ): void {
     if (this.active) {
       this.stop();
@@ -603,6 +615,7 @@ export class GameWalkController {
     this.getColliders = getColliders;
     this.onExit = onExit ?? null;
     this.onSpeedStep = onSpeedStep ?? null;
+    this.onDoorMove = onDoorMove;
     this.active = true;
     this.resetFromCamera();
     this.pointerLocked =
@@ -635,7 +648,7 @@ export class GameWalkController {
     this.footY = camera.position.y - this.currentEyeHeight;
     const initialColliders = getColliders();
     if (this.collidersDirty) {
-      this.spatialIndex.rebuild(initialColliders);
+      this.spatialIndex.rebuild(initialColliders, this.doors);
       this.collidersDirty = false;
     }
     const snappedGround = resolveGroundHeight(
@@ -686,6 +699,9 @@ export class GameWalkController {
     this.getColliders = null;
     this.onExit = null;
     this.onSpeedStep = null;
+    if (this.doors.reset()) this.onDoorMove?.();
+    this.onDoorMove = undefined;
+    this.useRequested = false;
     this.spatialIndex.clear();
     this.collidersDirty = true;
     this.groundSettled = false;
@@ -757,8 +773,17 @@ export class GameWalkController {
 
     const colliders = this.getColliders ? this.getColliders() : [];
     if (this.collidersDirty) {
-      this.spatialIndex.rebuild(colliders);
+      this.spatialIndex.rebuild(colliders, this.doors);
       this.collidersDirty = false;
+    }
+
+    if (this.useRequested) {
+      this.useRequested = false;
+      this.doors.toggle(camera, this.spatialIndex);
+    }
+    if (this.doors.step(dt)) {
+      this.onDoorMove?.();
+      moved = true;
     }
 
     // Foot-relative probes need the actual surface. Camera smoothing can lag
@@ -879,6 +904,11 @@ export class GameWalkController {
         }
         if (e.code === "ShiftLeft" || e.code === "ShiftRight") {
           this.sprinting = true;
+          return;
+        }
+        if (e.code === "KeyE" && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          if (!e.repeat) this.useRequested = true;
           return;
         }
         if (e.code === "KeyC" && !e.repeat) {

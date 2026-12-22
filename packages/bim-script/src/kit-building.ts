@@ -11,6 +11,9 @@ import { alignWall as alignWallImpl, type AlignWallSpec, stemWall as stemWallImp
 import { joinFootings as joinFootingsImpl, type JoinFootingsResult, type JoinFootingsSpec } from "./kit-footing-join";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
+  activeClassRegistry,
+  classSolidsOf,
+  type OpenMotion,
   BOUNDING_ELEMENT_POINT,
   quantityValues,
   ELEMENT_BOUNDARY_CONDITION_KEY,
@@ -3761,6 +3764,18 @@ export const building = {
     }
     for (const command of placement) ctx.edit(command);
     return door.elementId;
+  },
+  /** Read the moving groups of a door as seen in Walk, without changing the model. */
+  doorTravel(ctx: ScriptContext, doorId: string): readonly OpenMotion[] {
+    return onWorking(ctx, "building.doorTravel", ({ elements }) => {
+      const door = elements[doorId];
+      if (door?.kind !== "opening" || door.openingType !== "door") throw new Error(`${doorId} is not a door.`);
+      // Plan pivots and relative displacements are independent of floor elevation.
+      const parts = classSolidsOf(door, { elements, floorMm: 0 }, activeClassRegistry());
+      const motions = new Set<OpenMotion>();
+      for (const part of parts ?? []) if (part.openMotion) motions.add(part.openMotion);
+      return [...motions];
+    });
   },
   /** Flip an existing door's hinge/hand (`"hinge"`), swing face (`"swing"`), or both (`"both"`). */
   flipDoor(ctx: ScriptContext, doorId: string, which: "hinge" | "swing" | "both" = "swing"): void {

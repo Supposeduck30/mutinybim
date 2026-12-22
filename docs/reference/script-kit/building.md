@@ -94,6 +94,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.glazingDividers`](#buildingglazingdividers): Read the horizontal and vertical divider positions of a glazed single swing door, including values inherited from its type.
 - [`building.setGlazingDividers`](#buildingsetglazingdividers): Divide the glass in a glazed single swing door.
 - [`building.sectionalDoor`](#buildingsectionaldoor): Create a sectional door and return its id.
+- [`building.doorTravel`](#buildingdoortravel): Read how a door opens in first-person Walk.
 - [`building.flipDoor`](#buildingflipdoor): Flips an existing door's swing face (`"swing"`), hinge/hand (`"hinge"`, works on single swing, double-acting, swing+fixed, sliding, and folding doors), or both (`"both"`).
 - [`building.floorOpening`](#buildingflooropening): Cut a through-hole in an existing floor slab.
 - [`building.opening`](#buildingopening): Place a cased passage with jambs and head trim and no door leaf.
@@ -3479,6 +3480,47 @@ export default defineScript({
   run(ctx) {
     const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
     const door = building.sectionalDoor(ctx, { wall: walls.element(1), along: units.ft(8), width: units.ft(10), height: units.ft(8), mark: "OH-1", trackRadiusIn: 15, liftType: "high_lift", highLift: units.in(18), sections: 6, operator: "jackshaft", operatorSide: "right" });
+  },
+});
+```
+
+</details>
+
+## building.doorTravel
+
+Read how a door opens in first-person Walk. Each moving group rotates around a plan pivot (positive degrees counterclockwise) or shifts in model mm. An empty list means no open pose. In Walk, face the door within 2.5 m and press E to open or close it. Leaving Walk resets the pose.
+
+```ts
+doorTravel(ctx: ScriptContext, doorId: string): readonly OpenMotion[]
+```
+
+Topics: open door, close door, walk mode, walkthrough, door swing, door travel, sliding door, door hinge
+
+Search phrases: open a door, close a door, open doors in walk mode, walk through doors, door motion
+
+<details><summary>Example script</summary>
+
+```ts
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["opening", "wall", "element_type"] },
+  parameters: {},
+  run(ctx) {
+    // In Showcase, open 3D Walkthrough — D101 and press E to try the pair.
+    const entry = ctx.model.find("d-101");
+    if (entry?.kind === "opening" && entry.mark === "D101") {
+      ctx.report("D101", building.doorTravel(ctx, entry.id));
+      return;
+    }
+    const level = building.level(ctx, { name: "Entry", elevation: units.mm(0) });
+    const wall = building.wall(ctx, {
+      level, from: { x: units.m(0), y: units.m(0) }, to: { x: units.m(6), y: units.m(0) },
+      thickness: units.mm(200), height: units.m(3),
+    });
+    const id = building.door(ctx, { wall, along: units.m(3), width: units.mm(1800), operation: "DOUBLE_DOOR_SINGLE_SWING", side: -1 });
+    ctx.report("Entry pair", building.doorTravel(ctx, id));
   },
 });
 ```

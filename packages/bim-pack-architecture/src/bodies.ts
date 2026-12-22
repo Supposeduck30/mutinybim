@@ -1,4 +1,4 @@
-import type { ClassSolidPart, ClassSolidsRow } from "@permitzip/bim-kernel";
+import type { ClassSolidPart, ClassSolidsRow, OpenMotion } from "@permitzip/bim-kernel";
 import { box, frame, holeOf, SILL_PROUD_MM, type Hole } from "./opening-body";
 import { isPocketDoor, resolveDoorOperation, WINDOW_PARTITIONING_KEY } from "./graphics";
 import { BOTTOM_RAIL_MM, DIVIDER_MM, MIN_PANE_MM, readGlazingDividers, STILE_MM, type GlazingDividers } from "./glazing-dividers";
@@ -95,16 +95,48 @@ export const DOOR_BODY: ClassSolidsRow = {
     const s0 = h.a + FRAME_FACE_MM;
     const s1 = h.b - FRAME_FACE_MM;
     const top = h.hi - FRAME_FACE_MM;
+    const pivot = (s: number) => ({
+      x: h.start.x + h.u.x * s + h.n.x * (centered ? 0 : face),
+      y: h.start.y + h.u.y * s + h.n.y * (centered ? 0 : face),
+    });
+    const swing = (right: boolean): OpenMotion => ({
+      pivotMm: pivot(right ? s1 : s0), angleDeg: (right ? -90 : 90) * h.side,
+    });
+    const slide = (mm: number): OpenMotion => ({ shiftMm: { x: h.u.x * mm, y: h.u.y * mm, z: 0 } });
+    // A glazed leaf can contain many rails and panes. Give all of them one
+    // rigid motion while leaving the lining, fixed lights and mullions alone.
+    const move = (from: number, openMotion: OpenMotion) => {
+      for (let i = from; i < out.length; i++) {
+        const part = out[i];
+        if (part) out[i] = { ...part, openMotion };
+      }
+    };
+    const first = out.length;
     if ((op === "SINGLE_SWING_LEFT" || op === "SINGLE_SWING_RIGHT") && valueOf(el, ctx.elements, GLAZED_LEAF_KEY) === true) {
       // Subtracting translated void bounds can round an exact minimum pane below 20 mm.
       const width = el.kind === "opening" ? el.width : h.b - h.a;
       const height = el.kind === "opening" ? el.height : h.hi - h.lo;
       const layout = readGlazingDividers(valueOf(el, ctx.elements, GLAZING_DIVIDERS_KEY), width, height);
       glazedPanel(h, s0, s1, (d0 + d1) / 2, top, out, layout);
-    } else if (op.includes("SLIDING") && !isPocketDoor(el, ctx.elements)) {
+      move(first, swing(op.endsWith("RIGHT")));
+    } else if (op.includes("SLIDING")) {
       const mid = (s0 + s1) / 2;
-      glazedPanel(h, s0, mid + 20, -LEAF_MM * 0.45, top, out);
-      glazedPanel(h, mid - 20, s1, LEAF_MM * 0.45, top, out);
+      const pair = op === "DOUBLE_DOOR_SLIDING";
+      const right = op === "SLIDING_TO_RIGHT";
+      if (isPocketDoor(el, ctx.elements)) {
+        if (pair) {
+          out.push({ ...box(h, s0, mid - LEAF_GAP_MM / 2, d0, d1, h.lo, top), openMotion: slide(s0 - mid) });
+          out.push({ ...box(h, mid + LEAF_GAP_MM / 2, s1, d0, d1, h.lo, top), openMotion: slide(s1 - mid) });
+        } else {
+          out.push({ ...box(h, s0, s1, d0, d1, h.lo, top), openMotion: slide(right ? s1 - s0 : s0 - s1) });
+        }
+      } else {
+        glazedPanel(h, s0, mid + 20, -LEAF_MM * 0.45, top, out);
+        if (pair || right) move(first, slide(pair ? s0 - mid - 20 : mid - s0 - 20));
+        const second = out.length;
+        glazedPanel(h, mid - 20, s1, LEAF_MM * 0.45, top, out);
+        if (!right) move(second, slide(pair ? s1 - mid + 20 : mid - s1 + 20));
+      }
     } else if (op === "ROLLINGUP") {
       // Ribbed sectional overhead / garage door with horizontal panel rails and top vision lites
       const panels = 4;
@@ -123,6 +155,7 @@ export const DOOR_BODY: ClassSolidsRow = {
           out.push(box(h, s0, s1, d0, d1, z0, z1));
         }
       }
+      move(first, { shiftMm: { x: 0, y: 0, z: top - h.lo } });
     } else if (op.includes("FOLDING")) {
       // Multi-panel bi-fold door leaves with narrow reveal gaps between panels
       const count = op === "DOUBLE_DOOR_FOLDING" ? 4 : 2;
@@ -130,7 +163,16 @@ export const DOOR_BODY: ClassSolidsRow = {
       for (let i = 0; i < count; i++) {
         const a = s0 + i * panelW + (i === 0 ? 0 : LEAF_GAP_MM / 2);
         const b = s0 + (i + 1) * panelW - (i === count - 1 ? 0 : LEAF_GAP_MM / 2);
-        out.push(box(h, a, b, d0, d1, h.lo, top));
+        const right = op === "FOLDING_TO_RIGHT" || i >= 2;
+        const sliding = (i % 2 === 1) !== right;
+        const sign = right ? -1 : 1;
+        const anchor = right ? s1 : s0;
+        const openMotion: OpenMotion = {
+          pivotMm: pivot(sliding ? anchor + sign * 2 * panelW : anchor),
+          angleDeg: sign * h.side * (sliding ? -82 : 82),
+          ...(sliding ? { foldTowardMm: pivot(anchor) } : {}),
+        };
+        out.push({ ...box(h, a, b, d0, d1, h.lo, top), openMotion });
       }
     } else if (op === "REVOLVING") {
       // Revolving door: center hub shaft + crossed wings spanning the vestibule
@@ -147,17 +189,18 @@ export const DOOR_BODY: ClassSolidsRow = {
       const mul = 40;
       out.push(box(h, split - mul / 2, split + mul / 2, -h.frameMm / 2, h.frameMm / 2, h.lo, top));
       const [actA, actB, fixA, fixB] = op === "SWING_FIXED_LEFT" ? [s0, split - mul / 2, split + mul / 2, s1] : [split + mul / 2, s1, s0, split - mul / 2];
-      out.push(box(h, actA, actB, d0, d1, h.lo, top));
+      out.push({ ...box(h, actA, actB, d0, d1, h.lo, top), openMotion: swing(op.endsWith("RIGHT")) });
       if (fixB - fixA > 40) {
         out.push(box(h, fixA, fixB, -GLASS_MM / 2, GLASS_MM / 2, h.lo + 80, top - 40, "glazing"));
         out.push(box(h, fixA, fixB, -LEAF_MM / 2, LEAF_MM / 2, h.lo, h.lo + 80));
       }
     } else if (op.startsWith("DOUBLE_DOOR")) {
       const mid = (s0 + s1) / 2;
-      out.push(box(h, s0, mid - LEAF_GAP_MM / 2, d0, d1, h.lo, top));
-      out.push(box(h, mid + LEAF_GAP_MM / 2, s1, d0, d1, h.lo, top));
+      out.push({ ...box(h, s0, mid - LEAF_GAP_MM / 2, d0, d1, h.lo, top), openMotion: swing(false) });
+      out.push({ ...box(h, mid + LEAF_GAP_MM / 2, s1, d0, d1, h.lo, top), openMotion: swing(true) });
     } else {
       out.push(box(h, s0, s1, d0, d1, h.lo, top));
+      if (op.includes("SWING")) move(first, swing(op.endsWith("RIGHT")));
     }
     return out;
   },

@@ -2282,6 +2282,14 @@ export default defineScript({
     topics: ["sectional door", "overhead door", "garage door", "high lift", "headroom", "backroom", "sideroom", "operator service"],
   },
   {
+    name: "building.doorTravel",
+    summary: "Read how a door opens in first-person Walk. Each moving group rotates around a plan pivot (positive degrees counterclockwise) or shifts in model mm. An empty list means no open pose. In Walk, face the door within 2.5 m and press E to open or close it. Leaving Walk resets the pose.",
+    signature: "doorTravel(ctx: ScriptContext, doorId: string): readonly OpenMotion[]",
+    example: kitExampleSource("walk-doors"),
+    topics: ["open door", "close door", "walk mode", "walkthrough", "door swing", "door travel", "sliding door", "door hinge"],
+    searchPhrases: ["open a door", "close a door", "open doors in walk mode", "walk through doors", "door motion"],
+  },
+  {
     name: "building.flipDoor",
     summary: "Flips an existing door's swing face (`\"swing\"`), hinge/hand (`\"hinge\"`, works on single swing, double-acting, swing+fixed, sliding, and folding doors), or both (`\"both\"`).",
     signature: "flipDoor(ctx: ScriptContext, doorId: string, which?: \"hinge\" | \"swing\" | \"both\"): void",

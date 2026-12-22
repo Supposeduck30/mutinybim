@@ -1336,7 +1336,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   // A walk shows its keys while it holds, however it started (the toolbar's Walk button or W); they leave with it.
   useEffect(() => {
     if (!viewer) return
-    const GAME_WALK_HINT = 'Game Walk — WASD / Arrows move · Click viewport for mouse look · Shift sprint · C crouch · Esc exit'
+    const GAME_WALK_HINT = 'Game Walk — WASD / Arrows move · Click viewport for mouse look · E open/close door · Shift sprint · C crouch · Esc exit'
     const offWalk = viewer.onWalkChange((walking) => setToolHint((hint) => (walking ? WALKING_HINT : hint === WALKING_HINT ? null : hint)))
     const offGameWalk = viewer.onGameWalkChange((active) => setToolHint((hint) => (active ? GAME_WALK_HINT : hint === GAME_WALK_HINT ? null : hint)))
     return () => {
@@ -5611,6 +5611,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               <span className="font-semibold">WASD / Arrows</span> Move
               <span className="mx-2 text-muted-foreground">·</span>
               <span className="font-semibold">Click or Drag</span> Look
+              <span className="mx-2 text-muted-foreground">·</span>
+              <span className="font-semibold">E</span> Open/close door
               <span className="mx-2 text-muted-foreground">·</span>
               <span className="font-semibold">Shift</span> Sprint
               <span className="mx-2 text-muted-foreground">·</span>
