@@ -1196,6 +1196,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["packaged unit", "coil load", "plenum return", "ceiling plenum", "return air", "open return", "return airflow", "outdoor air", "mechanical.designDayLoads", "parts.setConnectorDisposition"],
   },
   {
+    name: "unit-components-once",
+    title: "One component list for drawings, points and coil load",
+    fixture: "showcase",
+    builds: "An open office on one air handler with linked economizer dampers, barometric relief, two compressor stages, hot gas reheat, electric heat and a ceiling plenum return. parts.unitAirPath lists those components once. mechanical.designDayLoads reads them for the coil load, and automation.drawings for the flow, sequence, testing, points and energy sheets. automation.review then lists what is still to connect or confirm.",
+    topics: ["air handler", "component list", "hot gas reheat", "electric heat", "barometric relief", "relief airflow", "plenum return", "coil load", "flow diagram", "drawing set", "parts.unitAirPath", "automation.drawings", "mechanical.designDayLoads"],
+  },
+  {
     name: "energyplus-coil-loads",
     title: "EnergyPlus loads with outdoor air",
     builds: "Changes nothing. Reads each zone's design outdoor air in the EnergyPlus model (the governing ventilation result, Voz, with its source), checks it against the design-day calculation, reports what a native run returns (summary.nativeLoadBasis: coil loads with outdoor air and a solved latent load, or the room's own load with the latent load unknown) and queues a design-day run. On Showcase it lists the rooms of sheet M-305.",

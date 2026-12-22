@@ -146,6 +146,8 @@ describe("a return path that forks", () => {
     expect(plain).not.toBeNull();
     expect(withRelief(2000, 400).load).toEqual({ ...plain, returnAirCfm: 2000, reliefAirCfm: 400 });
     expect(withRelief(1750, 150).load).toEqual({ ...plain, returnAirCfm: 1750, reliefAirCfm: 150 });
+    // A relief damper stated as closed is known, unlike one with no airflow.
+    expect(withRelief(1600, 0).load).toEqual(plain);
     expect(withRelief(1600, 400)).toMatchObject({ load: null, reason: expect.stringContaining("relief") });
   });
 
