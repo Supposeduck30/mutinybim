@@ -181,13 +181,23 @@ describe("control points", () => {
   it("deleting a device names its points first; they go with it, or stay as findings", () => {
     const m = plant();
     expect(m.refused({ type: "delete_elements", ids: ["os1", "wire-panel"], policy: "refuse" } as unknown as Command)).toMatch(/1 record that describes it \(control point OCC-T BI\)/);
-    const kept = m.ok({ type: "delete_elements", ids: ["os1"], policy: "disconnect" } as unknown as Command);
-    expect(JSON.stringify(kept)).toContain("1 record still names what was deleted (control point OCC-T BI)");
+    m.ok({ type: "delete_elements", ids: ["os1"], policy: "disconnect" } as unknown as Command);
+    expect(listed(m.head).get("p-occ")).toMatchObject({ DEVICE: "MISSING DEVICE" });
 
     const all = plant();
     all.ok({ type: "delete_elements", ids: ["os1"], policy: "cascade" } as unknown as Command);
     expect(listed(all.head).has("p-occ")).toBe(false);
     expect(findings(all.head)).toEqual([["control-interlock-source-missing", "error", expect.stringMatching(/^Toilet fan start\/stop \(EF2-C\)/)]]);
+    // Undo brings the device and its points back, and the finding goes.
+    const at = all.head.revision;
+    all.ok({ type: "undo", revision: at } as unknown as Command);
+    expect(listed(all.head).get("p-occ")).toMatchObject({ DEVICE: "OS-1", CONTROLLER: "RP-1" });
+    expect(findings(all.head)).toEqual([]);
+    // Undoing the placement of a device that has points since would strand them, so it says so.
+    all.place("ts9", STAT, 0, 40 * FT, 4 * FT, "TS-9");
+    const placed = all.head.revision;
+    all.ok(create({ id: "p-ts9", hostId: "ts9", name: "Space temperature", tag: "ZT9", type: "AI" }));
+    expect(all.refused({ type: "undo", revision: placed } as unknown as Command)).toMatch(/1 record added since describes what this change added \(control point ZT9 AI\)/);
     // A device with no points still goes without a question.
     expect(() => all.ok({ type: "delete_elements", ids: ["panel2"], policy: "refuse" } as unknown as Command)).not.toThrow();
   });

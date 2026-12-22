@@ -53,6 +53,17 @@ describe("controls kit", () => {
     expect(byTag(r, "EF1-C")[0]).toMatchObject({ system: "EF-1", controller: "RP-1", interlock: "Any of RTU-1 SF1-R, RTU-2 SF2-R" });
   });
 
+  it("a script that deletes a device says in its preview which points went or stayed, and never stops to ask", async () => {
+    const sensor = byTag(await report(base), "OCC-T")[0]!.hostId;
+    const reported = async (policy: "refuse" | "disconnect" | "cascade") => {
+      const script = defineScript({ kind: "route", reads: { all: true }, parameters: {}, notes: { publicNote: "Delete a sensor." }, run: (ctx) => void ctx.edit({ type: "delete_elements", ids: [sensor], policy }) });
+      return JSON.stringify(await runScript(script, { slice: sliceModel(base, script.manifest.reads, [], SERVER_FEATURES), values: {}, scriptHash: `delete-${policy}` }));
+    };
+    expect(await reported("cascade")).toContain('"deletedToo":["control point OCC-T BI"],"keptWithoutIt":[]');
+    expect(await reported("disconnect")).toContain('"deletedToo":[],"keptWithoutIt":["control point OCC-T BI"]');
+    await expect(reported("refuse")).rejects.toThrow(/control point OCC-T BI/);
+  });
+
   it("setPoint, moveLink and removePoints show in the next read", async () => {
     const r = await report(base);
     const [start, proof, occupied] = ["EF1-C", "SF2-R", "OCC-T"].map((t) => byTag(r, t)[0]!);

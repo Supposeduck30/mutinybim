@@ -185,9 +185,9 @@ export interface ElementKindItem {
   /** Optional guard run by `set_element_values` before storing values on a record of this kind; return a plain refusal message to reject invalid or geometry-shadowing keys. */
   validateValues?(el: BimElement, incoming: Readonly<Record<string, ParamValue | null>>, elements: Readonly<Record<string, BimElement>>): string | null;
   /**
-   * For a record kind: the elements one record describes (a control point's device). Deleting one of them says so first:
-   * the `refuse` policy names the records, `disconnect` keeps them naming what is gone, and `cascade` deletes them too.
-   * Absent: a delete doesn't look at records of this kind.
+   * For a record kind: the elements one record is about, when it isn't hosted on them (`hostId`). Deleting one of them
+   * names the records: the `refuse` policy stops, `disconnect` keeps them naming what is gone, `cascade` deletes them too.
+   * Undoing the change that added one stops while a later record is about it. Absent: neither looks at this kind.
    */
   describes?(record: BimElement): readonly string[];
   /**

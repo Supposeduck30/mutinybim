@@ -1,6 +1,6 @@
 import { linkedSnapNear } from './linked-reference/linked-reference-store'
 import { DEFAULT_CUT_HEIGHT_MM, extractLinkedWalls, linkedWallAtCut, resolveReferenceDisplay, snapToLinkedWallFace,
-  type LinkedWallSegment, type ReferenceItem, type SheetReference, MODEL_FRAME, elementKindTable, elementsOfKind, fromWorkFrame, isWallFaceMountable, mountingPlaneUnder, nearestWallFace, paperToModelPoint, toWorkFrame, viewModelLevel, type BimElement, type Command, type Level, type ModelState, type PartCategory, type PartHost, type PartInstance, type PartTypeDefinition, type ReferenceSnapCandidates, type Vec2, type ViewOnPaper, type WorkFrame, lengthText, type UnitSystem } from '@permitzip/bim-kernel'
+  type LinkedWallSegment, type ReferenceItem, type SheetReference, MODEL_FRAME, describedRecordWords, elementKindTable, elementsOfKind, fromWorkFrame, isWallFaceMountable, mountingPlaneUnder, nearestWallFace, paperToModelPoint, toWorkFrame, viewModelLevel, type BimElement, type Command, type Level, type ModelState, type PartCategory, type PartHost, type PartInstance, type PartTypeDefinition, type ReferenceSnapCandidates, type Vec2, type ViewOnPaper, type WorkFrame, lengthText, type UnitSystem } from '@permitzip/bim-kernel'
 import { DEFAULT_SNAP_GRID_MM, snapGridLabel, snapToIncrement } from './snap-grid'
 
 /**
@@ -283,9 +283,8 @@ export function describeElement(model: ModelState, el: BimElement): string {
       return el.mark
     default: {
       // An add-on's record says what it is and its own tag ("Control point SAT AI").
-      const row = elementKindTable().row(el.kind)
-      const text = row?.describes ? row.tagText?.(el, model.elements) : null
-      return row && text ? `${row.label} ${text}` : el.kind.replace(/_/g, ' ')
+      const words = elementKindTable().row(el.kind)?.describes ? describedRecordWords(el) : el.kind.replace(/_/g, ' ')
+      return words
     }
   }
 }
