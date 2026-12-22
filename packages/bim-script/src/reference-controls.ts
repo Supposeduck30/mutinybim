@@ -78,15 +78,15 @@ export const CONTROL_ENTRIES: readonly KitEntry[] = [
   {
     name: "controls.points",
     summary:
-      "Every control point as the schematic and the points list read it: device, section, system, controller, interlock and `problems` (device gone, section gone, no controller, a terminal used twice, an interlock source gone), plus `devicesWithoutPoints`: sensors and wired devices no point names. The same problems show in the checks as control-point-no-device, control-point-no-controller, control-terminal-used-twice, control-interlock-source-missing and control-device-no-point.",
-    topics: [...TOPICS, "check points", "missing controller", "duplicate terminal", "control-point-no-device", "control-point-no-controller", "control-terminal-used-twice", "control-interlock-source-missing", "control-device-no-point"],
+      "Every control point as the schematic and the points list read it: device, section, system, controller, interlock and `problems` (device gone, section gone, no controller, a terminal or network object used twice, an interlock source gone), plus `devicesWithoutPoints`: sensors and wired devices no point names. The same problems show in the checks as control-point-no-device, control-point-no-controller, control-terminal-used-twice, control-object-used-twice (a warning), control-interlock-source-missing and control-device-no-point.",
+    topics: [...TOPICS, "check points", "missing controller", "duplicate terminal", "control-point-no-device", "control-point-no-controller", "control-terminal-used-twice", "control-object-used-twice", "control-interlock-source-missing", "control-device-no-point"],
     signature: "points(ctx: ScriptContext): ControlPointsReport",
     example: script(`${LINKED}    const { points, devicesWithoutPoints } = controls.points(ctx);\n    ctx.report("Points", points.map((p) => [p.system, p.tag, p.device, p.controller]));\n    ctx.report("Not on the list", devicesWithoutPoints);`),
   },
   {
     name: "controls.pointsList",
     summary:
-      "The points list as a live schedule, one row per control point under its system: mark, point, device, type, wired or network, controller, terminal, network object, signal, units, setpoint, range, normal or fail position, alarm and its limits, trend, graphics, furnished, interlock and notes. A column no point fills is left out. For several sheets pass `split: \"system\"`: one schedule per system, plus one for every system without its own, each to place with `documents.place`. Narrow it with `systems` or `group`, or drop columns with `omit`. For the tags beside it, place `mechanical.createSchematicView({ kind: \"hvac_system_schematic\" })` on the sheet.",
+      "The points list as a live schedule, one row per control point under its system: mark, point, device, type, wired or network, controller, terminal, network object, signal, units, setpoint, range, normal or fail position, alarm and its limits, trend (its interval, or on change), graphics, furnished, interlock, field check and notes. A column no point fills is left out. For several sheets pass `split: \"system\"`: one schedule per system, plus one for every system without its own, each to place with `documents.place`. Narrow it with `systems` or `group`, or drop columns with `omit`. For the tags beside it, place `mechanical.createSchematicView({ kind: \"hvac_system_schematic\" })` on the sheet.",
     topics: [...TOPICS, "points schedule", "point schedule", "controls schedule", "split points list", "points list on several sheets", "controls drawing", "schematic tags"],
     signature: "pointsList(ctx: ScriptContext, spec?: PointsListSpec): PointsListViews",
     example: script(`${LINKED}    const list = controls.pointsList(ctx);\n    const schematic = mechanical.createSchematicView(ctx, { kind: "hvac_system_schematic", name: "Controls schematic" });\n    const sheet = documents.sheet(ctx, { number: "M-701", name: "CONTROLS", discipline: "mechanical" });\n    const [drawing, table] = [documents.printedSize(ctx, schematic.viewId), documents.printedSize(ctx, list.viewIds[0]!)];\n    documents.place(ctx, sheet, schematic.viewId, { x: units.mm(25 + drawing.widthMm / 2), y: units.mm(25 + drawing.heightMm / 2) });\n    documents.place(ctx, sheet, list.viewIds[0]!, { x: units.mm(35 + drawing.widthMm + table.widthMm / 2), y: units.mm(25 + table.heightMm / 2) });`),
@@ -95,12 +95,12 @@ export const CONTROL_ENTRIES: readonly KitEntry[] = [
 
 /** The namespace's option and result types, for `kitDeclarations()`. */
 export const CONTROL_DECLARATIONS = `export type ControlDevice = string | Pick<PlacedPart, "id">;
-export type ControlPointTypeName = "AI" | "AO" | "BI" | "BO" | "AV" | "BV" | "MV";
+export type ControlPointTypeName = "AI" | "AO" | "BI" | "BO" | "AV" | "BV" | "MSV";
 
 /** One control point's own values. Only \`name\` and \`type\` are needed; the schedule hides a column no point fills. */
 export interface ControlPointSpec {
   readonly name: string;
-  /** Wired to a controller: AI, AO, BI, BO. Network or software values: AV, BV, MV. */
+  /** Wired to a controller: AI, AO, BI, BO. Network or software values: AV, BV, MSV (multi-state). */
   readonly type: ControlPointTypeName;
   /** What the script calls it, to find its id again (\`added.byKey\`). */
   readonly key?: string;
@@ -120,11 +120,18 @@ export interface ControlPointSpec {
   readonly alarm?: boolean;
   /** When it alarms ("above 1,200 for 10 min"). */
   readonly alarmLimits?: string;
+  /** Trended. It prints as its interval or change, or "Yes" when it has neither. */
   readonly trend?: boolean;
+  /** Seconds between samples: 300 prints as "5 min". Turns trend on. */
+  readonly trendInterval?: number;
+  /** The change that takes a sample, in the point's units; 0 is any change. Turns trend on. */
+  readonly trendChange?: number;
   /** What it is with no power or signal ("Closed", "Normally open"). */
   readonly failPosition?: string;
   /** Shown on the operator's graphics. */
   readonly graphic?: boolean;
+  /** What to verify on site ("Compare with a reference meter"). */
+  readonly fieldCheck?: string;
   readonly furnished?: "Factory" | "Field" | "Not furnished";
   /** A name to filter a points list by ("core"). */
   readonly group?: string;
@@ -203,6 +210,7 @@ export interface ControlPointRow {
   readonly linkId?: string;
   readonly terminal: string;
   readonly network: string;
+  readonly access: string;
   readonly signal: string;
   readonly units: string;
   readonly setpoint: string;
@@ -210,8 +218,11 @@ export interface ControlPointRow {
   readonly alarm: boolean;
   readonly alarmLimits: string;
   readonly trend: boolean;
+  readonly trendInterval: number | null;
+  readonly trendChange: number | null;
   readonly failPosition: string;
   readonly graphic: boolean;
+  readonly fieldCheck: string;
   readonly furnished: string;
   readonly group: string;
   readonly onSchematic: boolean;

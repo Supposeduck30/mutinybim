@@ -100,9 +100,9 @@ export function showcaseControlPoints(model: ModelState): readonly Command[] {
     "co2.value": { tag: "CO2", terminal: "AI-1", signal: "4-20 mA", range: "0 to 2,000", alarm: true, alarmLimits: "Above 1,200" },
     "humidity.value": { tag: "RH", terminal: "AI-2", signal: "4-20 mA" },
     "return_temp.value": { tag: "RAT", terminal: "AI-3", signal: "10k thermistor" },
-    "supply_temp.value": { tag: "SAT", terminal: "AI-4", signal: "10k thermistor" },
+    "supply_temp.value": { tag: "SAT", terminal: "AI-4", signal: "10k thermistor", trendInterval: 300 },
     "smoke.alarm": { tag: "SMK", terminal: "BI-1", notes: "Stops the unit" },
-    "supply_fan.proof": { terminal: "BI-2" },
+    "supply_fan.proof": { terminal: "BI-2", trendChange: 0, fieldCheck: "Compare with airflow" },
     "oa_damper.command": { signal: "2-10 V", failPosition: "Fails closed", notes: "Economizer, with CO2 reset of the minimum position" },
     "unit.occupied": { network: "BV:1" },
     "unit.cooling_setpoint": { setpoint: "75", network: "AV:1" },
@@ -115,7 +115,7 @@ export function showcaseControlPoints(model: ModelState): readonly Command[] {
     for (const { key, ...p } of starterPointsOf(model.elements, unit)) if (key !== "unit.alarm") points.push({ ...p, graphic: true, ...own[key], id: id(`${n}-${key}`), hostId: unit.id });
     points.push(
       { id: id(`${n}-proof-relay`), hostId: unit.id, sectionId: "supply_fan", linkId: id("wire-panel"), name: "Supply fan proof to relay panel", tag: `SF${n}-R`, type: "BI", terminal: `IN-${n}`, signal: "Dry contact", range: "Off / running", furnished: "Field" },
-      { id: id(`${n}-space-temp`), hostId: id(`ts-${n}`), sectionId: "element", servesId: unit.id, name: "Space temperature", tag: "ZAT", type: "AI", terminal: "AI-5", signal: "10k thermistor", units: "°F", trend: true, furnished: "Field" },
+      { id: id(`${n}-space-temp`), hostId: id(`ts-${n}`), sectionId: "element", servesId: unit.id, name: "Space temperature", tag: "ZAT", type: "AI", terminal: "AI-5", signal: "10k thermistor", units: "°F", trendInterval: 300, furnished: "Field" },
     );
   }
   const relay = { type: "BO", signal: "24 VAC relay", range: "Off / on", failPosition: "Normally open", graphic: true, furnished: "Field", sectionId: "fan" } as const;
@@ -134,9 +134,12 @@ export function showcaseControlPointViews(): readonly Command[] {
   return [
     // Drawn from the relay panel out: its fans, both units and their sensors.
     { type: "create_view", viewId: CONTROL_POINTS_VIEWS.schematic, name: "Controls Schematic", viewType: "detail", props: { discipline: "mechanical", diagram: { kind: "hvac_system_schematic", hints: { systemScope: id("rp-1") } } } },
-    { type: "create_view", viewId: CONTROL_POINTS_VIEWS.list, name: "Control Points List", viewType: "schedule", props: { discipline: "mechanical", scheduleV2: CONTROL_POINTS_LIST } },
+    { type: "create_view", viewId: CONTROL_POINTS_VIEWS.list, name: "Control Points List", viewType: "schedule", props: { discipline: "mechanical", scheduleV2: { ...CONTROL_POINTS_LIST, columns: CONTROL_POINTS_LIST.columns.filter((c) => !OMITTED.has(c.heading)), filters: [{ path: "control.system_id", op: "contains", value: id("") }] } } },
   ];
 }
+
+/** Columns the sheet has no room for beside the schematic; the type already says wired or network. */
+const OMITTED: ReadonlySet<string> = new Set(["WIRING", "GRAPHIC", "NOTES"]);
 
 const LEFT_MM = 25;
 const TOP_MM = 25;

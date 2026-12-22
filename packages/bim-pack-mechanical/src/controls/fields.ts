@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { levelOf, locked, roomOf, roomText, type BimElement, type ElementKind, type FieldProvider, type ProviderField } from "@permitzip/bim-kernel";
-import { CONTROL_POINT_KIND, isHardwarePoint } from "./points";
+import { CONTROL_POINT_KIND, isHardwarePoint, trendText } from "./points";
 import { controlName, controlsIndexOf, deviceText, interlockText, NO_CONTROLLER, type ControlsIndex, type ResolvedControlPoint } from "./resolve";
 
 /**
@@ -42,7 +42,11 @@ export const CONTROL_POINT_FIELD_PROVIDER: FieldProvider = {
     derived("control.system_id", "System id", "The element its system is.", (r) => r.systemId),
     derived("control.device", "Device", "The element it belongs to. Change that element's mark.", (r, elements) => deviceText(elements, r)),
     derived("control.controller", "Controller", "The controller at the other end of its control link.", (r, elements) => (r.controller ? controlName(elements, r.controller.id) : NO_CONTROLLER)),
-    derived("control.wiring", "Wired or network", "Read from the point type: AI, AO, BI and BO are wired to a terminal; AV, BV and MV come over the network.", (r) => (isHardwarePoint(r.point.type) ? "Wired" : "Network")),
+    derived("control.wiring", "Wired or network", "Read from the point type: AI, AO, BI and BO are wired to a terminal; AV, BV and MSV come over the network.", (r) => (isHardwarePoint(r.point.type) ? "Wired" : "Network")),
+    derived("control.trend", "Trended", "Read from Trend, Trend interval and Trend on change of. Change those in Properties, or add them as columns.", (r) => {
+      const text = trendText(r.point);
+      return text === "Yes" || text === "No" ? text.toUpperCase() : text; // as the list prints its other yes/no columns
+    }),
     derived("control.interlock", "Interlocked to", "The points that start, stop or release it.", (r, elements, index) => interlockText(elements, index, r)),
     derived("control.location", "Location", "The room or level its device is in.", (r, elements) => locationText(elements, r)),
     derived("control.problem", "Problem", "What the control point checks found.", (r) => r.problems.map((p) => p.message).join("; ")),

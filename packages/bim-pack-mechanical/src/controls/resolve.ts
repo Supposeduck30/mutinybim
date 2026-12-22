@@ -18,7 +18,7 @@ import { isHardwarePoint, readControlPoints, type ControlPoint } from "./points"
 
 type Elements = Readonly<Record<string, BimElement>>;
 
-export type ControlPointProblemKind = "no_host" | "no_section" | "no_controller" | "terminal_used_twice" | "interlock_missing";
+export type ControlPointProblemKind = "no_host" | "no_section" | "no_controller" | "terminal_used_twice" | "object_used_twice" | "interlock_missing";
 export interface ControlPointProblem {
   readonly kind: ControlPointProblemKind;
   readonly message: string;
@@ -108,6 +108,13 @@ export function controlLinks(elements: Elements): ReadonlyMap<ElementId, Control
   return out;
 }
 
+/** "av 12", "AV-12" and "AV:12" name one object; so do MV:3 and MSV:3. */
+function networkObject(written: string): string {
+  const text = written.toUpperCase().replace(/\s+/g, "");
+  const m = /^([A-Z]+)[:,.#-]*(\d+)$/.exec(text);
+  return m ? `${m[1] === "MV" ? "MSV" : m[1]}:${Number(m[2])}` : text;
+}
+
 const indexes = new WeakMap<Elements, ControlsIndex>();
 
 /** The model's control points, worked out once per model state. */
@@ -175,6 +182,14 @@ function buildIndex(elements: Elements): ControlsIndex {
     if (k) onTerminal.set(k, [...(onTerminal.get(k) ?? []), d.point]);
   }
 
+  // One network object on a controller is one value.
+  const onObject = new Map<string, ControlPoint[]>();
+  const objectKey = (d: (typeof draft)[number]): string | null => (d.wiring.controller && d.point.network ? `${d.wiring.controller.id}\n${networkObject(d.point.network)}` : null);
+  for (const d of draft) {
+    const k = objectKey(d);
+    if (k) onObject.set(k, [...(onObject.get(k) ?? []), d.point]);
+  }
+
   const resolved = draft.map((d): ResolvedControlPoint => {
     const { point, host, section, wiring, systemId } = d;
     const problems: ControlPointProblem[] = [];
@@ -189,6 +204,11 @@ function buildIndex(elements: Elements): ControlsIndex {
       if (others.length > 0 && wiring.controller) {
         problems.push({ kind: "terminal_used_twice", message: `${controlName(elements, wiring.controller.id)} terminal ${point.terminal} carries ${[point, ...others].map((p) => p.name).join(" and ")}`, withIds: others.map((p) => p.id) });
       }
+    }
+    const object = objectKey(d);
+    const same = object ? (onObject.get(object) ?? []).filter((p) => p.id !== point.id) : [];
+    if (same.length > 0 && wiring.controller) {
+      problems.push({ kind: "object_used_twice", message: `${controlName(elements, wiring.controller.id)} network object ${point.network} is ${[point, ...same].map((p) => p.name).join(" and ")}`, withIds: same.map((p) => p.id) });
     }
     const gone = interlocks.filter((i) => i.point === null).length;
     if (gone > 0) problems.push({ kind: "interlock_missing", message: `${point.name} (${point.tag}) is interlocked to ${gone === 1 ? "a point that is" : `${gone} points that are`} no longer in the model`, withIds: [] });

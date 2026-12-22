@@ -59,7 +59,7 @@ const link = (linkId: string, sourceId: string, ...devices: [string, string?][])
   type: "create_service_link", linkId, adapter: "controls", sourceId, sourcePort: "controls", role: "control_signal",
   members: devices.map(([elementId, connector]) => ({ elementId, connector: connector ?? "controls" })), design: { mechanical: { kind: "control" } },
 });
-const set = (id: string, values: Record<string, string | boolean | null>): Command => ({ type: "set_element_values", elementIds: [id], values }) as unknown as Command;
+const set = (id: string, values: Record<string, string | number | boolean | null>): Command => ({ type: "set_element_values", elementIds: [id], values }) as unknown as Command;
 
 /**
  * Two rooftop units with their own controllers; a relay panel that takes a
@@ -214,6 +214,45 @@ describe("control points", () => {
     expect(listed(m.head).get("p-zat")).toMatchObject({ TYPE: "AV", WIRING: "Network" });
   });
 
+  it("stores a trend software can use and prints it in words", () => {
+    const m = plant();
+    m.ok(create(
+      { id: "t-time", hostId: "rtu1", name: "Trended by time", type: "AV", trendInterval: 300 },
+      { id: "t-any", hostId: "rtu1", name: "Trended on change", type: "MV", trendChange: 0, fieldCheck: "Compare with the panel" },
+      { id: "t-amount", hostId: "rtu1", name: "Trended by amount", type: "AV", units: "°F", trendChange: 0.5, trendInterval: 90 },
+      { id: "t-only", hostId: "rtu1", name: "Trended", type: "AV", trend: true },
+      { id: "t-off", hostId: "rtu1", name: "Not trended", type: "AV" },
+    ));
+    const rows = listed(m.head);
+    expect(["t-time", "t-any", "t-amount", "t-only", "t-off"].map((id) => rows.get(id)?.TREND)).toEqual(["5 min", "On change", "90 s and on change of 0.5 °F", "YES", "NO"]);
+    // One spelling is stored for a multi-state value, whichever was given.
+    expect(rows.get("t-any")).toMatchObject({ TYPE: "MSV", "FIELD CHECK": "Compare with the panel" });
+    expect(controlsIndexOf(m.head.elements).byId.get("t-time")?.point).toMatchObject({ trend: true, trendInterval: 300, trendChange: null });
+    expect(m.refused(set("t-off", { [POINT.trendInterval]: 60 }))).toMatch(/Turn on Trend/);
+    expect(m.refused(set("t-time", { [POINT.trendInterval]: 0 }))).toMatch(/seconds above 0/);
+    expect(m.refused(set("t-any", { [POINT.trendChange]: 2 }))).toMatch(/MSV has states/);
+    m.ok(set("t-off", { [POINT.trend]: true, [POINT.trendInterval]: 7200 }));
+    expect(listed(m.head).get("t-off")).toMatchObject({ TREND: "2 h" });
+    m.ok(set("t-off", { [POINT.trend]: false }));
+    expect(listed(m.head).get("t-off")).toMatchObject({ TREND: "NO" });
+  });
+
+  it("warns once when two points on one controller name one network object", () => {
+    const m = plant();
+    m.ok(create({ id: "o1", hostId: "rtu1", name: "Mode", type: "MSV", network: "MSV:3" }, { id: "o2", hostId: "rtu1", name: "Stage", type: "MSV", network: "mv 3" }, { id: "o3", hostId: "rtu1", name: "No object", type: "MSV" }, { id: "o4", hostId: "rtu2", name: "Mode", type: "MSV", network: "MSV:3" }));
+    expect(findings(m.head)).toEqual([["control-object-used-twice", "warning", "RTU-1 network object MSV:3 is Mode and Stage"]]);
+    m.ok(set("o2", { [POINT.network]: "MSV:4" }));
+    expect(findings(m.head)).toEqual([]);
+  });
+
+  it("keeps the stored names other code reads", () => {
+    // Saved models and other add-ons read these: add to the list, never rename or remove.
+    expect([...Object.values(POINT), ...Object.values(POINT_REF)].map((k) => k.replace("mechanical.point_", ""))).toEqual([
+      "name", "tag", "type", "terminal", "network", "access", "signal", "units", "setpoint", "range", "alarm", "alarm_limits", "trend", "trend_interval", "trend_change",
+      "fail_position", "graphic", "field_check", "furnished", "group", "on_schematic", "notes", "host", "section", "link", "serves", "interlock", "interlock_logic",
+    ]);
+  });
+
   it("deleting a device and keeping its points leaves them as findings, off the drawing and named missing on the list", () => {
     const m = plant();
     m.ok({ type: "delete_elements", ids: ["os1"], policy: "disconnect" } as unknown as Command);
@@ -334,7 +373,7 @@ describe("control point values", () => {
 
   it("refuse a type, device, section, link or interlock that doesn't exist, in plain words", () => {
     const m = plant();
-    expect(m.refused(set("p-zat", { [POINT.type]: "XX" }))).toMatch(/Point type is one of AI, AO, BI, BO, AV, BV, MV/);
+    expect(m.refused(set("p-zat", { [POINT.type]: "XX" }))).toMatch(/Point type is one of AI, AO, BI, BO, AV, BV, MSV/);
     expect(m.refused(set("p-zat", { [POINT.name]: " " }))).toMatch(/needs a name/);
     expect(m.refused(set("p-zat", { [POINT_REF.host]: "lvl-1" }))).toMatch(/belongs to a placed device/);
     expect(m.refused(set("p-zat", { [POINT_REF.link]: "ef1" }))).toMatch(/not a control link/);
