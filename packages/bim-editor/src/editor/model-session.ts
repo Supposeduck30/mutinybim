@@ -39,6 +39,8 @@ const RECONNECT_MIN_MS = 500
 const RECONNECT_MAX_MS = 8000
 /** The server answers every heartbeat (10 s); this long with nothing heard means the line is dead even if the socket never closed (laptop sleep, Wi-Fi change). */
 export const STALE_CONNECTION_MS = 25_000
+/** A slow computer can need longer than that to take in a large model. Each time in a row nothing is heard, the next connection gets twice as long, up to this. */
+export const STALE_CONNECTION_MAX_MS = 400_000
 const LIVENESS_CHECK_MS = 5000
 /** On the canvas while the pointer is over what a click handler would take. */
 export const CLICK_TAKEN_CLASS = 'cursor-pointer'
@@ -588,6 +590,8 @@ export class ModelSession {
    * a hidden tab runs our timers once a minute, so the heartbeat itself only goes out once a minute.
    */
   private askedSince: number | null = null
+  /** How long this connection may stay silent: dropping it starts the model over from its first byte. */
+  private silenceMs = STALE_CONNECTION_MS
   private livenessTimer: ReturnType<typeof setInterval> | null = null
   /** The browser says this computer has no network; the line is down whatever the socket says. */
   private deviceOffline = false
@@ -1494,7 +1498,8 @@ export class ModelSession {
     if (this.disposed || !this.socket || this.socket.readyState !== WebSocket.OPEN) return
     if (this.askedSince === null) return
     const quietMs = Date.now() - this.askedSince
-    if (quietMs <= STALE_CONNECTION_MS) return
+    if (quietMs <= this.silenceMs) return
+    this.silenceMs = Math.min(this.silenceMs * 2, STALE_CONNECTION_MAX_MS)
     console.error('[building-model] the model server stopped answering; reconnecting', { modelId: this.authority?.modelId, quietMs, status: this.status })
     this.dropSocket('no answer')
   }
@@ -1615,6 +1620,7 @@ export class ModelSession {
     socket.addEventListener('message', (e) => {
       if (this.socket !== socket) return
       this.askedSince = null
+      this.silenceMs = STALE_CONNECTION_MS
       const raw = String(e.data)
       const answered = answeredKey(raw)
       if (answered !== null) this.unanswered = this.unanswered.filter((key) => key !== answered)

@@ -50,6 +50,32 @@ test("a view left alone for a minute is drawn a few times a second, never less",
   pace.dispose();
 });
 
+test("where one drawing is slow, an untouched view leaves the page most of its time", () => {
+  let now = 0;
+  const pace = new IdlePace(window, () => now);
+  const spent = (ms: number, drawMs: number) => {
+    let drawing = 0;
+    for (const end = now + ms; now < end;) {
+      if (!pace.draws(false)) { now += FRAME; continue; }
+      now += drawMs;
+      drawing += drawMs;
+      pace.drew();
+    }
+    return drawing / ms;
+  };
+  pace.wake();
+  spent(2_000, 400);
+  expect(spent(60_000, 400)).toBeLessThan(0.2);
+  // A drawing slower still is not put off for ever.
+  expect(spent(60_000, 2_000)).toBeGreaterThan(0.3);
+  // A hand on the mouse, and every frame counts again.
+  document.body.dispatchEvent(new Event("pointermove", { bubbles: true }));
+  expect(pace.draws(false)).toBe(true);
+  pace.drew();
+  expect(pace.draws(false)).toBe(true);
+  pace.dispose();
+});
+
 test("whatever changes the picture is drawn in the next frame, and every frame for a while after", () => {
   const { view, camera, run, pace } = idleViewer();
   const changes: Record<string, () => void> = {
