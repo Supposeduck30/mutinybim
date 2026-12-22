@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Drawing, DrawingReview } from "./drawing-paper";
 import { drawControllers, drawPoint, drawPointTags } from "./drawing-points";
+import { drawControlStrip } from "./drawing-strip";
 import { drawUnitPicture } from "./drawing-unit";
-import { limits } from "./policies";
 
 const FRAME_RIGHT = 496;
 
@@ -91,48 +91,6 @@ function zoneAndExhaust(p: Drawing, r: DrawingReview) {
   if (!exhaust?.points.length) p.text(645, 238, "NO CONTROL POINT ON THIS FAN", 4.2, "center", 230, true);
 }
 
-function block(p: Drawing, x: number, w: number, title: string, detail: string) {
-  p.box(x, 305, w, 28, "medium");
-  p.text(x + w / 2, 314, title, 4.4, "center", w - 5, true);
-  p.text(x + w / 2, 325, detail, 4, "center", w - 5);
-}
-
-function ventilation(p: Drawing, r: DrawingReview) {
-  p.heading(0, 288, 475, "03   CONTROL FLOW   /   OCCUPIED VENTILATION", r.pages[1]);
-  const steps = [
-    ["OCC OR OVR", "Safety clear"],
-    ["SF-CMD", "Request fan"],
-    ["SF-STS", "Prove for " + limits.proofSec + " s"],
-    ["OA-SP vs OA-CFM", "Compare CFM"],
-    ["OA-CMD", "Trim request %"],
-  ] as const;
-  steps.forEach(([title, detail], i) => {
-    const x = 2 + 98 * i;
-    block(p, x, 79, title, detail);
-    if (i) p.arrow(x - 19, 319, x, 319);
-  });
-  p.text(3, 349, "VENTILATION ENABLE", 4.1, "left", 152, true);
-  p.paragraph(3, 361, 152, "Measure outdoor airflow in CFM. The damper request is a percentage.", 4, 8);
-  p.arrow(237.5, 333, 237.5, 349);
-  p.text(237.5, 358, "NO PROOF", 4.1, "center", 133, true);
-  p.text(237.5, 368, "Hold loads and normal OA.", 4, "center", 133);
-  p.poly([[433.5, 333], [433.5, 356], [335.5, 356]], "medium", true);
-  p.arrow(335.5, 356, 335.5, 333, true);
-  p.text(384.5, 368, "OA-CFM   /   STATION FEEDBACK", 3.9, "center", 164, true);
-
-  const notes = [
-    "A trip or lost fan proof withdraws normal requests immediately. Fault annunciation uses a separate timer.",
-    "With valid inputs, free cooling takes priority over CO2 boost and minimum ventilation. Verify actual OA, relief and exhaust together at each target.",
-    "The unit is drawn from its type's sections. Verify component order, station clearances, tap locations and damper failure positions with the unit supplier.",
-  ];
-  notes.forEach((note, i) => {
-    const y = 389 + i * 20;
-    p.poly([[9, y - 5], [14, y], [9, y + 5], [4, y], [9, y - 5]], "medium");
-    p.text(9, y, String(i + 1), 3.7, "center", 6, true);
-    p.paragraph(21, y, 452, note, 4.2, 8);
-  });
-}
-
 function legend(p: Drawing, r: DrawingReview) {
   p.line(0, 446, 770, 446, "heavy");
   p.text(0, 456, "POINTS AND TERMINALS", 4.2, "left", 90, true);
@@ -175,8 +133,9 @@ export function drawAir(p: Drawing, r: DrawingReview): void {
   unit(p, r);
   zoneAndExhaust(p, r);
   p.line(0, 276, 770, 276, "heavy");
-  p.line(485, 282, 485, 441, "thin");
-  ventilation(p, r);
-  if (r.controls) drawControllers(p, r.controls, r.nameOf, r.pages[3]);
+  // Each panel is drawn from the model's records, or left out.
+  const strip = drawControlStrip(p, r.program, r.pages[1]);
+  const controllers = r.controls ? drawControllers(p, r.controls, r.nameOf, r.pages[3]) : false;
+  if (strip || controllers) p.line(485, 282, 485, 441, "thin");
   legend(p, r);
 }

@@ -9233,7 +9233,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseControlPoints(m));
   m = runCmds(m, showcaseControlPointViews());
   m = runCmds(m, showcaseControlPointSheet(m));
-  // BA-102, BA-103, BA-202 and BA-203: sequences of operation from step records and control points.
+
+  // BA-102, BA-103 and BA-201 to BA-205: sequences of operation from step records and control points.
   for (const stage of SEQUENCE_STAGES) m = runCmds(m, stage(m));
   // M-305: the zone each HVAC unit goes to in the energy export, and every unit it can't map, from the finished model.
   m = runCmds(m, showcaseHvacZonesSheet(m));
