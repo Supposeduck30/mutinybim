@@ -12,6 +12,7 @@ import CameraControls from "camera-controls";
 import { FragmentsModels, type FragmentsModel } from "@thatopen/fragments";
 import { asElementId, cameraPoseHeightMm, type BimElement, DEFAULT_SITE, elementEntries, isIdentityMaterialUvTransform, MATERIAL_ID_KEY, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type Flythrough, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, findLevelByName, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
 import { atmosphereStateFromView, viewAtmosphereFromState } from "./view-atmosphere-sync";
+import { IdlePace } from "./idle-pace";
 import { captureViewerStill, type StillCaptureProgress, type StillCaptureResult } from "./still-capture";
 import { recordCameraFlythrough, type FlythroughFrame, type FlythroughHost, type FlythroughProgress, type FlythroughResult } from "./camera-path";
 import { recordFlythroughStoryboard, type FlythroughStoryboardResult } from "./flythrough-storyboard";
@@ -434,7 +435,9 @@ export class ModelViewer3D {
   private readonly atmosphereListeners = new Set<(state: AtmosphereState) => void>();
   private readonly lastRenderedCamPos = new THREE.Vector3(Infinity, Infinity, Infinity);
   private readonly lastRenderedCamQuat = new THREE.Quaternion();
+  private lastRenderedZoom = Number.NaN;
   private renderDirty = true;
+  private readonly pace = new IdlePace(typeof window === "undefined" ? undefined : window);
   /** Grounded first-person walkthrough controller (gravity, stair-stepping, wall collision, pointer lock). */
   private gameWalk = new GameWalkController();
   private gameWalkOn = false;
@@ -866,6 +869,7 @@ export class ModelViewer3D {
       this.renderer.setAnimationLoop(null);
     } else {
       this.lastFrameMs = performance.now();
+      this.pace.wake();
       this.renderer.setAnimationLoop(() => this.tick());
     }
   }
@@ -882,8 +886,21 @@ export class ModelViewer3D {
       this.stepWalk(delta);
       this.controls.update(delta);
     }
-    this.renderer.info.reset();
     const cam = this.camera();
+    const camMoved =
+      cam.position.distanceToSquared(this.lastRenderedCamPos) > 1e-8 ||
+      Math.abs(cam.quaternion.dot(this.lastRenderedCamQuat)) < 0.9999995 ||
+      cam.zoom !== this.lastRenderedZoom;
+    const realisticFrame = this.mode === "3d" && this.visualStyle === "realistic" && this.activeBackend && this.realisticStyle;
+    // A realistic view gets better with every frame, walking never rests, and a new link is toned over several frames.
+    const changing = this.renderDirty || camMoved || Boolean(realisticFrame) || this.gameWalkOn || this.referenceMaterialFrames > 0;
+    if (!this.pace.draws(changing)) return;
+    if (camMoved) {
+      this.lastRenderedCamPos.copy(cam.position);
+      this.lastRenderedCamQuat.copy(cam.quaternion);
+      this.lastRenderedZoom = cam.zoom;
+    }
+    this.renderer.info.reset();
     const { width, height: hPx } = this.size();
     if (this.origin.visible) this.origin.scale.setScalar(ARROW_PX * metresPerPixel(cam, this.origin.position, hPx));
     const show3dAxes = this.origin.visible && this.mode === "3d";
@@ -901,16 +918,8 @@ export class ModelViewer3D {
       this.lightingController.updateCameraFocus(cam, this.lightFocusScratch);
     }
     this.toneNewReferenceMaterials();
-    const camMoved =
-      cam.position.distanceToSquared(this.lastRenderedCamPos) > 1e-8 ||
-      Math.abs(cam.quaternion.dot(this.lastRenderedCamQuat)) < 0.9999995;
-    if (camMoved) {
-      this.lastRenderedCamPos.copy(cam.position);
-      this.lastRenderedCamQuat.copy(cam.quaternion);
-    }
     const frameDirty = this.renderDirty || camMoved;
     this.renderDirty = false;
-    const realisticFrame = this.mode === "3d" && this.visualStyle === "realistic" && this.activeBackend && this.realisticStyle;
     // Before any pass draws the scene (reflections included): CSM re-suppresses the sun if a re-apply this frame lit it.
     if (realisticFrame && this.sunCsm?.isActive()) {
       this.sunCsm.update();
@@ -4956,6 +4965,7 @@ export class ModelViewer3D {
       .then(() => this.fragments.dispose())
       .catch(() => undefined);
     const canvasEl = this.renderer.domElement;
+    this.pace.dispose();
     canvasEl.removeEventListener("webglcontextlost", this.onContextLostHandler);
     canvasEl.removeEventListener("webglcontextrestored", this.onContextRestoredHandler);
     if (typeof document !== "undefined") {
