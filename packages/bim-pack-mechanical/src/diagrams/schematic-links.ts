@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { BimElement, DiagramLinkEdge, ElementId } from "@permitzip/bim-kernel";
+import type { BimElement, DiagramLinkEdge, ElementId, UnitSystem } from "@permitzip/bim-kernel";
 import { mechanicalLogicalLinks, type MechanicalLogicalLink } from "../connections/couplings";
 
 interface SchematicLink {
@@ -9,9 +9,9 @@ interface SchematicLink {
 }
 
 /** Keep the original member index for stable edge ids when links are hidden. */
-export function visibleSchematicLinks(elements: Readonly<Record<string, BimElement>>, hidden: ReadonlySet<string>, showControls: boolean): SchematicLink[] {
+export function visibleSchematicLinks(elements: Readonly<Record<string, BimElement>>, hidden: ReadonlySet<string>, showControls: boolean, units: UnitSystem): SchematicLink[] {
   const links: SchematicLink[] = [];
-  mechanicalLogicalLinks(elements).forEach((entry, index) => {
+  mechanicalLogicalLinks(elements, units).forEach((entry, index) => {
     const control = entry.kind === "control" || entry.kind === "signal";
     if (control && !showControls) return;
     if (hidden.has(entry.link.id) || hidden.has(entry.sourceId) || hidden.has(entry.targetId)) return;

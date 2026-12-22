@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { BimElement, ElementId, PartConnector, ServiceLink } from "@permitzip/bim-kernel";
+import type { BimElement, ElementId, PartConnector, ServiceLink, UnitSystem } from "@permitzip/bim-kernel";
+import { formatQuantity, PROFILE_METRIC_MM, PROFILE_US_FEET_INCHES, qty } from "@permitzip/bim-units";
+
+/** Routed duct, equipment and logical link labels share the model's airflow profile. */
+export function airflowText(cfm: number, units: UnitSystem): string {
+  return formatQuantity(qty("flow_air", cfm, "cfm"), "flow_air", units === "metric" ? PROFILE_METRIC_MM : PROFILE_US_FEET_INCHES, { label: "suffix" });
+}
 
 type Elements = Readonly<Record<string, BimElement>>;
 
@@ -42,9 +48,12 @@ export function airLinkFlow(elements: Elements, source: ServiceLink["source"], m
   const service = memberPort.systemKind;
   const sameAir = sourcePorts.filter((c) => isDuct(c) && c.systemKind === service);
 
-  const back =
-    memberPort.flowDirection === "out" ||
-    (memberPort.flowDirection !== "in" && (sameAir.length > 0 ? sameAir.every((c) => c.flowDirection === "in") : service === "return_air"));
+  // The fan can have both intake and discharge on the same air service.
+  // If the terminal has no direction, prefer the explicitly connected port.
+  const namedDirection = named?.systemKind === service ? named.flowDirection : undefined;
+  const towardUnit = namedDirection === "in" ||
+    (namedDirection !== "out" && (sameAir.length > 0 ? sameAir.every((c) => c.flowDirection === "in") : service === "return_air"));
+  const back = memberPort.flowDirection === "out" || (memberPort.flowDirection !== "in" && towardUnit);
   const fits = sameAir.filter((c) => c.flowDirection !== (back ? "out" : "in"));
   const port = (fits.find((c) => c.id === source.port) ?? (fits.length === 1 ? fits[0] : undefined))?.id;
 

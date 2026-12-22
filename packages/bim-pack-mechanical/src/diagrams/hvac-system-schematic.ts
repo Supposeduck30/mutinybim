@@ -39,8 +39,7 @@ import {
   type UnitSystem,
   type Vec2,
 } from "@permitzip/bim-kernel";
-import type { DiagramBuildContext } from "@permitzip/bim-kernel";
-import { convert } from "@permitzip/bim-units";
+import type { DiagramBuildContext, UnitSystem } from "@permitzip/bim-kernel";
 import type { PackRefusal } from "@permitzip/bim-kernel/packs";
 import {
   coilConnectorGpm,
@@ -51,8 +50,8 @@ import {
   isSchematicLoopKind,
   isSchematicCategory,
 } from "../connections/couplings";
-import { isReturnAirStream } from "../connections/air-link-flow";
 import { controlsIndexOf } from "../controls/resolve";
+import { airflowText, isReturnAirStream } from "../connections/air-link-flow";
 import { drawnRunSelects } from "./air-schematic";
 import { drawControlTags, laneSpace, linksDrawnByTags, railNotesHeight, taggedPoints, tagRailsOf, type TagRail } from "./control-tags";
 import { appendSchematicLinks, visibleSchematicLinks } from "./schematic-links";
@@ -159,11 +158,6 @@ const BAND_ORDER: Readonly<Record<HvacBandKind, number>> = {
 
 function streamCode(systemKind: string): string {
   return STREAM_CODE[systemKind] ?? systemKind.toUpperCase().slice(0, 4);
-}
-
-function airflowText(cfm: number, units: UnitSystem): string {
-  const [value, unit] = units === "metric" ? [convert(cfm, "cfm", "L/s"), "L/s"] : [cfm, "CFM"];
-  return `${Math.round(value).toLocaleString("en-US")} ${unit}`;
 }
 
 function gpmText(gpm: number): string {
@@ -588,7 +582,7 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
     }
   }
   // Only a visible flow path can supply a run that would otherwise have no source.
-  const logical = visibleSchematicLinks(elements, hidden, showControls);
+  const logical = visibleSchematicLinks(elements, hidden, showControls, context.units);
   const logicalServices = new Set(logical.filter((link) => !link.control).map((link) => link.entry.service));
   const routedKeySet = new Set<string>();
   const orphanPlaceholders: DiagramNode[] = [];
@@ -1251,10 +1245,12 @@ export function layoutHvacSystemSchematic(input: DiagramGraphLayoutInput): Diagr
   const obstacles: ObstacleBox[] = [];
   // Cross-band risers run in their own lanes left of every box AND every left-side port tag,
   // so a riser never strikes through a box or a port label like "Natural gas" / "Return intake".
+  const visualBounds = new Map<string, ReturnType<typeof oneLineItemsExtent>>();
   let leftmostVisualX = Number.POSITIVE_INFINITY;
   for (const [id, c] of composedById.entries()) {
     obstacles.push({ id, minX: c.bounds.min.x, maxX: c.bounds.max.x, minY: c.bounds.min.y, maxY: c.bounds.max.y });
     const ext = oneLineItemsExtent(c.items);
+    visualBounds.set(id, ext);
     leftmostVisualX = Math.min(leftmostVisualX, c.bounds.min.x, ext.min.x);
   }
   if (!Number.isFinite(leftmostVisualX)) leftmostVisualX = 0;
@@ -1265,6 +1261,7 @@ export function layoutHvacSystemSchematic(input: DiagramGraphLayoutInput): Diagr
   let supplyLane = 0;
   let awayLane = 0;
   const awayLaneByTarget = new Map<string, number>();
+  const dropsBySide = new Map<string, Map<number, number>>();
   let returnLane = 0;
   let controlLane = 0;
   let riserLane = 0;
@@ -1364,7 +1361,19 @@ export function layoutHvacSystemSchematic(input: DiagramGraphLayoutInput): Diagr
           : r2(leftmostVisualX - 10 - awayLane * 4.5);
         awayLane += 1;
         const jogX = findClearVerticalX(prefX, startPt.y, aboveY, obstacles, ignore, fromRight ? 1 : -1, 4);
-        polyPoints = [startPt, pt(jogX, startPt.y), pt(jogX, aboveY), pt(endPt.x, aboveY), endPt];
+        // Distinct inlets on the same face must not share a vertical line: an
+        // ERV's outdoor intake and room exhaust would look physically joined.
+        // The first port uses its stub. Route later drops beyond the port tags.
+        const sideKey = `${edge.toNodeId}:${endPortSide}`;
+        const drops = dropsBySide.get(sideKey) ?? new Map<number, number>();
+        dropsBySide.set(sideKey, drops);
+        const lane = drops.get(endPt.y) ?? drops.size;
+        drops.set(endPt.y, lane);
+        const ext = visualBounds.get(edge.toNodeId) ?? toComp.bounds;
+        const dropX = lane === 0 ? endPt.x : r2(fromRight ? ext.min.x - lane * 4 : ext.max.x + lane * 4);
+        polyPoints = [startPt, pt(jogX, startPt.y), pt(jogX, aboveY), pt(dropX, aboveY)];
+        if (dropX !== endPt.x) polyPoints.push(pt(dropX, endPt.y));
+        polyPoints.push(endPt);
         const segMinX = Math.min(jogX, startPt.x);
         const segLen = Math.abs(startPt.x - jogX);
         labelX = r2(segMinX + Math.max(4, segLen * 0.45));

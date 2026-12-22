@@ -17,8 +17,9 @@ import {
   type PartSection,
   type PartTypeDefinition,
   type ServiceLink,
+  type UnitSystem,
 } from "@permitzip/bim-kernel";
-import { airLinkFlow, isReturnAirStream, type LinkFlow } from "./air-link-flow";
+import { airflowText, airLinkFlow, isReturnAirStream, type LinkFlow } from "./air-link-flow";
 
 /**
  * Cross-network equipment couplings for the Mechanical add-on
@@ -711,7 +712,7 @@ export const CONTROLS_LINK_ADAPTER = "controls";
  * `adapter === "mechanical"`, `adapter === "controls"` or `trade === "mechanical"`),
  * sorted deterministically by link id and member index.
  */
-export function mechanicalLogicalLinks(elements: Elements): readonly MechanicalLogicalLink[] {
+export function mechanicalLogicalLinks(elements: Elements, units: UnitSystem = "imperial"): readonly MechanicalLogicalLink[] {
   const links = elementsOfKind(elements, "service_link")
     .filter((l) => l.adapter === "mechanical" || l.adapter === CONTROLS_LINK_ADAPTER || (l.adapter === undefined && l.trade === "mechanical"))
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -731,7 +732,7 @@ export function mechanicalLogicalLinks(elements: Elements): readonly MechanicalL
           ? "control"
           : isHydronicReturnKind(linkService)
             ? "return"
-            : /control|signal|interlock|sensor|vfd|ddc|bas/i.test(`${link.description} ${link.source.port} ${member.connector}`)
+            : /control|signal|interlock|sensor|vfd|ddc|(?:^|[^a-z])bas(?![a-z])/i.test(`${link.description} ${link.source.port} ${member.connector}`)
               ? "control"
               : /bypass/i.test(`${link.description} ${link.source.port} ${member.connector}`)
                 ? "bypass"
@@ -746,7 +747,7 @@ export function mechanicalLogicalLinks(elements: Elements): readonly MechanicalL
         gpm !== null
           ? `${Math.round(gpm * 10) / 10} GPM`
           : cfm !== null
-            ? `${Math.round(cfm).toLocaleString("en-US")} CFM`
+            ? airflowText(cfm, units)
             : "";
       // Air lines print like routed ducts: a description covers the whole link, not each member's line.
       const label = [design.label, design.pipeSize, design.ductSize, !design.label && !air && link.description ? link.description : undefined]
