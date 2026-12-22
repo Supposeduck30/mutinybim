@@ -161,6 +161,38 @@ describe("Sheet M-301 HVAC Loads & Psychrometric Coil block tables (#307)", () =
       expect(current.text).not.toContain("out of date");
     });
 
+    it("ignores a nonthermal airflow and refuses duplicate design-day records", () => {
+      const model = saved(true);
+      const load = model.elements["lp-104"];
+      if (load?.kind !== "load_point") throw new Error("missing load");
+      const id = asElementId("other");
+      const other = { ...load, id, source: { kind: "calc" as const, ref: "outside:test" }, values: { cfm: 900 } };
+      const mixed = { ...model, elements: { ...model.elements, [id]: other } };
+      expect(renderHvacLoadsTable(mixed).text).toContain("| 640 |");
+      expect(renderPsychrometricCoilTable(mixed).text).toContain("@ 640 CFM");
+      const duplicate = { ...model, elements: { ...model.elements, [id]: { ...load, id } } };
+      expect(renderHvacLoadsTable(duplicate).text).toContain("reconcile duplicate room load records");
+      const coil = renderPsychrometricCoilTable(duplicate);
+      expect(coil.text).toContain("Coil Total Load | —");
+      expect(coil.text).not.toMatch(/PASS:|Required Intake Vot/);
+    });
+
+    it("holds a partial or ambiguous system instead of choosing the first unit", () => {
+      const model = saved(true);
+      const zone = model.elements["z-104"], room = model.elements["sp-104"], unit = model.elements.rtu;
+      if (zone?.kind !== "zone" || room?.kind !== "space" || unit?.kind !== "part") throw new Error("missing system");
+      const second = asElementId("second"), extra = asElementId("extra");
+      const another = { ...zone, id: second, servedBy: extra };
+      const ambiguous = { ...model, elements: { ...model.elements, [second]: another, [extra]: { ...unit, id: extra } } };
+      const missing = { ...model, elements: { ...model.elements, [second]: { ...zone, id: second, spaceIds: [extra], bounds: { kind: "spaces" as const, spaceIds: [extra] } }, [extra]: { ...room, id: extra } } };
+      for (const m of [ambiguous, missing]) {
+        const block = renderPsychrometricCoilTable(m);
+        expect(block.unresolved).toContain("hvac_loads.supply_airflow");
+        expect(block.text).toContain("all rooms served by one unit");
+        expect(block.text).not.toMatch(/Mixed Air|Required Intake Vot|PASS:/);
+      }
+    });
+
     it("prints the supply air a current airflow assumes, in the model's units", () => {
       const model = saved(true);
       const printed = renderHvacLoadsTable(model, { kind: "model" });

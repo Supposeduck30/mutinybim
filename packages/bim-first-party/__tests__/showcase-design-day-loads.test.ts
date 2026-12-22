@@ -32,6 +32,16 @@ describe("Showcase M-301: design-day loads worked from the model", () => {
     }
   });
 
+  it("uses the unit serving the seven loaded rooms and withholds a verdict at excess airflow", () => {
+    const coil = block("blk-m301-psych");
+    expect(coil).toContain("RTU-1 Room Supply / Rated | 2,246 / 2,000 | CFM");
+    expect(coil).toContain("ASHRAE 62.1 Required Intake Vot | 306 / 400 | CFM");
+    expect(coil).toContain("room airflow exceeds RTU-1 rated supply");
+    expect(coil).not.toMatch(/Data Hall|PASS:|MEETS|Cooling Capacity Check/);
+    const loads = block("blk-m301-loads");
+    expect(loads).toContain("Cooling totals and intensity cover 7 of 20 rooms with saved loads (2,142 ft²)");
+  });
+
   it("prints what the airflow assumes and no out-of-date mark", () => {
     const loads = block("blk-m301-loads");
     expect(loads).toContain("Assumes supply air 20 °F below the room in cooling and 34 °F above it in heating");
