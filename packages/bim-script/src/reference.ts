@@ -5773,7 +5773,7 @@ export interface UnitPeakLoad {
   /** Published net or nominal rating for reference. Verify capacity at actual design conditions. */
   readonly ratedBtuh: number | null;
   readonly ratedFrom: "net_rating" | "nominal_tons" | null;
-  /** True when the unit gives no fan figures and 600 Pa at 62% efficiency is assumed. */
+  /** True when at least one fan input uses a default (600 Pa or 62% efficiency). */
   readonly fanAssumed: boolean;
 }
 export interface IncompleteUnitLoad {
