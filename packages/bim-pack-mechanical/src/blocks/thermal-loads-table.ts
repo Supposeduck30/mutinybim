@@ -33,7 +33,6 @@ import {
 } from "@permitzip/bim-kernel";
 import {
   enthalpyBtuPerLbFromSI,
-  mixAir,
   psychrometricState,
   type PsychrometricState,
 } from "../calc/psychrometrics/engine";
@@ -46,7 +45,7 @@ import {
   savedAirflowIsOutOfDate,
   type SavedAirflowBasis,
 } from "@permitzip/bim-pack-thermal";
-import { unitCoolingLoad, unitsServingSpaces, unitVentilation, type EnteredRoomLoad } from "../calc/unit-cooling";
+import { evaluateUnitCoolingLoad, unitsServingSpaces, unitVentilation, type EnteredRoomLoad } from "../calc/unit-cooling";
 import { THERMAL_LOAD_CHANNELS } from "../loads/thermal-channels";
 
 /**
@@ -754,51 +753,52 @@ export function renderPsychrometricCoilTable(
   const statuses: string[] = [];
   const noLoads: string[] = [];
   let fanAssumed = false;
+  let anyCoilLoad = false;
   for (const s of served) {
     const { unit } = s;
     const mark = unit.mark || unit.id;
     const title = [readPartTextParam(elements, unit, "manufacturer"), readPartTextParam(elements, unit, "model")].filter(Boolean).join(" ");
     const ventilation = unitVentilation(elements, s, buildZoneAirflowsFromSpaceLoads(elements, s.zones, allLoads));
-    const load = checked.includes(s) ? unitCoolingLoad(elements, { served: s, spaces: worked, enteredLoads, multiZone: ventilation }) : null;
+    const check = checked.includes(s) ? evaluateUnitCoolingLoad(elements, { served: s, spaces: worked, enteredLoads, multiZone: ventilation, dependsOn: deps }) : null;
+    const load = check?.load;
     const rows: string[] = [];
     const bits: string[] = [];
 
     if (load) {
       const { peak, supplyCfm, outdoorAirCfm } = load;
+      anyCoilLoad = true;
       if (load.fanAssumed) fanAssumed = true;
-      const outdoorShare = supplyCfm > 0 ? Math.min(1, outdoorAirCfm / supplyCfm) : 0;
-      const mixed = mixAir([
-        ...(outdoorShare > 0 ? [{ state: oaSummer.state, airflowM3PerS: outdoorShare }] : []),
-        ...(outdoorShare < 1 ? [{ state: raState, airflowM3PerS: 1 - outdoorShare }] : []),
-      ]);
-      stateRow(`MA — ${mark} Mixed Air`, `${fmtFixed(outdoorShare * 100, 0)}% OA (${flow(outdoorAirCfm)}) / ${fmtFixed(100 - outdoorShare * 100, 0)}% RA${load.recovery ? ", before energy recovery" : ""}`, mixed.state);
+      rows.push(`Outdoor Air | ${air.text(outdoorAirCfm)} / ${air.text(supplyCfm)} | ${air.symbol} | Intake / supply`);
       const day = (site.designConditions ?? []).find((c) => c.id === peak.conditionId)?.label ?? peak.conditionId;
       const at = `${hourText(peak.hour)}, ${day}`;
       rows.push(`Coil Sensible Load | ${btuh(peak.sensibleW)} | ${power.symbol} | Rooms ${btuh(peak.roomSensibleW)} + outdoor air ${btuh(peak.outdoorAirSensibleW)}${recovered(load.recovery?.sensible)} + fan ${btuh(peak.fanHeatW)}`);
       rows.push(`Coil Latent Load | ${btuh(peak.latentW)} | ${power.symbol} | Rooms ${btuh(peak.roomLatentW)} + outdoor air ${btuh(peak.outdoorAirLatentW)}${recovered(load.recovery?.latent)}`);
       rows.push(`Coil Total Load | ${btuh(peak.totalW)} | ${power.symbol} | ${at} (SHR ${fmtFixed(peak.totalW > 0 ? peak.sensibleW / peak.totalW : 1, 2)})`);
-      const { ratedW } = load;
-      if (ratedW === null) {
-        bits.push(`peak ${capacityText(peak.totalW)} ${capacity.symbol}, no rated capacity on the unit`);
-      } else {
-        const meets = peak.totalW <= ratedW + 1e-3;
-        rows.push(`Cooling Capacity | ${capacityText(peak.totalW)} / ${capacityText(ratedW)} | ${capacity.symbol} | ${ratedW > 0 ? `${fmtFixed((peak.totalW / ratedW) * 100, 0)}% of rated` : "No rated capacity"}, ${load.ratedFrom === "net_rating" ? "net rating + fan heat" : "nominal"} (${meets ? "MEETS" : "EXCEEDS"})`);
-        bits.push(`peak ${capacityText(peak.totalW)} of ${capacityText(ratedW)} ${capacity.symbol}`);
-        statuses.push(`${meets ? "PASS" : "FAIL"}: ${mark} ${capacityText(ratedW)} ${capacity.symbol} rated ${meets ? ">=" : "<"} ${capacityText(peak.totalW)} ${capacity.symbol} at its own peak hour (${meets ? "+" : "short "}${capacityText(Math.abs(ratedW - peak.totalW))} ${capacity.symbol}).`);
+      bits.push(`peak ${capacityText(peak.totalW)} ${capacity.symbol}`);
+      if (load.ratedW !== null) {
+        rows.push(`Nameplate | ${capacityText(load.ratedW)} | ${capacity.symbol} | ${load.ratedFrom === "net_rating" ? "Net rating" : "Nominal"}. Verify total and sensible capacity at design conditions.`);
       }
-    } else if (!checked.includes(s)) {
+    } else if (check) {
+      unresolved.push("hvac_unit.air_path");
+      if (check.roomPeak) {
+        const peak = check.roomPeak;
+        const day = designConditions.find((c) => c.id === peak.conditionId)?.label ?? peak.conditionId;
+        rows.push(`Rooms at one hour | ${btuh(peak.totalW)} | ${power.symbol} | ${hourText(peak.hour)}, ${day}. Excludes ventilation and fan heat.`);
+      }
+      statuses.push(`CAN'T CHECK: ${mark}: ${check.reason}`);
+    } else {
       noLoads.push(mark);
     }
 
     if (ventilation && ventilation.ev !== null && ventilation.votCfm !== null) {
-      if (load || ventilation.votCfm > 0) {
+      if (check || ventilation.votCfm > 0) {
         rows.push(`ASHRAE 62.1 Multi-Zone Ev | ${fmtFixed(ventilation.ev, 3)} | — | Critical: ${ventilation.criticalZoneName ?? "Single zone"} (Xs = ${ventilation.xs !== null ? fmtFixed(ventilation.xs, 3) : "—"})`);
-        const comparison = ventilation.unitComparison === "meets"
+        const comparison = !load ? " (scheduled flow only)" : ventilation.unitComparison === "meets"
           ? ` (MEETS, +${flow(ventilation.unitMarginCfm ?? 0)})`
           : ventilation.unitComparison === "short" ? ` (SHORT by ${flow(Math.abs(ventilation.unitMarginCfm ?? 0))})` : "";
         rows.push(`ASHRAE 62.1 Required Intake Vot | ${air.text(ventilation.votCfm)}${ventilation.unitOutdoorAirCfm !== null ? ` / ${air.text(ventilation.unitOutdoorAirCfm)}` : ""} | ${air.symbol} | Vou = ${flow(ventilation.vouCfm)}, Vps = ${flow(ventilation.vpsCfm)}${comparison}`);
         bits.push(`Ev ${fmtFixed(ventilation.ev, 3)}, Vot ${flow(ventilation.votCfm)}`);
-        if (ventilation.unitOutdoorAirCfm !== null && ventilation.unitComparison !== null) {
+        if (load && ventilation.unitOutdoorAirCfm !== null && ventilation.unitComparison !== null) {
           const meets = ventilation.unitComparison === "meets";
           if (meets || ventilation.unitComparison === "short") {
             statuses.push(`${meets ? "PASS" : "FAIL"}: ${mark} outdoor air ${flow(ventilation.unitOutdoorAirCfm)} ${meets ? ">=" : "<"} ASHRAE 62.1 Vot ${flow(ventilation.votCfm)}${meets ? "" : ` (short ${flow(Math.abs(ventilation.unitMarginCfm ?? 0))})`}.`);
@@ -833,7 +833,7 @@ export function renderPsychrometricCoilTable(
     unresolved.push("hvac_loads.supply_airflow");
     lines.push(`CAN'T CHECK: ASHRAE 62.1 with the rooms' saved airflows, so they are left out. ${outOfDateAirflowMessage(outOfDate, inScope.filter((l) => l.supplyCfm !== null).length)}`);
   }
-  if (results.length > 0 && checked.length > 0) {
+  if (anyCoilLoad) {
     lines.push(
       `Unit load: every room on the unit at the same hour from the design-day reference calculation, 8 AM to 5 PM solar time on each cooling design day, plus the unit's outdoor air and supply fan heat${fanAssumed ? ` (${fmtInt(DEFAULT_SUPPLY_FAN.pressureRisePa)} Pa at ${fmtFixed(DEFAULT_SUPPLY_FAN.totalEfficiency * 100, 0)}% efficiency where the unit gives none)` : ""}. Loads someone entered count in full at every hour. A rating holds at its own test conditions: check the unit's total and sensible capacity at these conditions in its product data.`,
     );

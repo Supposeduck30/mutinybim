@@ -57,7 +57,7 @@ export function supplyFanHeatW(airflowM3PerS: number, pressureRisePa: number, to
   return (airflowM3PerS * pressureRisePa) / totalEfficiency;
 }
 
-/** The unit's largest hour, or null when no room on it has a worked hour. */
+/** The largest coincident hour. A partial day or an invalid air state cannot establish a peak. */
 export function unitCoolingPeak(input: {
   readonly rooms: readonly UnitPeakRoom[];
   /** Outdoor air the unit brings in, m³/s. */
@@ -67,24 +67,38 @@ export function unitCoolingPeak(input: {
   readonly recovery?: { readonly sensible: number; readonly latent: number };
 }): UnitCoolingPeak | null {
   const { rooms, outdoorAirM3PerS, fanHeatW } = input;
+  if (!rooms.length || !Number.isFinite(fanHeatW) || fanHeatW < 0 || !Number.isFinite(outdoorAirM3PerS) || outdoorAirM3PerS < 0) return null;
+  if (input.recovery && ![input.recovery.sensible, input.recovery.latent].every((v) => Number.isFinite(v) && v >= 0 && v <= 1)) return null;
   const left = { sensible: 1 - (input.recovery?.sensible ?? 0), latent: 1 - (input.recovery?.latent ?? 0) };
   const supply = rooms.reduce((sum, r) => sum + r.supplyAirflowM3PerS, 0);
-  // Return air is the rooms' air mixed by airflow, so outdoor air is cooled to that mix.
-  const shareOf = (r: UnitPeakRoom): number => (supply > 0 ? r.supplyAirflowM3PerS / supply : 1 / rooms.length);
+  // Never invent equal airflow shares for an unknown return mix.
+  if (outdoorAirM3PerS > 0 && (!Number.isFinite(supply) || supply <= 0)) return null;
 
   interface Hour { conditionId: string; hour: number; roomSensibleW: number; roomLatentW: number; sensibleJPerM3: number; latentJPerM3: number }
   const hours = new Map<string, Hour>();
   for (const room of rooms) {
-    const share = shareOf(room);
+    if (!room.coolingHours.length || (room.enteredOnly && !room.enteredLoad)) return null;
+    if (room.enteredLoad && ![room.enteredLoad.sensibleW, room.enteredLoad.latentW].every(Number.isFinite)) return null;
+    if (outdoorAirM3PerS > 0 && !(room.supplyAirflowM3PerS >= 0)) return null;
+    const share = outdoorAirM3PerS > 0 ? room.supplyAirflowM3PerS / supply : 0;
+    const seen = new Set<string>();
     for (const h of room.coolingHours) {
       const key = `${h.conditionId}\u0000${h.hour}`;
+      if (!h.conditionId || !Number.isFinite(h.hour) || h.hour < 0 || h.hour > 24 || seen.has(key)) return null;
+      if (!room.enteredOnly && ![h.roomSensibleW, h.roomLatentW].every(Number.isFinite)) return null;
+      if (share > 0 && ![h.outdoorAirSensibleJPerM3, h.outdoorAirLatentJPerM3].every(Number.isFinite)) return null;
+      seen.add(key);
       let at = hours.get(key);
+      if (!at && room !== rooms[0]) return null;
       if (!at) hours.set(key, (at = { conditionId: h.conditionId, hour: h.hour, roomSensibleW: 0, roomLatentW: 0, sensibleJPerM3: 0, latentJPerM3: 0 }));
       at.roomSensibleW += (room.enteredLoad?.sensibleW ?? 0) + (room.enteredOnly ? 0 : h.roomSensibleW);
       at.roomLatentW += (room.enteredLoad?.latentW ?? 0) + (room.enteredOnly ? 0 : h.roomLatentW);
-      at.sensibleJPerM3 += share * h.outdoorAirSensibleJPerM3;
-      at.latentJPerM3 += share * h.outdoorAirLatentJPerM3;
+      if (share > 0) {
+        at.sensibleJPerM3 += share * h.outdoorAirSensibleJPerM3;
+        at.latentJPerM3 += share * h.outdoorAirLatentJPerM3;
+      }
     }
+    if (seen.size !== hours.size) return null;
   }
 
   let peak: UnitCoolingPeak | null = null;
@@ -94,6 +108,7 @@ export function unitCoolingPeak(input: {
     const sensibleW = Math.max(0, h.roomSensibleW + outdoorAirSensibleW + fanHeatW);
     const latentW = h.roomLatentW + outdoorAirLatentW;
     const totalW = sensibleW + latentW;
+    if (!Number.isFinite(totalW)) return null;
     if (peak && totalW <= peak.totalW) continue;
     peak = { conditionId: h.conditionId, hour: h.hour, roomSensibleW: h.roomSensibleW, roomLatentW: h.roomLatentW, outdoorAirSensibleW, outdoorAirLatentW, fanHeatW, sensibleW, latentW, totalW };
   }

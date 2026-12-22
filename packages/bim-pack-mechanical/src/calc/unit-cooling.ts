@@ -1,13 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import {
+  componentBeyond,
   elementsOfKind,
+  partNode,
+  resolveConnectors,
+  runNeighbours,
+  sectionFlowConnectedConnectors,
+  siteOf,
+  type PartSection,
+  type PartTypeDefinition,
+  type ResolvedConnector,
   leafSpaceIndex,
   orderedPartSections,
   paramValue,
   resolveField,
   spacesOfZone,
-  zonesServedBy,
   type BimElement,
   type ElementId,
   type PartInstance,
@@ -15,6 +23,8 @@ import {
 } from "@permitzip/bim-kernel";
 import { DEFAULT_SUPPLY_FAN, supplyFanHeatW, unitCoolingPeak, type AnalyticalSpaceLoadResult, type UnitCoolingPeak } from "@permitzip/bim-pack-thermal";
 import { convert } from "@permitzip/bim-units";
+import { mechanicalLogicalLinks } from "../connections/couplings";
+import { UNIT_OUTDOOR_AIR_PARAMS } from "./ventilation/engine";
 import { evaluateMultiZoneSystemFromModel, type MultiZoneVentilationResult } from "./ventilation/multi-zone";
 
 /**
@@ -31,7 +41,6 @@ const THERMAL_ZONE_PURPOSES: ReadonlySet<Zone["purpose"]> = new Set(["thermal", 
 const UNIT_NET_CAPACITY_BTUH_PARAMS = ["cooling_capacity_btuh"] as const;
 const UNIT_RATED_TONS_PARAMS = ["cooling_tons", "rated_cooling_tons", "tons"] as const;
 const UNIT_SUPPLY_CFM_PARAMS = ["supply_cfm", "primary_cfm", "total_cfm", "airflow", "design_airflow_cfm"] as const;
-const UNIT_OUTDOOR_CFM_PARAMS = ["outdoor_cfm", "oa_cfm", "outdoor_air_cfm"] as const;
 const FAN_PRESSURE_PARAMS = ["fan_pressure_rise_pa", "static_pressure_pa"] as const;
 const FAN_EFFICIENCY_PARAMS = ["fan_total_efficiency", "fan_efficiency"] as const;
 
@@ -65,14 +74,134 @@ function unitOrSectionNumber(elements: Elements, unit: PartInstance, role: strin
   return null;
 }
 
-/** An energy recovery device's sensible and latent effectiveness, or null when the unit has none or doesn't say. */
-function unitRecovery(elements: Elements, unit: PartInstance): { readonly sensible: number; readonly latent: number } | null {
-  const share = (key: string): number => Math.max(0, Math.min(1, unitOrSectionNumber(elements, unit, "heat_recovery", [key]) ?? 0));
-  const recovery = { sensible: share("sensible_effectiveness"), latent: share("latent_effectiveness") };
-  return recovery.sensible > 0 || recovery.latent > 0 ? recovery : null;
+/** The kernel indexes stream-separated connectivity. The coil also needs
+ * direction, an unambiguous path, and the order of the equipment on it. */
+function airPath(def: PartTypeDefinition, inlet: string, outlet: string) {
+  if (!sectionFlowConnectedConnectors(def.sectionLinks, inlet).includes(outlet)) return null;
+  const links = def.sectionLinks?.filter((l) => !l.kind || l.kind === "flow" || l.kind === "return" || l.kind === "bypass") ?? [];
+  const path: PartSection[] = [];
+  let step = links.filter((l) => l.from.kind === "connector" && l.from.connectorId === inlet);
+  const stream = step[0]?.stream;
+  while (step.length === 1) {
+    const link = step[0]!;
+    if (link.kind === "bypass") return null;
+    const to = link.to;
+    if (to.kind === "connector") return to.connectorId === outlet ? { stream, path } : null;
+    const section = def.sections?.find((s) => s.id === to.sectionId);
+    if (!section || path.includes(section)) return null;
+    path.push(section);
+    step = links.filter((l) => l.from.kind === "section" && l.from.sectionId === to.sectionId && l.stream === stream);
+  }
+  return null;
+}
+
+function atmosphere(c: ResolvedConnector): boolean {
+  return c.openAsDesigned === true && c.endType === "mechanical.atmosphere";
+}
+
+/** A directed outdoor port is not by itself an intake. It must open to
+ * atmosphere or physically reach a passive intake terminal. An upstream
+ * device or a separate logical supply needs its own leaving-air state. */
+function directIntake(elements: Elements, unit: PartInstance, inlet: ResolvedConnector, deps?: Set<ElementId>): boolean {
+  if (!unit.links?.[inlet.id]) return atmosphere(inlet);
+  const start = partNode(unit.id, inlet.id);
+  const nodes = componentBeyond(elements, unit.id, start, (n) => runNeighbours(elements, n));
+  let sources = 0;
+  for (const node of nodes) {
+    if (node === start) continue;
+    const [id, port] = node.split("#");
+    const el = id ? elements[id] : undefined;
+    if (!el) return false;
+    deps?.add(el.id);
+    if (el.kind === "run_segment" || el.kind === "run_fitting") {
+      const system = elements[el.systemId];
+      if (system?.kind !== "mep_system" || system.systemKind !== "outside_air") return false;
+      deps?.add(system.id);
+      continue;
+    }
+    if (el.kind !== "part") return false;
+    const type = elements[el.typeId];
+    deps?.add(el.typeId);
+    if (type?.kind !== "part_type" || type.definition.category !== "air_terminal" || type.definition.sections?.length) return false;
+    const ports = resolveConnectors(type.definition, el.values).filter((c) => c.domain === "duct");
+    if (ports.length !== 2 || !ports.every((c) => c.systemKind === "outside_air")) return false;
+    if (!ports.some((c) => c.id === port && c.flowDirection === "out" && el.links?.[c.id])) return false;
+    if (!ports.some((c) => c.flowDirection === "in" && atmosphere(c) && !el.links?.[c.id])) return false;
+    sources++;
+  }
+  return sources === 1;
+}
+
+type AirCheck = { readonly reason: string } | { readonly supplyCfm: number; readonly outdoorAirCfm: number; readonly recovery: UnitCoolingLoad["recovery"] };
+
+function checkAirPath(elements: Elements, input: UnitCoolingInput): AirCheck {
+  const { unit, separateSupply } = input.served;
+  if (separateSupply) return { reason: "Separate air delivery. Verify the outdoor air route, flow and supply state for each room." };
+  const type = elements[unit.typeId];
+  if (type?.kind !== "part_type") return { reason: "Missing unit type. Verify the outdoor air path." };
+  const def = type.definition;
+  const ports = resolveConnectors(def, unit.values).filter((c) => c.domain === "duct");
+  const unique = (kind: string, direction: "in" | "out") => {
+    const found = ports.filter((c) => c.systemKind === kind && c.flowDirection === direction);
+    return found.length === 1 ? found[0] : undefined;
+  };
+  const oa = unique("outside_air", "in");
+  const supply = unique("supply_air", "out");
+  const ret = unique("return_air", "in");
+  const route = oa && supply && airPath(def, oa.id, supply.id);
+  const coil = route?.path.find((s) => s.role === "cooling_coil");
+  if (!oa || !supply || !route || !coil) return { reason: "Verify the outdoor air path from intake through the cooling coil to supply." };
+  const inbound = mechanicalLogicalLinks(elements).filter((l) => l.targetId === unit.id && l.kind !== "control" && l.kind !== "signal" && ports.some((c) => c.id === l.targetPort));
+  for (const l of inbound) input.dependsOn?.add(l.link.id);
+  if (inbound.length || !directIntake(elements, unit, oa, input.dependsOn)) {
+    return { reason: "Verify the outdoor air source. Upstream equipment needs a leaving temperature, humidity and flow." };
+  }
+  const supplyCfm = supply.flow;
+  const outdoorAirCfm = oa.flow;
+  if (!supplyCfm || !Number.isFinite(supplyCfm) || supplyCfm <= 0 || !outdoorAirCfm || !Number.isFinite(outdoorAirCfm) || outdoorAirCfm <= 0 || outdoorAirCfm >= supplyCfm) {
+    return { reason: "Verify supply and outdoor airflows. A dedicated outdoor air unit needs its own supply state." };
+  }
+  const scheduled = readPartNumericParam(elements, unit, UNIT_OUTDOOR_AIR_PARAMS);
+  const supplySchedule = readPartNumericParam(elements, unit, UNIT_SUPPLY_CFM_PARAMS);
+  if ((scheduled !== null && scheduled !== outdoorAirCfm) || (supplySchedule !== null && supplySchedule !== supplyCfm)) {
+    return { reason: "Reconcile the scheduled and connected airflows." };
+  }
+  // A second unit feeding a return changes its state. Never treat its
+  // preconditioned air as room return or as another raw outdoor intake.
+  if (!ret || !airPath(def, ret.id, supply.id)?.path.includes(coil) || (!unit.links?.[ret.id] && !atmosphere(ret))) {
+    return { reason: "Verify the return path to the coil and its mixing state." };
+  }
+  for (const node of componentBeyond(elements, unit.id, partNode(unit.id, ret.id), (n) => runNeighbours(elements, n))) {
+    const el = elements[node.split("#")[0]!];
+    if (!el || el.id === unit.id) continue;
+    input.dependsOn?.add(el.id);
+    if (el.kind !== "part") continue;
+    input.dependsOn?.add(el.typeId);
+    const source = elements[el.typeId];
+    if (source?.kind !== "part_type" || source.definition.category !== "air_terminal") {
+      return { reason: "Verify the mixed return. An upstream supply needs its leaving temperature, humidity and flow." };
+    }
+  }
+  const wheel = route.path.find((s) => s.role === "heat_recovery");
+  if (!wheel) return { supplyCfm, outdoorAirCfm, recovery: null };
+  // An effectiveness label alone does not establish a balanced second
+  // stream. Both opposing paths must pass through the same exchanger.
+  const exhaust = unique("exhaust_air", "out");
+  const extract = unique("exhaust_air", "in");
+  const opposite = extract && exhaust && airPath(def, extract.id, exhaust.id);
+  const sensible = wheel.params?.sensible_effectiveness;
+  const latent = wheel.params?.latent_effectiveness;
+  if (!opposite || !opposite.path.includes(wheel) || !opposite.stream || !route.stream || opposite.stream === route.stream ||
+    route.path.indexOf(wheel) > route.path.indexOf(coil) || !extract || !exhaust ||
+    extract.flow !== outdoorAirCfm || exhaust.flow !== outdoorAirCfm || !atmosphere(exhaust) || !unit.links?.[extract.id] ||
+    typeof sensible !== "number" || typeof latent !== "number" || ![sensible, latent].every((v) => Number.isFinite(v) && v >= 0 && v <= 1)) {
+    return { reason: "Verify balanced exhaust, the recovery path and both effectiveness values." };
+  }
+  return { supplyCfm, outdoorAirCfm, recovery: { sensible, latent } };
 }
 
 export interface ServedUnit {
+  readonly separateSupply: boolean;
   readonly unit: PartInstance;
   readonly zones: readonly Zone[];
   /** Every room on the unit, wherever it is: a unit's load does not stop at a level or a zone. Sub-rooms stand for a split room. */
@@ -83,16 +212,27 @@ export interface ServedUnit {
 export function unitsServingSpaces(elements: Elements, spaceIds: ReadonlySet<string>): readonly ServedUnit[] {
   const leavesOf = leafSpaceIndex(elements);
   const rooms = (z: Zone): ElementId[] => spacesOfZone(elements, z.id).flatMap((s) => leavesOf(s.id));
-  const unitIds = new Set<ElementId>();
+  const byUnit = new Map<ElementId, { zones: Zone[]; rooms: Set<ElementId> }>();
+  const owners = new Map<ElementId, Set<ElementId>>();
   for (const z of elementsOfKind(elements, "zone")) {
-    if (z.servedBy && THERMAL_ZONE_PURPOSES.has(z.purpose) && !unitIds.has(z.servedBy) && rooms(z).some((id) => spaceIds.has(id))) unitIds.add(z.servedBy);
+    if (!z.servedBy || !THERMAL_ZONE_PURPOSES.has(z.purpose)) continue;
+    const entry = byUnit.get(z.servedBy) ?? { zones: [] as Zone[], rooms: new Set<ElementId>() };
+    byUnit.set(z.servedBy, entry);
+    entry.zones.push(z);
+    for (const id of rooms(z)) {
+      entry.rooms.add(id);
+      const assigned = owners.get(id) ?? new Set<ElementId>();
+      assigned.add(z.servedBy);
+      owners.set(id, assigned);
+    }
   }
-  return [...unitIds]
-    .flatMap((id): ServedUnit[] => {
+  return [...byUnit]
+    .flatMap(([id, entry]): ServedUnit[] => {
       const unit = elements[id];
-      if (unit?.kind !== "part") return [];
-      const zones = zonesServedBy(elements, id).filter((z) => THERMAL_ZONE_PURPOSES.has(z.purpose));
-      return [{ unit, zones, spaceIds: [...new Set(zones.flatMap(rooms))].sort() }];
+      const ids = [...entry.rooms].sort();
+      if (unit?.kind !== "part" || !ids.some((r) => spaceIds.has(r))) return [];
+      const separateSupply = !entry.zones.some((z) => z.purpose === "thermal") || ids.some((r) => (owners.get(r)?.size ?? 0) > 1);
+      return [{ unit, zones: entry.zones, spaceIds: ids, separateSupply }];
     })
     .sort((a, b) => COLLATOR.compare(a.unit.mark || a.unit.id, b.unit.mark || b.unit.id) || (a.unit.id < b.unit.id ? -1 : 1));
 }
@@ -102,14 +242,14 @@ export interface UnitCoolingLoad {
   /** Each room's own peak added up. Never the unit's load: the rooms peak at different hours. */
   readonly sumOfRoomPeaksW: number;
   readonly supplyCfm: number;
-  /** The unit's scheduled outdoor air or what ASHRAE 62.1 needs, whichever is larger; else the rooms' own. */
+  /** Flow through the demonstrated outdoor path, distinct from a minimum ventilation requirement. */
   readonly outdoorAirCfm: number;
   readonly fanPressureRisePa: number;
   readonly fanTotalEfficiency: number;
   /** True when the unit gives no fan figures and the defaults are used. */
   readonly fanAssumed: boolean;
   readonly recovery: { readonly sensible: number; readonly latent: number } | null;
-  /** Capacity to compare with the peak, W: the unit's net rating plus its fan heat, else its nominal tons. Null when it gives neither. */
+  /** Nameplate reference only. Net ratings exclude fan heat and nominal tons do not establish available capacity. */
   readonly ratedW: number | null;
   readonly ratedFrom: "net_rating" | "nominal_tons" | null;
 }
@@ -127,6 +267,7 @@ export interface UnitCoolingInput {
   /** Loads someone entered for a room, W; `only` when the room has no worked load saved. */
   readonly enteredLoads?: ReadonlyMap<string, EnteredRoomLoad>;
   readonly multiZone: MultiZoneVentilationResult | null;
+  readonly dependsOn?: Set<ElementId>;
 }
 
 /** The ASHRAE 62.1 system check for a unit, or null when it serves no zone. */
@@ -139,39 +280,47 @@ export function unitVentilation(elements: Elements, served: ServedUnit, zoneAirf
   });
 }
 
-/** The unit's load at its own peak hour, or null when none of its rooms has a worked load. */
-export function unitCoolingLoad(elements: Elements, input: UnitCoolingInput): UnitCoolingLoad | null {
+export type UnitCoolingCheck =
+  | { readonly load: UnitCoolingLoad; readonly reason: null; readonly roomPeak: UnitCoolingPeak }
+  | { readonly load: null; readonly reason: string; readonly roomPeak: UnitCoolingPeak | null };
+
+/** Keep the rooms' coincident demand separate when the coil path is unknown. */
+export function evaluateUnitCoolingLoad(elements: Elements, input: UnitCoolingInput): UnitCoolingCheck {
   const { unit, spaceIds } = input.served;
   const mine = new Set<string>(spaceIds);
   const rooms = input.spaces.filter((s) => mine.has(s.spaceId));
-  if (rooms.length === 0) return null;
-  const roomAirflow = rooms.reduce((sum, r) => sum + r.supplyAirflowM3PerS, 0);
-  const roomOutdoorAir = rooms.reduce((sum, r) => sum + r.outdoorAirM3PerS, 0);
-  // A constant-volume unit moves its scheduled airflow; a unit short of the rooms' airflow must move more.
-  const supplyCfm = Math.max(readPartNumericParam(elements, unit, UNIT_SUPPLY_CFM_PARAMS) ?? 0, convert(roomAirflow, "m3/s", "cfm"));
-  const scheduledOutdoorAir = readPartNumericParam(elements, unit, UNIT_OUTDOOR_CFM_PARAMS);
-  const neededOutdoorAir = input.multiZone?.votCfm ?? null;
-  const outdoorAirCfm = scheduledOutdoorAir === null && neededOutdoorAir === null ? convert(roomOutdoorAir, "m3/s", "cfm") : Math.max(0, scheduledOutdoorAir ?? 0, neededOutdoorAir ?? 0);
+  const hourlyRooms = rooms.map((r) => {
+    const enteredLoad = input.enteredLoads?.get(r.spaceId);
+    return { supplyAirflowM3PerS: r.supplyAirflowM3PerS, coolingHours: r.coolingHours, ...(enteredLoad ? { enteredLoad, enteredOnly: enteredLoad.only } : {}) };
+  });
+  const roomPeak = rooms.length === mine.size && new Set(rooms.map((r) => r.spaceId)).size === mine.size
+    ? unitCoolingPeak({ rooms: hourlyRooms, outdoorAirM3PerS: 0, fanHeatW: 0 }) : null;
+  if (!roomPeak) return { load: null, reason: "Evaluate every served room at the same design days and hours.", roomPeak };
+  const air = checkAirPath(elements, input);
+  if ("reason" in air) return { load: null, reason: air.reason, roomPeak };
+  const { supplyCfm, outdoorAirCfm, recovery } = air;
+  const days = new Map(siteOf({ elements }).designConditions?.map((d) => [d.id, d]));
+  for (const h of hourlyRooms[0]!.coolingHours) {
+    const d = days.get(h.conditionId);
+    if (!d || d.season !== "summer" || ![d.wetBulbC, d.dewPointC, d.enthalpyKJPerKg, d.relativeHumidity].some(Number.isFinite)) {
+      return { load: null, reason: "Specify outdoor temperature and humidity for every cooling design day.", roomPeak };
+    }
+  }
   const pressure = unitOrSectionNumber(elements, unit, "fan", FAN_PRESSURE_PARAMS);
   const efficiency = unitOrSectionNumber(elements, unit, "fan", FAN_EFFICIENCY_PARAMS);
   const fanPressureRisePa = pressure !== null && pressure > 0 ? pressure : DEFAULT_SUPPLY_FAN.pressureRisePa;
   const fanTotalEfficiency = efficiency !== null && efficiency > 0 && efficiency <= 1 ? efficiency : DEFAULT_SUPPLY_FAN.totalEfficiency;
   const fanHeatW = supplyFanHeatW(convert(supplyCfm, "cfm", "m3/s"), fanPressureRisePa, fanTotalEfficiency);
-  const recovery = unitRecovery(elements, unit);
   const peak = unitCoolingPeak({
-    rooms: rooms.map((r) => {
-      const enteredLoad = input.enteredLoads?.get(r.spaceId);
-      return { supplyAirflowM3PerS: r.supplyAirflowM3PerS, coolingHours: r.coolingHours, ...(enteredLoad ? { enteredLoad, enteredOnly: enteredLoad.only } : {}) };
-    }),
+    rooms: hourlyRooms,
     outdoorAirM3PerS: convert(outdoorAirCfm, "cfm", "m3/s"),
     fanHeatW,
     ...(recovery ? { recovery } : {}),
   });
-  if (!peak) return null;
-  // A net rating already has the fan's heat taken off. The peak has it in, so it goes back on the rating.
+  if (!peak) return { load: null, reason: "Verify room airflow and outdoor air states.", roomPeak };
   const net = readPartNumericParam(elements, unit, UNIT_NET_CAPACITY_BTUH_PARAMS);
   const tons = readPartNumericParam(elements, unit, UNIT_RATED_TONS_PARAMS);
-  return {
+  const load: UnitCoolingLoad = {
     peak,
     sumOfRoomPeaksW: rooms.reduce((sum, r) => {
       const entered = input.enteredLoads?.get(r.spaceId);
@@ -183,7 +332,12 @@ export function unitCoolingLoad(elements: Elements, input: UnitCoolingInput): Un
     fanTotalEfficiency,
     fanAssumed: fanPressureRisePa !== pressure || fanTotalEfficiency !== efficiency,
     recovery,
-    ratedW: net !== null ? convert(net, "Btu/h", "W") + fanHeatW : tons !== null ? convert(tons, "ton_r", "W") : null,
-    ratedFrom: net !== null ? "net_rating" : tons !== null ? "nominal_tons" : null,
+    ratedW: net !== null && net > 0 ? convert(net, "Btu/h", "W") : tons !== null && tons > 0 ? convert(tons, "ton_r", "W") : null,
+    ratedFrom: net !== null && net > 0 ? "net_rating" : tons !== null && tons > 0 ? "nominal_tons" : null,
   };
+  return { load, reason: null, roomPeak };
+}
+
+export function unitCoolingLoad(elements: Elements, input: UnitCoolingInput): UnitCoolingLoad | null {
+  return evaluateUnitCoolingLoad(elements, input).load;
 }
