@@ -45,7 +45,11 @@ describe("Showcase M-701 control points", () => {
     expect(count(svg, "EF1-S")).toBe(2);
     expect(count(svg, "EF1-C")).toBe(0);
     expect(count(svg, "MISSING DEVICE")).toBeGreaterThan(0);
-    expect(count(svg, "OCC-T")).toBe(1); // the list keeps the row; the tag went with its device
+    // The list keeps the row, and its interlock cell names the point; the tag went with its device.
+    const tags = (m: ModelState): number => JSON.stringify(evaluateDiagram(m.elements, m.elements[CONTROL_POINTS_VIEWS.schematic] as ViewElement, "imperial")).split('"OCC-T"').length - 1;
+    expect(tags(model)).toBeGreaterThan(0);
+    expect(tags(next)).toBe(0);
+    expect(count(svg, "OCC-T")).toBeGreaterThan(0);
   });
 
   it("stays off the building's other schematics", () => {

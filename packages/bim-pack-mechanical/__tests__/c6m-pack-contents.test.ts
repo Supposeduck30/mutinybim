@@ -53,8 +53,8 @@ describe("the Mechanical add-on", () => {
     // Round 14 M14: the rated-crossing and ceiling-clearance route checks join the four balance rules.
     // #1247: the opposed-takeoff advice on a level duct.
     const lint = MECHANICAL_PACK.contributions.filter((c) => c.pointId === LINT_RULE_POINT.id).flatMap((c) => c.items);
-    // Five control point checks: no device, no controller, a terminal used twice, a missing interlock source, a device with no point.
-    expect(lint).toHaveLength(13);
+    // Six control point checks: no device, no controller, a terminal used twice, a network object used twice, a missing interlock source, a device with no point.
+    expect(lint).toHaveLength(14);
     expect(lint).toContainEqual(expect.objectContaining({ id: "duct-tap-overhang", version: 1, severity: "error" }));
     // Round 14 M14: air schematic; Wave 3: composable hydronic_schematic and hvac_system_schematic diagrams.
     expect(count(DIAGRAM_GRAPH_POINT)).toBe(3);
