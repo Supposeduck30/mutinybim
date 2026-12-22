@@ -65,6 +65,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "structural-load-criteria", title: "Read Structural project load criteria", fixture: "showcase",
     builds: "Reads the saved Structural Project gravity criteria by stable model level ID, including classification evidence, source, and explicit unset versus zero values. The records are not applied to model loads or analysis.",
     topics: ["structural", "structural load criteria", "gravity", "superimposed dead load", "floor live load", "roof live load", "snow load", "equipment allowance", "level id", "psf", "unset", "zero", "source", "ctx.read", "MCP"] },
+  { name: "structural-equipment-weight", title: "Check a rooftop unit weight with curb and net concrete fill", fixture: "showcase",
+    builds: "Reads the Showcase RTU base weight. Reports a hold for unknown fill and a weight-only scenario with synthetic curb, accessories and uniform fill over net area.",
+    topics: ["structural", "equipment weight", "RTU", "curb", "concrete fill", "gravity", "read only"] },
   { name: "structural-load-criteria-simple-beam", title: "Use one saved criterion in a simple-beam calculation", fixture: "showcase",
     builds: "After a person or agent explicitly requests a check, reads one saved floor-live criterion and a straight Showcase beam, supplies an explicit synthetic tributary width and simple-support assertion, and calls the existing struct.simple_beam calc. It does not assign model loads, apply a combination, include self-weight, or mutate the model.",
     topics: ["structural", "load criteria", "simple beam", "floor live load", "ASCE 7", "tributary width", "agent initiated", "ctx.calc", "read only"] },
@@ -1123,6 +1126,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     fixture: "showcase",
     builds: "Changes nothing. Compares room airflows at two supply temperatures (55 °F and 60 °F by default) using mechanical.designDayLoads supplyDeltaTF. Shows which load governs and how the raw outdoor air allowance differs from the room load. The ASHRAE 62.1 ventilation trial assumes one zone per ventilated room. M-301 uses the modeled zones. Reports each unit’s preliminary peak or missing data. On Showcase it shows the simultaneous room peak and flags an unverified intake path.",
     topics: ["room airflow", "supply airflow", "cfm", "supply air temperature", "supplyDeltaTF", "sensible load", "room load", "coil load", "packaged unit", "ASHRAE 62.1", "multi-zone", "mechanical.designDayLoads", "unit peak hour", "rated capacity", "M-301"],
+  },
+  {
+    name: "load-calculation-report",
+    title: "Load calculation report on a sheet",
+    fixture: "showcase",
+    builds: "Works the building's heating and cooling loads with mechanical.loadCalculationReport and reports each unit's coil load at its own peak hour or why it can't be worked, whether the saved loads still agree, and every assumed input to confirm. Then puts the same report on a new sheet with mechanical.placeLoadReport: a summary, the rooms and what to confirm, as live tables. Showcase has it on sheet M-310.",
+    topics: ["load calculation report", "load report", "loads", "manual n", "cooling load", "heating load", "unit peak hour", "assumptions", "sheet", "mechanical.loadCalculationReport", "mechanical.placeLoadReport", "M-310"],
   },
   {
     name: "energyplus-coil-loads",

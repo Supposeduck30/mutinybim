@@ -239,14 +239,14 @@ export function RoomResponse({ result, revision, active, seatMap, onSessionChang
     <p className="text-muted-foreground">{response.arrivals.length ? 'Top row in Hz. Below, 1.00 equals direct pressure. Assumes mirror reflections with no late tail.' : 'Direct only. No selected panel returned a path.'}</p>
     {!current && <Unproven>check bands and timing. Preview needs all six coefficients in 0–1 and returns inside 100 ms.</Unproven>}
     <div className="flex flex-wrap gap-1">
-      <Button size="sm" disabled={!current || reading} onClick={() => current && play(current, 'current')}>Play current</Button>
-      {previous && <Button size="sm" variant="outline" disabled={reading} onClick={() => play(previous, 'A')}>Play A</Button>}
+      <Button size="sm" disabled={!current || reading} onClick={() => { if (current) void play(current, 'current') }}>Play current</Button>
+      {previous && <Button size="sm" variant="outline" disabled={reading} onClick={() => void play(previous, 'A')}>Play A</Button>}
       <Button size="sm" variant="outline" disabled={!current || reading} onClick={() => { stop(); pin({ pair: response, map: seatMap?.map }) }}>{pinned ? 'Replace A' : 'Pin A'}</Button>
       {playing && <Button size="sm" variant="outline" onClick={stop}>Stop</Button>}
     </div>
     {current && previous && !loop && <div className="flex gap-1">
-      <Button size="sm" disabled={reading} onClick={() => startLoop(false)}>Loop A/B</Button>
-      <Button size="sm" variant="outline" disabled={reading} onClick={() => startLoop(true)}>Blind X/Y</Button>
+      <Button size="sm" disabled={reading} onClick={() => void startLoop(false)}>Loop A/B</Button>
+      <Button size="sm" variant="outline" disabled={reading} onClick={() => void startLoop(true)}>Blind X/Y</Button>
     </div>}
     {loop && <>
       <div className="flex gap-1">{(loop.blind ? ['X', 'Y'] : ['A', 'B']).map((label, i) =>
@@ -268,13 +268,13 @@ export function RoomResponse({ result, revision, active, seatMap, onSessionChang
     </>}
     <p role="status" className="break-words">{playing ? 'Playing ' + playing : voice || 'Built-in test bursts'} · {pinned ? previous ? baseline?.setup === setup ? 'A pinned. Exchange panels below.' : 'A is pinned. B is current.' : 'No matching preview for A.' : 'Pin A before exchanging panels.'}</p>
     <Label className="flex flex-col items-stretch gap-1 text-xs">Optional dry voice · mono WAV
-      <Input type="file" accept=".wav" className="h-7 text-xs" disabled={reading} onChange={(e) => load(e, 'dry')} />
+      <Input type="file" accept=".wav" className="h-7 text-xs" disabled={reading} onChange={(e) => void load(e, 'dry')} />
     </Label>
     <details className="space-y-2">
       <summary className="cursor-pointer font-medium">Import a room reading</summary>
       <p>Local session only. Load one reading per setup. Save its summary before replacing it or closing.</p>
       <Label className="flex flex-col items-stretch gap-1 text-xs">Reopen summary · JSON
-        <Input type="file" accept=".json" className="h-7 text-xs" disabled={reading} onChange={(e) => load(e, 'summary')} />
+        <Input type="file" accept=".json" className="h-7 text-xs" disabled={reading} onChange={(e) => void load(e, 'summary')} />
       </Label>
       <div className="grid grid-cols-2 gap-1">
         <NativeSelect aria-label="Test source" value={source} onChange={(e) => setSource(e.target.value)}>
@@ -299,7 +299,7 @@ export function RoomResponse({ result, revision, active, seatMap, onSessionChang
       </div>
       <p>Optional · mark a return in the first 50 ms. Both indices count from the start of the WAV.</p>
       <Label className="flex flex-col items-stretch gap-1 text-xs">Mono impulse WAV or octave CSV
-        <Input type="file" accept=".wav,.csv" className="h-7 text-xs" disabled={reading || !source || !air} onChange={(e) => load(e, 'import')} />
+        <Input type="file" accept=".wav,.csv" className="h-7 text-xs" disabled={reading || !source || !air} onChange={(e) => void load(e, 'import')} />
       </Label>
       <p>Use a deconvolved impulse. CSV header <code>band_hz,edt_s,t20_s,t30_s</code>. Blank cells mean unknown.</p>
       {summary && <>
@@ -307,7 +307,7 @@ export function RoomResponse({ result, revision, active, seatMap, onSessionChang
         {summary.notes && <p className="break-words">{summary.notes}</p>}
         {summary.controls && <p>Control ID · {summary.controls}</p>}
         {capture?.checked ? <p>Original file loaded</p> : <Label className="flex flex-col items-stretch gap-1 text-xs">Summary only · check original {summary.trace ? 'WAV' : 'CSV'}
-          <Input type="file" accept={summary.trace ? '.wav' : '.csv'} className="h-7 text-xs" disabled={reading} onChange={(e) => load(e, 'check')} />
+          <Input type="file" accept={summary.trace ? '.wav' : '.csv'} className="h-7 text-xs" disabled={reading} onChange={(e) => void load(e, 'check')} />
         </Label>}
         {review && review.status !== 'Not proven' ? <>
           <p>Operator association · unverified. Calibrated level and isolation unknown.</p>
@@ -321,7 +321,7 @@ export function RoomResponse({ result, revision, active, seatMap, onSessionChang
           </div>}
           {summary.trace && importedWave && <>
             <Timeline trace={summary.trace} response={response} frames={importedWave.samples.length} />
-            <Button size="sm" variant="outline" disabled={reading} onClick={() => play(importedWave, 'imported impulse')}>Play through import</Button>
+            <Button size="sm" variant="outline" disabled={reading} onClick={() => void play(importedWave, 'imported impulse')}>Play through import</Button>
           </>}
           {summary.decay && <table className="w-full text-right tabular-nums">
             <caption>Imported decay · seconds</caption>

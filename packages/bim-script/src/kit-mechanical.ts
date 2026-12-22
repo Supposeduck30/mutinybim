@@ -33,6 +33,7 @@ import {
   type RunInsulation,
   type RunSegment,
   type RunSize,
+  type SheetTableGraphics,
   type SystemKind,
   type UnitSystem,
 } from "@permitzip/bim-kernel";
@@ -42,6 +43,7 @@ import { ScriptRunError, type ScriptContext } from "./context";
 import { editElementValues } from "./output";
 import type { PlacedPart } from "./kit-building";
 import { levelOf } from "./levels";
+import { resolveSheetElement } from "./sheet-reference";
 import { airLinkMembers } from "./link-members";
 import { onCompleteWorking, onWorking, sliceOf } from "./working";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
@@ -779,6 +781,103 @@ export interface DesignDayLoadsResult {
   readonly issues: readonly { readonly severity: string; readonly message: string }[];
   readonly detail: unknown;
   readonly raw: ReturnType<ScriptContext["calc"]>;
+}
+
+/** Options for `mechanical.loadCalculationReport(ctx, spec?)`. */
+export interface LoadCalculationReportSpec {
+  /** Report one level or one zone, by id. The whole building when neither is given. */
+  readonly levelId?: string;
+  readonly zoneId?: string;
+  /** Report only these rooms. */
+  readonly spaceIds?: readonly string[];
+  readonly indoorCoolingF?: number;
+  readonly indoorHeatingF?: number;
+  readonly indoorRhPct?: number;
+  /** Room air less supply air in cooling (°F). Default 20. */
+  readonly supplyDeltaTF?: number;
+  /** Supply air less room air in heating (°F). Default 34. */
+  readonly heatingSupplyDeltaTF?: number;
+}
+
+/** Room-only peaks exclude ventilation and fan heat. The separate design-day reference includes untreated outdoor air. */
+export interface LoadReportRoom {
+  readonly spaceId: string;
+  readonly label: string;
+  readonly zoneName: string | null;
+  readonly unitMarks: readonly string[];
+  readonly floorAreaFt2: number;
+  /** Room load at its own peak hour, before outdoor air and fan heat. */
+  readonly roomCoolingPeak: IncompleteUnitLoad["roomPeak"];
+  readonly roomHeatingBtuh: number;
+  /** Design-day reference values with untreated outdoor air, for comparison with saved loads. */
+  readonly coolingSensibleBtuh: number;
+  readonly coolingLatentBtuh: number;
+  readonly coolingTotalBtuh: number;
+  readonly heatingTotalBtuh: number;
+  readonly supplyCfm: number;
+  readonly airflowGovernedBy: "cooling" | "heating" | "ventilation";
+  readonly oaCfm: number;
+  /** The loads saved on the room, or null when none are. */
+  readonly savedCoolingBtuh: number | null;
+  readonly savedHeatingBtuh: number | null;
+}
+
+/** What `mechanical.loadCalculationReport` returns: the numbers the load report sheet tables print. */
+export interface LoadCalculationReportResult {
+  readonly ok: boolean;
+  /** Why there is no report, in words. Null when `ok`. */
+  readonly problem: string | null;
+  readonly scopeLabel: string;
+  readonly building: {
+    readonly roomCount: number;
+    readonly floorAreaFt2: number;
+    /** Noncoincident sum of room-only peaks, before ventilation and fan heat. */
+    readonly roomOnly: {
+      readonly sensibleBtuh: number | null;
+      readonly latentBtuh: number | null;
+      readonly coolingBtuh: number | null;
+      readonly heatingBtuh: number;
+    };
+    /** Reference sum with untreated outdoor air at each room’s own peak. */
+    readonly sumOfRoomPeaksBtuh: number;
+    readonly sensibleBtuh: number;
+    readonly latentBtuh: number;
+    readonly heatingBtuh: number;
+    readonly supplyCfm: number;
+    readonly outdoorAirCfm: number;
+    readonly coolingBtuhPerFt2: number | null;
+    readonly heatingBtuhPerFt2: number | null;
+    readonly ft2PerTon: number | null;
+  } | null;
+  /** Each unit's coil load at its own peak hour, for units whose outdoor air path is known. Check product data before selecting. */
+  readonly units: readonly UnitPeakLoad[];
+  /** Units whose coil load can't be worked, with the reason and what their rooms need at one hour. */
+  readonly incompleteUnits: readonly IncompleteUnitLoad[];
+  readonly rooms: readonly LoadReportRoom[];
+  /** What makes up the reference peaks including untreated outdoor air. */
+  readonly parts: readonly { readonly part: string; readonly coolingBtuh: number | null; readonly heatingBtuh: number | null }[];
+  /** Whether the loads saved in the model agree with this calculation. */
+  readonly savedLoads: { readonly status: "agree" | "differ" | "incomplete" | "not_saved" | "another_engine"; readonly message: string } | null;
+  /** Every input the model does not state, and everything left out, with the rooms or units it touches. Show it to the engineer. */
+  readonly toConfirm: readonly { readonly topic: string; readonly message: string; readonly where: readonly string[] }[];
+  /** How many sheet tables each list needs, for `placeLoadReport` `page`. */
+  readonly pages: { readonly rooms: number; readonly assumptions: number };
+  readonly raw: ReturnType<ScriptContext["calc"]>;
+}
+
+/** Options for `mechanical.placeLoadReport(ctx, sheetRef, options)`. */
+export interface PlaceLoadReportOptions {
+  /** Paper position from the sheet's top-left corner. */
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly section: "summary" | "rooms" | "assumptions";
+  /** Which page of a long list, from 1. `loadCalculationReport().pages` says how many there are. */
+  readonly page?: number;
+  readonly levelId?: string;
+  readonly zoneId?: string;
+  readonly title?: string;
+  readonly textSize?: Measure;
+  readonly graphics?: SheetTableGraphics;
+  readonly id?: string;
 }
 
 export interface BuildingEnvelopeScheduleSpec {
@@ -2101,6 +2200,61 @@ export const mechanical = {
       detail: res.run.detail,
       raw: res,
     };
+  },
+
+  /**
+   * One load calculation report: each unit at its own peak hour, every room,
+   * what makes up the load, whether the saved loads still agree, and every
+   * input that was assumed. Changes nothing. `placeLoadReport` prints it.
+   */
+  loadCalculationReport(ctx: ScriptContext, spec: LoadCalculationReportSpec = {}): LoadCalculationReportResult {
+    const inputs: Record<string, unknown> = {
+      ...(spec.levelId !== undefined ? { level_id: spec.levelId } : {}),
+      ...(spec.zoneId !== undefined ? { zone_id: spec.zoneId } : {}),
+      ...(spec.spaceIds !== undefined ? { space_ids: [...spec.spaceIds] } : {}),
+      ...(spec.indoorCoolingF !== undefined ? { indoor_cooling_f: spec.indoorCoolingF } : {}),
+      ...(spec.indoorHeatingF !== undefined ? { indoor_heating_f: spec.indoorHeatingF } : {}),
+      ...(spec.indoorRhPct !== undefined ? { indoor_rh_pct: spec.indoorRhPct } : {}),
+      ...(spec.supplyDeltaTF !== undefined ? { supply_delta_t_f: spec.supplyDeltaTF } : {}),
+      ...(spec.heatingSupplyDeltaTF !== undefined ? { heating_supply_delta_t_f: spec.heatingSupplyDeltaTF } : {}),
+    };
+    const res = ctx.calc({ calc: "mech.load_calculation_report", inputs });
+    const detail = res.ok ? (res.run.detail as Omit<LoadCalculationReportResult, "ok" | "problem" | "raw"> | null) : null;
+    if (!detail) {
+      const problem = res.ok ? (res.run.issues[0]?.message ?? "The report could not be made.") : res.reason;
+      return { ok: false, problem, scopeLabel: "", building: null, units: [], incompleteUnits: [], rooms: [], parts: [], savedLoads: null, toConfirm: [], pages: { rooms: 1, assumptions: 1 }, raw: res };
+    }
+    const { scopeLabel, building, units, incompleteUnits, rooms, parts, savedLoads, toConfirm, pages } = detail;
+    return { ok: true, problem: null, scopeLabel, building, units, incompleteUnits, rooms, parts, savedLoads, toConfirm, pages, raw: res };
+  },
+
+  /** Places one part of the load calculation report on a sheet as a live table. It follows the model until the sheet is issued. */
+  placeLoadReport(ctx: ScriptContext, sheetRef: string, options: PlaceLoadReportOptions): string {
+    const sheetId = onWorking(ctx, "mechanical.placeLoadReport", (m) => resolveSheetElement(ctx, m, sheetRef).id);
+    const page = options.page ?? 1;
+    const itemId = options.id ?? ctx.id(`load-report-${options.section}-${page}`);
+    const name = { summary: "SUMMARY", rooms: "ROOMS", assumptions: "CONFIRM BEFORE USE" }[options.section];
+    const title = options.title ?? `LOAD CALCULATION REPORT: ${name}${page > 1 ? `, PAGE ${page}` : ""}`;
+    ctx.edit({
+      type: "add_field_block",
+      itemId,
+      sheetId,
+      at: { x: measureIn(options.at.x, "mm"), y: measureIn(options.at.y, "mm") },
+      ...(options.textSize !== undefined ? { textSize: measureIn(options.textSize, "mm") } : {}),
+      block: {
+        template: title,
+        title,
+        // Wide enough that a load stays on one line. The room list sets its own width from its columns.
+        ...(options.section !== "rooms" ? { graphics: { maxWidthMm: 340, ...options.graphics } } : options.graphics !== undefined ? { graphics: options.graphics } : {}),
+        table: {
+          kind: "mech.load_report_table",
+          scope: options.zoneId !== undefined ? { kind: "zone", zoneId: options.zoneId } : options.levelId !== undefined ? { kind: "level", levelId: options.levelId } : { kind: "model" },
+          section: options.section,
+          ...(options.page !== undefined ? { page: options.page } : {}),
+        },
+      },
+    });
+    return itemId;
   },
 
   /** Inspect what would be sent from this script's model slice, without running a solver. */

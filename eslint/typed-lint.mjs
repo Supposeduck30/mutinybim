@@ -123,6 +123,7 @@ const next = {};
 const stale = [];
 let extra = 0;
 let unsafe = false;
+let promise = false;
 for (const file of [...new Set([...Object.keys(allowances), ...Object.keys(found)])].sort()) {
   const lines = [];
   for (const rule of [...new Set([...Object.keys(allowances[file] ?? {}), ...Object.keys(found[file] ?? {})])].sort()) {
@@ -133,6 +134,7 @@ for (const file of [...new Set([...Object.keys(allowances), ...Object.keys(found
     if (findings.length < allowed) stale.push(`${file}: ${rule} allows ${allowed}, ${findings.length} left`);
     if (findings.length <= count) continue;
     extra += findings.length - count;
+    promise ||= rule.endsWith("-promises");
     unsafe ||= rule.includes("/no-unsafe-");
     // ESLint's own layout, so ci-report.cjs can annotate the pull request.
     for (const { line, column, text } of findings) lines.push(`  ${line}:${column}  error  ${text}  ${rule}`);
@@ -144,6 +146,10 @@ for (const file of [...new Set([...Object.keys(allowances), ...Object.keys(found
 if (prune) writeFileSync(BASELINE, `${JSON.stringify(next, null, 2)}\n`);
 if (extra) {
   console.error(`${extra} new type-aware lint finding${extra === 1 ? "" : "s"}. Allowances are counts, so a listed file shows its older findings too. Yours are on the lines you changed.`);
+  if (promise) console.error(`
+Await the operation or catch the rejection and show what went wrong.
+For a click handler, try () => { save().catch(showError); }.
+Use \`void\` only if the operation already handles its own errors. It does not catch a rejection.`);
   if (unsafe) console.error(`
 A value became \`any\`, so TypeScript no longer checks what you do with it. Fix the place where the type is lost:
   - JSON.parse or response.json(): keep the result \`unknown\` and check its shape.

@@ -168,6 +168,7 @@ function lintModelEdit(engine: LintEngine, input: LintEditInput, t0: number): Li
     beforeFindings = engine.run(scope, { ...options, deadline, previous: null, editedByAgent: false });
   } catch (err) {
     engine.advance(after, changedIds);
+    // not skipped: the block says the check was deferred and why
     if (err instanceof LintDeadline) return deferred(`Over the ${budget} ms lint budget; call bim_lint_check for this area`);
     throw err;
   }
@@ -176,6 +177,7 @@ function lintModelEdit(engine: LintEngine, input: LintEditInput, t0: number): Li
   try {
     allAfter = engine.run(scope, { ...options, includeAccepted: true, deadline, previous: before, editedByAgent: options.editedByAgent ?? true });
   } catch (err) {
+    // not skipped: the block says the check was deferred and why
     if (err instanceof LintDeadline) return deferred(`Over the ${budget} ms lint budget; call bim_lint_check for this area`);
     throw err;
   }

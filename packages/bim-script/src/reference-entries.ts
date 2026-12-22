@@ -5044,6 +5044,20 @@ export default defineScript({
     topics: ["mechanical", "hvac", "thermal", "loads", "cooling", "heating", "design day", "energyplus", "tonnage", "load_point", "cfm", "supply airflow", "room airflow", "supply air temperature", "unit peak hour", "block load", "rated capacity", "rooftop unit", "is the unit big enough", "equipment check", "solar gains", "true bearings"],
   },
   {
+    name: "mechanical.loadCalculationReport",
+    summary: "One load calculation report as data: each unit's coil load at its own peak hour (or, in `incompleteUnits`, why it can't be worked), every room (cooling, heating, supply airflow and what set it, outdoor air), what makes up the load, whether the loads saved in the model still agree with this calculation, and `toConfirm`: every input that was assumed and every room or unit left out, with where. The loads are a design-day reference calculation, not an EnergyPlus run. Changes nothing. Show `toConfirm` to the engineer with the numbers. Put it on sheets with `mechanical.placeLoadReport`. Example `load-calculation-report`.",
+    signature: "loadCalculationReport(ctx: ScriptContext, spec?: LoadCalculationReportSpec): LoadCalculationReportResult",
+    example: route(`    const report = mechanical.loadCalculationReport(ctx);\n    ctx.report("Load report", report.ok ? { units: report.units.map((u) => ({ mark: u.mark, coilLoadBtuh: u.totalBtuh })), notWorked: report.incompleteUnits.map((u) => ({ mark: u.mark, reason: u.reason })), heatingBtuh: report.building?.heatingBtuh, savedLoads: report.savedLoads?.message, toConfirm: report.toConfirm } : { problem: report.problem });`, '{ all: true, calc: ["mech.load_calculation_report"] }'),
+    topics: ["mechanical", "hvac", "load calculation report", "load report", "loads", "manual n", "block load", "room loads", "cooling", "heating", "assumptions", "load summary", "equipment sizing", "submittal", "saved loads out of date", "what the load calculation assumed", "inputs to confirm", "is EnergyPlus used for the loads", "which method works the loads", "last hour worked"],
+  },
+  {
+    name: "mechanical.placeLoadReport",
+    summary: "Places one part of the load calculation report on a sheet as a live table: `summary`, `rooms`, or `assumptions` (what to confirm). A list longer than 40 rows goes on in the next `page`; `mechanical.loadCalculationReport(ctx).pages` says how many there are. The table prints in the model's units and follows the model until the sheet is issued.",
+    signature: "placeLoadReport(ctx: ScriptContext, sheetRef: string, options: PlaceLoadReportOptions): string",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "M-310", name: "Load Calculation Report" });\n    mechanical.placeLoadReport(ctx, sheet, { section: "summary", at: { x: units.mm(45), y: units.mm(45) } });\n    mechanical.placeLoadReport(ctx, sheet, { section: "assumptions", at: { x: units.mm(420), y: units.mm(45) } });`, '{ levels: true, kinds: ["sheet", "drawing_item"] }'),
+    topics: ["mechanical", "hvac", "load calculation report", "load report", "sheet", "schedule", "table", "submittal"],
+  },
+  {
     name: "mechanical.thermalDesignDayBasis",
     summary: "Review the prepared EnergyPlus design-day inputs for the script's model slice, with exact epJSON checksum, units, and missing authored facts. Does not launch a solve.",
     signature: "thermalDesignDayBasis(ctx: ScriptContext): MechanicalDesignDayBasis",
