@@ -41,4 +41,16 @@ describe("Showcase M-301: design-day loads worked from the model", () => {
     if (note?.kind !== "drawing_item") throw new Error("Missing the M-301 basis note");
     expect(JSON.stringify(note.note?.paragraphs)).toMatch(/201 CONFERENCE COOLING AIRFLOW: ROOM SENSIBLE [\d,]+ BTU\/H ÷ \(1\.05 × 20°F\) = \d+ CFM WITH 55°F SUPPLY AIR, OR \d+ CFM WITH 60°F/);
   });
+
+  it("gives RTU-1 a size that carries its rooms' own peak hour, not the sum of the room peaks", () => {
+    const coil = block("blk-m301-psych");
+    expect(coil).toMatch(/^PASS: RTU-1 [\d.]+ tons rated >= [\d.]+ tons at its own peak hour/m);
+    expect(coil).not.toMatch(/FAIL|CAN'T CHECK/);
+    const peak = Number(coil.match(/^Coil Total Load \| ([\d,]+)/m)?.[1]?.replaceAll(",", ""));
+    const solved = evaluateAnalyticalDesignDaySpaces({ model, allowedSpaceIds: new Set(SHOWCASE_LOAD_ROOMS) }).spaces;
+    const rooms = solved.reduce((sum, r) => sum + convert(r.coolingTotalW ?? 0, "W", "Btu/h"), 0);
+    expect(peak).toBeGreaterThan(50_000);
+    expect(peak).toBeLessThan(rooms);
+    expect(block("blk-m301-loads")).toContain("SUM OF ROOM PEAKS");
+  });
 });

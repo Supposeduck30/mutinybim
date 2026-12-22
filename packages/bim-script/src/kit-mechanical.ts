@@ -606,6 +606,35 @@ export interface DesignDayLoadsSpec {
   readonly apply?: boolean;
 }
 
+/** One unit's cooling load at its own peak hour, from `designDayLoads().units`. */
+export interface UnitPeakLoad {
+  readonly unitId: string;
+  readonly mark: string;
+  readonly spaceIds: readonly string[];
+  /** The design day and the solar hour (0 to 24) of the peak. */
+  readonly conditionId: string;
+  readonly hour: number;
+  readonly roomSensibleBtuh: number;
+  readonly roomLatentBtuh: number;
+  /** The unit's outdoor air at the coil, after any energy recovery. */
+  readonly outdoorAirSensibleBtuh: number;
+  readonly outdoorAirLatentBtuh: number;
+  readonly fanHeatBtuh: number;
+  readonly sensibleBtuh: number;
+  readonly latentBtuh: number;
+  /** What to compare with the unit's capacity. */
+  readonly totalBtuh: number;
+  /** Each room's own peak added up. The rooms peak at different hours, so the unit never sees this load. */
+  readonly sumOfRoomPeaksBtuh: number;
+  readonly supplyCfm: number;
+  readonly outdoorAirCfm: number;
+  /** The unit's net rating plus its fan heat, or its nominal tons; null when it gives neither. */
+  readonly ratedBtuh: number | null;
+  readonly ratedFrom: "net_rating" | "nominal_tons" | null;
+  /** True when the unit gives no fan figures and 600 Pa at 62% efficiency is assumed. */
+  readonly fanAssumed: boolean;
+}
+
 export interface DesignDayLoadsResult {
   readonly ok: boolean;
   readonly coolingTotalBtuh: number;
@@ -621,6 +650,8 @@ export interface DesignDayLoadsResult {
   readonly ft2PerTon: number | null;
   readonly appliedLoadPoints: number;
   readonly spaces: readonly Record<string, unknown>[];
+  /** Each unit's load at its own peak hour, for units whose rooms were all worked. Size equipment with this, not with the totals. */
+  readonly units: readonly UnitPeakLoad[];
   readonly issues: readonly { readonly severity: string; readonly message: string }[];
   readonly detail: unknown;
   readonly raw: ReturnType<ScriptContext["calc"]>;
@@ -1777,6 +1808,7 @@ export const mechanical = {
         ft2PerTon: null,
         appliedLoadPoints: 0,
         spaces: [],
+        units: [],
         issues: [{ severity: "error", message: res.reason }],
         detail: null,
         raw: res,
@@ -1787,6 +1819,7 @@ export const mechanical = {
       return typeof v === "number" ? v : 0;
     };
     const detailRec = asRecord(res.run.detail);
+    const units = Array.isArray(detailRec?.units) ? (detailRec.units as UnitPeakLoad[]) : [];
     const spaceRows = Array.isArray(detailRec?.spaces) ? (detailRec.spaces as Record<string, unknown>[]) : [];
 
     // A completed calculator run can still reject the requested load scope.
@@ -1872,6 +1905,7 @@ export const mechanical = {
       ft2PerTon: typeof ft2 === "number" ? ft2 : null,
       appliedLoadPoints,
       spaces: spaceRows,
+      units,
       issues: res.run.issues.map((i) => ({ severity: i.severity, message: i.message })),
       detail: res.run.detail,
       raw: res,

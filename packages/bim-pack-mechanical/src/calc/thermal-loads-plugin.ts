@@ -11,6 +11,7 @@ import {
   extractThermalEnvelopeAndAssumptions,
   type ThermalAirflowGovernor,
 } from "@permitzip/bim-pack-thermal";
+import { unitCoolingLoad, unitVentilation, unitsServingSpaces } from "./unit-cooling";
 
 function round2(v: number): number {
   const r = Math.round(v * 100) / 100;
@@ -51,6 +52,34 @@ export interface DesignDaySpaceLoadRow {
   };
 }
 
+/** One unit's cooling load at its own peak hour: every room it serves at that hour, its outdoor air and its fan's heat. */
+export interface UnitPeakLoadRow {
+  readonly unitId: ElementId;
+  readonly mark: string;
+  readonly spaceIds: readonly ElementId[];
+  readonly conditionId: string;
+  /** Solar hour, 0 to 24. */
+  readonly hour: number;
+  readonly roomSensibleBtuh: number;
+  readonly roomLatentBtuh: number;
+  /** After any energy recovery. */
+  readonly outdoorAirSensibleBtuh: number;
+  readonly outdoorAirLatentBtuh: number;
+  readonly fanHeatBtuh: number;
+  readonly sensibleBtuh: number;
+  readonly latentBtuh: number;
+  readonly totalBtuh: number;
+  /** Each room's own peak added up: higher than the unit ever sees, because the rooms peak at different hours. */
+  readonly sumOfRoomPeaksBtuh: number;
+  readonly supplyCfm: number;
+  readonly outdoorAirCfm: number;
+  /** The unit's net rating plus fan heat, or its nominal tons; null when it gives neither. */
+  readonly ratedBtuh: number | null;
+  readonly ratedFrom: "net_rating" | "nominal_tons" | null;
+  /** True when no fan figures are on the unit and 600 Pa at 62% efficiency is assumed. */
+  readonly fanAssumed: boolean;
+}
+
 export interface DesignDayLoadsDetail {
   readonly siteLabel: string;
   readonly barometricPressurePa: number;
@@ -58,6 +87,8 @@ export interface DesignDayLoadsDetail {
   /** The supply air the room airflows assume. Not the output of a selected unit. */
   readonly supplyAirAssumption: { readonly coolingDeltaTF: number; readonly heatingDeltaTF: number };
   readonly spaces: readonly DesignDaySpaceLoadRow[];
+  /** One row per unit whose rooms were all evaluated. */
+  readonly units: readonly UnitPeakLoadRow[];
   readonly totals: {
     readonly coolingSensibleBtuh: number;
     readonly coolingLatentBtuh: number;
@@ -92,11 +123,11 @@ const input = z.object({
 
 export const thermalDesignDayLoadsCalc = defineCalc({
   id: "mech.thermal_design_day_loads",
-  version: "1.1.0",
+  version: "1.2.0",
   domain: "mechanical",
   title: "Design-day HVAC heating & cooling loads (ASHRAE heat-balance reference)",
   summary:
-    "Computes per-space and building peak cooling (sensible, latent, total Btu/h & tons), peak heating (Btu/h), and supply airflow (CFM, from the room's own load without outdoor air, at an adjustable supply air difference) across all site design days (RTU DB, DOAS peak enthalpy, winter 99.6%) from #304 3D analytical space boundaries, site ISA barometric pressure, ASHRAE clear-sky solar, ASHRAE 90.1 internal loads, and 62.1 outdoor air.",
+    "Computes per-space and building peak cooling (sensible, latent, total Btu/h & tons), peak heating (Btu/h), and supply airflow (CFM, from the room's own load without outdoor air, at an adjustable supply air difference) across all site design days, and each unit's load at its own peak hour (its rooms at the same hour, outdoor air and fan heat) beside its rated capacity (RTU DB, DOAS peak enthalpy, winter 99.6%) from #304 3D analytical space boundaries, site ISA barometric pressure, ASHRAE clear-sky solar, ASHRAE 90.1 internal loads, and 62.1 outdoor air.",
   codeFamily: null,
   needsModel: true,
   input,
@@ -178,6 +209,39 @@ export const thermalDesignDayLoadsCalc = defineCalc({
       };
     });
 
+    const evaluatedIds = new Set<string>(evaluated.spaces.map((s) => s.spaceId));
+    const units: UnitPeakLoadRow[] = unitsServingSpaces(model.elements, evaluatedIds).flatMap((served): UnitPeakLoadRow[] => {
+      if (!served.spaceIds.every((id) => evaluatedIds.has(id))) return [];
+      const airflow = new Map(evaluated.spaces.map((s) => [s.spaceId as string, convert(s.supplyAirflowM3PerS, "m3/s", "cfm")]));
+      const multiZone = unitVentilation(model.elements, served, Object.fromEntries(
+        served.zones.map((z) => [z.id, spacesOfZone(model.elements, z.id).reduce((sum, s) => sum + (airflow.get(s.id) ?? 0), 0)] as const).filter(([, cfm]) => cfm > 0),
+      ));
+      const load = unitCoolingLoad(model.elements, { served, spaces: evaluated.spaces, multiZone });
+      if (!load) return [];
+      const { peak } = load;
+      return [{
+        unitId: served.unit.id,
+        mark: served.unit.mark || served.unit.id,
+        spaceIds: served.spaceIds,
+        conditionId: peak.conditionId,
+        hour: peak.hour,
+        roomSensibleBtuh: toBtuh(peak.roomSensibleW),
+        roomLatentBtuh: toBtuh(peak.roomLatentW),
+        outdoorAirSensibleBtuh: toBtuh(peak.outdoorAirSensibleW),
+        outdoorAirLatentBtuh: toBtuh(peak.outdoorAirLatentW),
+        fanHeatBtuh: toBtuh(peak.fanHeatW),
+        sensibleBtuh: toBtuh(peak.sensibleW),
+        latentBtuh: toBtuh(peak.latentW),
+        totalBtuh: toBtuh(peak.totalW),
+        sumOfRoomPeaksBtuh: toBtuh(load.sumOfRoomPeaksW),
+        supplyCfm: round2(load.supplyCfm),
+        outdoorAirCfm: round2(load.outdoorAirCfm),
+        ratedBtuh: load.ratedW === null ? null : toBtuh(load.ratedW),
+        ratedFrom: load.ratedFrom,
+        fanAssumed: load.fanAssumed,
+      }];
+    });
+
     const totals = rows.reduce(
       (acc, r) => ({
         coolingSensibleBtuh: round2(acc.coolingSensibleBtuh + r.coolingSensibleBtuh),
@@ -204,6 +268,7 @@ export const thermalDesignDayLoadsCalc = defineCalc({
       designConditionsEvaluated: [...evaluated.activeCooling, ...evaluated.activeHeating].map((c) => c.id),
       supplyAirAssumption: { coolingDeltaTF, heatingDeltaTF },
       spaces: rows,
+      units,
       totals: { ...totals, coolingTons, ft2PerTon },
       envelope: {
         watertightCount,
@@ -232,8 +297,20 @@ export const thermalDesignDayLoadsCalc = defineCalc({
       detail: `Cool ${Math.round(r.coolingTotalBtuh)} Btu/h (${Math.round(r.coolingSensibleBtuh)} S + ${Math.round(r.coolingLatentBtuh)} L), Heat ${Math.round(r.heatingTotalBtuh)} Btu/h, Supply ${Math.round(r.supplyCfm)} cfm from ${r.airflowGovernedBy === "cooling" ? `${Math.round(r.roomCoolingSensibleBtuh)} Btu/h room sensible at ${Math.round(coolingDeltaTF)} °F` : r.airflowGovernedBy === "heating" ? `${Math.round(r.roomHeatingBtuh)} Btu/h room heat loss at ${Math.round(heatingDeltaTF)} °F` : "the outdoor air minimum"} [${r.peakCoolingConditionId}]`,
       cite: [],
     }));
+    for (const u of units) {
+      steps.push({
+        label: `${u.mark} at its own peak hour`,
+        detail: `${Math.round(u.totalBtuh)} Btu/h at hour ${u.hour} [${u.conditionId}]: rooms ${Math.round(u.roomSensibleBtuh + u.roomLatentBtuh)} + outdoor air ${Math.round(u.outdoorAirSensibleBtuh + u.outdoorAirLatentBtuh)} + fan ${Math.round(u.fanHeatBtuh)}${u.ratedBtuh === null ? "; the unit gives no rated capacity" : `, against ${Math.round(u.ratedBtuh)} Btu/h rated`}`,
+        cite: [],
+      });
+    }
 
     const issues: CalcIssue[] = [];
+    for (const u of units) {
+      if (u.ratedBtuh !== null && u.totalBtuh > u.ratedBtuh) {
+        issues.push({ severity: "warning", message: `${u.mark} is rated ${Math.round(u.ratedBtuh)} Btu/h and needs ${Math.round(u.totalBtuh)} Btu/h at its own peak hour. Pick a larger unit or lower the load, then check the unit's product data at these conditions.`, cite: [] });
+      }
+    }
     if (allConds.length === 0) {
       issues.push({ severity: "warning", message: "No site design conditions authored; evaluated with default ASHRAE summer/winter design day.", cite: [] });
     }

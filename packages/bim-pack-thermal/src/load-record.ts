@@ -56,6 +56,11 @@ const fromRoomLoad = (load: SavedLoad): boolean => {
   return source?.kind === "calc" && ROOM_LOAD_SOURCES.some((prefix) => source.ref.startsWith(prefix));
 };
 
+/** True for loads a thermal run worked out; false for loads someone entered. */
+export function isWorkedThermalLoad(load: SavedLoad): boolean {
+  return load.basis === "calc" && load.source?.kind === "calc" && /^thermal[:-]/.test(load.source.ref);
+}
+
 /**
  * How a saved airflow was sized, or `null` when the record does not say. An
  * edit merges values, so a record EnergyPlus wrote over a reference result

@@ -95,7 +95,7 @@ describe("Sheet M-301 HVAC Loads & Psychrometric Coil block tables (#307)", () =
     const model = makeModelWithLoads();
     const block = renderHvacLoadsTable(model, { kind: "model" });
     expect(block.text).toContain("DESIGN STUDIO");
-    expect(block.text).toContain("TOTAL / SUMMARY");
+    expect(block.text).toContain("SUM OF ROOM PEAKS");
     expect(block.text).toContain("Richmond, VA");
     expect(block.text).toContain("Non-convex");
     expect(block.dependsOn).toContain("sp-104");
@@ -146,17 +146,15 @@ describe("Sheet M-301 HVAC Loads & Psychrometric Coil block tables (#307)", () =
       expect(block.text).not.toContain("Assumes supply air");
     });
 
-    it("never reaches the coil or the ASHRAE 62.1 check", () => {
+    it("never reaches the ASHRAE 62.1 check, and the unit's own load does not need it", () => {
       const stale = renderPsychrometricCoilTable(saved(false), { kind: "model" });
-      expect(stale.text).toContain("Coil Total Load | — | Btu/h | Needs current room airflows");
-      expect(stale.text).not.toContain("Mixed Air");
       expect(stale.text).not.toContain("640");
       expect(stale.text).toContain("Vps = 900 CFM");
-      expect(stale.text).toContain("CAN'T CHECK: the coil load. ASHRAE 62.1 figures leave out the rooms' saved airflows. 1 of 1 room airflow is out of date");
+      expect(stale.text).toContain("CAN'T CHECK: ASHRAE 62.1 with the rooms' saved airflows, so they are left out. 1 of 1 room airflow is out of date");
       expect(stale.unresolved).toContain("hvac_loads.supply_airflow");
+      expect(stale.text).toMatch(/^Coil Total Load \| [\d,]+ \| Btu\/h \| /m);
 
       const current = renderPsychrometricCoilTable(saved(true), { kind: "model" });
-      expect(current.text).toContain("@ 640 CFM");
       expect(current.text).toContain("Vps = 640 CFM");
       expect(current.text).not.toContain("out of date");
     });

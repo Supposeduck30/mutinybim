@@ -289,7 +289,7 @@ export class DetailBuilder {
 
 /**
  * Appends Sheet M-501 (Mechanical Details) with two CAD-standard 2D drafting details
- * tailored to the Showcase building's RTU-1 (Carrier 48FCDA06) and restroom exhaust
+ * tailored to the Showcase building's RTU-1 (Carrier 48FCDM07) and restroom exhaust
  * assembly: lineweight hierarchy, hatched assemblies, detail components, break lines
  * with cut masks, real CAD dimensions, and opaque-masked aligned callout stacks.
  */
@@ -305,8 +305,8 @@ export function appendShowcaseDetails(model: ModelState): ModelState {
   });
 
   // Service & condenser clearance envelopes
-  rtu.rect(-48, 15.5, 48, 34, "hidden");
-  rtu.rect(64, 15.5, 36, 34, "hidden");
+  rtu.rect(-48, 15.5, 48, 42, "hidden");
+  rtu.rect(64, 15.5, 36, 42, "hidden");
 
   // East flat roof assembly (metal deck + rigid insulation + roofing membrane)
   for (const [rx, rw] of [
@@ -324,14 +324,14 @@ export function appendShowcaseDetails(model: ModelState): ModelState {
   rtu.component("mechanical.roof_curb_rail", pt(-2, 1.5), { widthIn: 8, heightIn: 14 });
   rtu.component("mechanical.roof_curb_rail", pt(58, 1.5), { widthIn: 8, heightIn: 14, mirror: true });
 
-  // Carrier 48FCDA06 RTU-1 cabinet + condenser discharge shroud + OA intake hood
-  rtu.regionRect(0, 15.5, 64, 34, { hatch: "solid", tone: "screened", boundary: false });
-  rtu.rect(0, 15.5, 64, 34, "wide");
-  rtu.line(pt(24, 15.5), pt(24, 49.5), "thin");
-  rtu.line(pt(48, 15.5), pt(48, 49.5), "thin");
-  rtu.rect(8, 49.5, 22, 4, "medium");
+  // Carrier 48FCDM07 RTU-1 cabinet + condenser discharge shroud + OA intake hood
+  rtu.regionRect(0, 15.5, 64, 42, { hatch: "solid", tone: "screened", boundary: false });
+  rtu.rect(0, 15.5, 64, 42, "wide");
+  rtu.line(pt(24, 15.5), pt(24, 57.5), "thin");
+  rtu.line(pt(48, 15.5), pt(48, 57.5), "thin");
+  rtu.rect(8, 57.5, 22, 4, "medium");
   rtu.chain([pt(64, 39.5), pt(74, 31.5), pt(74, 23.5), pt(64, 23.5)], "medium");
-  rtu.note(pt(8, 37.5), 2.9, "CARRIER 48FCDA06 PACKAGED RTU\nRTU-1 (5-TON, 480V/3PH)\nEAST PARAPET ROOF DECK", {
+  rtu.note(pt(8, 45.5), 2.9, "CARRIER 48FCDM07 PACKAGED RTU\nRTU-1 (6-TON, 480V/3PH)\nEAST PARAPET ROOF DECK", {
     align: "center",
     bold: true,
     textHeightIn: 0.1,
@@ -358,8 +358,8 @@ export function appendShowcaseDetails(model: ModelState): ModelState {
   rtu.component("mechanical.concentric_diffuser", pt(8, -53), { widthIn: 48, heightIn: 13 });
 
   // Real CAD dimensions
-  rtu.dimension(pt(-48, 49.5), pt(0, 49.5), -0.45, " SERVICE CLR.");
-  rtu.dimension(pt(64, 49.5), pt(100, 49.5), -0.45, " COND. / OA CLR.");
+  rtu.dimension(pt(-48, 57.5), pt(0, 57.5), -0.45, " SERVICE CLR.");
+  rtu.dimension(pt(64, 57.5), pt(100, 57.5), -0.45, " COND. / OA CLR.");
   rtu.dimension(pt(0, 1.5), pt(0, 15.5), -0.55, " CURB");
 
   // Aligned margin callouts (zero overlaps)
