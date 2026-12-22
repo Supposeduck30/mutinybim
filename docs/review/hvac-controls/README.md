@@ -1,6 +1,6 @@
 # Review a rooftop unit in Building Automation
 
-Start a fresh Showcase with `npm run demo`. Choose **Disciplines → Building Automation → Connect → Systems** and select **RTU-1**. Open a sheet from the drawing card, or enter an unused starting number such as 201 and select **Generate four sheets**. A single undo removes the new set. Repeating a complete set reuses it. A collision or a partial set stops the operation before any drawing is created.
+Start a fresh Showcase with `npm run demo`. Choose **Trades → Building Automation → Connect → Systems** and select **RTU-1**. Open a sheet from the drawing card, or enter an unused starting number such as 201 and select **Generate four sheets**. A single undo removes the new set. Repeating a complete set reuses it. A collision or a partial set stops the operation before any drawing is created.
 
 | Showcase | What to review |
 | --- | --- |
