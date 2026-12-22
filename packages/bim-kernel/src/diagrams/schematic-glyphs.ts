@@ -526,7 +526,7 @@ export function composePartSchematic(
         const a = fromBox ? boxBorderFacing(fromBox, rawB) : rawA;
         const b = toBox ? boxBorderFacing(toBox, rawA) : rawB;
         const isDashed = link.kind === "control" || link.kind === "bypass" || link.kind === "thermal_coupling";
-        // Two sections on different rows are joined square, like the duct or pipe between them, not by a diagonal.
+        // Two sections on different rows are joined square, as the parts between them run, not by a diagonal.
         const square = fromBox !== undefined && toBox !== undefined && a.x !== b.x && a.y !== b.y;
         const midX = (a.x + b.x) / 2;
         const dashed = isDashed ? { dashed: true } : {};
