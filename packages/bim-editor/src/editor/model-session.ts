@@ -183,6 +183,8 @@ export type Selection =
       readonly revit: RevitState | null
       /** The element isn't in the IFC; the symbol is at Revit's location. */
       readonly unplaced: UnplacedElementView | null
+      /** The program that wrote the linked file, as the file names it; null or absent when it doesn't say. */
+      readonly authoringTool?: string | null
     }
 
 /** What the person can undo / redo right now, in words. */
@@ -1952,6 +1954,7 @@ export class ModelSession {
     }
     let properties: ReferenceItemProperties | null = null
     let problem: string | null = null
+    let authoringTool: string | null = null
     try {
       properties = await this.viewer.referenceProperties(pick.referenceId, pick.localId)
     } catch (err) {
@@ -1959,8 +1962,18 @@ export class ModelSession {
       problem = "This element's properties couldn't be read. Select it again; if it keeps happening, reload the page."
     }
     if (stale()) return undefined
+    // Older viewers need not provide authoring metadata. A failed hint must
+    // not hide the element's attributes, GlobalId or linked Revit parameters.
+    if (properties && !properties.groups.length && !hasRevit) {
+      try {
+        authoringTool = await viewer.referenceAuthoringTool?.(pick.referenceId) ?? null
+      } catch {
+        authoringTool = null
+      }
+      if (stale()) return undefined
+    }
     const globalId = properties?.attributes.find((a) => a.name === 'GlobalId')?.value ?? null
-    const base = { kind: 'reference', referenceLabel, referenceId: pick.referenceId, globalId, properties, problem, unplaced: null } as const
+    const base = { kind: 'reference', referenceLabel, referenceId: pick.referenceId, globalId, properties, problem, unplaced: null, authoringTool } as const
     if (!hasRevit || !ref || !properties) {
       this.events.onSelection({ ...base, revit: null })
     } else if (!globalId) {
