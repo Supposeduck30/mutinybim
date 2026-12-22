@@ -157,13 +157,14 @@ describe("Sheet M-301 HVAC Loads & Psychrometric Coil block tables (#307)", () =
       expect(block.text).not.toContain("Assumes supply air");
     });
 
-    it("never reaches the ASHRAE 62.1 check, and the unit's own load does not need it", () => {
+    it("does not substitute a stale airflow or assume an unmodeled coil path", () => {
       const stale = renderPsychrometricCoilTable(saved(false), { kind: "model" });
       expect(stale.text).not.toContain("640");
       expect(stale.text).toContain("Vps = 900 CFM");
       expect(stale.text).toContain("CAN'T CHECK: ASHRAE 62.1 with the rooms' saved airflows, so they are left out. 1 of 1 room airflow is out of date");
       expect(stale.unresolved).toContain("hvac_loads.supply_airflow");
-      expect(stale.text).toMatch(/^Coil Total Load \| [\d,]+ \| Btu\/h \| /m);
+      expect(stale.text).not.toContain("Coil Total Load");
+      expect(stale.text).toMatch(/^Rooms at one hour \| [\d,]+ \| Btu\/h \| /m);
 
       const current = renderPsychrometricCoilTable(saved(true), { kind: "model" });
       expect(current.text).toContain("Vps = 640 CFM");

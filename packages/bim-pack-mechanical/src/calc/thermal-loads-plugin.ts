@@ -69,14 +69,14 @@ export interface UnitPeakLoadRow {
   readonly sensibleBtuh: number;
   readonly latentBtuh: number;
   readonly totalBtuh: number;
-  /** Each room's own peak added up: higher than the unit ever sees, because the rooms peak at different hours. */
+  /** Sum of individual room peaks, which may occur at different hours. */
   readonly sumOfRoomPeaksBtuh: number;
   readonly supplyCfm: number;
   readonly outdoorAirCfm: number;
   /** Nameplate reference. Net ratings and nominal tonnage do not establish design capacity. */
   readonly ratedBtuh: number | null;
   readonly ratedFrom: "net_rating" | "nominal_tons" | null;
-  /** True when no fan figures are on the unit and 600 Pa at 62% efficiency is assumed. */
+  /** True when at least one fan input uses a default (600 Pa or 62% efficiency). */
   readonly fanAssumed: boolean;
 }
 
@@ -143,7 +143,7 @@ export const thermalDesignDayLoadsCalc = defineCalc({
   domain: "mechanical",
   title: "Design-day HVAC heating & cooling loads (ASHRAE heat-balance reference)",
   summary:
-    "Computes per-space and building peak cooling (sensible, latent, total Btu/h & tons), peak heating (Btu/h), and supply airflow (CFM, from the room's own load without outdoor air, at an adjustable supply air difference) across all site design days, and each unit's load at its own peak hour (its rooms at the same hour, outdoor air and fan heat) beside its rated capacity (RTU DB, DOAS peak enthalpy, winter 99.6%) from #304 3D analytical space boundaries, site ISA barometric pressure, ASHRAE clear-sky solar, ASHRAE 90.1 internal loads, and 62.1 outdoor air.",
+    "Computes room design-day heating and cooling peaks, their sums and supply airflow at a specified room-to-supply temperature difference. Reports a preliminary coincident coil load only with a verified outdoor air path, airflow and design states. Otherwise reports what is missing and the simultaneous room load when available. Nameplate ratings do not establish capacity at design conditions.",
   codeFamily: null,
   needsModel: true,
   input,
@@ -309,11 +309,11 @@ export const thermalDesignDayLoadsCalc = defineCalc({
     };
 
     const values: CalcValue[] = [
-      { key: "cooling_total_btuh", label: "Peak cooling total", value: totals.coolingTotalBtuh, unit: "Btu/h", cite: [] },
-      { key: "cooling_tons", label: "Peak cooling tonnage", value: coolingTons, unit: "ton_r", cite: [] },
-      { key: "cooling_sensible_btuh", label: "Peak cooling sensible", value: totals.coolingSensibleBtuh, unit: "Btu/h", cite: [] },
-      { key: "cooling_latent_btuh", label: "Peak cooling latent", value: totals.coolingLatentBtuh, unit: "Btu/h", cite: [] },
-      { key: "heating_total_btuh", label: "Peak heating total", value: totals.heatingTotalBtuh, unit: "Btu/h", cite: [] },
+      { key: "cooling_total_btuh", label: "Sum of room cooling peaks", value: totals.coolingTotalBtuh, unit: "Btu/h", cite: [] },
+      { key: "cooling_tons", label: "Sum of room cooling peaks in tons", value: coolingTons, unit: "ton_r", cite: [] },
+      { key: "cooling_sensible_btuh", label: "Sensible loads at room peaks", value: totals.coolingSensibleBtuh, unit: "Btu/h", cite: [] },
+      { key: "cooling_latent_btuh", label: "Latent loads at room peaks", value: totals.coolingLatentBtuh, unit: "Btu/h", cite: [] },
+      { key: "heating_total_btuh", label: "Sum of room heating peaks", value: totals.heatingTotalBtuh, unit: "Btu/h", cite: [] },
       { key: "supply_cfm", label: "Total design supply airflow", value: totals.supplyCfm, unit: "cfm", cite: [] },
       { key: "supply_delta_t_f", label: "Assumed cooling supply air difference", value: coolingDeltaTF, unit: "delta_degF", cite: [] },
       { key: "heating_supply_delta_t_f", label: "Assumed heating supply air difference", value: heatingDeltaTF, unit: "delta_degF", cite: [] },

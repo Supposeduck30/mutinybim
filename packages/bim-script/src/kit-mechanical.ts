@@ -622,16 +622,16 @@ export interface UnitPeakLoad {
   readonly fanHeatBtuh: number;
   readonly sensibleBtuh: number;
   readonly latentBtuh: number;
-  /** What to compare with the unit's capacity. */
+  /** Estimated gross coil load including fan heat. Check design-condition capacity separately. */
   readonly totalBtuh: number;
-  /** Each room's own peak added up. The rooms peak at different hours, so the unit never sees this load. */
+  /** Sum of individual room peaks. These may occur at different hours. */
   readonly sumOfRoomPeaksBtuh: number;
   readonly supplyCfm: number;
   readonly outdoorAirCfm: number;
   /** Nameplate net rating or nominal tons, for reference only. */
   readonly ratedBtuh: number | null;
   readonly ratedFrom: "net_rating" | "nominal_tons" | null;
-  /** True when the unit gives no fan figures and 600 Pa at 62% efficiency is assumed. */
+  /** True when at least one fan input uses a default (600 Pa or 62% efficiency). */
   readonly fanAssumed: boolean;
 }
 
