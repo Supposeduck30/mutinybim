@@ -3293,6 +3293,8 @@ export interface CategoryOverrideSpec {
   singleLineBelow?: Measure;
 }
 export interface CropBoxSpec {
+  /** Measure the crop from what the view draws now; not with from/to or cropPolygon. */
+  fit?: true;
   from?: PlanPoint; to?: PlanPoint;
   cropView?: boolean; showCropBox?: boolean;
   annotationCrop?: boolean; annotationCropOffsetMm?: number;
@@ -3319,6 +3321,7 @@ export interface PlanViewSpec {
   /** Drafting categories hidden on this view. tags hides every tag, placed ones included (explicit_tags hides only the placed ones); enlarged-plan callouts stay until callouts is listed. */
   hideDrafting?: readonly ("detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds" | "run_labels" | "run_insulation" | "part_marks" | "space_labels" | "explicit_tags" | "pipe_labels" | "room_labels")[];
   categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
+  /** Left out: framed to what the plan draws when it is created, or as a plan already drawn of the level. */
   crop?: { from: PlanPoint; to: PlanPoint };
   cropPolygon?: readonly PlanPoint[];
   id?: string;
@@ -3414,7 +3417,7 @@ export interface ViewTemplateSpec {
 }
 export interface VerticalViewSpec {
   name: string; from: PlanPoint; to: PlanPoint; direction?: 1 | -1; depth?: Measure;
-  /** Section frame, lengths: x along the cut from the from point (0 there), y elevation above project zero. */
+  /** Section frame, lengths: x along the cut from the from point (0 there), y elevation above project zero. Left out: 6 in. below project zero to 30 ft above, grown to all the view draws when it is created. */
   crop?: { from: PlanPoint; to: PlanPoint };
   headExt?: Measure; tailExt?: Measure; splitGap?: boolean;
   levelLeftExtMm?: number; levelRightExtMm?: number;

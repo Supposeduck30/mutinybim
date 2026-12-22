@@ -713,7 +713,7 @@ export interface DisplayContext {
   readonly followPlannedPhase?: boolean;
 }
 
-export function displayContextOf(view: ViewElement | null | undefined): DisplayContext {
+export function displayContextOf(view: Pick<ViewElement, "props"> | null | undefined): DisplayContext {
   const props = view?.props;
   return {
     ...(props?.phaseId ? { phaseId: props.phaseId } : {}),

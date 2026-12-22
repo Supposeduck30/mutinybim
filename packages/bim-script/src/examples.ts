@@ -369,6 +369,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["dimensions", "grid dimensions", "dimension grid lines", "chain dimension", "overall dimension", "grid bubbles", "framing plan", "structural", "parking garage", "precast", "bays"],
   },
   {
+    name: "view-default-crops",
+    title: "A plan and a section framed to what they draw",
+    builds: "A six-storey round frame away from the project origin. Neither view is given a crop: the plan of an empty Level 6 is framed to the grid lines and columns passing through it, and the section to the whole height it draws instead of the first 30 ft. A penthouse added afterwards is taken in with documents.setCrop({ fit: true }).",
+    topics: ["crop", "default crop", "fit crop to content", "blank plan", "grid lines cut off", "tall building section", "section cut off at the top", "building section", "column plan", "setCrop"],
+  },
+  {
     name: "print-proof",
     title: "Proof a printed sheet against the model",
     builds: "Print Proof locates two overlapping room labels and a sheet note printed across the left border (note_overhang).",

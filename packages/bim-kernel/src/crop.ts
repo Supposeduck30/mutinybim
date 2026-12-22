@@ -5,7 +5,8 @@ import { DEFAULT_DETAIL_SCALE, type DrawingItem, type ViewProps } from "./docume
 import { profileLayoutMetrics } from "./drawing/profile-view";
 import { boxOverRect, cameraWindow, viewCropBox3d } from "./view3d";
 import { distance, round, roundVec } from "./geometry";
-import { levelContentExtent, type Rect } from "./view-extents";
+import { levelElevationsMm, planContentExtent, sectionContentHeights } from "./drawing/view-content";
+import type { Rect } from "./view-extents";
 import { scheduleViewSize } from "./schedules/view";
 import type { ModelState, Vec2, ViewElement } from "./types";
 
@@ -19,6 +20,7 @@ import type { ModelState, Vec2, ViewElement } from "./types";
  */
 
 export { levelContentExtent, type Rect } from "./view-extents";
+export { planContentExtent, sectionContentHeights } from "./drawing/view-content";
 
 const FT = 304.8;
 /** Height the 3D isometric window allows above the level for walls, ductwork and equipment. */
@@ -96,12 +98,43 @@ export const DEFAULT_DETAIL_CROP: Rect = { min: { x: 0, y: 0 }, max: { x: 10 * F
 export const EMPTY_DIAGRAM_WINDOW: Rect = { min: { x: 0, y: -50.8 }, max: { x: 101.6, y: 0 } };
 export const DEFAULT_PLAN_CROP: Rect = { min: { x: 0, y: 0 }, max: { x: 60 * FT, y: 60 * FT } };
 
-/** A section's crop in its own frame: the whole cut length, from just below the level to 30 ft above it. */
-export function sectionDefaultCrop(view: Pick<ViewElement, "props">): Rect {
+/** How far a section's crop starts below its floor or its lowest work, and how high the band above its floor is. */
+const SECTION_BELOW_MM = 0.5 * FT;
+const SECTION_BAND_MM = 30 * FT;
+/** Clear space over a section's top when it rises past the band: room for the grid heads, as a plan's margin leaves. */
+const SECTION_HEADROOM_MM = 10 * FT;
+/** A level this close above the top of the work (a parapet, a bulkhead) is that building's own. Less than a storey, so a taller neighbour's next floor is not. */
+const SECTION_DATUM_REACH_MM = 8 * FT;
+/** Work that only touches the band's edge doesn't grow it. */
+const SECTION_EPS_MM = 1;
+
+/**
+ * A section's or elevation's crop in its own frame: the whole cut length, by
+ * the heights of what it draws. A view whose work fits from just below its
+ * floor to 30 ft above it gets exactly that band. Work standing past the band
+ * (between the cut plane and the far clip) grows it: down to just below the
+ * lowest, up to the top of the highest (or a parapet's level just over it) plus
+ * headroom. Levels alone decide while nothing is drawn in the cut; a
+ * taller neighbour's levels never stretch a low building's section. Work
+ * wholly outside the band (a project at its true elevation) moves the band to
+ * the work's foot.
+ */
+export function sectionDefaultCrop(model: ModelState, view: Pick<ViewElement, "viewType" | "props">): Rect {
   const cut = view.props?.section;
   const len = cut ? distance(cut.start, cut.end) : 0;
-  const floor = view.props?.levelElevationMm ?? 0;
-  return { min: { x: 0, y: round(floor - 0.5 * FT) }, max: { x: round(len), y: round(floor + 30 * FT) } };
+  const levels = levelElevationsMm(model);
+  const work = sectionContentHeights(model, view);
+  const first = levels[0];
+  const lowMm = work?.lowMm ?? first;
+  const highMm = work ? Math.max(work.highMm, ...levels.filter((z) => z <= work.highMm + SECTION_DATUM_REACH_MM)) : levels[levels.length - 1];
+  const band = (floorMm: number) => ({ bottom: floorMm - SECTION_BELOW_MM, top: floorMm + SECTION_BAND_MM });
+  let { bottom, top } = band(view.props?.levelElevationMm ?? 0);
+  if (lowMm !== undefined && highMm !== undefined) {
+    if (lowMm > top || highMm < bottom) ({ bottom, top } = band(lowMm));
+    if (lowMm < bottom - SECTION_EPS_MM) bottom = lowMm - SECTION_BELOW_MM;
+    if (highMm > top + SECTION_EPS_MM) top = highMm + SECTION_HEADROOM_MM;
+  }
+  return { min: { x: 0, y: round(bottom) }, max: { x: round(len), y: round(top) } };
 }
 
 /** A profile view's crop in its own drawing frame (sized so paper width/height match `profileLayoutMetrics` at `horizontalScale`). */
@@ -116,12 +149,12 @@ export function profileDefaultCrop(view: Pick<ViewElement, "props">): Rect {
   };
 }
 
-/** The crop that fits the view's content: what "Fit crop to content" sets and what a view with crop off shows. */
-export function fitCrop(model: Pick<ModelState, "elements"> & Partial<Pick<ModelState, "connections" | "settings">>, view: Pick<ViewElement, "viewType" | "props">, items: readonly DrawingItem[]): Rect {
+/** The crop that fits the view's content: what a new view starts with when it is given none, what "Fit crop to content" sets and what a view with crop off shows. */
+export function fitCrop(model: ModelState, view: Pick<ViewElement, "viewType" | "props">, items: readonly DrawingItem[]): Rect {
   switch (view.viewType) {
     case "section":
     case "elevation":
-      return sectionDefaultCrop(view);
+      return sectionDefaultCrop(model, view);
     case "profile":
       return profileDefaultCrop(view);
     case "detail":
@@ -134,12 +167,12 @@ export function fitCrop(model: Pick<ModelState, "elements"> & Partial<Pick<Model
       return { min: { x: 0, y: -size.y }, max: { x: size.x, y: 0 } };
     }
     default:
-      return levelContentExtent(model, view.props?.level, 10 * FT, view.props?.levelElevationMm) ?? DEFAULT_PLAN_CROP;
+      return planContentExtent(model, view) ?? DEFAULT_PLAN_CROP;
   }
 }
 
 /** What the view actually shows: its crop box, or its whole content with crop off. */
-export function effectiveCrop(model: Pick<ModelState, "elements"> & Partial<Pick<ModelState, "connections">>, view: ViewElement, items: readonly DrawingItem[]): Rect {
+export function effectiveCrop(model: ModelState, view: ViewElement, items: readonly DrawingItem[]): Rect {
   return cropIsOn(view) ? viewCrop(view) : fitCrop(model, view, items);
 }
 
