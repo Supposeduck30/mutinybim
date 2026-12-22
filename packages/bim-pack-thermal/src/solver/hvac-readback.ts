@@ -57,7 +57,7 @@ export interface HvacCoolingResult {
   readonly outdoorDryBulbC: number | null;
   /** The top stage's published capacity at its airflow and the entering conditions above. */
   readonly available: HvacCoilCapacity | null;
-  /** Coil total over available total. Above 1 the unit is short. */
+  /** Coil total over available total, both in the mix of modes the coil ran. Near 1 the unit is flat out. */
   readonly loadFraction: number | null;
   readonly states: Readonly<Partial<Record<HvacStateName, HvacAirState>>>;
 }
@@ -117,10 +117,17 @@ const r = (v: number, digits: number): number => {
 const F = (c: number): number => convert(c, "degC", "degF");
 const W = (btuh: number): number => r(btuh * BTUH_TO_W, 1);
 
-function availableCapacity(tables: CoolingCapacityTables, entering: HvacAirState, outdoorDryBulbC: number): HvacCoilCapacity | string {
+/** Published top-stage capacity at the coil's own entering air, in the mix of modes it ran: `share` of the hour in `mode`, the rest in normal cooling. */
+function availableCapacity(tables: CoolingCapacityTables, entering: HvacAirState, outdoorDryBulbC: number, ran: { readonly mode: CoolingMode; readonly share: number }): HvacCoilCapacity | string {
   const top = topCoolingStage(tables);
-  const got = coolingCapacityAt(top, { airflowCfm: top.airflowCfm, edbF: F(entering.dryBulbC), ewbF: F(entering.wetBulbC), odbF: F(outdoorDryBulbC) });
-  return got.ok ? { stage: top.stage, grossTotalW: W(got.grossTotalBtuh), grossSensibleW: W(got.grossSensibleBtuh), grossLatentW: W(got.grossLatentBtuh) } : got.reason;
+  const at = { airflowCfm: top.airflowCfm, edbF: F(entering.dryBulbC), ewbF: F(entering.wetBulbC), odbF: F(outdoorDryBulbC) };
+  const normal = coolingCapacityAt(top, at);
+  if (!normal.ok) return normal.reason;
+  const table = ran.mode === "cooling" ? undefined : top.modes[ran.mode];
+  const drying = table ? coolingCapacityAt(table, at) : normal;
+  if (!drying.ok) return drying.reason;
+  const mix = (of: "grossTotalBtuh" | "grossSensibleBtuh" | "grossLatentBtuh"): number => W(normal[of] * (1 - ran.share) + drying[of] * ran.share);
+  return { stage: top.stage, grossTotalW: mix("grossTotalBtuh"), grossSensibleW: mix("grossSensibleBtuh"), grossLatentW: mix("grossLatentBtuh") };
 }
 
 function readSystem(system: HvacReportSystem, eso: EsoSeries): HvacSystemResult {
@@ -151,6 +158,17 @@ function readSystem(system: HvacReportSystem, eso: EsoSeries): HvacSystemResult 
     Object.entries(HVAC_COOLING_COIL_VARIABLES).map(([k, v]) => [k, series(`cooling.${k}`, system.coolingCoilName, v)]),
   ) as Record<keyof typeof HVAC_COOLING_COIL_VARIABLES, Float64Array | null>;
   const fan = series("cooling.fanW", system.fanName, HVAC_FAN_VARIABLE);
+  const modes = system.dehumidification?.modes ?? [];
+  const [mode, ratio, recovered] = system.dehumidification
+    ? (["mode", "ratio", "recoveredW"] as const).map((k) => series(`dehumidification.${k}`, system.coolingCoilName, HVAC_REHEAT_VARIABLES[k]))
+    : [];
+  /** The mode at one timestep and its share; normal cooling fills the rest. Alternative 1 is subcooling when the unit has it; a unit with one mode gives it as both. */
+  const ranAt = (i: number): { readonly mode: CoolingMode; readonly share: number } | null => {
+    if (!system.dehumidification) return { mode: "cooling", share: 1 };
+    if (!mode || !ratio) return null;
+    const v = sample(mode, i);
+    return v < 2 ? { mode: "cooling", share: 1 } : { mode: known(v < 3 ? modes[0] : modes[modes.length - 1], "the dehumidification mode"), share: r(sample(ratio, i), 4) };
+  };
   let cooling: HvacCoolingResult | null = null;
   let peak = -1;
   if (coil.totalW && coil.sensibleW && coil.latentW && coil.runtimeFraction && coil.electricW && fan) {
@@ -162,11 +180,14 @@ function readSystem(system: HvacReportSystem, eso: EsoSeries): HvacSystemResult 
       const outdoorDryBulbC = condenser ? r(sample(condenser, peak), 2) : (states.outdoorAir?.dryBulbC ?? null);
       if (outdoorDryBulbC === null && !system.condenserNode) unavailable.push({ field: "cooling.outdoorDryBulbC", reason: "The unit has no outdoor-air or condenser node to read." });
       let available: HvacCoilCapacity | null = null;
+      const ran = ranAt(peak);
       const capacity = !system.coolingTables
         ? "The part type has no published capacity table (PartBuilder.coolingCapacityTables), so there is no real capacity to compare with."
         : !states.coilEntering || outdoorDryBulbC === null
           ? "The coil entering or outdoor condition was not reported."
-          : availableCapacity(system.coolingTables, states.coilEntering, outdoorDryBulbC);
+          : !ran
+            ? "EnergyPlus did not report the reheat coil's mode, so its capacity at the peak is not known."
+            : availableCapacity(system.coolingTables, states.coilEntering, outdoorDryBulbC, ran);
       if (typeof capacity === "string") unavailable.push({ field: "cooling.available", reason: capacity });
       else available = capacity;
       let stage: number | null = null;
@@ -203,30 +224,25 @@ function readSystem(system: HvacReportSystem, eso: EsoSeries): HvacSystemResult 
 
   let dehumidification: HvacDehumidificationResult | null = null;
   if (system.dehumidification) {
-    const { modes, setpointRhPct } = system.dehumidification;
-    const [mode, ratio, recovered] = (["mode", "ratio", "recoveredW"] as const).map((k) => series(`dehumidification.${k}`, system.coolingCoilName, HVAC_REHEAT_VARIABLES[k]));
+    const { setpointRhPct } = system.dehumidification;
     const total = coil.totalW;
     if (mode && ratio && recovered && coil.runtimeFraction && total) {
-      // Alternative 1 is subcooling when the unit has it; a unit with one mode gives it as both alternatives.
-      const named = (v: number): CoolingMode => (v < 2 ? "cooling" : known(v < 3 ? modes[0] : modes[modes.length - 1], "the dehumidification mode"));
       const hours: Partial<Record<CoolingMode, number>> = Object.fromEntries((["cooling", ...modes] as const).map((m) => [m, 0]));
       let peakReheatW = 0;
       coil.runtimeFraction.forEach((run, i) => {
         // EnergyPlus 26.1 keeps this coil's last runtime after it stops: only a timestep with cooling counts.
         if (run <= 0 || sample(total, i) <= 0) return;
         const h = run * step(i).hours;
-        const m = named(sample(mode, i));
-        const share = m === "cooling" ? 0 : sample(ratio, i);
-        hours.cooling = (hours.cooling ?? 0) + h * (1 - share);
-        if (m === "cooling") return;
-        hours[m] = (hours[m] ?? 0) + h * share;
+        const ran = known(ranAt(i), "the reheat coil's mode");
+        hours[ran.mode] = (hours[ran.mode] ?? 0) + h * ran.share;
+        if (ran.mode === "cooling") return;
+        hours.cooling = (hours.cooling ?? 0) + h * (1 - ran.share);
         peakReheatW = Math.max(peakReheatW, sample(recovered, i));
       });
-      const at = peak >= 0 ? named(sample(mode, peak)) : null;
       dehumidification = {
         setpointRhPct,
         hours: Object.fromEntries(Object.entries(hours).map(([m, h]) => [m, r(h, 2)])),
-        atPeak: at === null ? null : { mode: at, share: at === "cooling" ? 1 : r(sample(ratio, peak), 4) },
+        atPeak: peak >= 0 ? ranAt(peak) : null,
         peakReheatW: r(peakReheatW, 1),
       };
     }

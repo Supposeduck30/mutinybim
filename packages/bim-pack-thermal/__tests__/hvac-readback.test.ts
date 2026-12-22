@@ -78,10 +78,14 @@ describe("coil-side results of a real-HVAC run", () => {
   it("compares the peak coil load with the published capacity at the same entering and outdoor air", () => {
     const { cooling, zones, unavailable } = read(eso());
     expect(cooling).toMatchObject({ designDay: "SUMMER", at: "07/21 14:30", coilTotalW: 9000, coilSensibleW: 4000, coilLatentW: 5000, stage: 2, stageFraction: 1, runtimeFraction: 1, fanW: 700, compressorW: 4000 });
-    const publishedW = convert(syntheticTotal(2, 67, 95), "Btu/h", "W");
+    // The coil ran 60 % of the hour in hot gas reheat (1.04 less 0.7 of the cooling total) and 40 % in normal cooling.
+    const coolingW = convert(syntheticTotal(2, 67, 95), "Btu/h", "W");
+    const publishedW = coolingW * (0.4 + 0.6 * 0.34);
+    const sensibleW = coolingW * (syntheticShr(67, 80) - 0.6 * 0.7);
     // States are read to 0.01 °C, so the capacity at them is within 0.02 %.
     expect(Math.abs(cooling!.available!.grossTotalW / publishedW - 1)).toBeLessThan(0.0002);
-    expect(Math.abs(cooling!.available!.grossSensibleW / (publishedW * syntheticShr(67, 80)) - 1)).toBeLessThan(0.001);
+    // 0.005 °C of rounding on each temperature moves the sensible ratio (0.30 here) by up to 0.00054.
+    expect(Math.abs(cooling!.available!.grossSensibleW / sensibleW - 1)).toBeLessThan(0.002);
     expect(cooling!.loadFraction).toBeCloseTo(9000 / publishedW, 3);
     expect(cooling!.states.outdoorAir!.airflowM3PerS).toBe(0.118);
     expect(zones).toEqual([{ zoneName: "Z1", coolingUnmetHours: 0.5, heatingUnmetHours: 0, dryBulbC: 24.6, relativeHumidityPct: 57, maxRelativeHumidityPct: 57 }]);
@@ -100,6 +104,12 @@ describe("coil-side results of a real-HVAC run", () => {
     const unmet = read(eso({ ...STEPS, "Z1|Zone Cooling Setpoint Not Met Time": [0, 0.25, 0.25] }));
     expect(unmet.zones[0]!.coolingUnmetHours).toBeNull();
     expect(unmet.unavailable.map((u) => u.reason).join()).toMatch(/Not Met Time for Z1 is missing or repeated at some timesteps/);
+  });
+
+  it("does not guess a capacity when the reheat coil's mode is missing", () => {
+    const got = read(eso(without("COIL|SubcoolReheat Cooling Coil Operation Mode")));
+    expect(got).toMatchObject({ dehumidification: null, cooling: { coilTotalW: 9000, available: null, loadFraction: null } });
+    expect(got.unavailable.map((u) => u.reason).join()).toMatch(/did not report the reheat coil's mode/);
   });
 
   it("reads nothing from a file cut short, or none", () => {

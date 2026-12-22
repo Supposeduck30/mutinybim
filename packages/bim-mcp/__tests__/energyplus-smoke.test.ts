@@ -112,7 +112,7 @@ describe("energyplus-smoke", () => {
         elements: Object.fromEntries(
           Object.entries(example.elements).map(([id, el]) => {
             if (el.kind === "part_type" && el.definition.curves) return [id, { ...el, definition: { ...el.definition, curves: curves(structuredClone(el.definition.curves) as Curves) } }];
-            if (el.kind === "part" && el.mark === "RTU-1") return [id, { ...el, values: { ...el.values, ...values } }];
+            if (el.kind === "part" && el.mark === "RTU-C1") return [id, { ...el, values: { ...el.values, ...values } }];
             return [id, el];
           }),
         ) as ModelState["elements"],
@@ -147,7 +147,7 @@ describe("energyplus-smoke", () => {
         const cooling = short.system.cooling!;
         expect(cooling).toMatchObject({ stage: 2, stageFraction: 1, runtimeFraction: 1 });
         expect(short.system.zones.some((z) => z.coolingUnmetHours! > 0)).toBe(true);
-        const fit = short.compiled.hvacTopology!.equipment.find((e) => e.equipmentMark === "RTU-1")!.coolingTable!.stages.find((f) => f.stage === 2)!;
+        const fit = short.compiled.hvacTopology!.equipment.find((e) => e.equipmentMark === "RTU-C1")!.coolingTable!.stages.find((f) => f.stage === 2)!;
         if (cooling.available) {
           expect(Math.abs(cooling.loadFraction! - 1) * 100).toBeLessThan(fit.residual.totalMaxPct + 1);
           expect(Math.abs(cooling.coilSensibleW / cooling.available.grossSensibleW - 1) * 100).toBeLessThan(fit.residual.sensibleMaxPct + 1);
@@ -176,8 +176,9 @@ describe("energyplus-smoke", () => {
         if (!normal.ok || !dry.ok) throw new Error(JSON.stringify([normal, dry]));
         const blendedW = convert(normal.grossTotalBtuh * (1 - share) + dry.grossTotalBtuh * share, "Btu/h", "W");
         expect(Math.abs(cooling!.coilTotalW / (blendedW * cooling!.runtimeFraction) - 1)).toBeLessThan(0.03);
+        expect(Math.abs(cooling!.available!.grossTotalW / blendedW - 1)).toBeLessThan(0.001);
         // What the simulation leaves out is in the summary.
-        const limits = tight.compiled.hvacTopology!.equipment.find((e) => e.equipmentMark === "RTU-1")!.coolingTable!.dehumidification!.limits.join(" ");
+        const limits = tight.compiled.hvacTopology!.equipment.find((e) => e.equipmentMark === "RTU-C1")!.coolingTable!.dehumidification!.limits.join(" ");
         expect(limits).toMatch(/runs at stage 2 only/);
         expect(limits).toMatch(/only while the control zone calls for cooling/);
       }, 600_000);
@@ -186,7 +187,7 @@ describe("energyplus-smoke", () => {
         const model = variant((c) => c, { dehumidification_setpoint_rh_pct: undefined });
         const compiled = compileModelToEpJson(model, { hvacMode: "auto" });
         expect((compiled.epJson as Record<string, unknown>)["ZoneControl:Humidistat"]).toBeUndefined();
-        expect(compiled.warnings.join(" ")).toMatch(/RTU-1: subcooling reheat and hot gas reheat left out of the simulation because no humidity setpoint is stated/);
+        expect(compiled.warnings.join(" ")).toMatch(/RTU-C1: subcooling reheat and hot gas reheat left out of the simulation because no humidity setpoint is stated/);
         const stated = compileModelToEpJson(model, { hvacMode: "auto", indoorRelativeHumidity: 0.6 });
         expect(stated.hvacReport[0]!.dehumidification).toEqual({ setpointRhPct: 60, modes: ["subcooling", "hot_gas_reheat"] });
       });

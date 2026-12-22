@@ -483,7 +483,7 @@ export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
     const settles = balanceRh !== null ? `the room settles at ${Number((balanceRh * 100).toFixed(1))}% RH instead of ${(c.roomRelativeHumidity * 100).toFixed(0)}%${by}` : balanceNote;
     const limit = c.maxRoomRelativeHumidity;
     const accepted = balanceRh !== null && limit !== undefined && balanceRh <= limit + 1e-9;
-    const note = accepted ? `${settles}, within the ${(limit * 100).toFixed(0)}% accepted` : settles;
+    const note = balanceRh === null || limit === undefined ? settles : `${settles}, ${accepted ? "within" : "over"} the ${(limit * 100).toFixed(0)}% accepted`;
     latent = { ...latent, status: accepted ? "pass" : "fail", note };
     // The total is short only by moisture the design accepts leaving in the room.
     if (accepted && total.status === "fail") total = { ...total, status: "pass", note };

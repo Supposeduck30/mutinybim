@@ -652,27 +652,27 @@ export default defineScript({
       stages: STAGES.map((st) => ({ airflowCfm: st.airflowCfm, rows: rowsOf(st.table), subcooling: { rows: rowsOf(st.table, 0.25) }, hotGasReheat: { rows: rowsOf(st.table, 0.62) } })),
     });
     ctx.edit({ type: "save_part_types", label: "RTU with published capacity", types: [{ typeId: "example.rtu-two-stage-reheat", definition: rtu.build() }] });
-    const unit = equipment.place(ctx, { level, type: "example.rtu-two-stage-reheat", at: at(5, 9), height: ft(13), mark: "RTU-1", values: { dehumidification_setpoint_rh_pct: reheat_setpoint } });
+    const unit = equipment.place(ctx, { level, type: "example.rtu-two-stage-reheat", at: at(5, 9), height: ft(13), mark: "RTU-C1", values: { dehumidification_setpoint_rh_pct: reheat_setpoint } });
     const diffusers = [8, 20, 36, 48].map((x, i) => equipment.place(ctx, { level, type: "builtin:supply-diffuser-10@1", at: at(x, 6), height: ft(9), mark: `SD-${i + 1}`, values: { airflow: 500 } }));
-    const main = routes.along(ctx, { id: "rtu1-sa", level, domain: "duct", size: routes.rect(inch(20), inch(14)), system: { id: "rtu1-supply", kind: "supply_air", name: "RTU-1 supply" }, height: ft(10.5), from: unit.connector("sa"), points: [at(3, 9), at(52, 9)] });
+    const main = routes.along(ctx, { id: "rtu1-sa", level, domain: "duct", size: routes.rect(inch(20), inch(14)), system: { id: "rtu1-supply", kind: "supply_air", name: "RTU-C1 supply" }, height: ft(10.5), from: unit.connector("sa"), points: [at(3, 9), at(52, 9)] });
     mechanical.connectDiffusers(ctx, { from: diffusers, into: main.segment(2) });
 
-    // 3. The room loads, without their outdoor air.
-    const loads = mechanical.designDayLoads(ctx);
-    const own = loads.spaces.filter((s) => rooms.some((room) => String(room) === s.spaceId));
+    // 3. The room loads, without their outdoor air. Named, because a model that has zones loads only its zoned rooms.
+    const loads = mechanical.designDayLoads(ctx, { spaceIds: rooms.map(String) });
+    const own = loads.spaces;
+    if (own.length !== rooms.length) throw new Error(`Loads came back for ${own.length} of ${rooms.length} rooms.`);
     const part = (s: Record<string, unknown>, key: string) => Number((s.components as Record<string, number>)[key]);
     const sensible = own.reduce((sum, s) => sum + Number(s.coolingSensibleBtuh) - part(s, "ventilationSensibleBtuh"), 0);
     const latent = own.reduce((sum, s) => sum + Number(s.coolingLatentBtuh) - part(s, "ventilationLatentBtuh"), 0);
 
-    // 4. The selection. It passes only when the published tables cover the coil's real entering air.
+    // 4. The selection, at the site's design conditions. It passes only when the published tables cover the coil's real entering air.
     const selection = mechanical.selectUnit(ctx, {
       unit: unit.id,
-      outdoor: { dryBulb: degF(95), wetBulb: degF(76) },
       room: { dryBulb: degF(75), relativeHumidityPct: design_rh, maxRelativeHumidityPct: accepted_rh, humiditySetpointPct: reheat_setpoint },
       outdoorAir: 250,
       roomLoad: { sensible, latent },
       fan: { watts: 900, position: "blow_through" },
-      heating: { outdoorDryBulb: degF(18), roomDryBulb: degF(70), roomLoss: 18000, capacity: 51200 },
+      heating: { roomDryBulb: degF(70), roomLoss: 18000, capacity: 51200 },
     });
     if (!selection.ok) throw new Error(selection.summary);
     ctx.report("Selection", { verdict: selection.verdict, summary: selection.summary, checks: selection.checks, issues: selection.issues });
@@ -682,11 +682,11 @@ export default defineScript({
     // 5. The same tables in EnergyPlus.
     const { summary, warnings } = thermal.compileEpJson(ctx, { hvacMode: "auto" });
     const row = summary.hvacTopology?.equipment.find((e) => e.equipmentId === unit.id);
-    if (!row?.coolingTable) throw new Error(`RTU-1 did not compile from its capacity tables: ${JSON.stringify(row ?? warnings)}`);
+    if (!row?.coolingTable) throw new Error(`RTU-C1 did not compile from its capacity tables: ${JSON.stringify(row ?? warnings)}`);
     ctx.report("EnergyPlus coil", { stages: row.coolingTable.stages.map((s) => ({ stage: s.stage, mode: s.mode, residual: s.residual })), dehumidification: row.coolingTable.dehumidification });
     // Runs on a host with an EnergyPlus worker. The result's hvacSystems holds coil loads, states, mode hours and unmet hours.
-    thermal.runEnergyPlus(ctx, { label: "RTU-1 on its design days", hvacMode: "auto", writeback: false });
-    ctx.label(`RTU-1: ${selection.verdict.replace("_", " ")}`);
+    thermal.runEnergyPlus(ctx, { label: "RTU-C1 on its design days", hvacMode: "auto", writeback: false });
+    ctx.label(`RTU-C1: ${selection.verdict.replace("_", " ")}`);
   },
 });
 ```
