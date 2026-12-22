@@ -65,6 +65,17 @@ describe("the EnergyPlus object behind each section", () => {
     expect(modes).toEqual(["cooling", "subcooling", "hot_gas_reheat", "economizer", "heating"]);
   });
 
+  it("gives a section one state point when the return and outdoor air enter through the same one", () => {
+    const { system, objects, definition } = compile(FULL);
+    const ids = ["oa_hood", "mixing_box", "filter", "supply_fan", "cooling_coil", "heating_section"];
+    const sections = ids.map((id, order) => ({ ...definition.sections.find((x) => x.id === id)!, order }));
+    const ends = [{ kind: "connector" as const, connectorId: "ra" }, ...ids.map((sectionId) => ({ kind: "section" as const, sectionId }))];
+    const sectionLinks = ends.slice(1).map((to, i) => ({ id: `l${i}`, from: ends[i]!, to, kind: i === 0 ? ("return" as const) : ("flow" as const) }));
+    const points = unitSimulationMap(objects, system.airLoopName, { sections, sectionLinks }).points.map((p) => p.sectionId);
+    expect(points).toEqual([...new Set(points)]);
+    expect(points).toContain("oa_hood");
+  });
+
   it("does not depend on the words in a section's name", () => {
     const { system, objects, definition } = compile(FULL);
     const renamed = { ...definition, sections: definition.sections.map((s, i) => ({ ...s, name: `Zone fan heater ${i}` })) };
@@ -132,6 +143,7 @@ describe("the air each section leaves, by mode", () => {
   const [coil, fan, heater] = [system.coolingCoilName, system.fanName, system.heatingCoilName!];
   const mixed = nodeOf(system, "mixing_box")!.node!;
   const coilOut = nodeOf(system, "cooling_coil")!.node!;
+  const outdoor = system.nodes.outdoorAir!;
   // Timesteps: normal cooling, more of it, subcooling at 0.4 then 0.7 of the hour, free cooling, heating.
   const given = {
     [`${coil}|Cooling Coil Total Cooling Rate`]: [5000, 9000, 8000, 7000, 0, 0],
@@ -141,6 +153,7 @@ describe("the air each section leaves, by mode", () => {
     [`${coil}|SubcoolReheat Cooling Coil Operation Mode Ratio`]: [0, 0, 0.4, 0.7, 0.7, 0.7],
     [`${system.airLoopName}|Air System Outdoor Air Economizer Status`]: [0, 0, 0, 0, 1, 0],
     [`${heater}|Heating Coil Heating Rate`]: [0, 0, 0, 0, 0, 6000],
+    [`${outdoor}|System Node Standard Density Volume Flow Rate`]: [0.1, 0.1, 0.1, 0.1, 0.6, 0.1],
     [`${fan}|Fan Electricity Rate`]: [700, 710, 720, 730, 740, 750],
     [`${mixed}|System Node Temperature`]: [24, 25, 26, 27, 14, 15],
     [`${coilOut}|System Node Temperature`]: [14, 13, 16, 17, 14.5, 15.5],
@@ -166,6 +179,13 @@ describe("the air each section leaves, by mode", () => {
     expect(value("economizer", "mixing_box", "dry_bulb")!.value).toBe(14);
     expect(value("heating", "heating_section", "coil_total")!.value).toBe(6000);
     expect(value("economizer", "cooling_coil", "coil_total")).toBeUndefined();
+  });
+
+  it("does not call it free cooling when a heating coil runs, or when the damper stays at its minimum", () => {
+    const status = `${system.airLoopName}|Air System Outdoor Air Economizer Status`;
+    const [atMinimum] = readUnitAirStates([system], eso(system, { ...given, [`${outdoor}|System Node Standard Density Volume Flow Rate`]: [0.1, 0.1, 0.1, 0.1, 0.1, 0.1] }, 6));
+    const [heated] = readUnitAirStates([system], eso(system, { ...given, [status]: [0, 0, 0, 0, 0, 1], [`${outdoor}|System Node Standard Density Volume Flow Rate`]: [0.1, 0.1, 0.1, 0.1, 0.1, 0.6] }, 6));
+    for (const unit of [atMinimum!, heated!]) expect(unit.modes.find((m) => m.mode === "economizer")).toEqual({ mode: "economizer", at: null, reason: "Free cooling without the compressor did not happen in this simulation." });
   });
 
   it("gives no number between coils EnergyPlus models as one, nor for a mode that did not run", () => {

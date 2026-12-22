@@ -64,7 +64,7 @@ export function unitSections(def: PartGraph): UnitSections {
   const returnStarts = (def.sectionLinks ?? []).filter((l) => l.kind === "return" && l.from.kind === "connector").map((l) => endKey(l.from));
   const returnPath = toMixing(returnStarts.length > 0 ? returnStarts : role("return").map((s) => `s:${s.id}`));
   const damper = (path: readonly PartSection[]): PartSection | undefined => path.find((s) => s.role === "damper");
-  const returnAir = role("return")[0] ?? returnPath[0];
+  const returnAir = role("return")[0] ?? returnPath.find((p) => p.id !== intake?.id && p.id !== mixing?.id);
   const defined = {
     intake,
     outdoorDamper: damper(outdoorPath),

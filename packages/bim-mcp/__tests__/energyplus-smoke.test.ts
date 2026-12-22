@@ -33,7 +33,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
+import { RECORDED_UNITS, createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { analysisResultOf, analysisResultStatus, executeCommand, withUpgradePolicy, type AnalysisResultElement, type ModelState } from "@permitzip/bim-kernel";
 import { RETURN_AIR_PATH_PARAM, UNIT_AIR_ANALYSIS, readUnitAirStates, unitAirPath, unitAirStatesCommands, type ThermalSolveResult, compileModelToEpJson, coolingCapacityAt, parseEnergyPlusSummaryOutput, planThermalLoadWriteback, sumThermalSpaceLoads, type HvacSystemResult } from "@permitzip/bim-pack-thermal";
 import { unitEnergyReport } from "@permitzip/bim-pack-mechanical";
@@ -102,6 +102,40 @@ describe("energyplus-smoke", () => {
       const severe = err.split("\n").filter((l) => /\*\* (Severe|\s*Fatal)/.test(l));
       expect({ status: run.status, severe }).toEqual({ status: 0, severe: [] });
       expect(err).toMatch(/EnergyPlus Completed Successfully-- \d+ Warning; 0 Severe Errors/);
+    }, 600_000);
+
+    it("matches the Showcase's recorded unit air states to a fresh run", () => {
+      const model = createShowcaseDemoModel("energyplus-smoke-recorded");
+      const compiled = compileModelToEpJson(model, { hvacMode: "auto" });
+      const input = join(dir, "recorded.epJSON");
+      writeFileSync(input, compiled.jsonText);
+      const out = join(dir, "recorded-out");
+      const run = spawnSync(BIN, ["--design-day", "-d", out, input], { encoding: "utf8", timeout: 300_000 });
+      expect(run.status).toBe(0);
+      const fresh = readUnitAirStates(compiled.hvacReport, readFileSync(join(out, "eplusout.eso"), "utf8")).filter((u) => RECORDED_UNITS.includes(u.equipmentMark ?? ""));
+      expect(fresh.map((u) => u.equipmentMark)).toEqual(RECORDED_UNITS);
+      if (process.env.RECORD_SHOWCASE_ENERGY === "1") {
+        const units = fresh.map((u) => ({ ...u, values: u.values.map((v) => (v.value === null ? v : { ...v, value: Number(v.value.toPrecision(5)) })) }));
+        const list = (items: readonly unknown[]): string => `[\n${items.map((x) => `        ${JSON.stringify(x)},\n`).join("")}      ]`;
+        const body = units.map(({ values, parts, ...rest }) => `    {\n      ...${JSON.stringify(rest)},\n      parts: ${list(parts)},\n      values: ${list(values)},\n    },\n`).join("");
+        writeFileSync(
+          join(REPO_ROOT, "packages/bim-first-party/src/seed/showcase-unit-energy.recorded.ts"),
+          `// SPDX-License-Identifier: Apache-2.0\n// Recorded from a real EnergyPlus run of the Showcase by the energyplus-smoke test. Don't edit it by hand.\nexport const RECORDED_UNIT_ENERGY = {\n  engineVersion: "26.1.0",\n  ranAt: "${new Date().toISOString()}",\n  units: [\n${body}  ],\n};\n`,
+        );
+        return;
+      }
+      for (const unit of fresh) {
+        const saved = analysisResultOf(model.elements, unit.equipmentId, UNIT_AIR_ANALYSIS)!;
+        expect(analysisResultStatus(model, saved)).toBe("current");
+        expect(saved.parts).toEqual(unit.parts);
+        expect(saved.values.map((v) => [v.mode, v.key, v.quantity, v.reason])).toEqual(unit.values.map((v) => [v.mode, v.key, v.quantity, v.reason]));
+        const off = unit.values.filter((v, i) => {
+          const was = saved.values[i]?.value;
+          if (v.value === null || typeof was !== "number") return v.value !== was;
+          return Math.abs(v.value - was) > (v.unit === "degC" ? 0.5 : Math.max(Math.abs(v.value) * 0.05, 1e-4));
+        });
+        expect(off).toEqual([]);
+      }
     }, 600_000);
 
     describe("a rooftop unit with published capacity tables", () => {

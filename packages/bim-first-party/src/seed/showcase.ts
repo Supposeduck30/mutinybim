@@ -224,6 +224,7 @@ import { showcasePresentationRenderSheet } from "./showcase-presentation-render"
 import { showcaseDesignDayLoads } from "./showcase-design-day-loads";
 import { showcaseHeatingDutyNote } from "./showcase-heating-duty";
 import { showcaseHvacZonesSheet } from "./showcase-hvac-zones";
+import { showcaseUnitEnergy } from "./showcase-unit-energy";
 import { showcaseUnitSchematicSheet, showcaseUnitSchematicView, UNIT_SCHEMATIC_UNIT } from "./showcase-unit-schematic";
 import { showcaseUnitSelectionSheet } from "./showcase-unit-selection";
 import { showcaseReturnPlenum, showcaseReturnPlenumSheet } from "./showcase-return-plenum";
@@ -9145,7 +9146,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseControlPointEquipment(m));
   m = runCmds(m, showcaseControlPoints(m));
   m = runCmds(m, showcaseControlPointViews());
-  return runCmds(m, showcaseControlPointSheet(m));
+  m = runCmds(m, showcaseControlPointSheet(m));
+  // BA-105: RTU-1's recorded EnergyPlus run. Last, so it is the run of the finished campus.
+  return runCmds(m, showcaseUnitEnergy(m));
 }
 
 /** The Showcase presentation flythrough: shots framed by the saved realistic views, captions, title cards and a soundtrack. */

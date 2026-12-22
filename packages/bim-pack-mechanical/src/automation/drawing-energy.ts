@@ -3,9 +3,10 @@ import {
   analysisResultOf, analysisResultStatus, analysisResultWords, orderedPartSections, partLabelOf,
   type AnalysisResultElement, type AnalysisValue, type BimElement, type ElementId, type PartInstance, type PartTypeDefinition,
 } from "@permitzip/bim-kernel";
-import { UNIT_AIR_ANALYSIS, UNIT_AIR_MODES, UNIT_AIR_MODE_LABELS, UNIT_ROOM_KEY, type UnitAirQuantity } from "@permitzip/bim-pack-thermal";
+import { UNIT_AIR_ANALYSIS, UNIT_AIR_MODES, UNIT_AIR_MODE_LABELS, UNIT_ROOM_KEY, unitStatePoints, type UnitAirQuantity } from "@permitzip/bim-pack-thermal";
 import { convert } from "@permitzip/bim-units";
 import { selectionFromUnit } from "../calc/psychrometrics/unit-selection-plugin";
+import { statePointNumbers } from "../diagrams/unit-air-states";
 import type { Drawing } from "./drawing-paper";
 
 /**
@@ -57,8 +58,13 @@ const whole = (v: number): string => Math.round(v).toLocaleString("en-US");
 
 function savedGroups(saved: AnalysisResultElement, def: PartTypeDefinition, source: string, noteNumber: (reason: string) => number): UnitEnergyGroup[] {
   const sections = orderedPartSections(def.sections);
-  const rank = new Map([...sections.map((s) => s.id), UNIT_ROOM_KEY].map((key, i) => [key, i]));
-  const label = (key: string): string => (key === UNIT_ROOM_KEY ? "Room" : (sections.find((s) => s.id === key)?.name ?? key));
+  // The numbers every other drawing of this unit gives the same air.
+  const points = unitStatePoints(def);
+  const rank = new Map([...points.map((p) => p.sectionId), ...sections.map((s) => s.id).filter((id) => !points.some((p) => p.sectionId === id)), UNIT_ROOM_KEY].map((key, i) => [key, i]));
+  const label = (key: string): string => {
+    const point = points.find((p) => p.sectionId === key);
+    return point ? `${point.number}  ${point.label}` : key === UNIT_ROOM_KEY ? "Room" : (sections.find((s) => s.id === key)?.name ?? key);
+  };
   const modes = [...new Set(saved.values.map((v) => v.mode))];
   const order: readonly string[] = UNIT_AIR_MODES;
   return modes.sort((a, b) => order.indexOf(a) - order.indexOf(b)).map((mode) => {
@@ -93,10 +99,11 @@ function designGroup(elements: Elements, part: PartInstance, def: PartTypeDefini
   if (!ran) return null;
   const base = { title: "Design point, full airflow", source: "Selection check" };
   if ("refused" in ran) return { ...base, rows: [{ label: "", sectionId: null, reason: ran.refused }] };
+  const numberOf = statePointNumbers(def);
   return {
     ...base,
     rows: ran.result.states.map((s) => ({
-      label: s.label,
+      label: [numberOf(s.point), s.label].filter((x) => x !== null).join("  "),
       sectionId: null,
       cells: [whole(s.airflowCfm), s.dryBulbF.toFixed(1), s.wetBulbF.toFixed(1), (s.humidityRatio * 7000).toFixed(1), s.relativeHumidityPct.toFixed(0), "", "", ""],
     })),

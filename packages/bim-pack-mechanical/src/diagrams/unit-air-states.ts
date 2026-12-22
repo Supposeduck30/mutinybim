@@ -94,7 +94,7 @@ export function unitAirStates(elements: Readonly<Record<string, BimElement>>, pa
 }
 
 /** The number each solved state has on every drawing of this unit (`unitStatePoints`). Null: outside the unit, or the same air as a point already numbered. */
-function statePointNumbers(def: PartTypeDefinition): (point: SelectionState["point"]) => string | null {
+export function statePointNumbers(def: PartTypeDefinition): (point: SelectionState["point"]) => string | null {
   const points = unitStatePoints(def);
   const roleOf = new Map((def.sections ?? []).map((s) => [s.id, s.role]));
   const coil = points.findIndex((p) => roleOf.get(p.sectionId) === "cooling_coil");
