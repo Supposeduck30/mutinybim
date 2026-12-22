@@ -1757,7 +1757,7 @@ export function assistantConsentPage(_config: WebConfig, user: UserRow, consent:
 
 const APPROVAL_STATE_WORDS: Record<PendingApproval["state"], string> = {
   waiting: "Waiting for you",
-  approved: "Approved, not applied yet",
+  approved: "Approved",
   declined: "Declined",
   landed: "Applied",
   failed: "Couldn't apply",

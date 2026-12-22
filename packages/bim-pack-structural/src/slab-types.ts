@@ -61,7 +61,7 @@ export function slabTypeMark(els: Elements, slab: BimElement): string | null {
  * known solid concrete material. A composite assembly needs a layer takeoff.
  * Do not infer material from a rendering pattern, reinforcement or thickness.
  */
-function concreteMaterial(els: Elements, slab: Slab): string | null {
+export function concreteMaterial(els: Elements, slab: Slab): string | null {
   if (text(value(els, slab, "material.layer_set"))) return null;
   // Even an unregistered instance material must override a concrete type default.
   const id = text(assignedMaterialId(els, slab));
