@@ -49,6 +49,8 @@ export interface RibbonTabContribution extends ContributionBase {
   readonly plan?: string
   /** What New schedule… starts on from this tab. */
   readonly scheduleStart?: string
+  /** A secondary tab can offer its own analysis commands. */
+  readonly inheritAnalyze?: boolean
 }
 
 /** Existing ribbon groups an add-on can add a command to. */
@@ -136,7 +138,11 @@ export interface FlexCandidate {
 export interface PartSectionProps {
   readonly part: PartInstance
   readonly type: PartTypeDefinition
+  /** The model as saved and predicted; null until it is read. */
+  readonly model: ModelState | null
   readonly canEdit: boolean
+  /** One undoable edit; what stopped it, or null. */
+  readonly onCommand: (command: Command, label?: string) => string | null
   readonly onMount: (mount: 'as_drawn' | PartMount) => string | null
   readonly onIntake: (connectorId: string, choice: IntakeChoice | null) => string | null
   readonly flexCandidates: () => readonly FlexCandidate[]
@@ -323,6 +329,8 @@ export interface AddonUiManifest {
     readonly plan?: string
     /** What New schedule… starts on from this tab. */
     readonly scheduleStart?: string
+    /** A secondary tab can offer its own analysis commands. */
+    readonly inheritAnalyze?: boolean
   }[]
   readonly commands: readonly {
     readonly id: string

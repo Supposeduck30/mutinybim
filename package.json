@@ -103,7 +103,7 @@
     "fast-xml-parser": "5.12.1",
     "jest": "30.5.2",
     "jest-environment-jsdom": "30.5.2",
-    "lucide-react": "1.91.0",
+    "lucide-react": "1.94.0",
     "manifold-3d": "4.0.0",
     "nodemailer": "10.6.7",
     "pdf-lib": "1.17.1",
@@ -123,7 +123,7 @@
     "tsx": "4.23.16",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "web-ifc": "0.0.81",
-    "ws": "8.23.2",
+    "ws": "8.23.4",
     "zod": "4.6.7"
   },
   "overrides": {

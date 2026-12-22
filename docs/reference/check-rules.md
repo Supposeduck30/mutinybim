@@ -127,10 +127,10 @@ Built in.
 | --- | --- | --- | --- | --- | --- |
 | `level-name-mismatch` | warning | 1 | `default`, `documents`, `issue` | none | A plan's level matches no level in a linked model it shows |
 | `view-shows-nothing` | warning | 1 | `default`, `documents`, `issue` | none | A plan whose crop holds no model or linked content |
-| `empty-schedule-on-sheet` | warning | 1 | `default`, `documents`, `issue` | none | A schedule placed on a sheet with no rows |
-| `title-field-not-printing` | warning | 1 | `default`, `documents`, `issue` | none | A sheet field is set but the title block doesn't print it, or it prints the model id |
+| `empty-schedule-on-sheet` | warning | 1 | `default`, `documents`, `issue` | none | A schedule placed on a sheet with no rows, or one that couldn't be checked |
+| `title-field-not-printing` | warning | 1 | `default`, `documents`, `issue` | none | A sheet field is set but the title block doesn't print it, or it prints the model id, or the title block couldn't be checked |
 | `viewport-off-sheet` | warning | 1 | `default`, `documents`, `issue` | none | A viewport outside the paper, or two viewports overlapping |
-| `labels-collide-on-sheet` | warning | 1 | `default`, `documents`, `issue` | none | Printed labels on a sheet land on top of each other |
+| `labels-collide-on-sheet` | warning | 1 | `default`, `documents`, `issue` | none | Printed labels on a sheet land on top of each other, or the sheet couldn't be checked |
 | `edited-operator-view` | warning | 1 | `default`, `documents`, `issue` | none | The agent changed a person's own working view |
 | `linked-detail-stale` | warning | 1 | `default`, `documents`, `issue` | none | A drafting or detail view whose linked elements or systems changed or were deleted |
 | `annotation-lost-anchor` | warning | 1 | `default`, `documents`, `issue` | none | A note, tag or dimension on a 3D view whose element was deleted or is not drawn there, or a dimension that no longer reads true |
@@ -148,7 +148,7 @@ From an add-on.
 | `phantom-utility` | error | 1 | `default`, `issue` | none | A one-line draws a utility above equipment that isn't fed |
 | `ocpd-ignitable-material` | error | 1 | `default`, `issue` | none | A panel or other overcurrent device in or next to a clothes closet or laundry (NEC 240.24(D)) |
 | `aic-below-available` | error | 1 | `default`, `issue` | none | A panel whose interrupting rating is below the fault current available at it (NEC 110.9) |
-| `equipment-missing-disconnect` | warning | 1 | `default`, `issue` | none | Remote HVAC / motor equipment fed without a local disconnect within sight (NEC 440.14 / 430.102) |
+| `equipment-missing-disconnect` | warning | 2 | `default`, `issue` | none | Remote HVAC / motor equipment fed without a local disconnect within sight (NEC 440.14 / 430.102) |
 | `electrical.demand_area_review` | warning | 1 | `default`, `issue` | none | Review the floor area used for demand before issue |
 | `electrical.load_evidence` | warning | 1 | `default`, `issue` | none | Verify missing device and feeder loads before issue |
 | `conduit-bend-radius` | error | 1 | `default`, `issue` | none | Conduit or SE cable bend radius below minimum or unverifiable |
@@ -260,6 +260,11 @@ Built in.
 | `duct-rated-crossing` | warning | 1 | `default`, `issue` | none | A duct crosses a rated wall or smoke barrier with no damper there |
 | `duct-opposed-takeoffs` | warning | 1 | `default`, `issue` | none | Two branches leave opposite faces of a level duct close together (an opposed takeoff) |
 | `duct-tap-overhang` | error | 1 | `default`, `issue` | none | A takeoff rim projects beyond its duct |
+| `control-point-no-device` | error | 1 | `default`, `issue` | none | A control point whose device or equipment section is gone |
+| `control-point-no-controller` | error | 1 | `default`, `issue` | none | A control point with no controller |
+| `control-terminal-used-twice` | error | 1 | `default`, `issue` | none | Two control points on one controller terminal |
+| `control-interlock-source-missing` | error | 1 | `default`, `issue` | none | A control point interlocked to a point that is gone |
+| `control-device-no-point` | warning | 1 | `default`, `issue` | none | A sensor or controlled device with no control point |
 | `connector-touching-not-joined` | warning | 1 | `default`, `issue` | none | Two open ends that touch and face each other but aren't joined |
 | `connector-shape-size-mismatch` | warning | 1 | `default`, `issue` | none | Two joined parts whose openings differ in shape or size, with no transition |
 | `connector-end-type-mismatch` | warning | 1 | `default`, `issue` | none | Joined ends whose end types don't join, or join only with a fitting that isn't there |

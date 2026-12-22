@@ -7,11 +7,16 @@
  *
  * A kit file that adds a function adds its entry here in the same change.
  */
+import { CALC_CODE_OF_RECORD_DISCIPLINES, supportedCodeOfRecordEditions } from "@permitzip/bim-calc";
 import { kitExampleSource } from "./example-source";
+
+/** The code editions calculations have tables for, from bim-calc's own lists: "electrical: NFPA 70 (NEC) 2020 or NFPA 70 (NEC) 2023; …". */
+const CALC_CODE_EDITION_WORDS = CALC_CODE_OF_RECORD_DISCIPLINES.map((d) => `${d}: ${supportedCodeOfRecordEditions(d).map((o) => o.label).join(" or ")}`).join("; ");
 
 /** Whole queries that request a kit namespace. Opt in explicitly because a
  * namespace name can also be a trade term (for example, "check valve"). */
 export const KIT_NAMESPACE_SEARCH_PREFIXES: ReadonlyMap<string, string> = new Map([
+  ["automation", "automation."],
   ["branch", "branches."],
   ["branches", "branches."],
 ]);
@@ -619,10 +624,10 @@ export default defineScript({
   {
     name: "scriptRefusalOf",
     summary:
-      "Returns { kernel_code, element_ids } from an error thrown when the kernel refuses ctx.edit, or undefined for other errors. A script can catch a refused edit and branch on its kernel_code. If the refusal stops the script, bim_run_script returns step_refused with the same fields beside the message. Pass { repairHint: true } to also get a scoped repair_hint for a confirmed create ID collision or a missing record. Its revision identifies the run's saved starting point, not what exists outside the script's reads. Nothing retries or edits for you.",
+      "Returns { kernel_code, element_ids } from an error thrown when the kernel refuses ctx.edit, or undefined for other errors. A script can catch a refused edit and branch on its kernel_code. If the refusal stops the script, bim_run_script returns step_refused with the same fields beside the message. Pass { repairHint: true } to also get a scoped repair_hint for a confirmed create ID collision or a missing record; its next is the kit call or argument that fixes it (ctx.id(...), reads: { ids }, ctx.model.find(...)), the same next bim_run_script gives. Its revision identifies the run's saved starting point, not what exists outside the script's reads. Nothing retries or edits for you.",
     signature: "function scriptRefusalOf(err: unknown, options?: { readonly repairHint?: boolean }): ScriptRefusal | undefined",
     example: REFUSAL_SCRIPT,
-    topics: ["refused", "refusal", "error", "catch", "code", "already exists", "element ids", "branch", "repair hint"],
+    topics: ["refused", "refusal", "error", "catch", "code", "already exists", "element ids", "branch", "repair hint", "next"],
   },
   {
     name: "units.mm",
@@ -835,6 +840,13 @@ export default defineScript({
     const sheet = documents.sheet(ctx, { number: "G-707", name: "Synthetic action receipt" });
     ctx.report("Proposed sheet", sheet);`, '{ kinds: ["sheet"] }'),
     topics: ["action receipt", "exact review", "preview", "approval", "excluded output", "model edits"],
+  },
+  {
+    name: "ctx.consequences",
+    summary: "What applying this run's edits so far would really do, read from the staged steps and the working copy, never from the label: added, changed and deleted counts, groups by family (delete, export, signoff, geometry, property, create, revert) with the staged operations and a bounded before → after sample, and the deletes, exportsFiles, bulk and signoffs flags. bim_run_script's preview returns the same summary as `consequences`, and the person's approval (CLI, MCP approval box, web approval page) lists it, so read it before you ask for approval. It covers the script's reads and excludes private notes. The host preview also counts work notes and changes outside the slice. For branches.discardChanges, omit this call and read the host preview. Only the host has the branch base.",
+    signature: "consequences(): { added: number; changed: number; deleted: number; groups: { family: string; label: string; elements: number; operations: { type: string; count: number }[]; files?: string[]; sample: { id: string; kind: string; name?: string; fields?: { field: string; before: string; after: string }[]; moreFields?: number }[]; more: number }[]; deletes: boolean; exportsFiles: boolean; bulk: boolean; signoffs: boolean; settingsChanged?: string[]; unmappedOperations?: string[] }",
+    example: kitExampleSource("apply-consequences"),
+    topics: ["consequences", "what will this apply do", "approval", "approve card", "delete flag", "export flag", "bulk change", "before after", "dry run", "impact summary", "blast radius", "review before apply"],
   },
   {
     name: "ctx.partTravelContact",
@@ -2139,7 +2151,7 @@ export default defineScript({
   },
   {
     name: "building.sectionalDoor",
-    summary: "Create a sectional overhead door, a persisted element type with derived fixed headroom, backroom, sideroom, and operator service zones, then return the hosted door id. Its generic clearances need project review against the selected manufacturer.",
+    summary: "Create a sectional door and return its id. Edit the type to change panels, track, lift or operator on doors without overrides. Older doors may have copies. Clear their matching overrides with null to inherit. Verify the fixed clearance zones against manufacturer data after edits.",
     signature: "sectionalDoor(ctx: ScriptContext, spec: SectionalDoorSpec): string",
     example: layout(`${WALLS}\n    const door = building.sectionalDoor(ctx, { wall: walls.element(1), along: units.ft(8), width: units.ft(10), height: units.ft(8), mark: "OH-1", trackRadiusIn: 15, liftType: "high_lift", highLift: units.in(18), sections: 6, operator: "jackshaft", operatorSide: "right" });`),
     topics: ["sectional door", "overhead door", "garage door", "high lift", "headroom", "backroom", "sideroom", "operator service"],
@@ -3724,7 +3736,7 @@ export default defineScript({
   },
   {
     name: "ctx.decisions.record",
-    summary: "Records an engineering determination in the model's Provenance Storybook and returns its deterministic id. An input may name an opaque project asset, exact SHA-256 digest and one 1-based PDF page with an optional normalized top-left region, an image region, or worksheet A1 range. Unchecked OCR goes on a draft only. A host must still authorize access to the actual bytes. Under `strictProvenance`, recorded determinations protect their governed subject from unapproved edits.",
+    summary: `Records an engineering determination in the model's Provenance Storybook and returns its deterministic id. An input may name an opaque project asset, exact SHA-256 digest and one 1-based PDF page with an optional normalized top-left region, an image region, or worksheet A1 range. Unchecked OCR goes on a draft only. A host must still authorize access to the actual bytes. Under \`strictProvenance\`, recorded determinations protect their governed subject from unapproved edits. To record the project's code of record for a discipline, use the model key \`code_of_record.<discipline>\` with value "<instrument> <edition>", \`edition\`, and \`instrument\` and \`edition\` inputs, as the Codes of Record form saves it. Calculations have tables for ${CALC_CODE_EDITION_WORDS}. Record one of these in exactly those words and ctx.calc resolves it with no edition named. Other codes may be recorded. Unsupported codes stop automatic table selection. IPC and IFGC values come from Virginia’s adoption. Verify local amendments (see code-of-record-edition).`,
     signature: "decisions.record(input: RecordDecisionInput): string",
     example: layout(`    const detId = ctx.decisions.record({ subject: { kind: "model" }, key: "design_basis.note", value: "IPC 2021", reasoning: "Project code basis", publicNote: "Sized per IPC 2021", decidedBy: "PE" });\n    ctx.report("detId", detId);`),
     topics: ["record determination", "provenance", "storybook", "decision", "design basis"],
@@ -4876,6 +4888,41 @@ export default defineScript({
     signature: "connectCombustionVent(ctx: ScriptContext, spec: ConnectCombustionVentSpec): ConnectCombustionVentResult",
     example: route(`    const wh = equipment.place(ctx, { level: "L1", type: "builtin:plumbing-water-heater-tank@1", at: { x: units.ft(8), y: units.ft(8) }, mark: "WH-1" });\n    plumbing.connectCombustionVent(ctx, { equipment: wh, level: "L1", termination: { x: units.ft(8), y: units.ft(14), height: units.ft(14) }, exhaust: { diameter: units.in(4), material: "pvc" }, intake: true });`),
     topics: ["plumbing", "combustion vent", "flue", "exhaust", "combustion air", "intake", "water heater", "boiler", "category iv"],
+  },
+  {
+    name: "automation.drawings",
+    summary: "Preview four live Building Automation sheets for one rooftop unit with DX cooling and gas heat. The set covers airflow and controls, sequence, alarms and commissioning, and BACnet points and trends. Pass equipmentId and optionally start (101 by default). Returns sheet and view IDs. An existing matching set returns created=false. Conflicts stop the whole set. Include view, sheet and viewport alongside the controls reads shown in the example.",
+    signature: "drawings(ctx: ScriptContext, spec: RtuDrawingSpec): RtuDrawingSet",
+    example: kitExampleSource("rtu-drawings"),
+    topics: ["building automation", "BAS", "HVAC controls", "RTU", "control flow diagram", "drawing generator", "BA-101", "sequence of operation", "BACnet", "sheets", "commissioning", "mechanical.rtu_drawings"],
+  },
+  {
+    name: "automation.review",
+    summary: "Trace connected supply outlets and return grilles by level in airflow. Review integration.fanProof, exhaust airflow, DDC and equipment responsibilities, wired I/O and BACnet point ownership with CSV. Inspect operation.sequence, alarms, trends and functional tests, plus independent commissioning history. Use basis and version when recording an observation. No device access.",
+    signature: "review(ctx: ScriptContext, spec: RtuReviewSpec): RtuReview",
+    example: kitExampleSource("rtu-controls"),
+    topics: ["building automation", "BAS", "HVAC controls", "DDC", "RTU", "points list", "fan proof", "mechanical.rtu_controls", "commissioning", "CSV", "BACnet points", "point mapping", "sequence of operations", "alarm matrix", "trends", "trend logs"],
+  },
+  {
+    name: "automation.configure",
+    summary: "Preview a rooftop unit's control assignments using its linked controller. Set changes.bacnet.deviceId and changes.bacnet.instances by tag (0 to 4194302). Set changes.fanProof to differential-pressure, airflow-switch or unassigned and changes.exhaustId to the exhaust fan ID. Change network, sensor, served space or channels. Use an empty channel to clear an assignment. Call automation.review to inspect the result before approval.",
+    signature: "configure(ctx: ScriptContext, spec: RtuConfigureSpec): void",
+    example: kitExampleSource("rtu-controls"),
+    topics: ["building automation", "BAS", "HVAC controls", "RTU", "DDC", "I/O", "channel assignments", "zone sensor", "mechanical.configure_rtu", "ZCO2", "BACnet", "device ID", "object instance", "point mapping"],
+  },
+  {
+    name: "automation.simulate",
+    summary: "Run a built-in RTU sequence scenario offline using an ID from automation.review(ctx, spec).operation.tests. Returns timed output steps, alarm events and trend samples with quality. Does not create field results.",
+    signature: "simulate(ctx: ScriptContext, spec: { equipmentId: string; scenarioId: string }): RtuSimulation",
+    example: kitExampleSource("rtu-controls"),
+    topics: ["HVAC controls", "sequence of operations", "alarm history", "alarms", "trends", "trend logs", "functional tests", "fan failure", "BAS simulation", "mechanical.rtu_simulation", "OA-LOW", "OA-TRACK", "RELIEF-TRACK", "EA-TRACK", "EF-FAIL", "EF-STS", "OA-CFM", "RELIEF-CFM", "EA-CFM", "oa-tracking", "exhaust-proof"],
+  },
+  {
+    name: "automation.recordTest",
+    summary: "Append one reported field observation or retest. Supply the test ID, witness, date (YYYY-MM-DD), result (pass or fail), observation, expectedBasis and expectedVersion from the design tested. Changed designs require retesting. Never enter simulated results as field evidence.",
+    signature: "recordTest(ctx: ScriptContext, spec: RtuTestRecord): void",
+    example: kitExampleSource("rtu-controls"),
+    topics: ["commissioning", "HVAC controls", "functional tests", "field evidence", "retest", "mechanical.record_rtu_test"],
   },
   {
     name: "mechanical.setSystemDesign",
@@ -6057,9 +6104,10 @@ const authoredRecipes = defineRecipes([
       "A refusal during full-model preflight appears as has_issues with the same fields. When bim_check_output returns a refused batch, that batch also includes kernel_code and element_ids. For a creation ID left out of the reads, already_exists suggests reads.ids or the read for the kind the script requested. It does not print the existing element's kind.",
       "Inside a script, call scriptRefusalOf(err) in a catch. A refused edit leaves the script's model unchanged, so the script can recover and continue.",
       "For a known refusal, scriptRefusalOf(err, { repairHint: true }).repair_hint gives one fixed next step and the saved revision the run started from. It does not confirm whether an omitted record exists or grant access to it. Nothing retries for you.",
+      "The next convention: a finding, warning or refusal from bim_check_output, bim_run_script, bim_apply_output or the kit that one call or argument fixes carries next, the exact kit call, argument or bim_script_reference lookup to send (repair_hint.next inside a script). The same refusal always names the same step. An answer without next has no single fixed step: read its message. Example follow-next-step.",
     ],
     uses: ["scriptRefusalOf", "ctx.edit", "ctx.id"],
-    topics: ["refused", "refusal", "refusals", "stopped", "step_refused", "kernel_code", "script_error", "error code", "already exists", "element ids", "why did it stop", "branch"],
+    topics: ["refused", "refusal", "refusals", "stopped", "step_refused", "kernel_code", "script_error", "error code", "already exists", "element ids", "why did it stop", "branch", "next", "next step", "how do I fix"],
     example: REFUSAL_SCRIPT,
   },
   {

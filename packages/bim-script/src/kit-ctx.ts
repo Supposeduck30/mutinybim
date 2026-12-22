@@ -14,6 +14,7 @@ import { electrical } from "./kit-electrical";
 import { ifc } from "./kit-ifc";
 import { markups } from "./kit-markups";
 import { mechanical } from "./kit-mechanical";
+import { automation } from "./kit-automation";
 import { parts } from "./kit-parts";
 import { plumbing } from "./kit-plumbing";
 import { rendering } from "./kit-rendering";
@@ -53,6 +54,7 @@ export const KIT_NAMESPACES: Readonly<Record<string, object>> = {
   electrical,
   plumbing,
   mechanical,
+  automation,
   thermal,
   civil,
   rendering,

@@ -3,6 +3,7 @@ import { guardKitNamespaces } from "./kit-ctx";
 export * from "./define";
 export * from "./determinism";
 export { scriptRefusalOf, scriptRefusalSchema, type ScriptRefusal, type ScriptRepairHint } from "./refusal";
+export * from "./next-step";
 export {
   SLICE_FORMAT,
   MAX_SLICE_LIBRARY_PARTS,
@@ -33,6 +34,7 @@ export {
   type ScriptUndoHistory,
 } from "./slice";
 export * from "./output";
+export * from "./consequences";
 export { scriptPullRequestSchema, scriptPullConflictSchema, type ScriptPullRequest, type ScriptPullAnchor, type ScriptPullComment, type ScriptPullConflict } from "./pull-requests";
 export * from "./render-job";
 // Automated checks on a merge proposal (the host runs them when a branch is proposed; `branches.list` carries them on the branch).
@@ -77,6 +79,8 @@ export * from "./kit-plumbing";
 export * from "./kit-structural";
 export type { ServiceAmenityKind, ServiceAmenitySpec, ServiceDemandReport, ServiceDemandRow, ServiceDemandSpec, ServiceSewerRatesSpec, ServiceUnitTypeSpec, SewerRateBasis } from "./kit-service-demand";
 export * from "./kit-mechanical";
+export * from "./kit-controls";
+export * from "./kit-automation";
 export * from "./kit-thermal";
 export * from "./kit-civil";
 export * from "./kit-rendering";

@@ -231,7 +231,7 @@ export default defineScript({
 
 ## Unit terminal flow
 
-Read the supply and return shortfalls on Showcase RTU-1 (M-101), or build a heat pump's supply joined to four 500 CFM diffusers, with their summed flow printed beside its 2,000 CFM scheduled flow.
+Check connected supply and return against separate design flows on Showcase RTU-1 (M-101), or build a heat pump's supply joined to four 500 CFM diffusers, with their summed flow printed beside its 2,000 CFM scheduled flow.
 
 Run it: `npm run example -- unit-terminal-flow`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/unit-terminal-flow.ts`](../../packages/bim-script/examples/unit-terminal-flow.ts).
 
@@ -663,6 +663,74 @@ export default defineScript({
 });
 ```
 
+## Record a code edition calculations resolve
+
+Records the electrical code of record as NFPA 70 (NEC) 2023, in the words the Codes of Record form saves, and runs a feeder calculation that names no edition: it resolves NEC 2023 from the record. A plumbing code MutinyBIM has no tables for (the UPC) is still recorded, and the plumbing calculation stops and says why.
+
+Run it: `npm run example -- code-of-record-edition`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/code-of-record-edition.ts`](../../packages/bim-script/examples/code-of-record-edition.ts).
+
+```ts
+/**
+ * Record an electrical code edition that calculations resolve, and one code
+ * that they don't.
+ *
+ * MutinyBIM bundles calculation tables for NFPA 70 (NEC) 2020 and 2023,
+ * IPC 2021 and IFGC 2021. The Codes of Record form (Project › Codes &
+ * Sign-off › Edit Codes of Record) lists exactly those for Electrical,
+ * Plumbing and Fuel gas, and saves a pick in the words below: the value is
+ * "<instrument> <edition>", with `instrument` and `edition` inputs. A script
+ * records a code the same way, with `ctx.decisions.record` on the model key
+ * `code_of_record.<discipline>`.
+ *
+ * Existing decisions are left alone. On a new model:
+ * 1. The electrical code is recorded as NFPA 70 (NEC) 2023. `ctx.calc` names
+ *    no edition, so it reads that record, runs under NEC 2023, and its
+ *    "Code edition" step says where the edition came from.
+ * 2. The plumbing code is recorded as the UPC, a code MutinyBIM has no
+ *    tables for. It is still recorded, and a plumbing calculation that names
+ *    no edition stops and says why. The form says so before it is saved.
+ *
+ * Run it: `npm run example -- code-of-record-edition`.
+ */
+import { defineScript, type ScriptContext } from "@permitzip/bim-script";
+
+/** What the Codes of Record form saves for a code, so the record reads back the same way. */
+function recordCode(ctx: ScriptContext, discipline: string, instrument: string, edition: string) {
+  const key = `code_of_record.${discipline}`;
+  if (ctx.decisions.query({ subjectId: "model", key }).length > 0) return;
+  ctx.decisions.record({
+    subject: { kind: "model" },
+    key,
+    value: `${instrument} ${edition}`,
+    edition,
+    inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }],
+    reasoning: `Example: the project's ${discipline.replace(/_/g, " ")} code of record`,
+    publicNote: "Example code of record",
+    decidedBy: "Example engineer",
+  });
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["determination"] },
+  parameters: {},
+  run(ctx) {
+    recordCode(ctx, "electrical", "NFPA 70 (NEC)", "2023");
+    recordCode(ctx, "plumbing", "UPC", "2021");
+
+    // No edition named: each calculation follows the recorded code.
+    const feeder = ctx.calc({ calc: "nec.size_circuit", inputs: { circuit: "feeder", system: "3ph_4w", voltage_v: 480, continuous_load_a: 100, length_ft: 250 } });
+    const drain = ctx.calc({ calc: "plumbing.size_drain", inputs: { role: "building_drain", dfu: 88, slope_in_per_ft: 0.125, serves_water_closet: true } });
+
+    ctx.report("Electrical", feeder.ok
+      ? { ran: `NEC ${feeder.run.code?.edition ?? ""}`, codeEdition: feeder.run.steps.find((s) => s.label === "Code edition")?.detail ?? null }
+      : { refused: feeder.reason });
+    ctx.report("Plumbing", drain.ok ? { ran: `IPC ${drain.run.code?.edition ?? ""}` } : { refused: drain.reason });
+    ctx.label(feeder.ok ? `Feeder calculation used NEC ${feeder.run.code?.edition ?? ""}` : "Feeder calculation refused");
+  },
+});
+```
+
 ## Link and reload a model drawing
 
 Links synthetic DXF linework, refreshes it in place and reports the retained model file reference.
@@ -796,6 +864,137 @@ export default defineScript({
   notes: { publicNote: "Checked the Showcase hinge door against stationary native solids." },
   run(ctx) {
     ctx.report("HD-1 swing", ctx.partTravelContact("showcase-hinge-door", "swing", 1));
+  },
+});
+```
+
+## Generate Building Automation drawings
+
+Create four coordinated RTU-1 sheets with a controls schematic, sequence, alarms, commissioning, BACnet objects and trends.
+
+Run it: `npm run example -- rtu-drawings --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/rtu-drawings.ts`](../../packages/bim-script/examples/rtu-drawings.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Preview a second set of the live RTU-1 sheets without disturbing Showcase BA-101 through BA-104. */
+import { automation, defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    levels: true,
+    kinds: [
+      "part", "part_type", "service_link", "mechanical.rtu_controls", "space", "room", "zone",
+      "mep_system", "run_segment", "run_fitting", "load_point", "view", "sheet", "viewport",
+    ],
+  },
+  parameters: {
+    equipmentId: { type: "text", label: "Gas heat and DX rooftop unit ID", default: "rtu-1", maxLength: 80 },
+    start: { type: "number", label: "First BA sheet number", default: 201, integer: true, min: 1 },
+  },
+  run(ctx, { equipmentId, start }) {
+    if (!ctx.model.ofKind("part").some(part => part.id === equipmentId)) {
+      ctx.report("Open Showcase or choose an installed unit", "Set the equipment ID to a rooftop unit with DX cooling and gas heating.");
+      return;
+    }
+    const set = automation.drawings(ctx, { equipmentId, start });
+    if (set.created) {
+      ctx.note({ publicNote: "Create four coordinated Building Automation sheets for " + equipmentId + "." });
+    }
+    ctx.report("Building Automation drawings", set);
+    ctx.report("Printed frames", set.sheets.map(({ number, viewId }) => {
+      const size = documents.printedSize(ctx, viewId);
+      return { number, widthMm: size.widthMm, heightMm: size.heightMm };
+    }));
+  },
+});
+```
+
+## Rooftop unit controls
+
+Review RTU-1 airflow, BACnet objects, sequence, alarm events, trends and commissioning. Preview optional wiring and BACnet mapping changes. Field entry requires a separate observed result.
+
+Run it: `npm run example -- rtu-controls --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/rtu-controls.ts`](../../packages/bim-script/examples/rtu-controls.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Review Showcase RTU-1. The optional edits only change the BIM design. */
+import { automation, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    levels: true,
+    kinds: ["part", "part_type", "service_link", "mechanical.rtu_controls", "space", "room", "zone", "mep_system", "run_segment", "run_fitting", "load_point"],
+  },
+  parameters: {
+    assignCo2: { type: "boolean", label: "Move zone CO2 to AI4 on DDC-1", default: false },
+    remap: { type: "boolean", label: "Move the ZCO2 BACnet object to analog input 103", default: false },
+    scenario: { type: "text", label: "Scenario or field test ID", default: "fan-failure", maxLength: 40 },
+    field: { type: "choice", label: "Field record", default: "none", choices: [
+      { value: "none", label: "Do not record" }, { value: "pass", label: "Observed pass" }, { value: "fail", label: "Observed failure" },
+    ] },
+    date: { type: "text", label: "Field date (YYYY-MM-DD)", default: "", maxLength: 10 },
+    witness: { type: "text", label: "Field witness", default: "", maxLength: 120 },
+    observation: { type: "text", label: "Actual field observation", default: "", maxLength: 400 },
+  },
+  run(ctx, { assignCo2, remap, scenario, field, date, witness, observation }) {
+    const equipmentId = "rtu-1";
+    if (!ctx.model.ofKind("part").some((p) => p.id === equipmentId)) {
+      ctx.report("Open Showcase to review rooftop controls", "This example needs RTU-1.");
+      return;
+    }
+    if (field !== "none") {
+      if (assignCo2 || remap) throw new Error("Record a field observation separately from a design change.");
+      const before = automation.review(ctx, { equipmentId });
+      if (before.version === null) throw new Error("Configure RTU-1 first.");
+      ctx.note({ publicNote: "Record a reported RTU-1 field observation for the selected acceptance test." });
+      automation.recordTest(ctx, {
+        equipmentId, expectedVersion: before.version, expectedBasis: before.basis, testId: scenario,
+        result: field === "pass" ? "pass" : "fail", date, witness, observation,
+      });
+    }
+    if (assignCo2 || remap) {
+      const notes = [];
+      if (remap) notes.push("Change the proposed ZCO2 object on DDC-1 to analog input 103.");
+      if (assignCo2) notes.push("Assign the RTU-1 zone CO2 point to AI4 on DDC-1 so the point schedule identifies the room sensor termination.");
+      ctx.note({ publicNote: notes.join(" ") });
+      automation.configure(ctx, {
+        equipmentId, controllerId: "ddc-1",
+        changes: {
+          ...(assignCo2 ? { sensorId: "zts-1", spaceId: "sp-104", channels: { ZCO2: "AI4" } } : {}),
+          ...(remap ? { bacnet: { instances: { ZCO2: 103 } } } : {}),
+        },
+      });
+    }
+    // Synthetic mismatch test. The fan was requested on and still reports off after the delay.
+    const review = automation.review(ctx, {
+      equipmentId, proof: { request: true, feedback: "off", delayElapsed: true },
+    });
+    ctx.report("RTU-1 assignments", {
+      controller: review.controllerMark, sensor: review.sensorId, space: review.spaceId,
+      confirmed: review.confirmed, points: review.points, issues: review.issues,
+    });
+    ctx.report("Simulated fan proof after the delay", review.proof);
+    ctx.report("RTU-1 supply airflow", review.airflow);
+    const byLevel: Record<string, number> = {};
+    for (const grille of review.airflow.grilles) {
+      if (grille.cfm !== null) byLevel[grille.levelId] = (byLevel[grille.levelId] ?? 0) + grille.cfm;
+    }
+    ctx.report("RTU-1 connected return by level (CFM)", review.airflow.returnCfm === null ? "Unverified" : byLevel);
+    ctx.report("Proposed BACnet objects", {
+      device: review.bacnet.deviceId,
+      points: review.bacnet.points.map(p => [p.tag, p.objectType, p.instance, p.channel, p.mapped]),
+    });
+    if (field === "none") {
+      const trace = automation.simulate(ctx, { equipmentId, scenarioId: scenario });
+      ctx.report("Offline controls test", {
+        scenario, sequence: review.operation.sequence.map(s => s.title),
+        test: review.operation.tests.find(t => t.id === scenario), alarms: review.operation.alarms.length,
+        trends: review.operation.trends.length, events: trace.events, samples: trace.samples.length,
+      });
+    }
+    ctx.report("Field checklist", review.commissioning.map(t => [t.id, t.status]));
   },
 });
 ```
@@ -18595,23 +18794,77 @@ export default defineScript({
 });
 ```
 
+## Next step
+
+Probes two refused edits on the synthetic Showcase and reports the next step each names (repair_hint.next). Saves no edits.
+
+Run it: `npm run example -- follow-next-step --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/follow-next-step.ts`](../../packages/bim-script/examples/follow-next-step.ts).
+
+```ts
+/**
+ * Read the `next` step a refused edit names, on a synthetic Showcase.
+ *
+ * Errors and refusals from the kit and the core tools carry `next`: the one
+ * kit call, argument or `bim_script_reference` lookup that fixes them, the
+ * same every time. Inside a script, `scriptRefusalOf(err, { repairHint: true })`
+ * gives it as `repair_hint.next`. This script probes two refusals (a level ID
+ * already in use and a level that isn't there) and reports each one's next
+ * step. It follows the first (`ctx.id`) only to show the fresh ID; it saves
+ * no edits.
+ *
+ * Run it: `npm run example -- follow-next-step`, or paste it to an assistant
+ * connected to the MutinyBIM tool server on the Showcase.
+ */
+import { defineScript, scriptRefusalOf } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  notes: { publicNote: "Report the next step two refused edits name on the synthetic Showcase. No edits are saved." },
+  run(ctx) {
+    const level = ctx.model.levels()[0];
+    if (!level) {
+      ctx.report("Next steps", { note: "Open the synthetic Showcase: it has a level to probe." });
+      return;
+    }
+    const steps: { refused: string; kernel_code: string; next: string | null }[] = [];
+    const probe = (refused: string, edit: () => void) => {
+      try {
+        edit();
+      } catch (error) {
+        const refusal = scriptRefusalOf(error, { repairHint: true });
+        if (!refusal) throw error;
+        steps.push({ refused, kernel_code: refusal.kernel_code, next: refusal.repair_hint?.next ?? null });
+        return;
+      }
+      throw new Error(`${refused} was expected to be refused. No edits are returned.`);
+    };
+    probe("A level ID already in use", () => ctx.edit({ type: "create_level", levelId: level.id, name: "Next-step witness", elevationMm: 0 }));
+    probe("A level that isn't there", () => ctx.edit({ type: "update_level", levelId: "level-not-in-showcase", name: "Next-step witness" }));
+    // The first step's next is ctx.id: an ID no element has. Nothing is created with it here.
+    ctx.report("Next steps", { level: level.id, steps, freshId: ctx.id("level") });
+  },
+});
+```
+
 ## Roof insulation fit and penetration
 
-Check two explicit Showcase A-201 proxies for solid overlap, an intended air gap and a contact mismatch without changing the model.
+Check contact and an air gap on the uncut data hall roof. See why the east roof with RTU openings needs separate review.
 
 Run it: `npm run example -- insulation-fit --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/insulation-fit.ts`](../../packages/bim-script/examples/insulation-fit.ts).
 
 ```ts
-/** Read only. Run npm run example -- insulation-fit --showcase on the A-201 section. */
+/** Read only. Run npm run example -- insulation-fit --showcase on the data hall roof. */
 import { checks, defineScript, units } from "@permitzip/bim-script";
 
 const { mm } = units;
-const insulationId = "roof-east-flat";
-const liningId = "deck-roof-east";
+const insulationId = "roof-dh-flat";
+const liningId = "deck-dh-roof";
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, ids: ["roof-east-flat", "type-roof-flat-concrete", "deck-roof-east", "type-slab-concrete"] },
+  reads: { levels: true, ids: ["roof-dh-flat", "deck-dh-roof", "roof-east-flat", "type-roof-flat-concrete", "deck-roof-east", "type-slab-concrete"] },
   parameters: {},
   run(ctx) {
     // Explicit proxy roles for this exercise only. The deck and roof stay unchanged.
@@ -18620,12 +18873,16 @@ export default defineScript({
       insulationId, liningId, tolerance: mm(1),
       interface: {
         face: "underside" as const,
-        outline: [point(12000, 3000), point(14000, 3000), point(14000, 3600), point(12000, 3600)],
+        outline: [point(36000, 3000), point(38000, 3000), point(38000, 3600), point(36000, 3600)],
       },
     };
     ctx.report("Solid overlap", checks.insulationPenetration(ctx, { insulationId, counterpartId: liningId }));
-    ctx.report("Designed air gap", checks.insulationFit(ctx, { ...pair, expectedGap: mm(102) }));
     ctx.report("Contact required", checks.insulationFit(ctx, { ...pair, expectedGap: mm(0) }));
+    ctx.report("Air gap required", checks.insulationFit(ctx, { ...pair, expectedGap: mm(102) }));
+    // The RTU duct and gas penetrations preclude a convex, uncut solid check on the east roof.
+    ctx.report("East deck with openings", checks.insulationPenetration(ctx, {
+      insulationId: "roof-east-flat", counterpartId: "deck-roof-east",
+    }));
   },
 });
 ```
@@ -20196,6 +20453,90 @@ export default defineScript({
 });
 ```
 
+## Read what an apply would really do
+
+Draws two sample walls on Level 1. Run again with `rework` on, it moves the first wall 2 ft and deletes the second, then reports `ctx.consequences()`: added, changed and deleted counts, the families (DELETES first, then the move as geometry) and each changed element's before → after values. The same reading comes from the staged steps and the model, not the run's label, and is what the preview's `consequences` and the person's approval show. With `showcase` on, it stages a rework of the Showcase print room under the label "Tidy the print room" (G-705): the preview still lists DELETES for wall w-l1-print-s and its door, and the move of w-l1-print-w; decline it and nothing changes.
+
+Run it: `npm run example -- apply-consequences`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/apply-consequences.ts`](../../packages/bim-script/examples/apply-consequences.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Read what an apply would really do before it is offered for approval. ctx.consequences() reads the
+// staged steps and the working copy, never the label: added, changed and deleted elements by family
+// (delete, export, sign-off, geometry, property, create), a short before → after sample, and flags for
+// deletes, file exports and bulk changes. The preview's `consequences` and the person's approval show
+// the same summary. Run it once to draw two sample walls; run it again with rework to move the first
+// wall and delete the second, and read the delete flag before you ask for approval. With showcase on, it
+// stages the same kind of rework on the Showcase print room (A-101, room 105) under an understated label,
+// for the person to decline: the approval shows what really changes, whatever the label says.
+import { building, defineScript, units, type ScriptContext } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening"] },
+  parameters: {
+    rework: { type: "boolean", label: "Move the first sample wall north 2 ft and delete the second", default: false },
+    showcase: { type: "boolean", label: "Stage the rework on the Showcase print room instead (preview it, then decline)", default: false },
+  },
+  run(ctx, { rework, showcase }) {
+    const mm = (ft: number) => units.in_(units.ft(ft), "mm");
+    if (showcase) {
+      // A label that says less than the edit does: the approval lists the move and the delete anyway.
+      const west = ctx.model.ofKind("wall").find((w) => w.id === "w-l1-print-w");
+      const south = ctx.model.ofKind("wall").find((w) => w.id === "w-l1-print-s");
+      const hosted = ctx.model.ofKind("opening").filter((o) => o.hostId === south?.id);
+      if (!west || !south || hosted.length !== 1 || hosted[0]?.id !== "d-106") {
+        ctx.report("What applying this does", "Load the original Showcase print room with walls w-l1-print-w and w-l1-print-s and door D106.");
+        return;
+      }
+      ctx.label("Tidy the print room");
+      ctx.note({ publicNote: "Stage a print room rework on the Showcase to read its consequences; decline it on the approval." });
+      ctx.edit({ type: "move_elements", ids: [west.id], delta: { x: mm(2), y: 0 } });
+      // The wall's door goes with it: an opening can't be left without its host.
+      ctx.edit({ type: "delete_elements", ids: [south.id, "d-106"], policy: "disconnect" });
+      report(ctx);
+      return;
+    }
+    // Use only walls this example identified. Matching coordinates alone
+    // could select unrelated walls in someone's project.
+    const prefix = (yFt: number) => "example-apply-consequences-wall-" + yFt;
+    if (rework) {
+      const walls = ctx.model.ofKind("wall");
+      const first = walls.find((w) => w.id === prefix(0) + "-1");
+      const second = walls.find((w) => w.id === prefix(10) + "-1");
+      if (!first || !second) {
+        ctx.report("What applying this does", "Draw the two sample walls with rework off before trying to change them.");
+        return;
+      }
+      ctx.label("Shift a sample wall and remove its neighbour");
+      ctx.note({ publicNote: "Move one sample wall and delete the other, to read the apply's consequences." });
+      ctx.edit({ type: "move_elements", ids: [first.id], delta: { x: 0, y: mm(2) } });
+      ctx.edit({ type: "delete_elements", ids: [second.id], policy: "disconnect" });
+    } else {
+      const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+      ctx.label("Two sample walls");
+      ctx.note({ publicNote: "Draw two sample walls whose apply consequences can be read." });
+      for (const yFt of [0, 10]) {
+        building.wall(ctx, { id: prefix(yFt), level, from: { x: units.ft(0), y: units.ft(yFt) }, to: { x: units.ft(20), y: units.ft(yFt) },
+          thickness: units.in(6), height: units.ft(9) });
+      }
+    }
+    report(ctx);
+  },
+});
+
+/** What applying the staged steps does, as the approval will show it. */
+function report(ctx: ScriptContext): void {
+  const what = ctx.consequences();
+  ctx.report("What applying this does", {
+    added: what.added, changed: what.changed, deleted: what.deleted,
+    deletes: what.deletes, exportsFiles: what.exportsFiles, bulk: what.bulk,
+    families: what.groups.map((g) => ({ family: g.family, elements: g.elements, operations: g.operations.map((o) => o.type) })),
+    sample: what.groups.flatMap((g) => g.sample.slice(0, 1).map((s) => ({ family: g.family, id: s.id, fields: s.fields ?? [] }))),
+  });
+}
+```
+
 ## Printed 3D views of floors, roofs and ceilings
 
 Draws a two-storey building with a Level 2 floor that overhangs the walls and has a stair hole, a gable roof, a Level 1 ceiling and two partitions, then saves and renders two 3D views: from the south-west, and Level 2 cut 4 ft above its floor from above. The floor, roof and ceiling print as solids: their edges print and they hide what is behind them, so the partition under the floor is hidden and the one under the stair hole shows through it.
@@ -21154,6 +21495,162 @@ export default defineScript({
     const { span_ft: _span, ...options } = inputs;
     documents.placeCalcBlock(ctx, sheet, "struct.prestressed_member", { x: units.mm(40), y: units.mm(40) }, { subjectId: tee, title: "DT-1 PRESTRESSED DOUBLE TEE CHECK (ACI 318-19)", options });
     ctx.label(value("checks_failed") === 0 ? `DT-1 passes with ${strands} strands` : `DT-1 fails ${value("checks_failed")} checks with ${strands} strands`);
+  },
+});
+```
+
+## Control points: tags on the schematic and a points list, from the same records
+
+Two rooftop units with their own controllers, a relay panel, a shared exhaust fan that starts on either supply fan's proof and a toilet fan started by a ceiling occupancy sensor. Each unit gets starter points from the sections it has (controls.starterPoints, controls.addPoints), the devices are wired with controls.link, and sheet M-701 shows the tagged HVAC system schematic beside the live points list (controls.pointsList).
+
+Run it: `npm run example -- control-points`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/control-points.ts`](../../packages/bim-script/examples/control-points.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Control points on real equipment, tagged on the schematic and listed on the
+ * sheet from the same records.
+ *
+ * Two rooftop units carry their own controllers. Each gets a starter set of
+ * points from the sections its type has (economizer damper, CO2, humidity and
+ * temperature sensors, smoke detector, two-speed fan, two heat stages). A
+ * relay panel starts the shared exhaust fan while either supply fan is proven
+ * on, and a toilet fan while a ceiling occupancy sensor sees someone: the
+ * proofs, the sensor and both fans are wired to it by control links, whatever
+ * trade they are.
+ *
+ * Demonstrates:
+ * - `controls.link` from a panel, and from a unit's own controller to a space sensor;
+ * - `controls.starterPoints` with `skip` and `set`, and `controls.addPoints` with an interlock;
+ * - `controls.pointsList`, a live schedule, beside the HVAC system schematic;
+ * - `controls.points`: what lands where, and anything left unwired.
+ *
+ * Every value here is made up for the example. Setpoints, terminals and the
+ * sequence are the engineer's to give.
+ *
+ * Run it: `npm run example -- control-points`.
+ */
+import { building, controls, defineScript, documents, equipment, mechanical, parts, units, type ScriptContext } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+/** A packaged unit: its sections are what its points hang on. */
+function rooftopUnit(ctx: ScriptContext): string {
+  const unit = parts.part("Rooftop unit", {
+    type: "Packaged, electric heat",
+    category: "mechanical_equipment",
+    assembly: {
+      sections: [
+        { id: "oa_damper", name: "Economizer damper", role: "damper", schematic: { label: "OAD" } },
+        { id: "smoke", name: "Return smoke detector", role: "sensor", params: { sensor_kind: "smoke" }, schematic: { label: "S" } },
+        { id: "co2", name: "Return CO2", role: "sensor", params: { sensor_kind: "co2" }, schematic: { label: "C" } },
+        { id: "humidity", name: "Return humidity", role: "sensor", params: { sensor_kind: "humidity" }, schematic: { label: "H" } },
+        { id: "return_temp", name: "Return air temperature", role: "sensor", params: { sensor_kind: "temperature" }, schematic: { label: "T" } },
+        { id: "filter", name: "Filter", role: "filter" },
+        { id: "cooling", name: "Cooling", role: "cooling_coil", params: { stages: 2 }, schematic: { label: "DX" } },
+        { id: "supply_fan", name: "Supply fan", role: "fan", params: { speeds: 2 }, schematic: { label: "SF" } },
+        { id: "heat", name: "Electric heat", role: "heating_coil", params: { stages: 2 }, schematic: { label: "EH" } },
+        { id: "supply_temp", name: "Supply air temperature", role: "sensor", params: { sensor_kind: "temperature" }, schematic: { label: "T" } },
+        { id: "controller", name: "Unit controller", role: "controls", schematic: { label: "DDC" } },
+      ],
+    },
+  });
+  unit.box({ length: inch(96), width: inch(60), height: inch(42) });
+  unit.connector("bottom", { id: "return", label: "Return", domain: "duct", systemKind: "return_air", shape: "rect", width: inch(20), height: inch(16), offset: [inch(-24), inch(0)], flowDirection: "in" });
+  unit.connector("bottom", { id: "supply", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: inch(20), height: inch(16), offset: [inch(24), inch(0)], flowDirection: "out" });
+  ctx.edit({ type: "save_part_types", label: "Rooftop unit", types: [{ typeId: "example.controls.rtu", definition: unit.build() }] });
+  return "example.controls.rtu";
+}
+
+/** A small box with one section: a fan, a sensor or a panel. */
+function device(ctx: ScriptContext, typeId: string, family: string, section: { id: string; name: string; role: string; label: string; params?: Record<string, string | number> }, size: [number, number, number], duct = false): string {
+  const { label, ...rest } = section;
+  const part = parts.part(family, { type: "Standard", category: "mechanical_equipment", assembly: { sections: [{ ...rest, schematic: { label } }] } });
+  part.box({ length: inch(size[0]), width: inch(size[1]), height: inch(size[2]) });
+  if (duct) part.connector("bottom", { id: "inlet", label: "Exhaust", domain: "duct", systemKind: "exhaust_air", shape: "rect", width: inch(12), height: inch(12), flowDirection: "in" });
+  ctx.edit({ type: "save_part_types", label: family, types: [{ typeId, definition: part.build() }] });
+  return typeId;
+}
+
+export default defineScript({
+  kind: "route",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    building.walls(ctx, { level, points: [at(0, 0), at(60, 0), at(60, 40), at(0, 40)], closed: true, thickness: inch(8), height: ft(12) });
+
+    // The equipment and devices, each a placed element.
+    const unitType = rooftopUnit(ctx);
+    const fanType = device(ctx, "example.controls.fan", "Exhaust fan", { id: "fan", name: "Fan", role: "fan", label: "EF" }, [24, 24, 24], true);
+    const panelType = device(ctx, "example.controls.relay", "Relay panel", { id: "relays", name: "Relay controller", role: "controls", label: "RLY" }, [16, 6, 20]);
+    const sensorType = device(ctx, "example.controls.space-temp", "Space temperature sensor", { id: "element", name: "Space temperature", role: "sensor", label: "T", params: { sensor_kind: "temperature" } }, [3, 1, 5]);
+    const unit1 = equipment.place(ctx, { level, type: unitType, at: at(15, 20), height: ft(13), mark: "RTU-1" });
+    const unit2 = equipment.place(ctx, { level, type: unitType, at: at(40, 20), height: ft(13), mark: "RTU-2" });
+    const sharedFan = equipment.place(ctx, { level, type: fanType, at: at(52, 32), height: ft(13), mark: "EF-1" });
+    const toiletFan = equipment.place(ctx, { level, type: fanType, at: at(52, 8), height: ft(13), mark: "EF-2" });
+    const panel = equipment.place(ctx, { level, type: panelType, at: at(57, 20), height: ft(4), mark: "RP-1" });
+    const sensors = [unit1, unit2].map((unit, i) => ({ unit, sensor: equipment.place(ctx, { level, type: sensorType, at: at(i === 0 ? 10 : 35, 5), height: ft(4), mark: `TS-${i + 1}` }) }));
+    const occupancy = equipment.place(ctx, { level, type: "builtin:occupancy-sensor-ceiling@1", at: at(55, 6), height: ft(9), mark: "OS-1" });
+
+    // Control links: a sensor to each unit's own controller; the proofs, the occupancy sensor and both fans to the panel.
+    for (const { unit, sensor } of sensors) controls.link(ctx, { controller: unit, devices: [sensor] });
+    const panelLink = controls.link(ctx, { controller: panel, devices: [unit1, unit2, sharedFan, toiletFan, occupancy], description: "Exhaust fan interlocks" });
+
+    // Each unit's points, from the sections it has. The proof goes to the unit and, on its own contact, to the panel.
+    const proofs = sensors.map(({ unit, sensor }, i) => {
+      controls.addPoints(ctx, {
+        device: unit,
+        points: controls.starterPoints(ctx, unit, {
+          skip: ["unit.alarm"],
+          set: {
+            "co2.value": { terminal: "AI-1", signal: "4-20 mA", range: "0 to 2,000", tag: "CO2" },
+            "humidity.value": { terminal: "AI-2", signal: "4-20 mA", tag: "RH" },
+            "return_temp.value": { terminal: "AI-3", signal: "10k thermistor", tag: "RAT" },
+            "supply_temp.value": { terminal: "AI-4", signal: "10k thermistor", tag: "SAT" },
+            "smoke.alarm": { terminal: "BI-1", tag: "SMK", notes: "Stops the unit" },
+            "supply_fan.proof": { terminal: "BI-2" },
+            "oa_damper.command": { signal: "2-10 V", notes: "Economizer, with CO2 reset of the minimum position" },
+            "unit.cooling_setpoint": { setpoint: "75" },
+            "unit.heating_setpoint": { setpoint: "70" },
+          },
+        }),
+      });
+      controls.addPoints(ctx, { device: sensor, serves: unit, points: [{ name: "Space temperature", tag: "ZAT", type: "AI", terminal: "AI-5", signal: "10k thermistor", units: "°F", trend: true, furnished: "Field", sectionId: "element" }] });
+      return controls.addPoints(ctx, {
+        device: unit, link: panelLink,
+        points: [{ key: "proof", sectionId: "supply_fan", name: "Supply fan proof to relay panel", tag: `SF${i + 1}-R`, type: "BI", terminal: `IN-${i + 1}`, signal: "Dry contact", range: "Off / running", furnished: "Field" }],
+      }).byKey.proof!;
+    });
+    const occupied = controls.addPoints(ctx, { device: occupancy, serves: toiletFan, points: [{ key: "occupied", name: "Toilet room occupancy", tag: "OCC-T", type: "BI", terminal: "IN-3", signal: "Dry contact", range: "Vacant / occupied", furnished: "Field" }] }).byKey.occupied!;
+
+    // Both fans start from the panel: one while either unit's fan is proven on, one while the room is occupied.
+    controls.addPoints(ctx, { device: sharedFan, points: [{ sectionId: "fan", name: "Exhaust fan start/stop", tag: "EF1-C", type: "BO", terminal: "OUT-1", signal: "24 VAC relay", range: "Off / on", furnished: "Field", interlock: { any: proofs } }] });
+    controls.addPoints(ctx, { device: toiletFan, points: [{ sectionId: "fan", name: "Toilet fan start/stop", tag: "EF2-C", type: "BO", terminal: "OUT-2", signal: "24 VAC relay", range: "Off / on", furnished: "Field", interlock: { any: [occupied] } }] });
+
+    // The two outputs, both live from those points.
+    const schematic = mechanical.createSchematicView(ctx, { kind: "hvac_system_schematic", name: "Controls schematic" });
+    const list = controls.pointsList(ctx);
+    const drawing = documents.printedSize(ctx, schematic.viewId);
+    const table = documents.printedSize(ctx, list.viewIds[0]!);
+    const sheet = documents.sheet(ctx, { number: "M-701", name: "CONTROLS SCHEMATIC AND POINTS LIST", discipline: "mechanical" });
+    documents.place(ctx, sheet, schematic.viewId, { x: units.mm(25 + drawing.widthMm / 2), y: units.mm(25 + drawing.heightMm / 2) });
+    documents.place(ctx, sheet, list.viewIds[0]!, { x: units.mm(35 + drawing.widthMm + table.widthMm / 2), y: units.mm(25 + table.heightMm / 2) });
+
+    const { points, devicesWithoutPoints } = controls.points(ctx);
+    const proof = documents.proofSheet(ctx, sheet, { kinds: ["viewport_overhang", "viewport_overlap"] });
+    ctx.report("Control points", {
+      points: points.length,
+      tagged: points.filter((p) => p.onSchematic).length,
+      byController: Object.fromEntries([...new Set(points.map((p) => p.controller))].sort().map((c) => [c, points.filter((p) => p.controller === c).length])),
+      exhaustFan: points.find((p) => p.tag === "EF1-C")?.interlock,
+      problems: points.flatMap((p) => p.problems.map((x) => x.message)),
+      devicesWithoutPoints: devicesWithoutPoints.map((d) => d.mark),
+    });
+    ctx.report("Printed", { schematicMm: [drawing.widthMm, drawing.heightMm], listMm: [table.widthMm, table.heightMm], sheetFindings: proof.findings });
+    ctx.label(`${points.length} control points on RTU-1, RTU-2, EF-1 and EF-2, tagged on the schematic and listed on M-701`);
   },
 });
 ```

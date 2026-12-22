@@ -28,6 +28,7 @@ import { GLOBAL_PARTITION, disciplineSchema } from "./partition";
 import { authoredFieldValue, directTouchedIdsOf, finish, recordDirectTouched, refuse, withReportingSettings, type AuthoredWrite, type ExecuteOk, type ExecuteResult, type IntentPredicate } from "./command-core";
 import { elementKindTable, type ElementKindItem, type ElementKindValue } from "./registry/element-kind-point";
 import { kindRowOf, storedField, writeKindValue } from "./kinds";
+import { describedRecordList, recordsDescribing } from "./kinds/describes";
 import { isEmptyStarterLevel } from "./commands/levels";
 import { applyTextReplaces, textReplaceOpsSchema } from "./annotation/text-patch";
 import {
@@ -155,9 +156,9 @@ export const partCommandSchemas = [
     ids: z.array(idSchema).min(1).max(500),
     /**
      * What happens to things that depend on what you delete:
-     * refuse: nothing is deleted and the dependents are listed (zones it serves or that hold it among them);
-     * disconnect: connections are cut and zones stop naming it, other dependents still refuse;
-     * cascade: dependents (tags, hosted parts, a type's parts) are deleted too, connections cut and zones stop naming it.
+     * refuse: nothing is deleted and the dependents are listed (zones it serves or that hold it, and records about it, among them);
+     * disconnect: connections are cut, zones stop naming it and records about it stay and are listed, other dependents still refuse;
+     * cascade: dependents (tags, hosted parts, a type's parts, records about it) are deleted too, connections cut and zones stop naming it.
      */
     policy: z.enum(["refuse", "disconnect", "cascade"]),
   }),
@@ -825,6 +826,7 @@ function planDelete(reader: TrackedReader, requested: readonly ElementId[], poli
     const h = holders(removed);
     if (h.size > 0) for (const member of membersOf(model, h)) if (!removed.has(member)) blocking.add(member);
   }
+  if (policy === "cascade") for (const record of recordsDescribing(model.elements, removed)) removed.add(reader.get(record.id).id);
   // Annotations pointing at a deleted target cannot outlive it (otherwise they render as orphaned "?").
   // They follow the target out on any non-blocking delete rather than blocking removal on refuse/disconnect.
   if (blocking.size === 0) {
@@ -903,7 +905,8 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
   ];
   // Zones that stay but name something going: the unit serving them, or a member space.
   const zoneRefs = zonesNaming(model, plan.removed);
-  if (plan.blocking.length > 0 || (command.policy === "refuse" && (cutsOutside.length > 0 || zoneRefs.length > 0))) {
+  const recordRefs = recordsDescribing(model.elements, plan.removed);
+  if (plan.blocking.length > 0 || (command.policy === "refuse" && (cutsOutside.length > 0 || zoneRefs.length > 0 || recordRefs.length > 0))) {
     const what: string[] = [];
     if (plan.blocking.length > 0) {
       const names = plan.blocking.slice(0, 5).map((id) => label(reader.get(id)));
@@ -914,8 +917,11 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
       const names = zoneRefs.slice(0, 5).map((z) => z.name);
       what.push(`${plural(zoneRefs.length, "zone")} that ${zoneRefs.length === 1 ? "names" : "name"} it (${names.join(", ")}${zoneRefs.length > 5 ? ", …" : ""})`);
     }
+    if (command.policy === "refuse" && recordRefs.length > 0) {
+      what.push(`${plural(recordRefs.length, "record")} that ${recordRefs.length === 1 ? "describes" : "describe"} it (${describedRecordList(recordRefs)})`);
+    }
     const options = command.policy === "refuse" ? "Delete them too, or cut the connections and keep the rest" : "Delete them too";
-    const zoneIds = command.policy === "refuse" ? zoneRefs.map((z) => z.id) : [];
+    const zoneIds = command.policy === "refuse" ? [...zoneRefs, ...recordRefs].map((el) => el.id) : [];
     refuse("has_dependents", `Nothing deleted: this would leave ${what.join(" and ")} pointing at nothing. ${options}.`, [...plan.blocking, ...zoneIds, ...ids]);
   }
   const prunedFittings = expandOrphanedFittings(reader, plan.removed, runPlan.cuts);
@@ -967,10 +973,13 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
   }
   // Parts that stood on a deleted slab stay where they are; their host now names a slab that is gone.
   const stranded = partsHostedOn(model, plan.removed);
+  const recordsGone = recordsDescribing(model.elements, new Set(ids)).filter((el) => plan.removed.has(el.id));
   const summary = [
     ...runs.summary,
     ...(prunedFittings.length > 0 ? [`Pruned ${plural(prunedFittings.length, "orphaned fitting")}`] : []),
     ...(unservedZones.length > 0 ? [`${plural(unservedZones.length, "zone")} no longer ${unservedZones.length === 1 ? "names" : "name"} what was deleted`] : []),
+    ...(recordRefs.length > 0 ? [`${plural(recordRefs.length, "record")} still ${recordRefs.length === 1 ? "names" : "name"} what was deleted (${describedRecordList(recordRefs)})`] : []),
+    ...(recordsGone.length > 0 ? [`Deleted ${plural(recordsGone.length, "record")} that described it (${describedRecordList(recordsGone)})`] : []),
     ...(stranded.length > 0 ? [`${plural(stranded.length, "part")} stood on it and now ${stranded.length === 1 ? "has" : "have"} nothing under ${stranded.length === 1 ? "it" : "them"}`] : []),
   ];
   const done = finish(reader, working, [...runs.touched, ...served, ...sheetsTouched, ...unservedZones], [], NO_INTENTS, { removedIds: [...plan.removed], removedConnections: plan.connections, ...(summary.length > 0 ? { summary } : {}) });
@@ -1449,6 +1458,10 @@ function undo(model: ModelState, command: Extract<PartCommand, { type: "undo" }>
   const organizationHolders = organizationUsers(model, removed);
   if (organizationHolders.length > 0) {
     refuse("undo_refused", `${plural(organizationHolders.length, "element or view", "elements or views")} now use${organizationHolders.length === 1 ? "s" : ""} the group, phase or filter this change added; undo would leave them without it`, organizationHolders.slice(0, 50));
+  }
+  const records = recordsDescribing(working, new Set(removed));
+  if (records.length > 0) {
+    refuse("undo_refused", `${plural(records.length, "record")} added since ${records.length === 1 ? "describes" : "describe"} what this change added (${describedRecordList(records)}); undo or delete ${records.length === 1 ? "it" : "them"} first`, records.slice(0, 50).map((el) => el.id));
   }
   const authored: AuthoredWrite[] = [];
   for (const w of target.authored) {

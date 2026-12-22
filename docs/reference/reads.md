@@ -36,7 +36,13 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `electrical.planned_row_facts` | A planned part's circuit |
 | `electrical.rebalance_plan` | Phase moves that balance a panel |
 | `electrical.standby` | Standby sources (generator, transfer switch, UPS, inverter), what one backs up, and emergency loads no standby source reaches |
+| `mechanical.control_points` | Control points |
+| `mechanical.control_points_list` | Points list schedule |
+| `mechanical.control_starter_points` | Starter control points |
 | `mechanical.duct_size` | The duct size a system's criteria call for |
+| `mechanical.rtu_controls` | Rooftop unit controls, points, airflow and fan proof |
+| `mechanical.rtu_drawings` | Plan Building Automation sheets for one rooftop unit |
+| `mechanical.rtu_simulation` | Offline rooftop sequence, alarm events and trend samples |
 | `mechanical.thermal_design_day_basis` | EnergyPlus compiler input digest, exact zone map, source units and missing design facts |
 | `plumbing.review_indirect_waste` | Review indirect waste discharge |
 | `run_performance` | Duct velocity and friction |

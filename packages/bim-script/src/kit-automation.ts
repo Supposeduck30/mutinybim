@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: Apache-2.0
+import { ScriptRunError, type ScriptContext } from "./context";
+import { sliceHoldsAll } from "./slice";
+import { sliceOf } from "./working";
+
+export type RtuPointTag = "SF-CMD" | "SF-STS" | "SAT" | "ZT" | "ZCO2" | "OA-CMD";
+export type RtuFanProof = "differential-pressure" | "airflow-switch" | "unassigned";
+
+export interface RtuDrawingSpec {
+  readonly equipmentId: string;
+  /** First number for the four consecutive BA sheets. Defaults to 101. */
+  readonly start?: number;
+}
+
+export interface RtuDrawingSet {
+  /** False when the same four live drawings already exist. */
+  readonly created: boolean;
+  readonly sheets: readonly { number: string; name: string; sheetId: string; viewId: string }[];
+}
+
+export interface RtuReviewSpec {
+  readonly equipmentId: string;
+  /** Simulated input for one fan proof check. No device is read or commanded. */
+  readonly proof?: {
+    readonly request: boolean;
+    readonly feedback: "on" | "off" | "unknown";
+    readonly delayElapsed: boolean;
+  };
+}
+
+export interface RtuConfigureSpec {
+  readonly equipmentId: string;
+  readonly controllerId: string;
+  readonly expectedVersion?: number | null;
+  readonly changes: {
+    readonly fanProof?: RtuFanProof;
+    readonly exhaustId?: string;
+    readonly bacnet?: { readonly deviceId?: number; readonly instances?: Readonly<Record<string, number>> };
+    readonly network?: string;
+    readonly sensorId?: string;
+    readonly spaceId?: string;
+    /** Supply only the tags being changed. An empty string clears a channel. */
+    readonly channels?: Readonly<Partial<Record<RtuPointTag, string>>>;
+  };
+}
+
+export interface RtuControlPoint {
+  readonly id: string;
+  readonly tag: RtuPointTag;
+  readonly name: string;
+  readonly io: "AI" | "AO" | "BI" | "BO";
+  readonly channel: string;
+  readonly sourceId: string | null;
+  readonly mapped: boolean;
+  readonly unit: string;
+  readonly trend: string;
+  readonly check: string;
+}
+
+export interface RtuTestRecord {
+  readonly equipmentId: string;
+  readonly expectedVersion: number;
+  readonly expectedBasis: string;
+  readonly testId: string;
+  readonly witness: string;
+  readonly date: string;
+  readonly result: "pass" | "fail";
+  readonly observation: string;
+}
+
+export interface RtuSimulation {
+  readonly steps: readonly { atSec: number; mode: string; outputs: Readonly<Record<string, number | boolean | string | null>> }[];
+  readonly events: readonly { atSec: number; id: string; state: string }[];
+  readonly samples: readonly { atSec: number; tag: string; value: number | boolean | string | null; quality: string }[];
+}
+
+export interface RtuReview {
+  readonly version: number | null;
+  readonly basis: string;
+  readonly integration: {
+    readonly fanProof: RtuFanProof;
+    readonly exhaustMark: string;
+    readonly exhaustCfm: number | null;
+    readonly exhaustId: string;
+    readonly authority: "DDC requests / OEM outputs";
+  };
+  readonly bacnet: {
+    readonly deviceId: number | null;
+    readonly points: readonly {
+      tag: string; name: string; objectType: string; instance: number; property: string; access: string; unit: string;
+      channel: string; priority: number | null; mapped: boolean; description: string; owner: string;
+    }[];
+    readonly csv: string;
+  };
+  readonly operation: {
+    readonly sequence: readonly { id: string; title: string; text: string }[];
+    readonly alarms: readonly { id: string; tag: string; priority: string; delaySec: number; condition: string; response: string; latched: boolean }[];
+    readonly trends: readonly { tag: string; method: string; intervalSec: number; retentionDays: number }[];
+    readonly tests: readonly { id: string; title: string; procedure: string; expected: string; actual: string; passed: boolean }[];
+  };
+  readonly commissioningCsv: string;
+  readonly commissioning: readonly {
+    category: "Readiness" | "Point check" | "Functional" | "Turnover"; title: string; procedure: string; expected: string;
+    id: string; status: "pending" | "pass" | "fail" | "retest";
+    history: readonly { witness: string; date: string; result: "pass" | "fail"; observation: string; current: boolean }[];
+  }[];
+  readonly equipmentId: string;
+  readonly mark: string;
+  readonly controllerId: string | null;
+  readonly controllerMark: string;
+  readonly network: string;
+  readonly sensorId: string | null;
+  readonly spaceId: string | null;
+  readonly confirmed: boolean;
+  readonly sensors: readonly { readonly id: string; readonly mark: string; readonly spaceId: string | null; readonly space: string; readonly eligible: boolean }[];
+  readonly spaces: readonly { readonly id: string; readonly name: string }[];
+  readonly schedule: string;
+  readonly sequence: string;
+  readonly points: readonly RtuControlPoint[];
+  readonly airflow: {
+    readonly ratedCfm: number | null;
+    readonly outdoorCfm: number | null;
+    readonly connectedCfm: number | null;
+    readonly differenceCfm: number | null;
+    /** Design assumptions for individual spaces, separate from connected outlet flow. */
+    readonly assumed: readonly { readonly spaceId: string; readonly cfm: number }[];
+    readonly returnCfm: number | null;
+    readonly grilles: readonly { readonly id: string; readonly levelId: string; readonly mark: string; readonly cfm: number | null; readonly spaceId: string | null }[];
+    readonly outlets: readonly { readonly id: string; readonly levelId: string; readonly mark: string; readonly cfm: number | null; readonly spaceId: string | null }[];
+  };
+  readonly issues: readonly string[];
+  readonly csv: string;
+  readonly proof: "pass" | "pending" | "mismatch" | "inconclusive";
+}
+
+// A missing controller, assignment or room binding can only be diagnosed from
+// complete kinds. In particular, a preview must see existing channel assignments.
+function requireControls(ctx: ScriptContext, review: boolean): void {
+  const slice = sliceOf(ctx);
+  if (!slice) return;
+  const kinds = ["part", "part_type", "service_link", "mechanical.rtu_controls", "space", "room", "zone"];
+  if (review) kinds.push("mep_system", "run_segment", "run_fitting", "load_point");
+  const missing = kinds.filter((kind) => !sliceHoldsAll(slice, kind));
+  if (missing.length) throw new ScriptRunError(`To check the rooftop unit and its controls, add ${missing.map((kind) => JSON.stringify(kind)).join(", ")} to reads.kinds.`);
+}
+
+/** Review and edit design assignments in the working BIM model. */
+export const automation = {
+  /** Preview a coordinated set of four live drawings. The pack checks the whole range before any edit. */
+  drawings(ctx: ScriptContext, spec: RtuDrawingSpec): RtuDrawingSet {
+    const plan = ctx.read<{ commands: readonly unknown[]; sheets: RtuDrawingSet["sheets"] }>("mechanical.rtu_drawings", spec);
+    for (const command of plan.commands) ctx.editSteps(command);
+    return { created: plan.commands.length > 0, sheets: plan.sheets };
+  },
+
+  review(ctx: ScriptContext, spec: RtuReviewSpec): RtuReview {
+    requireControls(ctx, true);
+    return ctx.read<RtuReview>("mechanical.rtu_controls", spec);
+  },
+
+  configure(ctx: ScriptContext, spec: RtuConfigureSpec): void {
+    requireControls(ctx, false);
+    ctx.edit({ type: "mechanical.configure_rtu", equipmentId: spec.equipmentId, controllerId: spec.controllerId,
+      ...(spec.expectedVersion === undefined ? {} : { expectedVersion: spec.expectedVersion }), changes: spec.changes });
+  },
+
+  simulate(ctx: ScriptContext, spec: { equipmentId: string; scenarioId: string }): RtuSimulation {
+    requireControls(ctx, false);
+    return ctx.read<RtuSimulation>("mechanical.rtu_simulation", spec);
+  },
+
+  recordTest(ctx: ScriptContext, spec: RtuTestRecord): void {
+    requireControls(ctx, true);
+    ctx.edit({ ...spec, type: "mechanical.record_rtu_test" });
+  },
+};

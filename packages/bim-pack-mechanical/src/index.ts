@@ -7,6 +7,10 @@
  * the kernel.
  */
 export * from "./pack";
+export * from "./automation/controls";
+export * from "./automation/review";
+export * from "./automation/drawing-set";
+export { rtuOperation, simulateRtu } from "./automation/sequence";
 export { MECHANICAL_LINKED_PLAN_DISPLAY } from "./linked-plan-display";
 export { MECHANICAL_LINKED_REFERENCE } from "./linked-reference";
 export * from "./kinds";
@@ -60,6 +64,13 @@ export * from "./diagrams/hvac-system-schematic";
 export * from "./diagrams/schematic-glyphs";
 export * from "./diagrams/hvac-plan-overlay";
 export * from "./connections/couplings";
+// Control points: records the schematic tags, the points list schedule and the checks all read.
+export * from "./controls/points";
+export * from "./controls/resolve";
+export * from "./controls/starter";
+export { CONTROL_POINT_FIELD_PROVIDER } from "./controls/fields";
+export { controlPointRules } from "./controls/lint";
+export { CONTROL_POINTS_LIST } from "./schedules/control-points";
 export { MECHANICAL_DESIGN_LIMIT_DEFAULTS, DUCT_CEILING_CLEARANCE_LIMIT_ID } from "./design-limits";
 // Round 15 M15: Connect › To duct, Size ducts on a whole air system, equipment and air device schedules.
 export * from "./connect/terminals";

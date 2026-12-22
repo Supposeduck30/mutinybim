@@ -1,4 +1,4 @@
-import { sprinkleredDecision, type SprinkleredSpec } from "@permitzip/bim-pack-architecture";
+import { sectionalDoorCommands, sprinkleredDecision, type SprinkleredSpec } from "@permitzip/bim-pack-architecture";
 import { readSprinklered } from "./sprinklered";
 export type { SprinklerEvidenceState, SprinkleredReport, SprinkleredSpec } from "@permitzip/bim-pack-architecture";
 import { asRoof, encodeRailingPath, INSULATION_THICKNESS, TRIM_PROFILE_SHAPES, trimProfileSection, type TrimProfileShape, RAFTER_INSULATION_KIND, RAILING_PATH_KEY, RAILING_PATH_MAX_POINTS, railingPathClosed, railingPathForDrawing, railingPlacementEnd, SWEEP_SECTION_MAX_LENGTH } from "@permitzip/bim-pack-architecture";
@@ -878,6 +878,12 @@ function refuseOtherSillKeys(values: Values | undefined): void {
 }
 
 function opening(ctx: ScriptContext, openingType: string, spec: OpeningSpec, extraValues?: Values, resolvedSide?: 1 | -1): string {
+  const command = openingCommand(ctx, openingType, spec, extraValues, resolvedSide);
+  ctx.edit(command);
+  return command.elementId;
+}
+
+function openingCommand(ctx: ScriptContext, openingType: string, spec: OpeningSpec, extraValues?: Values, resolvedSide?: 1 | -1): CreateHosted {
   refuseOtherSillKeys(spec.values);
   const size = sizeMm({ width: spec.width, height: spec.height });
   const merged: Record<string, string | number | boolean> = {
@@ -890,7 +896,7 @@ function opening(ctx: ScriptContext, openingType: string, spec: OpeningSpec, ext
   };
   if (spec.hole) for (const [k, v] of Object.entries(holeValues(ctx, spec.hole))) if (v !== null) merged[k] = v;
   const side = resolvedSide ?? spec.side ?? 1;
-  const command: CreateHosted = {
+  return {
     type: "create_hosted",
     elementId: spec.id ?? ctx.id(openingType),
     kind: "opening",
@@ -903,8 +909,6 @@ function opening(ctx: ScriptContext, openingType: string, spec: OpeningSpec, ext
     ...(Object.keys(merged).length > 0 ? { values: merged } : {}),
     ...(size ? { size } : {}),
   };
-  ctx.edit(command);
-  return command.elementId;
 }
 
 function isGlazedSwing(glazed: unknown, operation: unknown): boolean {
@@ -3453,6 +3457,8 @@ export const building = {
     const operator = spec.operator ?? "trolley";
     const operatorSide = spec.operatorSide ?? "right";
     const typeId = spec.typeId ?? spec.newTypeId ?? ctx.id("sectional-door-type");
+    const door = openingCommand(ctx, "door", { ...spec, typeId });
+    const placement = sectionalDoorCommands(door);
     // Generic planning values, not manufacturer data (verify with the selected manufacturer):
     // headroom = high lift + track radius + 2 in for the operator; backroom = door height less the high lift
     // + 18 in, or + 48 in with a trolley operator at the end of its rail; sideroom = 5 1/2 in per jamb;
@@ -3481,7 +3487,7 @@ export const building = {
       const compatibleSize = existing.size?.widthMm === widthMm && existing.size?.heightMm === heightMm;
       const compatibleValues = Object.entries(typeValues).every(([key, value]) => existing.values?.[key] === value);
       if (!compatibleSize || !compatibleValues) {
-        throw new Error(`${spec.typeId} does not match the requested sectional door dimensions, track, lift, operator, and fixed clearances; use newTypeId to create a separate type.`);
+        throw new Error(`${spec.typeId} does not match the requested sectional door dimensions, sections, track, lift, operator, and fixed clearances; use newTypeId to create a separate type.`);
       }
     } else {
       ctx.edit({
@@ -3494,15 +3500,8 @@ export const building = {
         values: typeValues,
       });
     }
-    const id = opening(ctx, "door", { ...spec, typeId }, {
-      "architecture.door_operation": "ROLLINGUP",
-      "architecture.sectional_track_radius_mm": radiusMm,
-      "architecture.sectional_lift_type": spec.liftType,
-      "architecture.sectional_section_count": sectionCount,
-      "architecture.sectional_operator": operator,
-    }, spec.side ?? 1);
-    ctx.edit({ type: "set_element_class", elementIds: [id], classId: "arch.sectional_door" });
-    return id;
+    for (const command of placement) ctx.edit(command);
+    return door.elementId;
   },
   /** Flip an existing door's hinge/hand (`"hinge"`), swing face (`"swing"`), or both (`"both"`). */
   flipDoor(ctx: ScriptContext, doorId: string, which: "hinge" | "swing" | "both" = "swing"): void {

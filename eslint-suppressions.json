@@ -147,11 +147,6 @@
       "count": 5
     }
   },
-  "packages/bim-cli/src/agent-command.ts": {
-    "permitzip-mutinybim-data/no-unchecked-json": {
-      "count": 1
-    }
-  },
   "packages/bim-cli/src/audience-preflight.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -259,11 +254,6 @@
       "count": 5
     }
   },
-  "packages/bim-editor/src/contracts/bim/change-orders/client.ts": {
-    "permitzip-mutinybim-data/no-unchecked-json": {
-      "count": 1
-    }
-  },
   "packages/bim-editor/src/contracts/bim/cost-source/cost-source.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -271,11 +261,6 @@
   },
   "packages/bim-editor/src/contracts/bim/firm-part-versions.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
-  "packages/bim-editor/src/contracts/bim/responsibilities/client.ts": {
-    "permitzip-mutinybim-data/no-unchecked-json": {
       "count": 1
     }
   },
@@ -305,9 +290,6 @@
   "packages/bim-editor/src/editor/architecture/AssetLibraryPanel.tsx": {
     "no-restricted-syntax": {
       "count": 1
-    },
-    "permitzip-mutinybim-data/no-unchecked-json": {
-      "count": 3
     }
   },
   "packages/bim-editor/src/editor/architecture/MaterialFinishPanel.tsx": {
@@ -393,9 +375,6 @@
   "packages/bim-editor/src/editor/hub/ChangeOrdersHubSection.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
-    },
-    "permitzip-mutinybim-data/no-unchecked-json": {
-      "count": 1
     }
   },
   "packages/bim-editor/src/editor/hub/CodesGovernanceHubSection.tsx": {
@@ -406,11 +385,6 @@
   "packages/bim-editor/src/editor/hub/InteractiveGantt.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
-    }
-  },
-  "packages/bim-editor/src/editor/hub/ProjectHubSurface.tsx": {
-    "permitzip-mutinybim-data/no-unchecked-json": {
-      "count": 2
     }
   },
   "packages/bim-editor/src/editor/inspector/parameter-model.ts": {
@@ -641,16 +615,6 @@
       "count": 4
     }
   },
-  "packages/bim-editor/src/editor/proposals/AgentProposalQueue.tsx": {
-    "permitzip-mutinybim-data/no-unchecked-json": {
-      "count": 1
-    }
-  },
-  "packages/bim-editor/src/editor/proposals/use-agent-proposal-queue.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "packages/bim-editor/src/editor/pull-requests/PullRequestRules.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -820,11 +784,6 @@
   "packages/bim-editor/src/editor/views-sheets/title-blocks-client.ts": {
     "permitzip-mutinybim-data/no-unchecked-json": {
       "count": 1
-    }
-  },
-  "packages/bim-editor/src/editor/views-sheets/use-sheet-images.ts": {
-    "permitzip-mutinybim-data/no-unchecked-json": {
-      "count": 2
     }
   },
   "packages/bim-editor/src/editor/views-sheets/view-backgrounds.ts": {
@@ -2647,7 +2606,7 @@
   },
   "packages/bim-pack-mechanical/src/diagrams/hvac-system-schematic.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 14
+      "count": 12
     }
   },
   "packages/bim-pack-mechanical/src/diagrams/hydronic-schematic.ts": {

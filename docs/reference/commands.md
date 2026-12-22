@@ -119,6 +119,9 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`lock_group`](#lock_group) | kernel |
 | [`make_ceiling_from_space_height`](#make_ceiling_from_space_height) | kernel |
 | [`make_spaces_from_rooms`](#make_spaces_from_rooms) | kernel |
+| [`mechanical.create_control_points`](#mechanicalcreate_control_points) | add-on |
+| [`mechanical.configure_rtu`](#mechanicalconfigure_rtu) | add-on |
+| [`mechanical.record_rtu_test`](#mechanicalrecord_rtu_test) | add-on |
 | [`merge_space_children`](#merge_space_children) | kernel |
 | [`move_elements`](#move_elements) | kernel |
 | [`move_equipment`](#move_equipment) | kernel |
@@ -1171,6 +1174,27 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - roomIds?: string[]
 - levelId?: string
 - use?: { libraryId: string; useId: string; name: string; revision?: number; occupantsPerM2?: number; rates?: { key: "wsfu_cold"|"wsfu_hot"|"wsfu_total"|"dfu"|"gpm_fixed"|"gph_demand"|"mbh"|"min_inlet_pressure"|"cfm"|"va"; per: "area"|"occupant"; value: number }[]; parameterRates?: { key: string; per: "area"|"occupant"; value: number }[] }
+
+## mechanical.create_control_points
+
+- points: { id: string; hostId: string; sectionId?: string; linkId?: string; servesId?: string; name: string; tag?: string; type: "AI"|"AO"|"BI"|"BO"|"AV"|"BV"|"MV"; terminal?: string; network?: string; access?: "Read"|"Read/write"; signal?: string; units?: string; setpoint?: string; range?: string; alarm?: boolean; trend?: boolean; furnished?: "Factory"|"Field"|"Not furnished"; group?: string; onSchematic?: boolean; notes?: string; interlockIds?: string[]; interlockLogic?: "any"|"all" }[]
+## mechanical.configure_rtu
+
+- equipmentId: string
+- controllerId: string
+- expectedVersion?: number | null
+- changes: { sensorId?: string | ""; spaceId?: string | ""; network?: string; fanProof?: "differential-pressure"|"airflow-switch"|"unassigned"; exhaustId?: string | ""; bacnet?: { deviceId?: number; instances?: object }; channels?: object }
+
+## mechanical.record_rtu_test
+
+- testId: string
+- witness: string
+- date: string
+- result: "pass"|"fail"
+- observation: string
+- equipmentId: string
+- expectedVersion: number
+- expectedBasis: string
 
 ## merge_space_children
 
