@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Drawing, type DrawingReview } from "./drawing-paper";
+import { Drawing } from "./drawing-paper";
 import { simulateRtu } from "./sequence";
 import { refsOf } from "../sequence/checks";
 import type { SequenceProgram } from "../sequence/program";
@@ -169,26 +169,4 @@ export function drawTests(p: Drawing, { program, pages }: SequenceSheet) {
   p.paragraph(0, 472, 480, "Safety lockouts stay until the cause is restored, acknowledged and reset. Record leftover overrides, backups and operator training at turnover.", 3.8, 6.6);
   p.heading(501, 337, 269, "04    LOST FAN PROOF   /   OFFLINE TRACE");
   fanTest(p, program);
-}
-
-export function drawObjects(p: Drawing, r: DrawingReview) {
-  const { points, deviceId } = r.bacnet;
-  const device = [r.controllerMark || "UNASSIGNED", r.network || "NO NETWORK", "DEVICE " + (deviceId ?? "OPEN")].join("   /   ");
-  p.heading(0,35,770,"01    PROPOSED PROJECT DDC   /   " + device,r.pages[0]);
-  p.table(0,47,[59,104,65,44,43,60,64,63,46,222],["Tag","Function","Object type","Instance","Terminal","Units / states","Signal owner","Trend","Keep","Field verification"],
-    points.map(row => {
-      const t = r.operation.trends.find(trend => trend.tag === row.tag);
-      if (!t) throw new Error("Missing trend definition for " + row.tag);
-      return [row.tag,row.name,row.objectType,String(row.instance),row.mapped ? row.channel : "OPEN",row.unit,row.owner,
-        t.intervalSec ? t.intervalSec/60 + " min" : t.method,t.retentionDays+" d",row.description];
-    }),11.6,3.55);
-  const notes = [
-    ["02    ACCESS AND ADDRESSING","Object name = equipment mark + hyphen + tag. Read Present_Value. Only OCC accepts a supervisory schedule at priority 16. Release to local control on handoff. Confirm device and instance uniqueness before integration."],
-    ["03    REQUEST BOUNDARY","Terminals and objects are proposed at the project DDC. Verify the approved factory interface and one command route per request. Confirm independent fan proof at the input and witness the response at the unit."],
-    ["04    ARCHIVE AND TURNOVER","Log time, value, units and quality. Capture quality changes between intervals. Confirm clock alignment, retention and alarm delivery. Export the BACnet list and witnessed field record with the approved revision."],
-  ] as const;
-  notes.forEach(([title,note],i) => {
-    p.heading(i*260,414,250,title);
-    p.paragraph(i*260,435,247,note,3.8,6.8);
-  });
 }

@@ -3,7 +3,7 @@ import { asElementId, recordsOfKinds, type BimElement, type PartSection } from "
 import { isHardwarePoint, type ControlPoint, type ControlPointType } from "./points";
 
 /**
- * Reads the six terminals an older `mechanical.rtu_controls` record holds as
+ * Reads the six terminals and network objects an older `mechanical.rtu_controls` record holds as
  * control points, so a model saved with one still shows them. Nothing is
  * written: a control point with the same purpose takes the older one's place,
  * and only a terminal someone typed is given.
@@ -24,14 +24,16 @@ interface Meaning {
   readonly key: string;
   /** On the room sensor, not the unit. */
   readonly room?: true;
+  /** Its BACnet object instance in a record that has a device and names no other. */
+  readonly instance: number;
 }
 const MEANING: Readonly<Record<OlderRtuTag, Meaning>> = {
-  "SF-CMD": { name: "Supply fan start/stop", type: "BO", role: "fan", key: "start" },
-  "SF-STS": { name: "Supply fan proof", type: "BI", role: "fan", key: "proof" },
-  SAT: { name: "Supply air temperature", type: "AI", units: "°F", key: "supply.temperature" },
-  ZT: { name: "Space temperature", type: "AI", units: "°F", key: "space.temperature", room: true },
-  ZCO2: { name: "Space CO2", type: "AI", units: "ppm", key: "space.co2", room: true },
-  "OA-CMD": { name: "Outdoor air damper command", type: "AO", units: "%", role: "damper", key: "command" },
+  "SF-CMD": { name: "Supply fan start/stop", type: "BO", role: "fan", key: "start", instance: 1 },
+  "SF-STS": { name: "Supply fan proof", type: "BI", role: "fan", key: "proof", instance: 1 },
+  SAT: { name: "Supply air temperature", type: "AI", units: "°F", key: "supply.temperature", instance: 1 },
+  ZT: { name: "Space temperature", type: "AI", units: "°F", key: "space.temperature", room: true, instance: 2 },
+  ZCO2: { name: "Space CO2", type: "AI", units: "ppm", key: "space.co2", room: true, instance: 3 },
+  "OA-CMD": { name: "Outdoor air damper command", type: "AO", units: "%", role: "damper", key: "command", instance: 1 },
 };
 
 /** The section and purpose an older tag stands for on this unit. */
@@ -43,6 +45,16 @@ export function olderPurpose(sections: readonly PartSection[], tag: OlderRtuTag)
   return section ? { purpose: `${section.id}.${m.key}`, sectionId: section.id } : { purpose: `${m.role === "fan" ? "supply_fan" : "oa_damper"}.${m.key}` };
 }
 
+/** What a fan proof point's signal says for each way of proving airflow. */
+export const FAN_PROOF_SIGNAL: Readonly<Record<string, string>> = { "differential-pressure": "Differential pressure switch", "airflow-switch": "Airflow switch" };
+
+/** The object instances a record with a BACnet device names, by tag. Null: it has no device. */
+function objectInstances(bacnet: unknown): Readonly<Record<string, unknown>> | null {
+  if (typeof bacnet !== "object" || bacnet === null || !("deviceId" in bacnet)) return null;
+  const named: unknown = "instances" in bacnet ? bacnet.instances : undefined;
+  return typeof named === "object" && named !== null ? { ...named } : {};
+}
+
 export interface OlderPoint {
   readonly recordId: string;
   readonly unitId: string;
@@ -50,6 +62,10 @@ export interface OlderPoint {
   readonly controllerId: string;
   readonly point: ControlPoint;
 }
+
+/** The tag an older record uses for a purpose on this unit, or null when it had none. */
+export const olderTagFor = (sections: readonly PartSection[], purpose: string): OlderRtuTag | null =>
+  purpose ? (OLDER_RTU_TAGS.find((tag) => olderPurpose(sections, tag).purpose === purpose) ?? null) : null;
 
 const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 
@@ -61,6 +77,7 @@ export function olderRtuPoints(elements: Elements, sectionsAt: (partId: string) 
     const channels = r["channels"];
     if (r["deleted"] || !recordId || elements[unitId]?.kind !== "part" || typeof channels !== "object" || channels === null) continue;
     const proof = text(r["fanProof"]);
+    const instances = objectInstances(r["bacnet"]);
     for (const tag of OLDER_RTU_TAGS) {
       const m = MEANING[tag];
       const hostId = m.room ? sensorId : unitId;
@@ -72,8 +89,8 @@ export function olderRtuPoints(elements: Elements, sectionsAt: (partId: string) 
         recordId, unitId, controllerId,
         point: {
           id: asElementId(`${recordId}#${tag}`), purpose, hostId, name: m.name, tag, type: m.type, ...(sectionId ? { sectionId } : {}), ...(m.room ? { servesId: unitId } : {}),
-          terminal: proven ? text((channels as Readonly<Record<string, unknown>>)[tag]) : "", network: "", access: "", units: m.units ?? "",
-          signal: tag !== "SF-STS" ? "" : proof === "differential-pressure" ? "Differential pressure switch" : proof === "airflow-switch" ? "Airflow switch" : "",
+          terminal: proven ? text((channels as Readonly<Record<string, unknown>>)[tag]) : "", network: instances ? `${m.type}:${instances[tag] ?? m.instance}` : "", access: "", units: m.units ?? "",
+          signal: tag === "SF-STS" ? (FAN_PROOF_SIGNAL[proof] ?? "") : "",
           setpoint: "", range: "", alarm: false, alarmLimits: "", trend: false, trendInterval: null, trendChange: null, failPosition: "", graphic: false, fieldCheck: "",
           furnished: "", group: "", notes: "", onSchematic: isHardwarePoint(m.type), interlockIds: [], interlockLogic: "any",
         },

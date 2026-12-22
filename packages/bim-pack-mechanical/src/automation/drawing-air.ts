@@ -45,7 +45,7 @@ function unit(p: Drawing, r: DrawingReview) {
 /** The unit's room points and its exhaust fan. A place with no point in the model says so instead of proposing one. */
 function zoneAndExhaust(p: Drawing, r: DrawingReview) {
   const room = r.controls?.room ?? [];
-  const devices = [...new Set(room.map(q => q.device))];
+  const devices = [...new Set(room.map(q => r.nameOf(q.hostId)))];
   const sensor = r.sensors.find(s => s.mark === devices[0]);
   p.heading(520, 34, 250, "02   ZONE AND EXHAUST", r.pages[1]);
   p.box(524, 50, 242, 80, "thin", true);

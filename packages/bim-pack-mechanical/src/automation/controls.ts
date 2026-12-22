@@ -6,10 +6,13 @@ import {
   type ModelElementBase, type ModelState, type PackCommandDef, type PartInstance,
 } from "@permitzip/bim-kernel";
 import type { PackReadScope } from "@permitzip/bim-kernel/packs";
-import { mechanicalLogicalLinks, type MechanicalLogicalLink } from "../connections/couplings";
+import { mechanicalLogicalLinks } from "../connections/couplings";
 
-import { deviceProblem, deviceSchema, mappingEdit, RTU_POINTS, terminalNumbers, type RtuTag } from "./bacnet";
-import { trends } from "./policies";
+import { deviceProblem, deviceSchema, mappingEdit, RTU_POINTS, type RtuTag, type StoredDevice } from "./bacnet";
+import { CONTROL_POINT_KIND, isHardwarePoint, networkObject, POINT } from "../controls/points";
+import { controlsIndexOf, ownControllerSection, type ResolvedControlPoint } from "../controls/resolve";
+import { FAN_PROOF_SIGNAL, olderPurpose } from "../controls/older-record";
+import { unitPointsOf } from "../sequence/unit";
 
 export { RTU_POINTS, type RtuTag };
 const kind = "mechanical.rtu_controls";
@@ -38,7 +41,7 @@ const edit = z.object({
   type: z.literal("mechanical.configure_rtu"), equipmentId: id, controllerId: id,
   expectedVersion: z.number().int().nonnegative().nullable().optional(),
   changes: configuration.omit({ equipmentId: true, controllerId: true, channels: true }).partial()
-    .extend({ bacnet: mappingEdit.optional(), channels: z.partialRecord(point, z.string().max(5)).optional() }).strict(),
+    .extend({ bacnet: mappingEdit.optional(), channels: z.record(id, z.string().trim().max(60)).optional() }).strict(),
 }).strict();
 declare module "@permitzip/bim-kernel/commands" {
   interface PackCommandTypes {
@@ -57,7 +60,7 @@ export function putControls(working: Record<string, BimElement | ControlsRecord>
 
 /** Pack reads are also callable directly from ctx.read, outside the kit helpers. */
 export function missingRtuReads(scope: PackReadScope | undefined, mode: "simulation" | "review" | "drawings") {
-  const kinds = ["part", "part_type", "service_link", kind, "space", "room", "zone"];
+  const kinds = ["part", "part_type", "service_link", kind, CONTROL_POINT_KIND, "space", "room", "zone"];
   if (mode !== "simulation") kinds.push("mep_system", "run_segment", "run_fitting", "load_point");
   if (mode === "drawings") kinds.push("view", "sheet", "viewport");
   return kinds.filter(name => !scope?.holdsAll(name));
@@ -68,8 +71,8 @@ export function controlsVersion(elements: Elements, equipmentId: string) {
   return elements[recordId(equipmentId)]?.version ?? null;
 }
 
-function channelProblem(channels: z.output<typeof assignments>, expanded = false): string | null {
-  const used = expanded ? terminalNumbers() : new Set<string>();
+function channelProblem(channels: z.output<typeof assignments>): string | null {
+  const used = new Set<string>();
   for (const { tag, io } of RTU_POINTS) {
     const channel = channels[tag];
     if (!channel) continue;
@@ -82,7 +85,7 @@ function channelProblem(channels: z.output<typeof assignments>, expanded = false
 
 function record(el: object | undefined) {
   const r = stored.safeParse(el);
-  if (!r.success || recordId(r.data.equipmentId) !== r.data.id || channelProblem(r.data.channels, !!r.data.bacnet) || deviceProblem(r.data.bacnet)) return null;
+  if (!r.success || recordId(r.data.equipmentId) !== r.data.id || channelProblem(r.data.channels) || deviceProblem(r.data.bacnet)) return null;
   return r.data;
 }
 
@@ -106,7 +109,7 @@ function device(elements: Elements, key: string) {
   return { part, def: type.definition };
 }
 
-function exhaustFan(elements: Elements, key: string) {
+export function exhaustFan(elements: Elements, key: string) {
   const fan = device(elements, key);
   if (!fan?.def.connectors.some(c => c.domain === "duct" && c.systemKind === "exhaust_air" && c.flowDirection === "in")) return null;
   const cfm = paramValue(fan.def, fan.part.values, "exhaust_cfm");
@@ -120,12 +123,12 @@ export function exhaustFans(elements: Elements) {
   });
 }
 
-export function controlContext(elements: Elements, equipmentId: string, links?: readonly MechanicalLogicalLink[]) {
+export function controlContext(elements: Elements, equipmentId: string) {
   const unit = device(elements, equipmentId);
   if (!unit || !unit.def.connectors.some(c => c.domain === "duct" && c.systemKind === "supply_air" && c.flowDirection === "out")) return null;
   const intent = elements[recordId(equipmentId)];
   const config = intent && isLiveElement(intent) ? record(intent) : null;
-  const inputs = (links ?? mechanicalLogicalLinks(elements)).filter(l => l.kind === "control" || l.kind === "signal");
+  const inputs = mechanicalLogicalLinks(elements).filter(l => l.kind === "control" || l.kind === "signal");
   // A description alone cannot create a controls interface. Check both physical ports.
   const sources = (target: PartInstance, role: "sensor" | "controls") => inputs.flatMap(l => {
     if (l.targetId !== target.id || !isLiveElement(l.link)) return [];
@@ -136,7 +139,9 @@ export function controlContext(elements: Elements, equipmentId: string, links?: 
         !to?.def.connectors.some(c => c.id === l.targetPort && c.systemKind === "electrical.controls" && c.flowDirection !== "out")) return [];
     return [{ ...from, linkId: l.link.id }];
   });
-  const controllers = sources(unit.part, "controls");
+  const linked = sources(unit.part, "controls");
+  // A unit with a factory controller and no other on its controls port is its own.
+  const controllers = linked.length === 0 && ownControllerSection(elements, unit.part) ? [{ ...unit, linkId: unit.part.id }] : linked;
   const controller = controllers.length === 1 ? controllers[0] : undefined;
   const sensors = controller ? sources(controller.part, "sensor").map(s => ({
     ...s,
@@ -149,43 +154,72 @@ export function controlContext(elements: Elements, equipmentId: string, links?: 
   const spaces = new Set(zones.flatMap(z => zoneSpaceIds(z).flatMap(leaves)));
   const sensor = sensors.find(s => s.part.id === config?.sensorId);
   const confirmed = !!sensor?.spaceId && spaces.has(sensor.spaceId) && config?.spaceId === sensor.spaceId;
-  const exhaust = config?.exhaustId && config.controllerId === controller?.part.id ? exhaustFan(elements, config.exhaustId) : null;
+  const chosen = config?.exhaustId && config.controllerId === controller?.part.id ? config.exhaustId : unitPointsOf(elements, equipmentId).exhaust[0]?.host?.id;
+  const exhaust = chosen ? exhaustFan(elements, chosen) : null;
   return { unit, exhaust, controllers, controller, sensors, sensor, zones, spaces, confirmed, config };
 }
 
-/** Project the same validated channel and source on every output, including the live drawing. */
-export function controlPoints(context: NonNullable<ReturnType<typeof controlContext>>) {
-  const { unit, sensor, confirmed, controller, config } = context;
-  const active = controller && config?.controllerId === controller.part.id ? config : null;
-  return RTU_POINTS.map(p => {
-    const room = p.tag === "ZT" || p.tag === "ZCO2";
-    const sourceId = room ? active?.sensorId || null : unit.part.id;
-    const channel = active?.channels[p.tag] || "";
-    const supported = p.tag === "ZT" ? sensor?.measuresTemperature : p.tag === "ZCO2" ? sensor?.measuresCO2 : true;
-    const independent = p.tag !== "SF-STS" || (!!active?.fanProof && active.fanProof !== "unassigned");
-    const mapped = independent && !!channel && !!supported && (!room || confirmed);
-    const rule = trends.find(t => t.tag === p.tag);
-    const trend = rule?.intervalSec ? rule.intervalSec / 60 + " min" : rule?.method ?? "Review";
-    return { ...p, trend, id: unit.part.id + "/" + p.tag, channel, sourceId, mapped };
-  });
+/** The control point an edit names on this unit: by its id, its mark, or an older mark's purpose. Null: the unit has none. */
+function pointNamed(elements: Elements, equipmentId: string, name: string): ResolvedControlPoint | null {
+  const own = unitPointsOf(elements, equipmentId);
+  const all = [...new Set([...own.points, ...own.exhaust, ...own.exhaustProof.values()])];
+  const byId = all.find(r => r.point.id === name);
+  if (byId) return byId;
+  const marked = all.filter(r => r.point.tag === name);
+  if (marked.length > 1) refuse("invalid_value", marked.length + " points on this unit are marked " + name + ". Name one by its id: " + marked.map(r => r.point.id).join(", ") + ".", marked.map(r => r.point.id));
+  const tag = RTU_POINTS.find(p => p.tag === name)?.tag;
+  return marked[0] ?? (tag ? own.byPurpose.get(olderPurpose(device(elements, equipmentId)?.def.sections ?? [], tag).purpose) ?? null : null);
 }
 
-export function controlsOnDrawing(elements: Elements, links: readonly MechanicalLogicalLink[], reads: Set<PartInstance["id"]>) {
-  const labels = new Map<string, string[]>();
-  for (const link of links) {
-    const key = recordId(link.targetId);
-    if (!elements[key]) continue;
-    const ctx = controlContext(elements, link.targetId, links);
-    if (!ctx?.controller || ctx.controller.linkId !== link.link.id || ctx.config?.controllerId !== link.sourceId) continue;
-    reads.add(key);
-    for (const z of ctx.zones) reads.add(z.id);
-    if (ctx.sensor?.spaceId) reads.add(ctx.sensor.spaceId);
-    const points = controlPoints(ctx);
-    const summary = (...tags: RtuTag[]) => points.filter(p => tags.includes(p.tag)).map(p => p.tag + " " + (p.mapped ? p.channel : "OPEN")).join(" / ");
-    labels.set(link.sourceId, [summary("SF-CMD", "SF-STS"), summary("SAT", "OA-CMD")]);
-    if (ctx.sensor) labels.set(ctx.sensor.part.id, [summary("ZT", "ZCO2")]);
+const terminal = (s: string) => s.toUpperCase().replace(/\s+/g, "");
+
+/** What an assignment writes on the unit's control points, and what is left for its record: a unit with no such point yet. */
+function assignedPoints(elements: Elements, equipmentId: string, changes: RtuChanges) {
+  const values = new Map<ResolvedControlPoint, Record<string, string>>();
+  const channels: Partial<Record<RtuTag, string>> = {};
+  const instances: StoredDevice["instances"] = {};
+  const write = (r: ResolvedControlPoint, key: string, value: string) => values.set(r, { ...values.get(r), [key]: value });
+  const unknown = (name: string): never => refuse("invalid_value", name + " is not a control point on this unit. Add it first, then assign it.");
+  for (const [name, channel] of Object.entries(changes.channels ?? {})) {
+    const r = pointNamed(elements, equipmentId, name);
+    const known = RTU_POINTS.find(p => p.tag === name);
+    if (!r) {
+      if (!known) unknown(name);
+      else channels[known.tag] = channel;
+      continue;
+    }
+    const { type } = r.point;
+    if (!isHardwarePoint(type)) refuse("invalid_value", name + " is a network value. It has a BACnet instance and no terminal.", [r.point.id]);
+    // Controllers name their terminals in many ways; one named by a point type is held to it.
+    if (/^(AI|AO|BI|BO)\d*$/.test(channel) && !(channel.startsWith(type) && /^..[1-9]\d{0,2}$/.test(channel))) refuse("invalid_value", name + " needs " + type + "1 through " + type + "999.", [r.point.id]);
+    write(r, POINT.terminal, channel);
   }
-  return labels;
+  for (const [name, n] of Object.entries(changes.bacnet?.instances ?? {})) {
+    const r = pointNamed(elements, equipmentId, name);
+    if (r) write(r, POINT.network, r.point.type + ":" + n);
+    else {
+      const known = deviceSchema.shape.instances.safeParse({ [name]: n });
+      if (!known.success) unknown(name);
+      else Object.assign(instances, known.data);
+    }
+  }
+  if (changes.fanProof) {
+    const proof = pointNamed(elements, equipmentId, "SF-STS");
+    if (proof) write(proof, POINT.signal, FAN_PROOF_SIGNAL[changes.fanProof] ?? "");
+  }
+  // One terminal and one object each on a controller, counting the points this edit leaves alone.
+  const index = controlsIndexOf(elements).points;
+  for (const [r, own] of values) {
+    if (!r.controller) continue;
+    const beside = index.filter(o => o !== r && o.controller?.id === r.controller?.id);
+    const [t, object] = [own[POINT.terminal], own[POINT.network]];
+    if (t && beside.some(o => isHardwarePoint(o.point.type) && terminal(values.get(o)?.[POINT.terminal] ?? o.point.terminal) === terminal(t))) {
+      refuse("invalid_value", t + " is already assigned on this controller.", [r.point.id]);
+    }
+    const same = (o: ResolvedControlPoint) => { const n = networkObject(values.get(o)?.[POINT.network] ?? o.point.network); return n !== null && n.type + ":" + n.instance === object; };
+    if (object && beside.some(same)) refuse("invalid_value", "BACnet object " + object + " is already assigned. Choose another instance for " + r.point.tag + ".", [r.point.id]);
+  }
+  return { values, channels, instances };
 }
 
 export const CONFIGURE_RTU: PackCommandDef = {
@@ -209,15 +243,17 @@ export const CONFIGURE_RTU: PackCommandDef = {
         refuse("invalid_value", "Controls changed while you were editing. Discard the draft and review the latest assignments.", [key]);
       }
       const fresh = config?.controllerId !== controllerId;
+      const assigned = assignedPoints(model.elements, equipmentId, changes);
+      // A terminal lives on the unit's control point. The record keeps one only while the unit has no such point.
       const channels = Object.fromEntries(RTU_POINTS.map(({ tag }) =>
-        [tag, changes.channels?.[tag] ?? (fresh ? "" : config.channels[tag])])) as Record<RtuTag, string>;
+        [tag, assigned.channels[tag] ?? (fresh ? "" : config.channels[tag])])) as Record<RtuTag, string>;
       const existing = fresh ? undefined : config.bacnet;
       const deviceId = changes.bacnet?.deviceId ?? existing?.deviceId;
       if (changes.bacnet && deviceId === undefined) refuse("invalid_value", "Set the BACnet device ID before assigning objects.");
       const bacnet = deviceId === undefined ? undefined : {
-        deviceId, instances: { ...existing?.instances, ...changes.bacnet?.instances },
+        deviceId, instances: { ...existing?.instances, ...assigned.instances },
       };
-      const issue = channelProblem(channels, !!bacnet) ?? deviceProblem(bacnet);
+      const issue = channelProblem(channels) ?? deviceProblem(bacnet);
       if (issue) refuse("invalid_value", issue);
       const fanProof = changes.fanProof ?? (fresh ? undefined : config.fanProof) ?? "unassigned";
       const exhaustId = changes.exhaustId ?? (fresh ? "" : config.exhaustId ?? "");
@@ -237,7 +273,7 @@ export const CONFIGURE_RTU: PackCommandDef = {
       }
       const spaceId = changes.spaceId ?? (fresh ? "" : config.spaceId);
       const sensorId = changes.sensorId ?? (fresh ? "" : config.sensorId);
-      if (spaceId || sensorId || channels.ZT || channels.ZCO2) {
+      if (spaceId || sensorId || assigned.channels.ZT || assigned.channels.ZCO2) {
         const sensor = sensors.find(s => s.part.id === sensorId);
         if (!sensor?.spaceId || sensor.spaceId !== spaceId || !spaces.has(sensor.spaceId)) refuse("invalid_value", "Confirm a linked room sensor in a served space for zone inputs.");
         if (channels.ZT && !sensor.measuresTemperature) refuse("invalid_value", "The room sensor must declare zone_temperature for ZT.");
@@ -248,7 +284,7 @@ export const CONFIGURE_RTU: PackCommandDef = {
       if (bacnet && !network) refuse("invalid_value", "Enter the network name for this BACnet device.");
       const changed = fresh || fanProof !== (config.fanProof ?? "unassigned") || exhaustId !== (config.exhaustId ?? "") || network !== config.network || spaceId !== config.spaceId || sensorId !== config.sensorId
         || deviceId !== existing?.deviceId || RTU_POINTS.some(p => config.channels[p.tag] !== channels[p.tag])
-        || Object.entries(changes.bacnet?.instances ?? {}).some(([tag, n]) => existing?.instances[tag] !== n);
+        || Object.entries(assigned.instances).some(([tag, n]) => existing?.instances[tag as keyof typeof assigned.instances] !== n);
       const working = draftElements(model.elements);
       const next: ControlsRecord = {
         ...(prior ?? { version: 0, authoredRev: {}, partition: unit.part.partition }),
@@ -258,7 +294,14 @@ export const CONFIGURE_RTU: PackCommandDef = {
       };
       if (fresh && !bacnet) delete next.bacnet;
       putControls(working, next);
-      return finish(reader, working, [key], [], () => [], {
+      const pointIds = [...assigned.values].map(([r, values]) => {
+        const el = reader.get(r.point.id);
+        const stored = "values" in el && typeof el.values === "object" ? el.values : {};
+        const kept = Object.fromEntries(Object.entries({ ...stored, ...values }).filter(([, v]) => v !== ""));
+        working[r.point.id] = { ...el, values: kept } as BimElement; // an add-on's record, by its own kind
+        return r.point.id;
+      });
+      return finish(reader, working, [key, ...pointIds], [], () => [], {
         summary: ["Updated rooftop control assignments for " + (unit.part.mark || equipmentId) + "."],
       });
     });

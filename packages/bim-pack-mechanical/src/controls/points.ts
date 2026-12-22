@@ -36,6 +36,12 @@ export const CONTROL_POINT_ACCESS = ["Read", "Read/write"] as const;
 export const CONTROL_POINT_FURNISHED = ["Factory", "Field", "Not furnished"] as const;
 export const CONTROL_POINT_LOGIC = ["any", "all"] as const;
 
+/** "av 12", "AV-12" and "AV:12" name one object; so do MV:3 and MSV:3. Null: not a type and a number. */
+export function networkObject(written: string): { readonly type: string; readonly instance: number } | null {
+  const m = /^([A-Z]+)[:,.#-]*(\d+)$/.exec(written.toUpperCase().replace(/\s+/g, ""));
+  return m?.[1] ? { type: m[1] === "MV" ? "MSV" : m[1], instance: Number(m[2]) } : null;
+}
+
 const key = (name: string): string => `mechanical.point_${name}`;
 
 /** The record's own values, each a parameter Properties and a schedule cell edit. */

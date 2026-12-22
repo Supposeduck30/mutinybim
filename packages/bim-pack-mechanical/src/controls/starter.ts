@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BimElement, PartInstance, PartSection } from "@permitzip/bim-kernel";
 import type { ControlPointInput } from "./points";
-import { ownControllerSection, sectionsOf } from "./resolve";
+import { controlsIndexOf, ownControllerSection, sectionsOf } from "./resolve";
 
 /**
  * A starting set of points for a unit, from the sections its type has: a
  * section the unit lacks gives no point, and a count (heat stages, fan
  * speeds) is read from the section's own parameters. No setpoint, terminal or
  * network object is proposed: those come from the design and the controller's
- * own data, so the starter leaves them blank for the script to fill.
+ * own data, so the starter leaves them blank for the script to fill. Only what
+ * an older `mechanical.rtu_controls` record already assigns is carried over, so
+ * giving that unit points loses none of it.
  */
 
 type Elements = Readonly<Record<string, BimElement>>;
@@ -144,5 +146,9 @@ export function starterPointsOf(elements: Elements, part: PartInstance): Starter
   if (own && sections.some((s) => s.role !== "controls" && s.role !== "sensor")) {
     for (const { key, ...p } of unitPoints(sections)) out.push({ ...p, key: `unit.${key}`, purpose: `unit.${key}`, furnished: "Factory", group: "core" });
   }
-  return out;
+  const older = new Map(controlsIndexOf(elements).older.flatMap(({ systemId, point }) => (systemId === part.id ? [[point.purpose, point] as const] : [])));
+  return out.map((p): StarterPoint => {
+    const was = older.get(p.key);
+    return was ? { ...p, ...(was.signal ? { signal: was.signal } : {}), ...(was.terminal ? { terminal: was.terminal } : {}), ...(was.network ? { network: was.network } : {}) } : p;
+  });
 }

@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
-import { asElementId, paramValue, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, paramValue, spaceAt, type ModelState } from "@permitzip/bim-kernel";
 import type { PackReadDef } from "@permitzip/bim-kernel/packs";
-import { controlPoints, controlContext, controlsVersion, missingRtuReads } from "./controls";
-import { csvRows, rtuMap } from "./bacnet";
+import { controlContext, controlsVersion, missingRtuReads } from "./controls";
+import { csvRows, pointKey, rtuMap } from "./bacnet";
+import { FAN_PROOF_SIGNAL } from "../controls/older-record";
+import { unitControlsOf, wiredPointsOf, type UnitPoint } from "../controls/unit-controls";
 import { rtuOperation, simulateRtu } from "./sequence";
 import { supportsRtuDrawings } from "./drawing-set";
 import { supplyReview, traceAirflow } from "./airflow";
 
+const FAN_PROOFS = ["differential-pressure", "airflow-switch"] as const;
 const proofSchema = z.object({
   request: z.boolean(), feedback: z.enum(["on", "off", "unknown"]), delayElapsed: z.boolean(),
 }).strict();
@@ -26,9 +29,20 @@ export function reviewRtu(elements: ModelState["elements"], equipmentId: string,
 
 function reviewContext(elements: ModelState["elements"], context: NonNullable<ReturnType<typeof controlContext>>,
   proof?: FanProofInput) {
-  const { unit, controller, sensors, config, spaces, confirmed } = context;
+  const { unit, controller, sensors, config, spaces } = context;
   const equipmentId = unit.part.id;
   const active = controller && config?.controllerId === controller.part.id ? config : null;
+  const controls = unitControlsOf(elements, equipmentId);
+  const wired = controls ? wiredPointsOf(controls) : [];
+  const recorded = wired.some(p => p.id !== null && !p.older);
+  // The unit's own room temperature point says which sensor it has; an older record names one.
+  const placed = wired.find(p => p.purpose === "space.temperature" && !p.older && p.hostId !== equipmentId);
+  const roomPart = placed ? elements[placed.hostId] : undefined;
+  const at = roomPart?.kind === "part" ? spaceAt(elements, roomPart.levelId, roomPart.position)?.id : undefined;
+  const room = placed && at && spaces.has(at) ? { sensorId: placed.hostId, spaceId: at as string } : null;
+  const confirmed = room !== null || (!!active && context.confirmed);
+  const sensorId = active?.sensorId || room?.sensorId || null;
+  const spaceId = active?.spaceId || room?.spaceId || null;
   const spaceName = (id: string) => {
     const s = elements[id];
     return s?.kind === "space" ? [s.number, s.name].filter(Boolean).join(" ") : id;
@@ -38,11 +52,14 @@ function reviewContext(elements: ModelState["elements"], context: NonNullable<Re
   const issues: string[] = [];
   if (!supportsRtuDrawings(unit.def)) issues.push("List this unit's DX cooling coil in its sections.");
   if (!controller) issues.push("Connect exactly one DDC to the unit controls port.");
-  else if (!active) issues.push("Configure this controller.");
-  if (!confirmed || !active) issues.push("Confirm a linked sensor in a served space.");
+  else if (!active && !recorded) issues.push("Configure this controller.");
+  if (!confirmed) issues.push("Confirm a linked sensor in a served space.");
+  const fanId = unit.def.sections?.find(s => s.role === "fan")?.id ?? "supply_fan";
+  const proofPoint = wired.find(p => p.purpose === fanId + ".proof" && p.hostId === equipmentId);
+  const said = FAN_PROOFS.find(m => FAN_PROOF_SIGNAL[m] === proofPoint?.signal);
   const integration = {
-    fanProof: active?.fanProof ?? "unassigned" as const,
-    exhaustId: active?.exhaustId ?? "",
+    fanProof: (!proofPoint || proofPoint.older || !proofPoint.id ? active?.fanProof : said) ?? "unassigned" as const,
+    exhaustId: active?.exhaustId || context.exhaust?.part.id || "",
     exhaustMark: context.exhaust?.part.mark || context.exhaust?.part.id || "UNASSIGNED",
     exhaustCfm: context.exhaust?.cfm ?? null,
     authority: "DDC requests / OEM outputs" as const,
@@ -51,24 +68,30 @@ function reviewContext(elements: ModelState["elements"], context: NonNullable<Re
   else if (airflow.returnCfm == null || airflow.connectedCfm == null || Math.abs(airflow.connectedCfm - airflow.returnCfm - context.exhaust.cfm) > 0.01) {
     issues.push("Supply, less return and exhaust, is not zero. Reconcile the three airflows.");
   }
-  const points = controlPoints(context);
-  for (const p of points) {
-    if (p.tag === "SF-STS" && integration.fanProof === "unassigned") issues.push("Select independent supply fan proof. A command or output echo cannot prove airflow.");
-    else if (!p.mapped) issues.push(p.tag + (p.channel ? " needs a valid sensor." : " is unassigned."));
-  }
+  // An older record's sensor points count only while its sensor is still linked, in the space it was confirmed for.
+  const assigned = (p: UnitPoint) => p.terminal !== "" && (p.older !== "ZT" && p.older !== "ZCO2" || (context.confirmed && !!(p.older === "ZT" ? context.sensor?.measuresTemperature : context.sensor?.measuresCO2)))
+    && (p !== proofPoint || integration.fanProof !== "unassigned");
+  const points = wired.map(p => ({
+    id: p.older ? equipmentId + "/" + p.older : p.id ?? equipmentId + "/" + p.purpose, key: pointKey(p), tag: p.tag, name: p.name, io: p.type, device: p.device, unit: p.units || p.range, trend: p.trend, check: p.fieldCheck,
+    channel: p.terminal, sourceId: p.hostId, mapped: assigned(p),
+  }));
+  const onFan = (end: string) => points[wired.findIndex(p => p.hostId === equipmentId && p.purpose === fanId + end)] ?? null;
+  const fan = { command: onFan(".start"), proof: onFan(".proof") };
+  if (integration.fanProof === "unassigned") issues.push("Select independent supply fan proof. A command or output echo cannot prove airflow.");
+  const open = points.filter((p, i) => !p.mapped && wired[i] !== proofPoint || !p.channel).map(p => p.tag);
+  if (open.length) issues.push("No terminal assigned: " + open.join(", ") + ".");
   const label = unit.part.mark || equipmentId;
   const controllerMark = controller?.part.mark || controller?.part.id || "";
   const network = active?.network || "";
   const csv = csvRows([
     ["Point ID", "Equipment", "Controller", "Network", "Tag", "Function", "I/O", "Channel", "Source ID", "Space", "Unit", "Trend", "Check", "Status"],
-    ...points.map(p => [p.id, label, controllerMark, network, p.tag, p.name, p.io, p.channel, p.sourceId || "",
-      p.sourceId && p.sourceId === active?.sensorId ? spaceName(active.spaceId) : "", p.unit, p.trend, p.check, p.mapped ? "Assigned" : "Review"]),
+    ...points.map(p => [p.id, label, controllerMark, network, p.tag, p.name, p.io, p.channel, p.sourceId,
+      p.sourceId === sensorId && spaceId ? spaceName(spaceId) : "", p.unit, p.trend, p.check, p.mapped ? "Assigned" : "Review"]),
   ]);
   const operation = rtuOperation();
-  const humidity = !!active && confirmed && !!context.sensor?.def.sections?.some(s => s.role === "sensor" && s.params?.zone_humidity === true);
-  if (!humidity) issues.push("Confirm a zone humidity sensor for ZRH before enabling dehumidification.");
-  const bacnet = rtuMap(label, controllerMark, network, active?.bacnet, points, operation.trends, humidity, !!context.exhaust);
-  if (active && bacnet.deviceId === null) issues.push("Assign a BACnet device ID and verify the proposed object list.");
+  if (unit.def.sections?.some(s => s.role === "reheat") && !wired.some(p => p.type === "AI" && /RH/.test(p.units))) issues.push("Add a humidity sensor and its point before enabling dehumidification.");
+  const bacnet = rtuMap(label, controllerMark, network, active?.bacnet?.deviceId ?? null, controls);
+  if (active && bacnet.deviceId === null) issues.push("Assign a BACnet device ID and verify the object list.");
   if (airflow.differenceCfm == null || Math.abs(airflow.differenceCfm) > 0.01) issues.push("Reconcile connected supply airflow with the unit rating.");
   if (unit.def.connectors.some(c => c.systemKind === "return_air" && c.flowDirection === "in")) {
     if (airflow.returnCfm == null) issues.push("Trace the return grilles and verify their design airflow.");
@@ -82,12 +105,12 @@ function reviewContext(elements: ModelState["elements"], context: NonNullable<Re
   return {
     version: controlsVersion(elements, equipmentId), bacnet, operation, integration,
     equipmentId: unit.part.id, mark: label, controllerId: controller?.part.id ?? null, controllerMark, network,
-    sensorId: active?.sensorId || null, spaceId: active?.spaceId || null, confirmed: !!active && confirmed,
+    sensorId, spaceId, confirmed,
     sensors: sensors.map(s => ({ id: s.part.id, mark: s.part.mark || s.part.id, spaceId: s.spaceId ?? null,
       space: s.spaceId ? spaceName(s.spaceId) : "", eligible: !!s.spaceId && spaces.has(s.spaceId) })),
     spaces: [...spaces].map(id => ({ id, name: spaceName(id) })),
     schedule: unit.def.scheduleKey || "", sequence, points, airflow, issues, csv,
-    proof: fanProof(points.filter(p => p.tag === "SF-CMD" || p.tag === "SF-STS").every(p => p.mapped), proof),
+    fan, proof: fanProof(!!fan.command?.mapped && !!fan.proof?.mapped, proof),
   };
 }
 
