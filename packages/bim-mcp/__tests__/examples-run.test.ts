@@ -784,6 +784,16 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(Math.abs((coilLoadBtuh ?? 0) - (roomsBtuh ?? 0) - (outdoorAirBtuh ?? 0) - (fanHeatBtuh ?? 0))).toBeLessThanOrEqual(2);
   }, 120_000);
 
+  it("unit-components-once gives one air handler its coil load and its drawing set from one component list", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["unit-components-once"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const [load, set, open] = result.report as readonly { label: string; value: unknown }[];
+    expect(load?.value).toMatchObject({ supplyCfm: 2000, outdoorAirCfm: 400, returnAirCfm: 1700, reliefAirCfm: 100, recirculatedCfm: 1600 });
+    // The room, airflow and mixed air of sheet M-311, so the same coil load. Relief leaves before the air mixes.
+    expect(Math.abs((load?.value as { coilLoadBtuh: number }).coilLoadBtuh - 56_957)).toBeLessThanOrEqual(5);
+    expect((set?.value as { number: string }[]).map((s) => s.number)).toEqual(["BA-301", "BA-302", "BA-303", "BA-304", "BA-305"]);
+    expect(open?.value).toEqual(expect.arrayContaining(["Connect exactly one DDC to the unit controls port."]));
+  }, 120_000);
+
   it("room-airflow sizes the M-301 rooms from their own loads at two supply air temperatures without saving", async () => {
     const start = freshShowcase();
     const result = await runExample(KIT_EXAMPLE_SOURCES["room-airflow"] ?? "", { repoRoot: REPO_ROOT, start });
