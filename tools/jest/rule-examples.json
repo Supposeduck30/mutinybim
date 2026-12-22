@@ -208,6 +208,12 @@
   "packages/bim-pack-mechanical/__tests__/opposed-takeoffs-lint.test.ts": [
     "duct-opposed-takeoffs"
   ],
+  "packages/bim-pack-mechanical/__tests__/sequence-of-operation.test.ts": [
+    "sequence-energy-economizer",
+    "sequence-exhaust-over-outdoor",
+    "sequence-step-no-value",
+    "sequence-step-reference-gone"
+  ],
   "packages/bim-pack-mechanical/__tests__/tap-rim.test.ts": [
     "duct-tap-overhang"
   ],

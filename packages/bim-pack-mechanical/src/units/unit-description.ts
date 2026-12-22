@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { isLiveElement, orderedPartSections, resolveConnectors, type ElementId, type ModelState, type PartInstance, type PartSection, type PartTypeDefinition } from "@permitzip/bim-kernel";
-import { readHvacProductData } from "@permitzip/bim-pack-thermal";
+import { isLiveElement, orderedPartSections, paramValue, resolveConnectors, type ElementId, type ModelState, type PartInstance, type PartSection, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { economizerHighLimit, readHvacProductData, unitSections, type EconomizerHighLimit } from "@permitzip/bim-pack-thermal";
 import { convert } from "@permitzip/bim-units";
 
 /**
@@ -25,6 +25,8 @@ export interface UnitDescription {
   readonly fan: { readonly sectionId: string; readonly position: "blow_through" | "draw_through" | null } | null;
   /** True: the outdoor damper is an economizer. A damper that modulates only for minimum outdoor air is not. Null: the unit doesn't say. */
   readonly economizer: boolean | null;
+  /** The outdoor conditions the unit states its economizer closes above. The energy export reads the same values. Empty: none stated. */
+  readonly economizerLimit: EconomizerHighLimit;
   readonly relief: "barometric" | "powered" | null;
   readonly airflow: { readonly supply: UnitAirflow; readonly outdoor: UnitAirflow; readonly return: UnitAirflow; readonly relief: UnitAirflow };
   readonly returnPath: "ducted" | "plenum" | "unknown";
@@ -81,6 +83,7 @@ export function unitDescription(elements: ModelState["elements"], unitId: string
     reheat: kindOf(withRole("reheat")),
     fan: fan ? { sectionId: fan.id, position: coil ? (sections.indexOf(fan) < sections.indexOf(coil) ? "blow_through" : "draw_through") : null } : null,
     economizer: damper?.params?.["economizer"] === true || withRole("economizer") ? true : control === "fixed" ? false : null,
+    economizerLimit: economizerHighLimit(unitSections(def), (name) => paramValue(def, part.values, name)),
     relief: withRole("powered_exhaust") ? "powered" : withRole("relief") ? "barometric" : null,
     airflow: { supply, outdoor, return: ret, relief },
     returnPath: returnOpensToPlenum(part, def) ? "plenum" : returnPort && part.links?.[returnPort.id] ? "ducted" : "unknown",

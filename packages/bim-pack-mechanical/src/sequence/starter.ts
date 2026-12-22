@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BimElement } from "@permitzip/bim-kernel";
+import { economizerLimitText } from "@permitzip/bim-pack-thermal";
 import { isSetting, namesIn, SETTINGS, unitNames, type Setting } from "./aliases";
 import { UNIT_REF, type SequenceGroup } from "./steps";
 import { unitFactsOf, unitPointsOf, type UnitFacts } from "./unit";
@@ -53,7 +54,10 @@ export const SAYS = {
   trim: "Trim the damper to the flow measured at {oaf.tag}",
   closed: "Close the damper when unoccupied.",
   co2: "Raise outdoor air to {boost.setpoint} when {zco2.tag} reaches {co2sp.setpoint}.",
-  freeCooling: "On a cooling call with outdoor air ({oat.tag}) at or below {ehi.setpoint}, open the outdoor damper toward {unit.supply_air}",
+  /** The unit states its limit, which its energy model reads too. */
+  freeCooling: "On a cooling call with outdoor air ({oat.tag}) at or below {unit.economizer_limit}, open the outdoor damper toward {unit.supply_air}",
+  /** The unit states none, so the limit is a setpoint someone fills in. */
+  freeCoolingSet: "On a cooling call with outdoor air ({oat.tag}) at or below {ehi.setpoint}, open the outdoor damper toward {unit.supply_air}",
   freeCoolingFirst: "Free cooling takes priority over CO2 control.",
 } as const;
 
@@ -114,7 +118,7 @@ function drafts(f: UnitFacts, names: ReadonlySet<string>, exhaust: number): read
     },
     f.economizer && {
       key: "economizer", title: "Economizer", group: AIR, roles: ["damper", "mixing_box"],
-      text: [`${SAYS.freeCooling} and close the return damper. Allow {edly.setpoint} of free cooling before compressors.`, "Keep supply air above {satlo.setpoint}. Return to minimum above the high limit.", co2 && SAYS.freeCoolingFirst],
+      text: [`${economizerLimitText(f.economizerLimit) ? SAYS.freeCooling : SAYS.freeCoolingSet} and close the return damper. Allow {edly.setpoint} of free cooling before compressors.`, "Keep supply air above {satlo.setpoint}. Return to minimum above the high limit.", co2 && SAYS.freeCoolingFirst],
     },
     f.reheat !== null && {
       key: "dehumidification", title: f.reheat === "hot_gas" ? "Hot gas reheat" : f.reheat === "electric" ? "Electric reheat" : "Reheat", group: AIR, roles: ["reheat"],

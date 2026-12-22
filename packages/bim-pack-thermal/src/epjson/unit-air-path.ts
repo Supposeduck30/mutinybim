@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { PartSection, PartSectionLink, PartTypeDefinition } from "@permitzip/bim-kernel";
+import { HVAC_RATING_PARAMS } from "./hvac-product-data";
 
 /**
  * A packaged unit's air path as part sections: outdoor air and return air meet
@@ -12,6 +13,12 @@ export interface UnitAirPathSpec {
   readonly fan: "blow_through" | "draw_through";
   /** True: the outdoor and return dampers modulate for free cooling. False: a fixed minimum outdoor position. */
   readonly economizer: boolean;
+  /**
+   * Outdoor dry bulb (°F) and enthalpy (Btu/lb) above which the economizer returns to minimum outdoor air. The sequence of
+   * operation and the energy model both read these. Leave out what the unit's controls don't state.
+   */
+  readonly economizerHighLimitF?: number;
+  readonly economizerHighLimitBtuLb?: number;
   /** One motor linked to both economizer dampers, or a motor on each. Leave out when the product data doesn't say. */
   readonly damperActuators?: "linked" | "separate";
   /** How extra air leaves the unit. Leave out when the unit has no relief. */
@@ -54,9 +61,14 @@ export function unitAirPath(spec: UnitAirPathSpec): UnitAirPath {
   const detector = (where: "supply" | "return"): Draft => draft(`${where}_smoke`, `Duct smoke detector, ${where}`, "smoke_detector", "SD", 10);
 
   const control = { control: spec.economizer ? "modulating" : "fixed", ...(spec.economizer && spec.damperActuators ? { actuators: spec.damperActuators } : {}) };
+  const limits = {
+    ...(spec.economizerHighLimitF !== undefined ? { [HVAC_RATING_PARAMS.economizerHighLimitF]: spec.economizerHighLimitF } : {}),
+    ...(spec.economizerHighLimitBtuLb !== undefined ? { [HVAC_RATING_PARAMS.economizerHighLimitBtuLb]: spec.economizerHighLimitBtuLb } : {}),
+  };
+  if (!spec.economizer && Object.keys(limits).length > 0) throw new Error("unitAirPath: a unit with no economizer has no economizer high limit. Set economizer: true or leave the limit out.");
   const outdoor: readonly [Draft, Draft] = [
     draft("oa_hood", "Outdoor air hood", "intake", "OA", 10),
-    draft("oa_damper", spec.economizer ? "Outdoor air damper, modulating" : "Outdoor air damper, fixed minimum", "damper", spec.economizer ? "MOD" : "MIN", 9, { ...control, ...(spec.economizer ? { economizer: true } : {}) }),
+    draft("oa_damper", spec.economizer ? "Outdoor air damper, modulating" : "Outdoor air damper, fixed minimum", "damper", spec.economizer ? "MOD" : "MIN", 9, { ...control, ...(spec.economizer ? { economizer: true, ...limits } : {}) }),
   ];
   const ret: readonly [Draft, ...Draft[]] = [
     draft("return_air", "Return air inlet", "return", "RA", 10),

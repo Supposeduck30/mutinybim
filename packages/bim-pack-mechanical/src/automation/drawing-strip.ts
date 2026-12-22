@@ -30,7 +30,7 @@ export function drawControlStrip(p: Drawing, program: SequenceProgram | null, re
   if (!fan || !outdoor) return false;
   const schedule = saying("schedule", SAYS.occupied);
   const co2 = saying("co2_control", SAYS.co2);
-  const free = saying("economizer", SAYS.freeCooling);
+  const free = saying("economizer", SAYS.freeCooling) ?? saying("economizer", SAYS.freeCoolingSet);
   const measured = outdoor.says(SAYS.trim);
 
   const blocks: readonly (readonly [string, string, string])[] = [
@@ -62,7 +62,7 @@ export function drawControlStrip(p: Drawing, program: SequenceProgram | null, re
   }
 
   const rows = [
-    ...(free ? [["Free cooling", free.fill("Cooling call, {oat.tag} at or below {ehi.setpoint}"), free.fill("Toward {unit.supply_air}"), free.n]] : []),
+    ...(free ? [["Free cooling", free.fill(`Cooling call, {oat.tag} at or below ${free.says(SAYS.freeCooling) ? "{unit.economizer_limit}" : "{ehi.setpoint}"}`), free.fill("Toward {unit.supply_air}"), free.n]] : []),
     ...(co2 ? [["CO2 control", co2.fill("{zco2.tag} at {co2sp.setpoint}"), co2.fill("{boost.setpoint}"), co2.n]] : []),
     ["Occupied", "Supply fan proven", outdoor.fill("{unit.outdoor_air}"), outdoor.n],
     ...(outdoor.says(SAYS.closed) ? [["Unoccupied", "Outside the schedule", "Damper closed", outdoor.n]] : []),

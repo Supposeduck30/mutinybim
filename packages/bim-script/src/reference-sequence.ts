@@ -45,7 +45,7 @@ export const SEQUENCE_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "sequence.addStep",
-    summary: "Add one step in your own words. `{name.setpoint}`, `{name.tag}`, `{name.name}` and `{name.limits}` read the control point `refs` calls `name`; `{unit.supply_air}`, `{unit.outdoor_air}`, `{unit.stage_1_air}`, `{unit.heating_stages}`, `{unit.cooling_stages}` and `{unit.param.<parameter>}` read the unit. Use `refs` for every number, so the step follows the model. A value the model doesn't have prints MISSING.",
+    summary: "Add one step in your own words. `{name.setpoint}`, `{name.tag}`, `{name.name}` and `{name.limits}` read the control point `refs` calls `name`; `{unit.supply_air}`, `{unit.outdoor_air}`, `{unit.stage_1_air}`, `{unit.heating_stages}`, `{unit.cooling_stages}`, `{unit.economizer_limit}` and `{unit.param.<parameter>}` read the unit. Use `refs` for every number, so the step follows the model. A value the model doesn't have prints MISSING.",
     topics: [...TOPICS, "add step", "live text", "live setpoint", "custom sequence"],
     signature: "addStep(ctx: ScriptContext, spec: SequenceStepSpec): string",
     example: script(`${SETUP}    const purge = controls.addPoints(ctx, { device: unit, points: [{ key: "purge", name: "Purge time", tag: "PRG-T", type: "AV", units: "min", setpoint: "15" }] }).byKey.purge!;\n    const id = sequence.addStep(ctx, { unit, title: "Morning purge", group: "Ventilation and humidity", sections: ["oa_damper"], refs: { purge }, text: "Before occupancy, bring in {unit.outdoor_air} of outdoor air for {purge.setpoint}." });\n    ctx.report("Prints", sequence.review(ctx, unit).steps.find((s) => s.id === id)?.text);`),
@@ -89,7 +89,7 @@ export interface SequenceStepSpec {
   /**
    * What happens, at most 400 characters. \`{name.setpoint}\`, \`{name.tag}\`, \`{name.name}\` and \`{name.limits}\` read the
    * point \`refs\` calls \`name\`; \`{unit.supply_air}\`, \`{unit.outdoor_air}\`, \`{unit.stage_1_air}\`, \`{unit.heating_stages}\`,
-   * \`{unit.cooling_stages}\` and \`{unit.param.<parameter>}\` read the unit. A value the model doesn't have prints MISSING.
+   * \`{unit.cooling_stages}\`, \`{unit.economizer_limit}\` and \`{unit.param.<parameter>}\` read the unit. A value the model doesn't have prints MISSING.
    */
   readonly text: string;
   /** Element id by the name the text uses, small letters: { csp: "<point id>" }. \`unit\` is always the unit. */

@@ -21,7 +21,7 @@ export interface SequenceStepSpec {
   /**
    * What happens, at most 400 characters. `{name.setpoint}`, `{name.tag}`, `{name.name}` and `{name.limits}` read the
    * point `refs` calls `name`; `{unit.supply_air}`, `{unit.outdoor_air}`, `{unit.stage_1_air}`, `{unit.heating_stages}`,
-   * `{unit.cooling_stages}` and `{unit.param.<parameter>}` read the unit. A value the model doesn't have prints MISSING.
+   * `{unit.cooling_stages}`, `{unit.economizer_limit}` and `{unit.param.<parameter>}` read the unit. A value the model doesn't have prints MISSING.
    */
   readonly text: string;
   /** Element id by the name the text uses, small letters: { csp: "<point id>" }. `unit` is always the unit. */

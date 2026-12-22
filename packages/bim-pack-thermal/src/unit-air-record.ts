@@ -47,7 +47,8 @@ function notesOf(model: ModelState, unit: UnitAirStatesResult): readonly string[
   const sections = type?.kind === "part_type" ? (type.definition.sections ?? []) : [];
   const label = (id: string): string => sections.find((s) => s.id === id)?.name ?? id;
   const notes = [
-    ...unit.modes.flatMap(({ mode, at }) => (at ? [`${UNIT_AIR_MODE_LABELS[mode]}: ${at.designDay}, ${at.time}. Values are averages over that timestep.`] : [])),
+    ...unit.modes.flatMap(({ mode, at, occupied, settled }) => (at ? [`${UNIT_AIR_MODE_LABELS[mode]}: ${at.designDay}, ${at.time}${occupied === undefined ? "" : occupied ? `, occupied${settled === false ? ", with the room still more than 1 °C from its setpoint. It did not run in this mode with the room at setpoint" : ""}` : ", unoccupied, with the room at its setback setpoint. It did not run in this mode while occupied"}.`] : [])),
+    ...(unit.modes.some((m) => m.at) ? [`Each mode is read at its largest load${unit.modes.some((m) => m.occupied !== undefined) ? " while occupied, with the room at its setpoint if it gets there" : ""}. Values are averages over that timestep.`] : []),
     ...unit.mismatches.map((m) => m.message),
     ...unit.notSimulated.map((s) => `${label(s.sectionId)} is not simulated. ${s.reason}`),
   ].map((n) => n.slice(0, 600));

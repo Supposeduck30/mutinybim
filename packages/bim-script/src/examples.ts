@@ -1448,6 +1448,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall opening", "louver", "duct through wall", "penetration", "clash-hard", "hard clash", "outside air", "wall cap", "opening too small", "off-centre opening", "coordination"],
   },
   {
+    name: "resolve-sheet-number",
+    title: "Resolve sheet numbers before titles",
+    fixture: "showcase",
+    builds: "Previews two temporary sheets. DEMO-B selects the numbered sheet even when the first title matches.",
+    topics: ["documents.renderSheet", "sheet title", "sheet number", "ambiguous"],
+  },
+  {
     name: "wall-junctions",
     title: "Wall-to-roof junctions",
     builds: "Checks an uncovered span in plan with checks.clashReport({ types: [\"junctions\"] }) and verifies the repair, then shows a wall bound to a gable roof peaking under its off-centre ridge.",

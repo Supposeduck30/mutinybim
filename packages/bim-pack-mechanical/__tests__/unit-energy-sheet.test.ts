@@ -70,7 +70,7 @@ describe("the state point sheet", () => {
     expect(cooling!.rows.map((r) => r.label)).toEqual(["1  Mixed air", "2  Leaving cooling coil"]);
     expect(cooling!.rows[0]!.cells!.slice(0, 2)).toEqual(["2,000", "77.0"]);
     expect(cooling!.rows[1]!.cells![5]).toBe("30.7"); // 9 kW
-    expect(got.parts.map((p) => p.section)).toEqual(["DX coil", "Supply fan", "Whole unit"]);
+    expect(got.parts.map((p) => p.section)).toEqual(["DX coil", "Supply fan", "Air loop"]);
   });
 
   it("prints the reason, never a zero, for a number or a mode the run did not give", () => {
@@ -93,6 +93,14 @@ describe("the state point sheet", () => {
   it("says not simulated, with no numbers, when no run is saved", () => {
     expect(report(model)).toMatchObject({ status: "not_simulated", run: null, groups: [], parts: [] });
     expect(printed(model)).toContain("Not simulated");
+  });
+
+  it("keeps every line of text clear of the next", () => {
+    const p = new Drawing("rtu");
+    drawEnergy(p, report(saved()));
+    const texts = p.items.flatMap((i) => (i.shape === "text" ? [{ text: i.lines.map((l) => l.text).join(" "), x: i.at.x, y: i.at.y, w: i.widthMm, h: (i.textSizeMm ?? 0) * 1.5 }] : []));
+    const over = texts.flatMap((a, i) => texts.slice(i + 1).filter((b) => a.x < b.x + b.w && b.x < a.x + a.w && Math.abs(a.y - b.y) < Math.max(a.h, b.h)).map((b) => [a.text, b.text]));
+    expect(over).toEqual([]);
   });
 
   it("stays inside the plate", () => {

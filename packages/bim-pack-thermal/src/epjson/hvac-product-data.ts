@@ -46,6 +46,8 @@ export const HVAC_RATING_PARAMS = {
   cop47: "cop47",
   afue: "afue",
   economizer: "economizer",
+  economizerHighLimitF: "economizer_high_limit_f",
+  economizerHighLimitBtuLb: "economizer_high_limit_btu_lb",
 } as const;
 
 /** A part parameter definition, the shape `PartTypeDefinition.typeParams` stores. */
@@ -74,6 +76,8 @@ export const HVAC_RATING_PARAM_DEFS: readonly HvacRatingParamDef[] = [
   { name: HVAC_RATING_PARAMS.cop47, label: "Heating COP at 47 °F", kind: "number", unit: "none", min: 0, max: 10 },
   { name: HVAC_RATING_PARAMS.afue, label: "AFUE / thermal efficiency", kind: "number", unit: "percent", min: 0, max: 100 },
   { name: HVAC_RATING_PARAMS.economizer, label: "Air-side economizer", kind: "boolean" },
+  { name: HVAC_RATING_PARAMS.economizerHighLimitF, label: "Economizer high limit, outdoor dry bulb (°F)", kind: "number", unit: "none", min: 0, max: 100 },
+  { name: HVAC_RATING_PARAMS.economizerHighLimitBtuLb, label: "Economizer high limit, outdoor enthalpy (Btu/lb)", kind: "number", unit: "none", min: 0, max: 60 },
 ];
 
 /** How to set the heating type on a part type, quoted in every refusal. */
@@ -188,7 +192,11 @@ const HEATING_WORDS: readonly (readonly [RegExp, HvacHeatingType])[] = [
   [/\bcooling[ _-]?only\b|\bno[ _-]?heat\b/, "none"],
 ];
 
-function heatingFromWords(text: string): HvacHeatingType | undefined {
+/** Hot gas is the compressor's refrigerant in a reheat coil, not a gas burner. */
+const HOT_GAS = /\bhot[ _-]?gas\b/g;
+
+function heatingFromWords(words: string): HvacHeatingType | undefined {
+  const text = words.replace(HOT_GAS, "");
   for (const [re, type] of HEATING_WORDS) if (re.test(text)) return type;
   return undefined;
 }
@@ -197,7 +205,7 @@ function heatingFromMedium(medium: string): HvacHeatingType | undefined {
   if (/heat[ _-]?pump|^dx$|reverse/.test(medium)) return "heat_pump";
   if (/electric|resistance/.test(medium)) return "electric_resistance";
   if (/hot[ _-]?water|^hw$|hydronic|steam/.test(medium)) return "hot_water";
-  if (/gas|fuel|propane/.test(medium)) return "gas";
+  if (/gas|fuel|propane/.test(medium.replace(HOT_GAS, ""))) return "gas";
   if (/^none$/.test(medium)) return "none";
   return undefined;
 }

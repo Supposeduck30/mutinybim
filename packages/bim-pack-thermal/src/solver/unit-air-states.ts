@@ -8,6 +8,7 @@ import {
   HVAC_NODE_HUMIDITY_VARIABLE,
   HVAC_NODE_VARIABLES,
   HVAC_REHEAT_VARIABLES,
+  HVAC_SETPOINT_VARIABLES,
   HVAC_ZONE_VARIABLES,
   type HvacReportSystem,
 } from "../epjson/hvac-report";
@@ -53,6 +54,10 @@ export interface UnitAirModeResult {
   readonly mode: UnitAirMode;
   /** The timestep the values are read at. Null when the mode did not run. */
   readonly at: { readonly designDay: string; readonly time: string } | null;
+  /** Whether the control room was at its occupied setpoint then. Absent when the run gives no setpoints. */
+  readonly occupied?: boolean;
+  /** Whether the control room had reached that setpoint, within 1 °C. False through warm-up or pull-down. Absent as above. */
+  readonly settled?: boolean;
   readonly reason?: string;
 }
 
@@ -116,12 +121,37 @@ function readUnit(system: HvacReportSystem & { readonly sections: UnitSimulation
   };
   const outdoorAt = (i: number): number | string => (system.nodes.outdoorAir ? at(eso.get(system.nodes.outdoorAir, HVAC_NODE_VARIABLES.airflowM3PerS), i) : 0);
 
-  /** The timestep that stands for a mode, or why there is none. */
+  /** Timesteps with the control room at its occupied setpoint: its warmest heating setpoint, or its coolest cooling one. */
+  const occupiedBy = (variable: string, best: (values: readonly number[]) => number): ((i: number) => boolean) | null => {
+    const got = system.controlZoneName ? eso.get(system.controlZoneName, variable) : null;
+    if (!got || !("values" in got)) return null;
+    // A schedule that is off holds the setpoint at 0.
+    const set = [...got.values].filter((v) => v > 0);
+    if (set.length === 0) return null;
+    const held = best(set);
+    return (i) => Math.abs((got.values[i] ?? 0) - held) < 0.05;
+  };
+  const occupied = { heating: occupiedBy(HVAC_SETPOINT_VARIABLES.heatingC, (v) => Math.max(...v)), cooling: occupiedBy(HVAC_SETPOINT_VARIABLES.coolingC, (v) => Math.min(...v)) };
+  const occupiedIn = (mode: UnitAirMode) => (mode === "heating" ? occupied.heating : occupied.cooling);
+  const roomC = system.controlZoneName ? eso.get(system.controlZoneName, HVAC_ZONE_VARIABLES.dryBulbC) : null;
+
+  /** Within 1 °C of the setpoint, or past it: not the recovery from a night with the unit off, whose room is not a design state. */
+  const settledIn = (mode: UnitAirMode, i: number): boolean => {
+    const got = system.controlZoneName ? eso.get(system.controlZoneName, mode === "heating" ? HVAC_SETPOINT_VARIABLES.heatingC : HVAC_SETPOINT_VARIABLES.coolingC) : null;
+    const [room, setpoint] = [roomC ? at(roomC, i) : "", got ? at(got, i) : ""];
+    if (typeof room === "string" || typeof setpoint === "string") return false;
+    return mode === "heating" ? room >= setpoint - 1 : room <= setpoint + 1;
+  };
+
+  /** The timestep that stands for a mode, or why there is none: the largest coil load with the room held at its occupied setpoint, else while occupied, else of all. */
   const pick = (mode: UnitAirMode): number | string => {
     let best = -1;
-    let bestRank: readonly [number, number] = [-Infinity, -Infinity];
-    const offer = (i: number, major: number, minor = 0): void => {
-      if (major > bestRank[0] || (major === bestRank[0] && minor > bestRank[1])) [best, bestRank] = [i, [major, minor]];
+    let bestRank: readonly number[] = [-Infinity];
+    const held = occupiedIn(mode);
+    const offer = (i: number, ...load: readonly number[]): void => {
+      const rank = [held?.(i) ? (settledIn(mode, i) ? 2 : 1) : 0, ...load];
+      const at = rank.findIndex((v, k) => v !== bestRank[k]);
+      if (at >= 0 && (rank[at] ?? 0) > (bestRank[at] ?? -Infinity)) [best, bestRank] = [i, rank];
     };
     const minimumOutdoor = mode === "economizer" ? eso.timesteps.reduce((least, _, i) => {
       const flow = outdoorAt(i);
@@ -134,7 +164,9 @@ function readUnit(system: HvacReportSystem & { readonly sections: UnitSimulation
         if (!heating) return "The simulated unit has no heating coil.";
         const heat = heatAt(i);
         if (typeof heat === "string") return heat;
-        if (heat > 0) offer(i, heat);
+        // A heater runs flat out through warm-up. Of equal loads, take the room nearest its setpoint.
+        const room = roomC ? at(roomC, i) : 0;
+        if (heat > 0) offer(i, Number(heat.toPrecision(3)), typeof room === "number" ? room : 0);
       } else if (mode === "economizer") {
         const [open, outdoor, heat] = [economizer ? at(economizer, i) : 0, outdoorAt(i), heatAt(i)];
         if (typeof open === "string") return open;
@@ -176,7 +208,8 @@ function readUnit(system: HvacReportSystem & { readonly sections: UnitSimulation
     if (typeof i === "string") modes.push({ mode, at: null, reason: i });
     else {
       const step = known(eso.timesteps[i], "a reported timestep");
-      modes.push({ mode, at: { designDay: step.environment, time: step.at } });
+      const held = occupiedIn(mode);
+      modes.push({ mode, at: { designDay: step.environment, time: step.at }, ...(held ? { occupied: held(i), settled: held(i) && settledIn(mode, i) } : {}) });
     }
     for (const point of map.points) {
       const blocked = point.except?.[mode] ?? point.reason ?? null;

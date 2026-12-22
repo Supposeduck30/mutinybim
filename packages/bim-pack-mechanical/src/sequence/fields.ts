@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { locked, type ElementKind, type FieldProvider, type ProviderField } from "@permitzip/bim-kernel";
 import { CONTROL_POINT_KIND, readControlPoint, type ControlPoint } from "../controls/points";
+import { economizerLimitText } from "@permitzip/bim-pack-thermal";
 import { unitFactsOf, type UnitFacts } from "./unit";
 
 /** The short field names a sequence step's text uses: `{csp.setpoint}`, `{sf.tag}`, `{unit.supply_air}`. */
@@ -37,6 +38,7 @@ export const SEQUENCE_FIELD_PROVIDER: FieldProvider = {
     unit("supply_air", "Supply airflow", (f) => cfmText(f.airflow.supply.cfm)),
     unit("outdoor_air", "Occupied minimum outdoor airflow", (f) => cfmText(f.airflow.outdoor.cfm)),
     ...[1, 2, 3, 4].map((n) => unit(`stage_${n}_air`, `Supply airflow, cooling stage ${n}`, (f) => cfmText(f.airflow.stages[n - 1] ?? null))),
+    unit("economizer_limit", "Economizer high limit", (f) => (f.economizer ? economizerLimitText(f.economizerLimit) : null)),
     unit("cooling_stages", "Cooling stages", (f) => countText(f.coolingStages)),
     unit("heating_stages", "Heating stages", (f) => countText(f.heatStages)),
   ],

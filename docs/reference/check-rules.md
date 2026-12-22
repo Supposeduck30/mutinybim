@@ -275,6 +275,7 @@ Built in.
 | `sequence-step-no-value` | warning | 1 | `default`, `issue` | none | A sequence step with a live value that is missing |
 | `sequence-alarm-no-value` | warning | 1 | `default`, `issue` | none | An alarm with no limit or delay |
 | `sequence-energy-humidity` | warning | 1 | `default`, `issue` | none | Dehumidification setpoint that differs from the unit's EnergyPlus run |
+| `sequence-energy-economizer` | warning | 1 | `default`, `issue` | none | Economizer limit that differs from the unit's EnergyPlus run |
 | `sequence-exhaust-over-outdoor` | warning | 1 | `default`, `issue` | none | Exhaust above outdoor air in a unit's design balance |
 | `connector-touching-not-joined` | warning | 1 | `default`, `issue` | none | Two open ends that touch and face each other but aren't joined |
 | `connector-shape-size-mismatch` | warning | 1 | `default`, `issue` | none | Two joined parts whose openings differ in shape or size, with no transition |

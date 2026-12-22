@@ -22,6 +22,7 @@ import {
   ORGANIZATION_ROUTING_ZONES_ID,
   relianceOfRecord,
   serviceLinksByRun,
+  sheetReferenceKey,
   slabCutKinds,
   snapToLinkedWallFace,
   summarizeLinkedModels,
@@ -111,6 +112,9 @@ export interface ModelSlice {
    * a newer shape the server can't store is refused in the run, not at apply.
    */
   readonly features: readonly string[];
+  /** A partial read may contain every sheet, or certify only the included
+   * lookup keys with no competing omitted ID or number. No omitted names travel. */
+  readonly sheetReads?: "all" | readonly string[];
   /**
    * The add-ons the model uses, as the host resolved them: the first-party
    * trades it installed and the model's own (its pins and add-on switches).
@@ -343,6 +347,7 @@ export const modelSliceSchema = z.object({
   connections: z.array(z.custom<Connection>((v) => typeof v === "object" && v !== null)),
   settings: z.custom<ModelSettings>((v) => typeof v === "object" && v !== null),
   features: z.array(z.string().max(120)).max(500),
+  sheetReads: z.union([z.literal("all"), z.array(z.string())]).optional(),
   addOns: z.array(scriptAddOnSchema).max(100).optional(),
   partLibrary: z
     .record(z.string().min(1).max(200), z.custom<PartTypeDefinition>((v) => typeof v === "object" && v !== null && typeof (v as { typeName?: unknown }).typeName === "string"))
@@ -681,15 +686,27 @@ export function sliceModel(
   // work reliably when a script declares `reads.kinds: ["sheet"]` (or reads a sheet by id)
   // without hydrating unrelated views/viewports that the caller did not declare.
   const sheetIds = new Set<string>();
+  const keys = whole || reads.kinds?.includes("sheet") ? undefined : new Set<string>();
   for (const el of Object.values(elements)) {
-    if (el.kind === "sheet" && !el.deleted) sheetIds.add(el.id);
+    if (el.kind !== "sheet" || el.deleted) continue;
+    sheetIds.add(el.id);
+    keys?.add(sheetReferenceKey(el.id));
+    keys?.add(sheetReferenceKey(el.number));
   }
+  let sheetReads: ModelSlice["sheetReads"];
   if (sheetIds.size > 0) {
+    let omitted = false;
     for (const el of Object.values(model.elements)) {
+      if (keys && el.kind === "sheet" && !el.deleted && !sheetIds.has(el.id)) {
+        omitted = true;
+        keys.delete(sheetReferenceKey(el.id));
+        keys.delete(sheetReferenceKey(el.number));
+      }
       if (el.kind === "drawing_item" && !el.deleted && el.shape === "markup" && sheetIds.has(el.ownerId)) {
         if (!elements[el.id]) elements[el.id] = el;
       }
     }
+    if (keys) sheetReads = omitted ? [...keys] : "all";
   }
   // Always hydrate the model's singleton `site` element (true north, shared coordinates,
   // geographic location, climate/design-day conditions) so `building.siteLocation`,
@@ -818,6 +835,7 @@ export function sliceModel(
     connections,
     settings: model.settings,
     features: [...features],
+    ...(sheetReads ? { sheetReads } : {}),
     addOns: modelAddOns(model),
     // reads.all can cover a level or zone. Keep the stair evidence even when
     // the host cannot certify that this snapshot covers the entire model.

@@ -112,6 +112,26 @@ describe("sequence of operation", () => {
     expect(starterSequenceOf(m.head.elements, "u2")!.refs["oad"]).toBe("u2.oa_damper.command");
   });
 
+  it("free cooling stops at the limit the unit states, the one its energy model uses, and a setpoint that says otherwise is a finding", () => {
+    const economizer = (id: string, limits: PartSection["params"]) => type(id, [section("oa_damper", "Outdoor air damper", "damper", { control: "modulating", economizer: true, ...limits }), section("ra_damper", "Return damper", "damper", { control: "modulating" }), ...FAN_AND_DX, OWN], { supply_cfm: 1600, outdoor_cfm: 500 });
+    const m = new Plant();
+    m.unit("u1", economizer("t-dry-bulb", { economizer_high_limit_f: 65 }), 0, "RTU-1");
+    m.unit("u2", economizer("t-both", { economizer_high_limit_f: 70, economizer_high_limit_btu_lb: 28 }), 20 * FT, "RTU-2");
+    m.unit("u3", economizer("t-none", {}), 40 * FT, "RTU-3");
+    for (const id of ["u1", "u2", "u3"]) m.starter(id, { ehi: "72" });
+    expect(step(m.head, "economizer", "u1").text).toContain("(OAT) at or below 65 °F, open");
+    expect(step(m.head, "economizer", "u2").text).toContain("(OAT) at or below 70 °F and 28 Btu/lb, open");
+    // No limit stated: someone sets one, and the finding says the simulation doesn't have it.
+    expect(step(m.head, "economizer", "u3").text).toContain("(OAT) at or below 72 °F, open");
+    expect(program(m.head, "u1").names.ehi).toBeUndefined();
+    const found = () => findings(m.head).filter((f) => f.startsWith("sequence-energy-economizer"));
+    expect(found()).toEqual(["sequence-energy-economizer: RTU-3 closes free cooling above 72 °F in its sequence, and the unit states no dry bulb limit for its EnergyPlus run"]);
+    m.points("u1", [{ purpose: "economizer.high_limit", name: "Economizer high limit", tag: "ECON-HI", type: "AV", units: "°F", setpoint: "70" }]);
+    m.points("u2", [{ purpose: "economizer.high_limit", name: "Economizer high limit", tag: "ECON-HI", type: "AV", units: "°F", setpoint: "70" }]);
+    expect(found()).toHaveLength(2);
+    expect(found()).toContain("sequence-energy-economizer: RTU-1 closes free cooling above 70 °F in its sequence, and at 65 °F in its EnergyPlus run");
+  });
+
   it("the control flow strip shows a damper position until the unit measures outdoor air, and leaves out what a step no longer says", () => {
     const m = new Plant();
     m.unit("u1", HEAT_PUMP_LIKE, 0, "RTU-1");
