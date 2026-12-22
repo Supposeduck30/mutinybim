@@ -45,7 +45,7 @@ it("tracks commissioned air paths without invalidating a balance for an unrelate
   const command = {
     type: RECORD_SEQUENCE_TEST, id: "tab-1", unitId: "rtu-1", testKey: "balance", basis: balance(model.elements).basis, result: "fail",
     witness: "Example technician", date: "2026-12-18", observation: "Test fixture air balance.",
-  } as unknown as Command;
+  } as const;
   const saved = recorded(model, command);
   if (!saved.ok) throw Error(saved.error.message);
   for (const id of [duct.id, duct.systemId, grille.id, grille.typeId]) expect(saved.readSet[id]).toBe(model.elements[id]?.version);

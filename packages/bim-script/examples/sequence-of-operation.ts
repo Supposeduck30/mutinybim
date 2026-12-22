@@ -99,7 +99,7 @@ export default defineScript({
     const added = sequence.addStarter(ctx, unit, {
       setpoints: {
         ovr: "30", uhsp: "60", ucsp: "82", lead: "30", chg: "60", proof: "10", sfon: "30", sfoff: "15", hdif: "1", hoff: "90", sathi: "110", satlo: "45", cdif: "1", cs2d: "2", con: "60", coff: "180",
-        co2sp: "1,100", co2rel: "950", boost: "650", ehi: "65", edly: "120", rhsp: "60", rhrel: "55",
+        co2sp: "1,100", co2rel: "950", boost: "650", ehi: "65", edly: "120", rhsp: "60", rhrel: "55", efdly: "30",
       },
     });
     const purge = controls.addPoints(ctx, { device: unit, points: [{ key: "purge", name: "Morning purge time", tag: "PRG-T", type: "AV", units: "min", setpoint: "15", group: "settings" }] }).byKey.purge!;

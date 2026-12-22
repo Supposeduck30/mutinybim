@@ -29,8 +29,8 @@ describe("Building automation in the script kit", () => {
   const model = createShowcaseDemoModel("kit-automation-showcase");
 
   it("publishes the controls helpers through the kit and checks the script context", () => {
-    const hits = searchReference("automation.").map((e) => e.name);
-    for (const name of ["automation.configure", "automation.drawings", "automation.review", "automation.recordTest", "automation.simulate"]) {
+    const hits = [...searchReference("automation."), ...searchReference("sequence.")].map((e) => e.name);
+    for (const name of ["automation.configure", "automation.drawings", "automation.review", "automation.simulate", "sequence.recordTest"]) {
       expect(hits).toContain(name);
       expect(ctxFirstKitCalls().has(name)).toBe(true);
     }
@@ -41,11 +41,11 @@ describe("Building automation in the script kit", () => {
     expect(declarations).toContain("review(ctx: ScriptContext, spec: RtuReviewSpec): RtuReview");
     expect(declarations).toContain("configure(ctx: ScriptContext, spec: RtuConfigureSpec): void");
     expect(declarations).toContain("drawings(ctx: ScriptContext, spec: RtuDrawingSpec): RtuDrawingSet");
-    expect(declarations).toContain("readonly expectedBasis: string");
+    expect(declarations).toContain("recordTest(ctx: ScriptContext, spec: SequenceTestSpec): string");
   });
 
   it("previews four live views with their own cross-references and leaves a repeated set alone", async () => {
-    const numbers = ["BA-201", "BA-202", "BA-203", "BA-204"];
+    const numbers = ["BA-301", "BA-302", "BA-303", "BA-304"];
     const kinds = ["mechanical.rtu_flow", "mechanical.rtu_modes", "mechanical.rtu_tests", "mechanical.rtu_objects"];
     const result = await run(model, drawings);
     expect(report(result, "Building Automation drawings")).toMatchObject({
@@ -54,7 +54,7 @@ describe("Building automation in the script kit", () => {
     expect(report(result, "Printed frames")).toMatchObject(numbers.map(number => ({
       number, widthMm: expect.any(Number), heightMm: expect.any(Number),
     })));
-    expect(model.elements["sheet-ba201"]).toBeUndefined();
+    expect(model.elements["sheet-ba301"]).toBeUndefined();
     let checked = model;
     const check = checkScriptOutput(model, result, {
       features: serverProtocol().features,
@@ -62,7 +62,7 @@ describe("Building automation in the script kit", () => {
     });
     expect(check.ok).toBe(true);
     for (const [index, number] of numbers.entries()) {
-      const id = "ba" + (201 + index);
+      const id = "ba" + (301 + index);
       expect(checked.elements["sheet-" + id]).toMatchObject({
         kind: "sheet", number, viewIds: ["view-" + id], props: { group: "Building Automation" },
       });
@@ -204,9 +204,9 @@ describe("Building automation in the script kit", () => {
     expect(report(edit, "Offline controls test")).toMatchObject({
       test: { id: "fan-failure", passed: true }, events: expect.arrayContaining([expect.objectContaining({ id: "FAN-START", state: "active" })]),
     });
-    expect(report(edit, "Field checklist")).toContainEqual(["fan-failure", "pending"]);
+    expect(report(edit, "Field checklist")).toContainEqual(["fan_failure", "pending"]);
     const failed = await run(model, example, { field: "fail", witness: "QA fixture", date: "2026-12-19", observation: "Synthetic proof fault." });
-    expect(report(failed, "Field checklist")).toContainEqual(["fan-failure", "fail"]);
+    expect(report(failed, "Field checklist")).toContainEqual(["fan_failure", "fail"]);
     expect(checkScriptOutput(model, failed, { features: serverProtocol().features }).ok).toBe(true);
     await expect(run(model, example, { field: "pass", remap: true })).rejects.toThrow(/separately/);
   });

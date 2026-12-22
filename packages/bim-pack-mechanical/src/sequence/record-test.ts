@@ -25,6 +25,11 @@ const schema = z
   })
   .strict();
 export type RecordSequenceTest = z.infer<typeof schema>;
+declare module "@permitzip/bim-kernel/commands" {
+  interface PackCommandTypes {
+    "mechanical.record_sequence_test": RecordSequenceTest;
+  }
+}
 
 export const RECORD_SEQUENCE_TEST_COMMAND: PackCommandDef = {
   type: RECORD_SEQUENCE_TEST,

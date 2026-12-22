@@ -13,7 +13,7 @@ export default defineScript({
   },
   parameters: {
     equipmentId: { type: "text", label: "Gas heat and DX rooftop unit ID", default: "rtu-1", maxLength: 80 },
-    start: { type: "number", label: "First BA sheet number", default: 201, integer: true, min: 1 },
+    start: { type: "number", label: "First BA sheet number", default: 301, integer: true, min: 1 },
   },
   run(ctx, { equipmentId, start }) {
     if (!ctx.model.ofKind("part").some(part => part.id === equipmentId)) {
