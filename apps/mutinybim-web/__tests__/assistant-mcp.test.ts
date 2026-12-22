@@ -120,12 +120,14 @@ async function signInAssistant(cookie: string, resource = `${base}/mcp`, scope =
   return { clientId: registered.client_id, access: tokens.access_token, refresh: tokens.refresh_token, consentHtml };
 }
 
-async function connect(access: string, pathname = "/mcp", elicit?: (message: string) => "accept" | "decline" | Promise<"accept" | "decline">): Promise<Client> {
+type BoxAnswer = "accept" | "decline" | "cancel";
+
+async function connect(access: string, pathname = "/mcp", elicit?: (message: string) => BoxAnswer | Promise<BoxAnswer>): Promise<Client> {
   const client = new Client({ name: "test-assistant", version: "1.0.0" }, elicit ? { capabilities: { elicitation: {} } } : {});
   if (elicit) {
     client.setRequestHandler(ElicitRequestSchema, async (request) => {
       const said = await elicit(String(request.params.message));
-      return said === "accept" ? { action: "accept", content: { approve: true } } : { action: "decline" };
+      return said === "accept" ? { action: said, content: { approve: true } } : { action: said };
     });
   }
   await client.connect(new StreamableHTTPClientTransport(new URL(pathname, base), { requestInit: { headers: { authorization: `Bearer ${access}` } } }));
@@ -407,6 +409,27 @@ test("a waiting change shows on every signed-in page and to the editor, only to 
   expect(after).not.toContain('data-testid="approval-notice"');
   expect(after).toMatch(/hidden=""[^>]*data-testid="nav-approvals-count">0</);
   await plain.close();
+}, 30_000);
+
+test("a box closed without a choice declines nothing: the change waits on the approvals page and lands once approved there", async () => {
+  const cookie = await signUp("sam@example.com", "Sam Example");
+  const modelId = await makeModel(cookie, "Sample Warehouse");
+  const { access } = await signInAssistant(cookie);
+  const before = (await app!.models.head(modelId))!;
+  const client = await connect(access, `/packs/${EDIT_FAMILY}/mcp`, () => new Promise((r) => setTimeout(() => r("cancel"), 1_700)));
+  try {
+    const waiting = textOf(await client.callTool({ name: "bim_create_level", arguments: { project_id: HOSTED_PROJECT_ID, model_id: modelId, name: "Level 2", elevation_ft: 12 } }));
+    expect(waiting).toContain("awaiting_approval");
+    expect(waiting).not.toContain("declined");
+    expect(await app!.models.head(modelId)).toEqual(before);
+    const id = waiting.match(/\/approvals\/([0-9a-f-]{36})/)?.[1];
+    const page = await (await post(`/approvals/${id}`, { decision: "approve" }, cookie)).text();
+    expect(page).toContain("Approved and applied");
+    await post(`/approvals/${id}`, { decision: "approve" }, cookie);
+    expect((await app!.models.head(modelId))?.revision).toBe(before.revision + 1);
+  } finally {
+    await client.close();
+  }
 }, 30_000);
 
 test("an approval's title names the model and what changes, never the model's id", () => {

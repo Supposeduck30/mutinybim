@@ -117,10 +117,19 @@ export type ApprovalDecision = { readonly approved: true; readonly by: string } 
   readonly reviewFeedback?: ScriptReviewFeedback;
 };
 
+/**
+ * What came of asking the person in the client's approval box. Only
+ * "approved" may land a change and only "declined" is the person's no.
+ * "unanswered": the box was closed or dismissed without a choice (some
+ * clients close it when the call that opened it returns), so the person has
+ * not decided. "unsupported": the client can't ask.
+ */
+export type ConfirmAnswer = "approved" | "declined" | "unanswered" | "unsupported";
+
 /** What the tool server can do to reach the person during a call. */
 export interface ApprovalIo {
-  /** Ask the person yes or no through the client; "unsupported" when the client can't ask. */
-  confirm(message: string): Promise<"approved" | "declined" | "unsupported">;
+  /** Ask the person yes or no through the client. Rejects when asking failed or timed out, which is no answer either. */
+  confirm(message: string): Promise<ConfirmAnswer>;
   /**
    * Present inside `bim_apply_output`, which answers `pending` in time while
    * the person decides and carries on. A gate names where the person approves
@@ -159,6 +168,9 @@ export const hostDecidedApproval: ApprovalGate = {
 export const ELICITATION_UNSUPPORTED =
   "Not applied: your agent client can't ask you to approve this change (it doesn't support MCP elicitation). Use a client that does, or restart the server with --approve auto for a local demo where every change lands without asking.";
 
+export const APPROVAL_UNANSWERED =
+  "Not applied: the approval request was closed without an answer. Ask the person, then send the same request again to open a new one. Nothing changed.";
+
 export function elicitationApproval(): ApprovalGate {
   return {
     mode: "elicitation",
@@ -178,6 +190,7 @@ export function elicitationApproval(): ApprovalGate {
       if (answer === "unsupported") return { approved: false, message: proposal.exportDetails?.length
         ? "Not applied: exporting files from a script with changes requires explicit approval. Use an agent client with MCP elicitation. Nothing changed."
         : ELICITATION_UNSUPPORTED };
+      if (answer === "unanswered") return { approved: false, message: APPROVAL_UNANSWERED };
       return { approved: false, declined: true, message: "Not applied: you declined it. Nothing changed." };
     },
   };
@@ -239,7 +252,19 @@ export function approvalAsks(gate: ApprovalGate, call: GateCall): ApprovalAsks {
   }
 }
 
-const APPROVE_SCHEMA = { type: "object" as const, properties: { approve: { type: "boolean" as const, title: "Approve", description: "Land this change" } }, required: ["approve"] };
+export const APPROVE_SCHEMA = { type: "object" as const, properties: { approve: { type: "boolean" as const, title: "Approve", description: "Land this change" } }, required: ["approve"] };
+
+/**
+ * What an MCP elicitation result says about `APPROVE_SCHEMA`. The one place
+ * that reads it. A form sent with approve off is an explicit no, like the
+ * Decline button. `cancel`, or a form sent without the field, is no decision.
+ */
+export function elicitationAnswer(result: { readonly action: string; readonly content?: Readonly<Record<string, unknown>> | undefined }): Exclude<ConfirmAnswer, "unsupported"> {
+  if (result.action === "decline") return "declined";
+  if (result.action !== "accept") return "unanswered";
+  if (result.content?.approve === true) return "approved";
+  return result.content?.approve === false ? "declined" : "unanswered";
+}
 
 /**
  * How a tool reaches the person from inside a call when it has only the
@@ -254,7 +279,7 @@ export function approvalIoFromRequest(extra: unknown): ApprovalIo {
       const { ElicitResultSchema } = await import("@modelcontextprotocol/sdk/types.js");
       try {
         const answer = await (send as (r: unknown, s: typeof ElicitResultSchema) => Promise<{ action: string; content?: Record<string, unknown> }>)({ method: "elicitation/create", params: { message, requestedSchema: APPROVE_SCHEMA } }, ElicitResultSchema);
-        return answer.action === "accept" && answer.content?.approve === true ? "approved" : "declined";
+        return elicitationAnswer(answer);
       } catch (err) {
         if (err instanceof Error && /elicitation/i.test(err.message)) return "unsupported";
         throw err;

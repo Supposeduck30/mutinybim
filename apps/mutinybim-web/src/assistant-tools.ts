@@ -535,20 +535,29 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     const canForm = Boolean(elicitation) && (Boolean(elicitation?.form) || !elicitation?.url);
     const askInBox = canForm && !spec.plan && !spec.browserOnly;
     const boxQuestion = () => [`MutinyBIM: ${clientName} wants to make this change in “${spec.modelName}”: ${spec.summary}.`, ...(spec.includeDetailsInPrompt ? spec.details : (spec.elicitationDetails ?? [])), "Approve?"].join("\n");
-    // A call that can answer pending (bim_apply_output) gets the approvals link at once and asks in the box beside it.
-    if (askInBox && !spec.waiting) {
+    /** The person's own yes or no in the box; null when the box brought no decision, which leaves it to the approvals page. */
+    const askBox = async (): Promise<"approved" | "declined" | null> => {
       try {
         const askedAt = Date.now();
         const said = await approvalIoFromRequest(extraValue).confirm(boxQuestion());
-        if (said === "approved") return { answer: "approved" };
-        // A "no" faster than anyone can read came from the assistant, not the person (some never show the box): ask on the approvals page.
-        if (said === "declined" && Date.now() - askedAt >= INSTANT_DECLINE_MS) return { answer: "declined" };
-        if (said === "declined") console.warn("[mutinybim-web] the assistant's approval box said no at once; asking on the approvals page", { userId: person.id, clientName });
+        if (said === "approved") return said;
+        // A "no" faster than anyone can read came from the assistant, not the person (some never show the box).
+        if (said === "declined" && Date.now() - askedAt >= INSTANT_DECLINE_MS) return said;
+        console.warn("[mutinybim-web] the assistant's approval box closed without the person's answer; the approvals page asks", { userId: person.id, clientName, said });
       } catch (err) {
-        console.error("[mutinybim-web] the assistant's approval box failed; asking on the approvals page", { userId: person.id, err });
+        console.error("[mutinybim-web] the assistant's approval box failed; the approvals page asks", { userId: person.id, err });
       }
+      return null;
+    };
+    const waitingOnPage = async () => (spec.key ? approvals.waitingRetry(person.id, spec.key) : null);
+    let pending = await waitingOnPage();
+    // A call that can answer pending (bim_apply_output) gets the approvals link at once and asks in the box beside it.
+    // A request already waiting on the page is answered there: a second box could approve it twice.
+    if (askInBox && !spec.waiting && !pending) {
+      const answer = await askBox();
+      if (answer) return { answer };
+      pending = await waitingOnPage();
     }
-    const pending = spec.key ? await approvals.waitingRetry(person.id, spec.key) : null;
     const recipient = pending ? requestedPlanReview(pending.landing)?.recipientGrant : undefined;
     if (pending && recipient && recipient !== spec.plan?.recipientGrant) return { answer: "waiting", item: pending };
     const item = pending ?? (await approvals.create({ userId: person.id, clientName, modelId: spec.modelId, modelName: spec.modelName, summary: spec.summary, details: spec.details, kind: spec.kind, key: spec.key, ...(spec.plan ? { landing: spec.plan } : {}) }));
@@ -556,11 +565,10 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     spec.waiting?.({ url: link, message: `Waiting for ${person.display_name} to approve it at ${link}` });
     if (askInBox && spec.waiting) {
       // The person may answer in the box or on the page: the box's answer is recorded on the page, so one answer decides.
-      const askedAt = Date.now();
-      void approvalIoFromRequest(extraValue).confirm(boxQuestion()).then(async (said) => {
-        if (said === "approved") await approvals.answer(person.id, item.id, true);
-        else if (said === "declined" && Date.now() - askedAt >= INSTANT_DECLINE_MS) await approvals.answer(person.id, item.id, false);
-      }).catch((err: unknown) => console.error("[mutinybim-web] the assistant's approval box failed; the approvals page still asks", { userId: person.id, err }));
+      // A box closed without a choice records nothing, and the request goes on waiting on the page.
+      void askBox().then(async (answer) => {
+        if (answer) await approvals.answer(person.id, item.id, answer === "approved");
+      }).catch((err: unknown) => console.error("[mutinybim-web] recording the approval box's answer failed; the approvals page still asks", { userId: person.id, err }));
     } else if (elicitation?.url && extra.sendRequest) {
       extra
         .sendRequest({ method: "elicitation/create", params: { mode: "url", elicitationId: item.id, url: link, message: `Approve or decline ${clientName}'s change to “${spec.modelName}” in MutinyBIM.` } }, ElicitResultSchema)

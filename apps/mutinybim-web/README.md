@@ -86,7 +86,8 @@ by address and the person signs in; there is no key to paste.
   exports do not include them.
 - **Approval.** Every change asks the person: in the assistant's own approval
   box (MCP elicitation) when it has one; otherwise on `/approvals/<id>`
-  (an assistant that can open links is asked to show it). The call waits
+  (an assistant that can open links is asked to show it). A box closed
+  without a choice is not a decline: the change waits on that page. The call waits
   about a minute; after that the change stays on the page for 30 minutes and
   lands the moment the person approves it. If the hosted script has visible
   plan linework, approval goes to that page even when the assistant has a

@@ -10,8 +10,9 @@
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { ElicitRequestSchema, type ElicitResult } from "@modelcontextprotocol/sdk/types.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { LOCAL_SCHEMAS, createBimToolServer, type ApprovalDecision, type ApprovalGate, type BimToolHost, type ToolResult } from "../src";
+import { APPROVAL_UNANSWERED, LOCAL_SCHEMAS, createBimToolServer, elicitationApproval, type ApprovalDecision, type ApprovalGate, type BimToolHost, type ToolResult } from "../src";
 import { createLocalHost, startInMemoryModelServer, starterModel, type LocalModelServer } from "../src/local";
 import { createApplyLedger } from "../src/scripts/apply-ledger";
 
@@ -169,7 +170,7 @@ describe("bim_apply_output answers pending instead of timing out", () => {
     await models.close();
   });
 
-  async function connect(options: { approvals: ApprovalGate; slowEdit?: Promise<void>; permissions?: { script: boolean; privateNotes: boolean }; grant?: () => Promise<boolean>; ended?: (result: ToolResult) => void }) {
+  async function connect(options: { approvals: ApprovalGate; slowEdit?: Promise<void>; permissions?: { script: boolean; privateNotes: boolean }; grant?: () => Promise<boolean>; ended?: (result: ToolResult) => void; box?: () => Promise<ElicitResult> }) {
     const edits = { value: 0 };
     const base = createLocalHost({
       server: models,
@@ -202,7 +203,9 @@ describe("bim_apply_output answers pending instead of timing out", () => {
     };
     const server = createBimToolServer({ schemas: LOCAL_SCHEMAS, host });
     const [a, b] = InMemoryTransport.createLinkedPair();
-    const connected = new Client({ name: "apply-pending-test", version: "1.0.0" });
+    const { box } = options;
+    const connected = new Client({ name: "apply-pending-test", version: "1.0.0" }, box ? { capabilities: { elicitation: {} } } : {});
+    if (box) connected.setRequestHandler(ElicitRequestSchema, box);
     client = connected;
     await Promise.all([server.connect(b), connected.connect(a)]);
     const call = async (name: string, args: Body): Promise<Body> => {
@@ -305,6 +308,26 @@ describe("bim_apply_output answers pending instead of timing out", () => {
     answers[1]!.resolve({ approved: true, by: "person" });
     expect(await waitForAnswer(() => call("bim_apply_output", args))).toMatchObject({ status: "saved", revision: before!.revision + 1 });
     expect(edits.value).toBe(1);
+  });
+
+  it("a box closed after the call answered pending is not a decline: nothing lands, and the next send opens a new box", async () => {
+    const boxes = [Promise.withResolvers<ElicitResult>(), Promise.withResolvers<ElicitResult>()];
+    let asked = 0;
+    const { call, edits, args } = await connect({ approvals: elicitationApproval(), box: () => boxes[asked++]!.promise });
+    const before = (await models.head("demo"))!;
+
+    expect(await call("bim_apply_output", args)).toMatchObject({ status: "pending", waiting_for: "approval" });
+    boxes[0]!.resolve({ action: "cancel" });
+    expect(await waitForAnswer(() => call("bim_apply_output", args))).toMatchObject({ status: "not_approved", message: APPROVAL_UNANSWERED, nothing_changed: true });
+    expect(await models.head("demo")).toEqual(before);
+
+    expect(await call("bim_apply_output", args)).toMatchObject({ status: "pending", waiting_for: "approval" });
+    expect(asked).toBe(2);
+    boxes[1]!.resolve({ action: "accept", content: { approve: true } });
+    expect(await waitForAnswer(() => call("bim_apply_output", args))).toMatchObject({ status: "saved", revision: before.revision + 1 });
+    expect(await call("bim_apply_output", args)).toMatchObject({ status: "saved", revision: before.revision + 1 });
+    expect(edits.value).toBe(1);
+    expect(asked).toBe(2);
   });
 
   it.each(["script", "grant"])("does not expose the first approval URL if %s access ended while waiting", async revoked => {

@@ -192,8 +192,10 @@ with `wallFrom: "ifc"`. Showcase sheet G-913 lists the same rows.
 
 Every change asks you before it lands. The server asks through your
 assistant (MCP elicitation): you see what will land and approve or decline;
-the assistant cannot answer for you. If your assistant cannot ask (it does
-not support elicitation), changes are refused in words and nothing lands.
+the assistant cannot answer for you. Closing the box without choosing is not
+an answer: nothing lands, and the assistant can send the same request again to
+ask you in a new box. If your assistant cannot ask (it does not support
+elicitation), changes are refused in words and nothing lands.
 `--approve auto` lands changes without asking; use it only for a local demo
 on your own computer.
 

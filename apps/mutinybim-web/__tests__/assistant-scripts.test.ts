@@ -112,10 +112,15 @@ async function signInAssistant(cookie: string, scope = "models"): Promise<string
   return ((await token.json()) as { access_token: string }).access_token;
 }
 
-async function connect(access: string, elicit?: (message: string) => "accept" | "decline" | Promise<"accept" | "decline">): Promise<Client> {
+type BoxAnswer = "accept" | "decline" | "cancel";
+
+async function connect(access: string, elicit?: (message: string) => BoxAnswer | Promise<BoxAnswer>): Promise<Client> {
   const client = new Client({ name: "test-assistant", version: "1.0.0" }, elicit ? { capabilities: { elicitation: {} } } : {});
   if (elicit) {
-    client.setRequestHandler(ElicitRequestSchema, async (request) => (await elicit(String(request.params.message)) === "accept" ? { action: "accept", content: { approve: true } } : { action: "decline" }));
+    client.setRequestHandler(ElicitRequestSchema, async (request) => {
+      const action = await elicit(String(request.params.message));
+      return action === "accept" ? { action, content: { approve: true } } : { action };
+    });
   }
   await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", base), { requestInit: { headers: { authorization: `Bearer ${access}` } } }));
   return client;
@@ -1281,6 +1286,34 @@ test("the rooftop unit recipe through /mcp: reference, check, preview, then save
   await client.close();
 }, 120_000);
 
+test("a library save whose box was closed waits on the page, and sending it again never opens a second box", async () => {
+  const cookie = await signUp("sam@example.com", "Sam Example");
+  let asked = 0;
+  const client = await connect(await signInAssistant(cookie), async () => {
+    asked += 1;
+    await new Promise((resolve) => setTimeout(resolve, READING_MS));
+    return "cancel" as const;
+  });
+  try {
+    const rtu = starterScriptItems().find((s) => s.key === "starter.rooftop_unit");
+    if (!rtu) throw new Error("no rooftop unit starter");
+    const preview = await call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, script: { source: rtu.source, reads: rtu.manifest.reads } });
+    const args = { ...(preview.apply_with as { args: Body }).args, save_as: { key: "sample.rooftop_unit", name: "Rooftop unit", version: "1.0.0" } };
+    const link = (answer: Body) => String(answer.message).match(/\/approvals\/[0-9a-f-]{36}/)?.[0];
+    const first = await call(client, "bim_save_part_type", args);
+    expect(first).toMatchObject({ status: "not_approved", message: expect.stringContaining("waiting for Sam Example to approve it"), nothing_changed: true });
+    const again = await call(client, "bim_save_part_type", args);
+    expect(again).toMatchObject({ status: "not_approved", nothing_changed: true });
+    expect(link(again)).toBe(link(first));
+    expect(asked).toBe(1);
+    await post(link(first) ?? "", { decision: "approve" }, cookie);
+    expect(await call(client, "bim_save_part_type", args)).toMatchObject({ status: "saved", script: { result: "saved" } });
+    expect(asked).toBe(1);
+  } finally {
+    await client.close();
+  }
+}, 120_000);
+
 test("a layout script: preview changes nothing, apply waits for the person on the approvals page; view-only never lands", async () => {
   const sam = await signUp("sam@example.com", "Sam Example");
   const modelId = await makeModel(sam, "Sample Warehouse");
@@ -1416,6 +1449,113 @@ async function waitForApplyApproval(client: Client, args: Body): Promise<Body> {
   expect(pending).toMatchObject({ status: "pending", waiting_for: "approval" });
   return pending;
 }
+
+/** Longer than an answer the app takes for one the person never saw (INSTANT_DECLINE_MS). */
+const READING_MS = 1_700;
+
+/** One apply that answered pending with its approval box still open. */
+async function pendingWithOpenBox() {
+  await app?.close();
+  // Long enough to check the script again first: once a call has answered, no box can open on it.
+  await start(60_000, 8_000);
+  const cookie = await signUp("sam@example.com", "Sam Example");
+  const modelId = await makeModel(cookie, "Sample Warehouse");
+  const box = Promise.withResolvers<BoxAnswer>();
+  const asked: number[] = [];
+  const client = await connect(await signInAssistant(cookie), () => (asked.push(Date.now()), box.promise));
+  const preview = await call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, script: { source: LEVEL_SCRIPT("level-boxed", "Level boxed", 4000), reads: { levels: true } } });
+  const args = (preview.apply_with as { args: Body }).args;
+  const before = (await app!.models.head(modelId))!;
+  const pending = await waitForApplyApproval(client, args);
+  const url = new URL(String(pending.approval_url)).pathname;
+  expect(asked).toHaveLength(1);
+  const send = () => call(client, "bim_apply_output", args);
+  return {
+    before, pending, asked, client, send,
+    /** The box's answer, once the person had time to read it, and time for the app to act on it. */
+    async answerBox(how: () => void) {
+      await new Promise((resolve) => setTimeout(resolve, Math.max(0, asked[0]! + READING_MS - Date.now())));
+      how();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    },
+    box,
+    head: async () => (await app!.models.head(modelId))!,
+    state: async () => (await app!.db.assistantApproval(url.split("/").at(-1)!))?.state,
+    onPage: (decision: "approve" | "decline") => post(url, { decision }, cookie),
+    async ending() {
+      let read = await send();
+      for (let i = 0; i < 50 && read.status === "pending"; i++) read = await send();
+      return read;
+    },
+  };
+}
+
+test.each([
+  ["closed without a choice", (box: PromiseWithResolvers<BoxAnswer>) => box.resolve("cancel")],
+  ["ended with an error", (box: PromiseWithResolvers<BoxAnswer>) => box.reject(new Error("The approval box was aborted when the call ended."))],
+])("an approval box %s after the apply answered pending leaves the request on the page, where an approval lands it once", async (_how, end) => {
+  const run = await pendingWithOpenBox();
+  try {
+    await run.answerBox(() => end(run.box));
+    // Nobody decided: the same call still joins the same waiting request, and nothing landed.
+    expect(await run.send()).toMatchObject({ status: "pending", waiting_for: "approval", apply_id: run.pending.apply_id, approval_url: run.pending.approval_url });
+    expect(await run.state()).toBe("waiting");
+    expect(await run.head()).toEqual(run.before);
+
+    // Two presses on the page: one landing.
+    await Promise.all([run.onPage("approve"), run.onPage("approve")]);
+    expect(await run.ending()).toMatchObject({ status: "saved", revision: run.before.revision + 1, apply_id: run.pending.apply_id });
+    expect(await run.send()).toMatchObject({ status: "saved", revision: run.before.revision + 1 });
+    expect((await run.head()).revision).toBe(run.before.revision + 1);
+    expect(await run.state()).toBe("landed");
+    expect(run.asked).toHaveLength(1);
+  } finally {
+    await run.client.close();
+  }
+}, 120_000);
+
+test("a request whose approval box was closed can still be declined on the page", async () => {
+  const run = await pendingWithOpenBox();
+  try {
+    await run.answerBox(() => run.box.resolve("cancel"));
+    await run.onPage("decline");
+    expect(await run.ending()).toMatchObject({ status: "not_approved", message: expect.stringContaining("Sam Example declined it"), nothing_changed: true });
+    expect(await run.head()).toEqual(run.before);
+  } finally {
+    await run.client.close();
+  }
+}, 120_000);
+
+test("a decline in the approval box is final: a later approval on the page lands nothing", async () => {
+  const run = await pendingWithOpenBox();
+  try {
+    await run.answerBox(() => run.box.resolve("decline"));
+    expect(await run.state()).toBe("declined");
+    await run.onPage("approve");
+    expect(await run.state()).toBe("declined");
+    expect(await run.ending()).toMatchObject({ status: "not_approved", message: expect.stringContaining("Sam Example declined it"), nothing_changed: true });
+    expect(await run.head()).toEqual(run.before);
+  } finally {
+    await run.client.close();
+  }
+}, 120_000);
+
+test.each([
+  ["decline", "accept", { status: "not_approved" }, "declined", 0],
+  ["approve", "decline", { status: "saved" }, "landed", 1],
+  ["approve", "accept", { status: "saved" }, "landed", 1],
+] as const)("the first answer decides: %s on the page, then a late %s in the approval box", async (page, late, ending, state, landed) => {
+  const run = await pendingWithOpenBox();
+  try {
+    await run.onPage(page);
+    await run.answerBox(() => run.box.resolve(late));
+    expect(await run.ending()).toMatchObject(ending);
+    expect((await run.head()).revision).toBe(run.before.revision + landed);
+    expect(await run.state()).toBe(state);
+  } finally {
+    await run.client.close();
+  }
+}, 120_000);
 
 test("a fresh transport replays saved creations and edits but checks a distinct branch preview", async () => {
   await app?.close();

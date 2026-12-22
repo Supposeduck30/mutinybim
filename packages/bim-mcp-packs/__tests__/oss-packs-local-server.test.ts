@@ -34,7 +34,7 @@ const bodyOf = (r: unknown): Body => {
 describe("oss-packs-local-server", () => {
   let models: LocalModelServer;
   let dir: string;
-  let answer: "approve" | "decline" = "approve";
+  let answer: "approve" | "decline" | "cancel" = "approve";
   const asked: string[] = [];
 
   beforeAll(async () => {
@@ -52,7 +52,7 @@ describe("oss-packs-local-server", () => {
     const client = new Client({ name: "packs", version: "1.0.0" }, { capabilities: { elicitation: {} } });
     client.setRequestHandler(ElicitRequestSchema, async (request) => {
       asked.push(request.params.message);
-      return answer === "approve" ? { action: "accept", content: { approve: true } } : { action: "decline" };
+      return answer === "approve" ? { action: "accept", content: { approve: true } } : { action: answer };
     });
     const [a, b] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(b), client.connect(a)]);
@@ -83,6 +83,12 @@ describe("oss-packs-local-server", () => {
     expect(declined).toMatchObject({ status: "refused", code: "not_approved" });
     expect(await models.head("demo")).toEqual(mid);
     expect(await named("Level 6")).toHaveLength(0);
+    answer = "cancel";
+    const closed = bodyOf(await create("Level 6", 50));
+    expect(closed).toMatchObject({ status: "refused", code: "not_approved" });
+    expect(JSON.stringify(closed)).toContain("closed without an answer");
+    expect(JSON.stringify(closed)).not.toContain("declined");
+    expect(await models.head("demo")).toEqual(mid);
     expect(Number(mid?.revision)).toBe(Number(before?.revision) + 1);
     answer = "approve";
     await client.close();
