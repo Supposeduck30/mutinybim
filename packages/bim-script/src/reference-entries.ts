@@ -1555,10 +1555,10 @@ export default defineScript({
   },
   {
     name: "PartBuilder.hvacRatings",
-    summary: "Put an HVAC unit's product data on its type, for the energy export: `heating` (`heat_pump`, `electric_resistance`, `gas`, `hot_water` or `none`; required), and any of `coolingBtuh`, `heatingBtuh` (net, AHRI), `supplementalHeatKw`, `airflowCfm`, `outdoorAirCfm`, `seer2`, `eer2`, `hspf2`, `eer`, `cop47`, `afue`. `thermal.compileEpJson` hard-sizes what is stated (net to gross with fan heat; SEER2/EER2/HSPF2 to COP by ASHRAE 90.1 App. G) and autosizes the rest, saying which per unit; it picks a PTHP or a PTAC by `heating`, and leaves a unit with no stated heating out rather than guess.",
+    summary: "Put an HVAC unit's product data on its type, for the energy export: `heating` (`heat_pump`, `electric_resistance`, `gas`, `hot_water` or `none`; required), and any of `coolingBtuh`, `heatingBtuh` (net, AHRI), `supplementalHeatKw`, `airflowCfm`, `outdoorAirCfm`, `seer2`, `eer2`, `hspf2`, `eer`, `cop47`, `afue`. `economizer: true` or `false` says whether the unit has free cooling; a modulating outdoor air damper alone does not, since it may only follow CO2. `thermal.compileEpJson` hard-sizes what is stated (net to gross with fan heat; SEER2/EER2/HSPF2 to COP by ASHRAE 90.1 App. G) and autosizes the rest, saying which per unit; it picks a PTHP or a PTAC by `heating`, and leaves a unit with no stated heating out rather than guess.",
     signature: "hvacRatings(ratings: HvacRatings): PartBuilder",
     example: kitExampleSource("hvac-zone-map"),
-    topics: ["hvac ratings", "product data", "heating type", "heat pump", "electric resistance", "PTAC", "PTHP", "VPAK", "SEER2", "EER2", "HSPF2", "cooling capacity", "airflow", "hard-sized", "energy model", "heating type unknown"],
+    topics: ["hvac ratings", "product data", "heating type", "heat pump", "electric resistance", "PTAC", "PTHP", "VPAK", "SEER2", "EER2", "HSPF2", "cooling capacity", "airflow", "hard-sized", "energy model", "heating type unknown", "economizer", "free cooling"],
   },
   {
     name: "PartBuilder.coolingCapacityTables",

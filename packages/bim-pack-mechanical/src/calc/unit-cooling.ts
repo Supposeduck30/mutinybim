@@ -7,6 +7,7 @@ import {
   resolveConnectors,
   runNeighbours,
   sectionFlowConnectedConnectors,
+  sectionFlowSteps,
   siteOf,
   type PartSection,
   type PartTypeDefinition,
@@ -78,9 +79,9 @@ function unitOrSectionNumber(elements: Elements, unit: PartInstance, role: strin
  * direction, an unambiguous path, and the order of the equipment on it. */
 function airPath(def: PartTypeDefinition, inlet: string, outlet: string) {
   if (!sectionFlowConnectedConnectors(def.sectionLinks, inlet).includes(outlet)) return null;
-  const links = def.sectionLinks?.filter((l) => !l.kind || l.kind === "flow" || l.kind === "return" || l.kind === "bypass") ?? [];
+  const next = sectionFlowSteps(def.sectionLinks, true);
   const path: PartSection[] = [];
-  let step = links.filter((l) => l.from.kind === "connector" && l.from.connectorId === inlet);
+  let step = next({ kind: "connector", connectorId: inlet });
   const stream = step[0]?.stream;
   while (step.length === 1) {
     const [link] = step;
@@ -90,7 +91,7 @@ function airPath(def: PartTypeDefinition, inlet: string, outlet: string) {
     const section = def.sections?.find((s) => s.id === to.sectionId);
     if (!section || path.includes(section)) return null;
     path.push(section);
-    step = links.filter((l) => l.from.kind === "section" && l.from.sectionId === to.sectionId && l.stream === stream);
+    step = next(to, stream);
   }
   return null;
 }

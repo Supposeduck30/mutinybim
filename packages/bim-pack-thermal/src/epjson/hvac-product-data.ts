@@ -45,13 +45,14 @@ export const HVAC_RATING_PARAMS = {
   eer: "eer",
   cop47: "cop47",
   afue: "afue",
+  economizer: "economizer",
 } as const;
 
 /** A part parameter definition, the shape `PartTypeDefinition.typeParams` stores. */
 export interface HvacRatingParamDef {
   readonly name: string;
   readonly label: string;
-  readonly kind: "number" | "choice";
+  readonly kind: "number" | "choice" | "boolean";
   readonly unit?: "btuh" | "kw" | "cfm" | "percent" | "none";
   readonly min?: number;
   readonly max?: number;
@@ -72,6 +73,7 @@ export const HVAC_RATING_PARAM_DEFS: readonly HvacRatingParamDef[] = [
   { name: HVAC_RATING_PARAMS.eer, label: "EER (AHRI 310/380)", kind: "number", unit: "none", min: 0, max: 40 },
   { name: HVAC_RATING_PARAMS.cop47, label: "Heating COP at 47 °F", kind: "number", unit: "none", min: 0, max: 10 },
   { name: HVAC_RATING_PARAMS.afue, label: "AFUE / thermal efficiency", kind: "number", unit: "percent", min: 0, max: 100 },
+  { name: HVAC_RATING_PARAMS.economizer, label: "Air-side economizer", kind: "boolean" },
 ];
 
 /** How to set the heating type on a part type, quoted in every refusal. */
@@ -110,7 +112,7 @@ export interface HvacProductData {
   readonly heatingCop?: Sourced<number>;
   /** Burner efficiency as a fraction. */
   readonly burnerEfficiency?: Sourced<number>;
-  /** The data names an air-side economizer. */
+  /** Whether the data says the unit has an air-side economizer. Absent: it doesn't say. */
   readonly economizer?: Sourced<boolean>;
 }
 
@@ -235,8 +237,16 @@ export function readHvacProductData(input: HvacProductDataInput): HvacProductDat
       : heatingCapacityW && heatingInputW && heatingType?.value === "gas"
         ? { value: heatingCapacityW.value / heatingInputW.value, from: `${heatingCapacityW.from} / ${heatingInputW.from}` }
         : undefined;
-  const words = [input.def.description, ...Object.values(input.def.typeValues)].map(textOf).join(" ");
-  const economizer = /\beconomi[sz]er\b/.test(words) ? { value: true, from: "product description" } : undefined;
+  const stated = paramValue(input.def, input.values as never, HVAC_RATING_PARAMS.economizer) ?? input.values[HVAC_RATING_PARAMS.economizer];
+  // Keep legacy equipment descriptions as a fallback, but do not promote a
+  // reference to an option, a clearance or a negated specification into free cooling.
+  const descriptions = [input.def.description, input.def.typeValues.description, input.def.typeValues.sequence_of_operation].map(textOf);
+  const economizer: Sourced<boolean> | undefined = typeof stated === "boolean"
+    ? { value: stated, from: "economizer parameter" }
+    : descriptions.some((text) => /(?:^|\b(?:with|and|includes)\s+|\bw\/\s*)(?:an?\s+)?(?:air[- ]side\s+)?economi[sz]er\b/.test(text))
+    && !descriptions.some((text) => /\b(?:no|without|optional|disabled|not)\b[^.,;]*\beconomi[sz]er\b|\beconomi[sz]er\s+(?:not|optional|disabled|clearance|access|off)\b/.test(text))
+    ? { value: true, from: "product description" }
+    : descriptions.some((text) => /\b(?:no|without)\b[^.,;]*\beconomi[sz]er\b/.test(text)) ? { value: false, from: "product description" } : undefined;
   return {
     ...(heatingType ? { heatingType } : {}),
     ...(coolingCapacityW ? { coolingCapacityW } : {}),

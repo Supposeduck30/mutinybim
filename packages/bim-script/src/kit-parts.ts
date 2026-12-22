@@ -611,8 +611,10 @@ export interface HvacRatings {
   readonly cop47?: number;
   /** AFUE or thermal efficiency, percent. */
   readonly afue?: number;
+  /** Whether the unit has an air-side economizer. The energy export gives free cooling only to a unit that says so. A unit built with `parts.unitAirPath` says it there. */
+  readonly economizer?: boolean;
 }
-const HVAC_RATING_KEYS: Readonly<Record<Exclude<keyof HvacRatings, "heating">, string>> = {
+const HVAC_RATING_KEYS: Readonly<Record<Exclude<keyof HvacRatings, "heating" | "economizer">, string>> = {
   coolingBtuh: HVAC_RATING_PARAMS.coolingCapacityBtuh,
   heatingBtuh: HVAC_RATING_PARAMS.heatingCapacityBtuh,
   supplementalHeatKw: HVAC_RATING_PARAMS.supplementalHeatKw,
@@ -625,7 +627,7 @@ const HVAC_RATING_KEYS: Readonly<Record<Exclude<keyof HvacRatings, "heating">, s
   cop47: HVAC_RATING_PARAMS.cop47,
   afue: HVAC_RATING_PARAMS.afue,
 };
-const HVAC_RATING_OPTIONS = knownOptionKeys<HvacRatings>({ heating: true, ...Object.fromEntries(Object.keys(HVAC_RATING_KEYS).map((k) => [k, true])) } as Record<keyof HvacRatings, true>);
+const HVAC_RATING_OPTIONS = knownOptionKeys<HvacRatings>({ heating: true, economizer: true, ...Object.fromEntries(Object.keys(HVAC_RATING_KEYS).map((k) => [k, true])) } as Record<keyof HvacRatings, true>);
 const COOLING_TABLE_OPTIONS = knownOptionKeys<CoolingCapacityTableSpec>({ basis: true, source: true, stages: true });
 const COOLING_STAGE_OPTIONS = knownOptionKeys<CoolingCapacityStageSpec>({ airflowCfm: true, rows: true, indoorFanW: true, subcooling: true, hotGasReheat: true });
 const COOLING_MODE_OPTIONS = knownOptionKeys<CoolingModeTableSpec>({ rows: true, indoorFanW: true });
@@ -1056,7 +1058,8 @@ export class PartBuilder {
    * The unit's manufacturer ratings as typed type parameters the energy export
    * reads (`thermal.compileEpJson`): `heating_type` (heat_pump,
    * electric_resistance, gas, hot_water, none) and, where given, rated
-   * capacities, airflow and SEER2 / EER2 / HSPF2 / EER / COP47 / AFUE. A rated
+   * capacities, airflow, SEER2 / EER2 / HSPF2 / EER / COP47 / AFUE and
+   * `economizer`. A rated
    * value becomes a hard-sized EnergyPlus input; one left out is autosized.
    */
   hvacRatings(ratings: HvacRatings): this {
@@ -1067,7 +1070,7 @@ export class PartBuilder {
     const def = (name: string) => HVAC_RATING_PARAM_DEFS.find((d) => d.name === name)!;
     const heating = def(HVAC_RATING_PARAMS.heatingType);
     this.param(heating.name, { kind: "choice", label: heating.label, choices: heating.choices, value: ratings.heating });
-    for (const [key, name] of Object.entries(HVAC_RATING_KEYS) as [Exclude<keyof HvacRatings, "heating">, string][]) {
+    for (const [key, name] of Object.entries(HVAC_RATING_KEYS) as [Exclude<keyof HvacRatings, "heating" | "economizer">, string][]) {
       const v = ratings[key];
       if (v === undefined) continue;
       const d = def(name);
@@ -1075,6 +1078,10 @@ export class PartBuilder {
         throw new PartBuildError(`hvacRatings: ${key} is a positive number${d.max !== undefined ? ` up to ${d.max}` : ""} (got ${describeInvalidValue(v)}).`);
       }
       this.param(name, { kind: "number", label: d.label, ...(d.unit ? { unit: d.unit } : {}), min: 0, ...(d.max !== undefined ? { max: d.max } : {}), value: v });
+    }
+    if (ratings.economizer !== undefined) {
+      if (typeof ratings.economizer !== "boolean") throw new PartBuildError(`hvacRatings: economizer is true or false (got ${describeInvalidValue(ratings.economizer)}).`);
+      this.param(HVAC_RATING_PARAMS.economizer, { kind: "boolean", label: def(HVAC_RATING_PARAMS.economizer).label, value: ratings.economizer });
     }
     return this;
   }

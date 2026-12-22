@@ -170,7 +170,7 @@ export function unitSimulationMap(objects: EpJsonObjects, airLoopName: string, d
   if (s.fan && s.coolingCoil && got.unitary && (s.all.indexOf(s.fan) < s.all.indexOf(s.coolingCoil)) !== fanFirst) {
     mismatches.push({ sectionId: s.fan.id, message: `The part has the fan ${fanFirst ? "after" : "before"} the cooling coil; the simulation has it ${fanFirst ? "before" : "after"}.` });
   }
-  const control = sectionEconomizer(def);
+  const control = sectionEconomizer(s);
   if (s.outdoorDamper && control !== undefined && got.oaController && control !== economizer) {
     mismatches.push({ sectionId: s.outdoorDamper.id, message: control ? "The part's outdoor air damper modulates; the simulation keeps it at its minimum." : "The part's outdoor air damper is fixed; the simulation opens it for free cooling." });
   }
