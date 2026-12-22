@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  connectorRoleOf, isLiveElement, leafSpaceIndex, orderedPartSections, partNode, runNeighbours,
+  connectorRoleOf, elementsOfKind, isLiveElement, leafSpaceIndex, orderedPartSections, partNode, runNeighbours,
   spaceAreaM2, spaceAt, zoneSpaceIds, zonesServedBy,
   type ElementId, type ModelState, type PartConnector, type PartInstance, type PartTypeDefinition,
 } from "@permitzip/bim-kernel";
 import { readHvacProductData } from "@permitzip/bim-pack-thermal";
 import { convert, to } from "@permitzip/bim-units";
 import { resolveAirTerminalFlow } from "../air-terminal-flow";
+import { returnOpensToPlenum } from "../units/unit-description";
 
 const cfm = (m3s: number | undefined) => m3s === undefined ? null : convert(m3s, "m3/s", "cfm");
 type AirStream = "supply_air" | "return_air";
@@ -64,11 +65,50 @@ export function supplyReview(elements: ModelState["elements"], part: PartInstanc
 export function traceAirflow(elements: ModelState["elements"], part: PartInstance, def: PartTypeDefinition) {
   const reads = new Set<ElementId>();
   const supply = traceTerminals(elements, part, def, "supply_air", reads);
-  const returnAir = traceTerminals(elements, part, def, "return_air", reads);
+  const returnAir = returnOpensToPlenum(part, def) ? plenumGrilles(elements, part, reads) : traceTerminals(elements, part, def, "return_air", reads);
   return { reads, supply, returnAir };
 }
 
-function traceTerminals(elements: ModelState["elements"], part: PartInstance, def: PartTypeDefinition, kind: AirStream, reads: Set<ElementId>) {
+interface Trace {
+  readonly kind: AirStream;
+  readonly visited: ReadonlySet<string>;
+  readonly terminals: ReadonlyMap<ElementId, PartInstance>;
+  /** False: something on the way could not be followed, so a total would be wrong. */
+  readonly complete: boolean;
+}
+
+/**
+ * The grilles whose air reaches a unit through the ceiling plenum: return grilles in the rooms it serves, with
+ * nothing on their necks. No duct says which unit they belong to, so a room with a second unit is left unknown.
+ */
+function plenumGrilles(elements: ModelState["elements"], part: PartInstance, reads: Set<ElementId>): Trace {
+  const leaves = leafSpaceIndex(elements);
+  const served = new Set<ElementId>();
+  for (const zone of zonesServedBy(elements, part.id).filter(isLiveElement)) {
+    reads.add(zone.id);
+    for (const room of zoneSpaceIds(zone).flatMap(leaves)) served.add(room);
+  }
+  let complete = served.size > 0;
+  for (const zone of elementsOfKind(elements, "zone")) {
+    if (!isLiveElement(zone) || !zone.servedBy || zone.servedBy === part.id) continue;
+    if (zoneSpaceIds(zone).flatMap(leaves).some(room => served.has(room))) complete = false;
+  }
+  const visited = new Set<string>();
+  const terminals = new Map<ElementId, PartInstance>();
+  for (const el of elementsOfKind(elements, "part")) {
+    const type = isLiveElement(el) ? elements[el.typeId] : undefined;
+    if (type?.kind !== "part_type" || type.definition.category !== "air_terminal") continue;
+    const necks = type.definition.connectors.filter(c => c.domain === "duct" && c.systemKind === "return_air" && !c.openAsDesigned && !el.links?.[c.id]);
+    const room = necks.length ? spaceAt(elements, el.levelId, el.position) : undefined;
+    if (!room || !served.has(room.id)) continue;
+    for (const id of [el.id, el.typeId, room.id]) reads.add(id);
+    for (const c of necks) visited.add(partNode(el.id, c.id));
+    terminals.set(el.id, el);
+  }
+  return { kind: "return_air", visited, terminals, complete };
+}
+
+function traceTerminals(elements: ModelState["elements"], part: PartInstance, def: PartTypeDefinition, kind: AirStream, reads: Set<ElementId>): Trace {
   const matches = (c: PartConnector) => c.domain === "duct" && c.systemKind === kind;
   const direction = kind === "supply_air" ? "out" : "in";
   const visited = new Set<string>();
@@ -123,7 +163,7 @@ function traceTerminals(elements: ModelState["elements"], part: PartInstance, de
   return { kind, visited, terminals, complete };
 }
 
-function terminalFlows(elements: ModelState["elements"], trace: ReturnType<typeof traceTerminals>) {
+function terminalFlows(elements: ModelState["elements"], trace: Trace) {
   const outlets: Array<{ id: ElementId; levelId: ElementId; mark: string; cfm: number | null; spaceId: ElementId | null }> = [];
   let complete = trace.complete;
   let total = 0;

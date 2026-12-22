@@ -113,11 +113,15 @@ export function drawUnitPicture(p: Drawing, input: UnitPictureInput): UnitPictur
   }
 
   // Clear of the relief tag at the upper left.
-  p.text(FRAME.right, 49, "AIRFLOWS IN CFM AT MINIMUM OUTDOOR AIR", 4.1, "right", 380, true);
+  p.text(FRAME.right, 46, "AIRFLOWS IN CFM AT MINIMUM OUTDOOR AIR", 4.1, "right", 380, true);
   const wrong = airflowProblems(air, input.outlets);
-  p.text(FRAME.right, 59, wrong.length ? "AIRFLOWS DON'T BALANCE: " + wrong.join(" ") : balanceWords(air), 4, "right", 380, wrong.length > 0);
-  p.text(FRAME.right, 69, returnWords(unit, air) + " " + (input.outlets.cfm === null ? "Supply outlet airflow is missing." : cfm(input.outlets.cfm) + " CFM at " + input.outlets.count + " supply outlets."), 4, "right", 380);
-  if (drawn.unlinked.length) p.text(FRAME.left, 272, "Not linked, so not drawn: " + drawn.unlinked.map((s) => s.name).join(", "), 3.9, "left", 490);
+  p.text(FRAME.right, 54.5, wrong.length ? "AIRFLOWS DON'T BALANCE: " + wrong.join(" ") : balanceWords(air), 4, "right", 380, wrong.length > 0);
+  p.text(FRAME.right, 63, returnWords(unit, air) + " " + (input.outlets.cfm === null ? "Supply outlet airflow is missing." : cfm(input.outlets.cfm) + " CFM at " + input.outlets.count + " supply outlets."), 4, "right", 380);
+  const missing = [
+    ...(def.sections?.some((s) => s.role === "damper" && s.params?.["control"] === "modulating" && s.params["actuators"] === undefined) ? ["damper actuator not stated"] : []),
+    ...drawn.unlinked.map((s) => s.name + " is not linked, so not drawn"),
+  ];
+  if (missing.length) p.text(FRAME.right, 71.5, "MISSING: " + missing.join("; "), 4, "right", 380, true);
   return { sections, supplyEnd };
 }
 

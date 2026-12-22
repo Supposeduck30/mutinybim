@@ -49,11 +49,14 @@ describe("a unit's picture on the flow sheet", () => {
     expect(draw({ fan: "draw_through", economizer: true, heat: "gas" }, 1600).words).toContain("GAS");
   });
 
-  it("draws one motor for linked dampers, one on each for separate ones, and none for a fixed position", () => {
+  it("draws one motor for linked dampers, one on each for separate ones, and none it was not told about", () => {
     const motors = (spec: UnitAirPathSpec) => draw(spec, 1600).words.filter((w) => w === "M").length;
     expect(motors({ fan: "draw_through", economizer: true, damperActuators: "linked" })).toBe(1);
     expect(motors({ fan: "draw_through", economizer: true, damperActuators: "separate" })).toBe(2);
     expect(motors({ fan: "draw_through", economizer: false })).toBe(0);
+    expect(motors({ fan: "draw_through", economizer: true })).toBe(0);
+    expect(draw({ fan: "draw_through", economizer: true }, 1600).text).toContain("MISSING: damper actuator not stated");
+    expect(draw(electricUnit, 1700).text).not.toContain("not stated");
   });
 
   it("takes relief from what the return leaves over at minimum outdoor air", () => {

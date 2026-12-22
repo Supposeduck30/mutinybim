@@ -3,6 +3,7 @@
 import {
   componentBeyond,
   elementsOfKind,
+  intakeOf,
   partNode,
   resolveConnectors,
   runNeighbours,
@@ -10,6 +11,7 @@ import {
   sectionFlowSteps,
   siteOf,
   type PartSection,
+  type PartSectionLink,
   type PartTypeDefinition,
   type ResolvedConnector,
   leafSpaceIndex,
@@ -76,12 +78,28 @@ function unitOrSectionNumber(elements: Elements, unit: PartInstance, role: strin
 }
 
 /** The kernel indexes stream-separated connectivity. The coil also needs
- * direction, an unambiguous path, and the order of the equipment on it. */
+ * direction, an unambiguous path, and the order of the equipment on it.
+ * Return air let out through relief takes some air away and leaves the rest
+ * as it was, so a return branch that never reaches the outlet is not a second path. */
 function airPath(def: PartTypeDefinition, inlet: string, outlet: string) {
   if (!sectionFlowConnectedConnectors(def.sectionLinks, inlet).includes(outlet)) return null;
   const next = sectionFlowSteps(def.sectionLinks, true);
   const path: PartSection[] = [];
-  let step = next({ kind: "connector", connectorId: inlet });
+  const reachesOutlet = (link: PartSectionLink): boolean => {
+    const seen = new Set<string>();
+    const queue = [link];
+    for (const { to } of queue) {
+      if (to.kind === "connector") {
+        if (to.connectorId === outlet) return true;
+        continue;
+      }
+      if (seen.has(to.sectionId)) continue;
+      seen.add(to.sectionId);
+      queue.push(...next(to, link.stream));
+    }
+    return false;
+  };
+  let step: readonly PartSectionLink[] = next({ kind: "connector", connectorId: inlet });
   const stream = step[0]?.stream;
   while (step.length === 1) {
     const [link] = step;
@@ -92,6 +110,8 @@ function airPath(def: PartTypeDefinition, inlet: string, outlet: string) {
     if (!section || path.includes(section)) return null;
     path.push(section);
     step = next(to, stream);
+    // Relief is on the return's own way in. Where outdoor air arrives too, its path takes a "flow" link and still refuses the fork.
+    if (step.length > 1 && link.kind === "return") step = step.filter((l) => l.kind !== "return" || reachesOutlet(l));
   }
   return null;
 }
@@ -100,11 +120,22 @@ function atmosphere(c: ResolvedConnector): boolean {
   return c.openAsDesigned === true && c.endType === "mechanical.atmosphere";
 }
 
-/** A directed outdoor port is not by itself an intake. It must open to
- * atmosphere or physically reach a passive intake terminal. An upstream
+/** An unconnected port that takes its air where it stands: outdoor air through a hood or an opening to
+ * atmosphere, or return air from the rooms or the ceiling plenum, once the type or this unit says it is open. */
+function opensToAir(unit: PartInstance, inlet: ResolvedConnector): boolean {
+  const placed = unit.connectorDispositions?.[inlet.id];
+  // Capped or left for later on this unit, whatever its type says.
+  if (placed && placed.status !== "open_as_designed") return false;
+  if (atmosphere(inlet)) return true;
+  if (inlet.systemKind === "outside_air") return intakeOf(inlet, unit.intakes) !== null;
+  return inlet.systemKind === "return_air" && (placed !== undefined || (inlet.openAsDesigned === true && inlet.endType === "mechanical.plenum"));
+}
+
+/** A directed port is not by itself a source of air. It must be open by
+ * design or physically reach a passive intake terminal. An upstream
  * device or a separate logical supply needs its own leaving-air state. */
 function passiveAirSource(elements: Elements, unit: PartInstance, inlet: ResolvedConnector, deps?: Set<ElementId>): boolean {
-  if (!unit.links?.[inlet.id]) return atmosphere(inlet);
+  if (!unit.links?.[inlet.id]) return opensToAir(unit, inlet);
   const outdoor = inlet.systemKind === "outside_air";
   const start = partNode(unit.id, inlet.id);
   const nodes = componentBeyond(elements, unit.id, start, (n) => runNeighbours(elements, n));
@@ -174,8 +205,13 @@ function checkAirPath(elements: Elements, input: UnitCoolingInput): AirCheck {
   // A second unit feeding a return changes its state. Never treat its
   // preconditioned air as room return or as another raw outdoor intake.
   const returnPath = ret && airPath(def, ret.id, supply.id);
-  if (!ret || !returnPath?.path.includes(coil) || returnPath.stream !== route.stream ||
-    !passiveAirSource(elements, unit, ret, input.dependsOn) || ret.flow !== supplyCfm - outdoorAirCfm) {
+  if (ret && !unit.links?.[ret.id] && !opensToAir(unit, ret)) {
+    return { reason: "Connect the return duct, or mark the return port as open if it takes air from the rooms or the ceiling plenum." };
+  }
+  if (ret && ret.flow !== supplyCfm - outdoorAirCfm) {
+    return { reason: "Correct the return airflow. It must be the supply airflow minus the outdoor airflow." };
+  }
+  if (!ret || !returnPath?.path.includes(coil) || returnPath.stream !== route.stream || !passiveAirSource(elements, unit, ret, input.dependsOn)) {
     return { reason: "Verify the mixed return. An upstream supply needs its leaving temperature, humidity and flow." };
   }
   const wheels = route.path.filter((s) => s.role === "heat_recovery");
