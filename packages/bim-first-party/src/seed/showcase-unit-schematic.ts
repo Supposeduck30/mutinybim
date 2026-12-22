@@ -5,16 +5,16 @@ import { convert } from "@permitzip/bim-units";
 import { UNIT_SELECTION_LOAD, UNIT_SELECTION_TYPE } from "./showcase-unit-selection";
 
 /**
- * M-310: the airside schematic of the M-308 rooftop unit, with its air states.
+ * M-312: the airside schematic of the M-308 rooftop unit, with its air states.
  *
  * The unit is placed as planned work, on no duct system, so it joins no load,
  * schedule of served rooms or energy model of the building. It keeps M-308's
  * design load, and the schematic solves the states from it and the type's
  * capacity tables each time it is drawn. Every number is synthetic.
  */
-export const UNIT_SCHEMATIC_SHEET = "sheet-m310";
-export const UNIT_SCHEMATIC_VIEW = "view-m310-unit-schematic";
-export const UNIT_SCHEMATIC_UNIT = "rtu-m310";
+export const UNIT_SCHEMATIC_SHEET = "sheet-m312";
+export const UNIT_SCHEMATIC_VIEW = "view-m312-unit-schematic";
+export const UNIT_SCHEMATIC_UNIT = "rtu-m312";
 const MARK = "RTU-5R";
 const SETPOINT = 55;
 
@@ -51,19 +51,19 @@ export function showcaseUnitSchematicView(): readonly Command[] {
   ];
 }
 
-/** M-310, its schematic placed from the size it prints at. Run after `showcaseUnitSchematicView`. */
+/** M-312, its schematic placed from the size it prints at. Run after `showcaseUnitSchematicView`. */
 export function showcaseUnitSchematicSheet(model: ModelState): readonly Command[] {
   const view = model.elements[UNIT_SCHEMATIC_VIEW];
-  if (view?.kind !== "view") throw new Error("Showcase M-310: the schematic view is missing");
+  if (view?.kind !== "view") throw new Error("Showcase M-312: the schematic view is missing");
   const size = viewportFrameSize(model, view as ViewElement, 1);
   const top = 48;
   const left = 45;
   return [
-    { type: "create_sheet", sheetId: UNIT_SCHEMATIC_SHEET, number: "M-310", name: "AIRSIDE UNIT SCHEMATIC", discipline: "mechanical", group: "Mechanical", sortOrder: 410 },
-    { type: "place_viewport", viewportId: "vp-m310-unit", sheetId: UNIT_SCHEMATIC_SHEET, viewId: UNIT_SCHEMATIC_VIEW, center: { x: Math.round(left + size.x / 2), y: Math.round(top + size.y / 2) } },
+    { type: "create_sheet", sheetId: UNIT_SCHEMATIC_SHEET, number: "M-312", name: "AIRSIDE UNIT SCHEMATIC", discipline: "mechanical", group: "Mechanical", sortOrder: 412 },
+    { type: "place_viewport", viewportId: "vp-m312-unit", sheetId: UNIT_SCHEMATIC_SHEET, viewId: UNIT_SCHEMATIC_VIEW, center: { x: Math.round(left + size.x / 2), y: Math.round(top + size.y / 2) } },
     {
       type: "create_text_note",
-      itemId: "note-m310-unit",
+      itemId: "note-m312-unit",
       ownerId: UNIT_SCHEMATIC_SHEET,
       at: { x: Math.round(left + size.x + 35), y: top },
       width: Math.min(300, Math.round(790 - (left + size.x + 35))),

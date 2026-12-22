@@ -9148,7 +9148,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseUnitSelectionSheet());
   // M-309: RTU-1's return path in the energy export.
   m = runCmds(m, showcaseReturnPlenumSheet(m));
-  // M-310: the M-308 unit placed on no duct system, and its airside schematic with the air states solved from the load it keeps.
+  // M-312: the M-308 unit placed on no duct system, and its airside schematic with the air states solved from the load it keeps.
   m = runCmds(m, showcaseUnitSchematicView());
   m = runCmds(m, showcaseUnitSchematicSheet(m));
   // M-310: the building's load calculation report as live tables (mechanical.placeLoadReport).

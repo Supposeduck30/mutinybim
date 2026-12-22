@@ -29,7 +29,7 @@ import { convert } from "@permitzip/bim-units";
  * setpoints, and how closely the EnergyPlus coil follows the tables.
  *
  * A script can check the type live by its type id. The one placed unit is
- * M-310's, on no duct system, so it joins no load or energy model.
+ * M-312's, on no duct system, so it joins no load or energy model.
  * Every number is synthetic.
  */
 export const UNIT_SELECTION_SHEET = "sheet-m308";
@@ -79,7 +79,7 @@ export function unitSelectionPartType(): PartTypeDefinition {
       { id: "sa", label: "Supply", domain: "duct", systemKind: "supply_air", position: [-600, 0, 0], direction: [0, 0, -1], shape: "rect", width: 508, height: 356, flowDirection: "out" },
       { id: "ra", label: "Return", domain: "duct", systemKind: "return_air", position: [600, 0, 0], direction: [0, 0, -1], shape: "rect", width: 508, height: 406, flowDirection: "in" },
     ],
-    // The cutaway the airside schematic on M-310 draws.
+    // The cutaway the airside schematic on M-312 draws.
     ...unitAirPath({ fan: "blow_through", economizer: true, damperActuators: "separate", relief: "barometric", filterMerv: 13, reheat: "hot_gas", heat: "electric", smokeDetectors: ["return", "supply"] }),
     typeParams: [
       { name: COOLING_TABLE_SOURCE_PARAM, label: "Cooling capacity source", kind: "text" },

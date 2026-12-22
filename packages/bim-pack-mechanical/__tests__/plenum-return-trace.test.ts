@@ -17,7 +17,7 @@ const port = (id: string, systemKind: string, flowDirection: "in" | "out", cfm: 
 });
 
 const type = (typeName: string, category: PartTypeDefinition["category"], connectors: PartConnector[]): PartTypeDefinition => ({
-  familyName: "Synthetic", typeName, category, typeParams: [], typeValues: {}, instanceParams: [], geometry: [{ kind: "box", size: [300, 300, 300], center: [0, 0, 150] }], symbol: [{ kind: "circle", center: [0, 0], radius: 150, weight: "thin" }], tagFields: [],
+  familyName: "Synthetic", typeName, category, typeParams: [], typeValues: {}, instanceParams: [], geometry: [{ kind: "box", size: [300, 300, 300], center: [0, 0, 150] }], symbol: [{ kind: "circle", center: [0, 0], radius: 150 }], tagFields: [],
   source: { kind: "builtin", libraryVersion: "test" }, connectors,
 });
 

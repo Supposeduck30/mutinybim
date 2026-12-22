@@ -527,7 +527,7 @@ export function hydronicSchematicGraph(elements: Elements, hints: DiagramHints =
     }
   }
   // Only a visible flow path can supply a run that would otherwise have no source.
-  const logical = visibleSchematicLinks(elements, hidden, showControls);
+  const logical = visibleSchematicLinks(elements, hidden, showControls, context.units);
   const logicalServices = new Set(logical.filter((link) => !link.control).map((link) => link.entry.service));
   const routedKeySet = new Set<string>();
   const orphanPlaceholders: DiagramNode[] = [];

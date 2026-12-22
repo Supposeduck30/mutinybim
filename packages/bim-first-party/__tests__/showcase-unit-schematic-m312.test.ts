@@ -2,7 +2,7 @@
 /**
  * @jest-environment node
  *
- * M-310: the M-308 rooftop unit's airside schematic, its air states the same as M-308 prints.
+ * M-312: the M-308 rooftop unit's airside schematic, its air states the same as M-308 prints.
  */
 import { buildSheetSceneFor, executeCommand, sceneToSvg, sheetProof, type ModelState } from "@permitzip/bim-kernel";
 import { compileModelToEpJson } from "@permitzip/bim-pack-thermal";
@@ -10,7 +10,7 @@ import { createShowcaseDemoModel } from "../src/seed";
 import { UNIT_SCHEMATIC_SHEET, UNIT_SCHEMATIC_UNIT } from "../src/seed/showcase-unit-schematic";
 import { unitSelectionStudy } from "../src/seed/showcase-unit-selection";
 
-describe("Showcase M-310 airside unit schematic", () => {
+describe("Showcase M-312 airside unit schematic", () => {
   const model = createShowcaseDemoModel("showcase-unit-schematic");
   const textOf = (m: ModelState): string => sceneToSvg(buildSheetSceneFor(m, UNIT_SCHEMATIC_SHEET, { projectName: "Showcase" })).replace(/<[^>]+>/g, " ").replace(/[\u00a0\s]+/g, " ");
 
