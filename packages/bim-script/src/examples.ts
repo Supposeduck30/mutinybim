@@ -1287,6 +1287,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["radial connector", "angled connector", "widthAxis", "power connector", "motor horsepower", "connectorAt", "parametric part"],
   },
   {
+    name: "damper-placeholder",
+    title: "Check damper placeholders",
+    fixture: "showcase",
+    builds: "Previews an FSD frame with a text reference to a duct on M-204 and no physical connection.",
+    topics: ["duct-damper-placeholder", "checks.clashes", "damper", "duct_ref"],
+  },
+  {
     name: "duct-registers",
     title: "Duct-mounted registers",
     builds: "Mounts air terminals directly on round, rectangular and flat oval exposed ducts. The connector meets the duct skin without a branch segment.",
