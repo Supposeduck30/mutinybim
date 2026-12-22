@@ -697,13 +697,20 @@ function inferConnectorService(elements: Elements, elementId: ElementId, portId:
 }
 
 /**
+ * The adapter of a control link fed from an air source (a rooftop unit's own controller to a space sensor or an
+ * exhaust fan). `mechanical` from an air source is an airflow link, whose members need a duct connector; a signal
+ * needs none. Its design is stored under `mechanical`, like every other mechanical link's.
+ */
+export const CONTROLS_LINK_ADAPTER = "controls";
+
+/**
  * Extract mechanical logical & control links (`ServiceLink` with
- * `adapter === "mechanical"` or `trade === "mechanical"`), sorted
- * deterministically by link id and member index.
+ * `adapter === "mechanical"`, `adapter === "controls"` or `trade === "mechanical"`),
+ * sorted deterministically by link id and member index.
  */
 export function mechanicalLogicalLinks(elements: Elements): readonly MechanicalLogicalLink[] {
   const links = elementsOfKind(elements, "service_link")
-    .filter((l) => l.adapter === "mechanical" || (l.adapter === undefined && l.trade === "mechanical"))
+    .filter((l) => l.adapter === "mechanical" || l.adapter === CONTROLS_LINK_ADAPTER || (l.adapter === undefined && l.trade === "mechanical"))
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
   const out: MechanicalLogicalLink[] = [];
@@ -717,13 +724,15 @@ export function mechanicalLogicalLinks(elements: Elements): readonly MechanicalL
         "hydronic_supply";
       const kind: MechanicalLinkKind = isLinkKind(design.kind)
         ? design.kind
-        : isHydronicReturnKind(inferredService)
-          ? "return"
-          : /control|signal|interlock|sensor|vfd|ddc|bas/i.test(`${link.description} ${link.source.port} ${member.connector}`)
-            ? "control"
-            : /bypass/i.test(`${link.description} ${link.source.port} ${member.connector}`)
-              ? "bypass"
-              : "flow";
+        : link.adapter === CONTROLS_LINK_ADAPTER
+          ? "control"
+          : isHydronicReturnKind(inferredService)
+            ? "return"
+            : /control|signal|interlock|sensor|vfd|ddc|bas/i.test(`${link.description} ${link.source.port} ${member.connector}`)
+              ? "control"
+              : /bypass/i.test(`${link.description} ${link.source.port} ${member.connector}`)
+                ? "bypass"
+                : "flow";
       const gpm = positiveNum(design.flowGpm) ?? positiveNum(design.gpm);
       const cfm = positiveNum(design.flowCfm) ?? positiveNum(design.cfm);
       const load =

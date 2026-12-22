@@ -260,6 +260,11 @@ Built in.
 | `duct-rated-crossing` | warning | 1 | `default`, `issue` | none | A duct crosses a rated wall or smoke barrier with no damper there |
 | `duct-opposed-takeoffs` | warning | 1 | `default`, `issue` | none | Two branches leave opposite faces of a level duct close together (an opposed takeoff) |
 | `duct-tap-overhang` | error | 1 | `default`, `issue` | none | A takeoff rim projects beyond its duct |
+| `control-point-no-device` | error | 1 | `default`, `issue` | none | A control point whose device or equipment section is gone |
+| `control-point-no-controller` | error | 1 | `default`, `issue` | none | A control point with no controller |
+| `control-terminal-used-twice` | error | 1 | `default`, `issue` | none | Two control points on one controller terminal |
+| `control-interlock-source-missing` | error | 1 | `default`, `issue` | none | A control point interlocked to a point that is gone |
+| `control-device-no-point` | warning | 1 | `default`, `issue` | none | A sensor or controlled device with no control point |
 | `connector-touching-not-joined` | warning | 1 | `default`, `issue` | none | Two open ends that touch and face each other but aren't joined |
 | `connector-shape-size-mismatch` | warning | 1 | `default`, `issue` | none | Two joined parts whose openings differ in shape or size, with no transition |
 | `connector-end-type-mismatch` | warning | 1 | `default`, `issue` | none | Joined ends whose end types don't join, or join only with a fitting that isn't there |

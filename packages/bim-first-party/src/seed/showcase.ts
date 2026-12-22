@@ -282,6 +282,7 @@ import { showcaseWindowTrim, showcaseWindowTrimSheet } from "./showcase-window-t
 import { showcaseAnnotated3dView, showcaseAnnotated3dViewSheet, showcaseAnnotated3dViewTags } from "./showcase-annotated-3d-view";
 import { CURB_DROP_SCHEMATIC_HIDDEN, FAN_OVER_SHAFT_GROUP, showcaseFanOverShaft, showcaseFanOverShaftSheet } from "./showcase-fan-over-shaft";
 import { showcasePrinted3dFloors, showcasePrinted3dFloorsSheet } from "./showcase-printed-3d-floors";
+import { CONTROL_POINTS_GROUP, CONTROL_POINTS_PART_IDS, showcaseControlPointEquipment, showcaseControlPoints, showcaseControlPointSheet, showcaseControlPointViews } from "./showcase-control-points";
 import { showcaseSchematicFitSheet, showcaseSchematicFitViews } from "./showcase-schematic-fit";
 import { VENT_HEADER_DRAIN_SYSTEM, VENT_HEADER_GROUP, VENT_HEADER_SYSTEM, showcaseVentHeaderDrains, showcaseVentHeaderFixtures, showcaseVentHeaderHeader, showcaseVentHeaderNames, showcaseVentHeaderSheet, showcaseVentHeaderSize, showcaseVentHeaderSizing, showcaseVentHeaderStackVents } from "./showcase-vent-header";
 import { VENT_HEADER_SLOPE_DRAIN_SYSTEM, VENT_HEADER_SLOPE_SYSTEM, showcaseVentHeaderRegrade, showcaseVentHeaderRuns, showcaseVentHeaderSheet as showcaseVentHeaderSlopeSheet } from "./showcase-vent-header-slope";
@@ -323,6 +324,7 @@ const dbArea = conduitInternalAreas(pvc4).find((row) => row.type === "pvc40");
 // Keep both wings of the level-change study off the building's mechanical
 // schedules, even when a demonstration unit uses a building mark or type.
 const EXCLUDE_PART_LEVEL_STUDY = { path: "group_id", op: "not_equals", value: PART_LEVEL_GROUP } as const;
+const EXCLUDE_CONTROLS_STUDY = { path: "group_id", op: "not_equals", value: CONTROL_POINTS_GROUP } as const;
 
 const OVERHEAD_DOOR_SUPPLY_SYSTEM = "showcase-ohdoor-supply";
 
@@ -355,6 +357,8 @@ const STANDALONE_AIR_SYSTEMS = [
   ...STRUCTURAL_FRAME_PARTS_SYSTEMS,
   // M-403's ERV and terminals, most of them unrouted: hidden by id, as the schematics would otherwise draw them.
   ...SMALL_AIR_TERMINALS_PART_IDS,
+  // M-701's controls demo, on no duct system: hidden by id.
+  ...CONTROL_POINTS_PART_IDS,
 ];
 
 const EXT_T = Math.round(10 * IN);
@@ -4124,7 +4128,7 @@ function buildShowcase(modelId: string): ModelState {
         scheduleV2: {
           ...MECHANICAL_EQUIPMENT_SCHEDULE,
           name: "ROOFTOP UNIT SCHEDULE",
-          filters: [{ path: "mark", op: "contains", value: "RTU" }, EXCLUDE_PART_LEVEL_STUDY, EXCLUDE_GENERIC_IMPORT_STUDY],
+          filters: [{ path: "mark", op: "contains", value: "RTU" }, EXCLUDE_PART_LEVEL_STUDY, EXCLUDE_CONTROLS_STUDY, EXCLUDE_GENERIC_IMPORT_STUDY],
           // Compare the actual joined diffusers with each unit's declared supply outlet.
           columns: MECHANICAL_EQUIPMENT_SCHEDULE.columns.filter((c) => c.id !== "own.exhaust_cfm").flatMap((c) =>
             c.id === "own.cfm" ? [c, { kind: "field" as const, id: "supply.terminal_flow", path: "supply.terminal_flow", heading: "JOINED SUPPLY" }] : [c]),
@@ -4152,7 +4156,7 @@ function buildShowcase(modelId: string): ModelState {
         scheduleV2: {
           ...MECHANICAL_EQUIPMENT_SCHEDULE,
           name: "EXHAUST FAN SCHEDULE",
-          filters: [{ path: "mark", op: "contains", value: "EF" }, EXCLUDE_PART_LEVEL_STUDY, EXCLUDE_GENERIC_IMPORT_STUDY],
+          filters: [{ path: "mark", op: "contains", value: "EF" }, EXCLUDE_PART_LEVEL_STUDY, EXCLUDE_CONTROLS_STUDY, EXCLUDE_GENERIC_IMPORT_STUDY],
           columns: MECHANICAL_EQUIPMENT_SCHEDULE.columns.filter(
             (c) => c.id !== "own.cooling_capacity" && c.id !== "own.heating_capacity" && c.id !== "own.cfm" && c.id !== "own.outdoor_cfm" && c.id !== "vendor.curb_size",
           ),
@@ -7862,7 +7866,7 @@ function buildShowcase(modelId: string): ModelState {
       props: {
         discipline: "mechanical",
         // The M-215 demo's heat pumps feed their air handlers through mechanical line sets; they stay off the building's schematic.
-        diagram: { kind: "hydronic_schematic", hints: { showInternalSections: true, showControls: true, hidden: [...PART_LEVEL_SCHEMATIC_HIDDEN] } },
+        diagram: { kind: "hydronic_schematic", hints: { showInternalSections: true, showControls: true, hidden: [...PART_LEVEL_SCHEMATIC_HIDDEN, ...CONTROL_POINTS_PART_IDS] } },
       },
     },
     { type: "create_sheet", sheetId: "sheet-m202", number: "M-202", name: "HVAC SYSTEM & CHILLED WATER SCHEMATICS", discipline: "mechanical", group: "Mechanical", sortOrder: 403 },
@@ -9040,7 +9044,14 @@ function buildShowcase(modelId: string): ModelState {
 
   // Build M-404 last so its SF-1 schematic can exclude every other duct system,
   // including standalone coordination studies such as A-109.
-  return runCmds(m, showcaseDuctPressureSheet(m));
+  m = runCmds(m, showcaseDuctPressureSheet(m));
+
+  // M-701: control points tagged on the schematic and listed beside it, from the same records. Last, so its
+  // equipment joins none of the building's calculations above.
+  m = runCmds(m, showcaseControlPointEquipment(m));
+  m = runCmds(m, showcaseControlPoints(m));
+  m = runCmds(m, showcaseControlPointViews());
+  return runCmds(m, showcaseControlPointSheet(m));
 }
 
 /** The Showcase presentation flythrough: shots framed by the saved realistic views, captions, title cards and a soundtrack. */

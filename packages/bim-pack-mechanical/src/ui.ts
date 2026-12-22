@@ -13,6 +13,7 @@ export const ADDON_UI = {
     { key: "mechanical_equipment_schedule", name: "Mechanical equipment schedule" },
     { key: "space_thermal_loads_schedule", name: "Space thermal loads schedule" },
     { key: "building_envelope_thermal_schedule", name: "Building envelope thermal schedule" },
+    { key: "control_points_list", name: "Control points list" },
   ],
   commands: [
     { id: "sheet-ventilation-table", order: 10, label: "Ventilation table", icon: "TableProperties", testId: "ribbon-sheet-ventilation-table", target: "sheet-live-table" },
