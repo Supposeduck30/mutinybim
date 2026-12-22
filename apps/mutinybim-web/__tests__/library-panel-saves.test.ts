@@ -13,6 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { createElement } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { PackSet } from "@permitzip/bim-kernel/packs";
 import { memoryObjectStore } from "@permitzip/bim-object-store/memory";
 import { createLocalLibraryHandler } from "../../../packages/bim-devserver/src/local-library";
 import { AssetLibraryPanel } from "../../../packages/bim-editor/src/editor/architecture/AssetLibraryPanel";
@@ -26,12 +27,15 @@ let server: Server;
 let port: number;
 let posts: { route: string; body: string }[];
 const realFetch = globalThis.fetch;
+// These cases exercise server definitions, independent of installed catalogues.
+const packSet = PackSet.create([]);
 
 /** jsdom has no fetch of its own, so send the panel's requests over a real connection. */
 const send = (url: string, init: RequestInit = {}) => new Promise<{ ok: boolean; status: number; text: () => Promise<string>; json: () => Promise<unknown> }>((resolve, reject) => {
   const body = typeof init.body === "string" ? init.body : init.body ? Buffer.from(init.body as Uint8Array) : "";
   if (init.method === "POST") posts.push({ route: url.split("/").at(-1)!, body: typeof body === "string" ? body : "" });
-  const req = request({ port, host: "127.0.0.1", path: url, method: init.method ?? "GET", headers: init.headers as Record<string, string> }, (res) => {
+  // jsdom rendering can outlast the keep-alive window. Give each HTTP request its own socket.
+  const req = request({ agent: false, port, host: "127.0.0.1", path: url, method: init.method ?? "GET", headers: init.headers as Record<string, string> }, (res) => {
     const chunks: Buffer[] = [];
     res.on("data", (chunk: Buffer) => chunks.push(chunk));
     res.on("end", () => {
@@ -95,7 +99,7 @@ async function flushPanelRequests() {
 }
 
 async function open(tab: "materials" | "assets") {
-  render(createElement(AssetLibraryPanel, { activeTab: tab }));
+  render(createElement(AssetLibraryPanel, { activeTab: tab, packSet }));
   await flushPanelRequests();
 }
 

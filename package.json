@@ -27,6 +27,7 @@
     "web:reset-password": "TSX_TSCONFIG_PATH=apps/mutinybim-web/tsconfig.runtime.json node --import tsx apps/mutinybim-web/src/admin.ts reset-password",
     "web:confirm-email": "TSX_TSCONFIG_PATH=apps/mutinybim-web/tsconfig.runtime.json node --import tsx apps/mutinybim-web/src/admin.ts confirm-email",
     "test": "jest",
+    "check:changed": "node scripts/check-changed.mjs",
     "typecheck": "npm run typecheck:packages && npm run typecheck:web && npm run typecheck:thermal-worker && npm run typecheck:authority",
     "typecheck:packages": "node node_modules/@typescript/native/bin/tsc -p packages/tsconfig.bim.json && node node_modules/@typescript/native/bin/tsc -p packages/tsconfig.k14-kernel-alone.json",
     "typecheck:web": "node node_modules/@typescript/native/bin/tsc -p apps/mutinybim-web",

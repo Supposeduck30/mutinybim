@@ -8,22 +8,28 @@ import {
   assemblyThermalSummary,
   layerSetThicknessMm,
   materialOf,
-  materialRowProblems,
-  visualAssetRowProblems,
   type AssemblyThermalSummary,
   type MaterialDef,
   type MaterialLayerSet,
   type VisualAssetBoundsMm,
   type VisualAssetDef,
 } from '@permitzip/bim-kernel'
-import { z } from 'zod'
-import { readAnswer } from '../../contracts/read-answer'
 import { withPackSet, type PackSet } from '@permitzip/bim-kernel/packs'
 import { getCachedVisualAssetThumbnail, renderVisualAssetThumbnail } from '@permitzip/bim-viewer-3d'
 import { Box, Download, Layers, Palette, Plus, Search, Sparkles, Star, Trees, Upload, X } from 'lucide-react'
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { GlbUploadSection, type GlbAssetSubmission } from './GlbUploadSection'
 import { MaterialAuthorDialog, type AuthoredMaterialSubmission } from './MaterialAuthorDialog'
+import { UnsavedLibraryAlert } from './UnsavedLibraryAlert'
+import {
+  libraryItemKey,
+  libraryItemName,
+  useAddedLibraryItems,
+  type LibrarySubmission,
+  type UnsavedLibraryItem,
+} from './added-library-items'
+import { LibrarySaveError, loadLibraryAssets, loadLibraryMaterials, saveLibraryAsset, saveLibraryMaterial, uploadLibraryFile } from '../../contracts/bim/library/definitions-client'
+import { useOptionalEditorHost } from '../../host/context'
 import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '../../ui/card'
@@ -33,24 +39,6 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Input } from '../../ui/input'
 import { Separator } from '../../ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ui/tabs'
-
-// The local and hosted endpoints share these definition envelopes. Keep extension
-// fields and have the same kernel checks guard saved replies and later list reads.
-const label = z.string().trim().min(1)
-const materialRow: z.ZodType<MaterialDef> = z.looseObject({
-  id: label, name: label, category: z.string().optional(), color: label,
-  textures: z.looseObject({}).optional(),
-}).refine((row) => materialRowProblems([row]).length === 0)
-const assetRow: z.ZodType<VisualAssetDef> = z.looseObject({
-  id: label, name: label, uri: label, category: z.string().optional(), domain: z.string().optional(),
-  tags: z.array(z.string()).optional(), description: z.string().optional(), materialIds: z.array(z.string()).optional(),
-  boundsMm: z.looseObject({ widthMm: z.number(), depthMm: z.number(), heightMm: z.number() }).optional(),
-}).refine((row) => visualAssetRowProblems([row]).length === 0)
-const blobReply = z.looseObject({ url: label, sha256: z.string().regex(/^[a-f0-9]{64}$/) })
-const materialReply = z.looseObject({ material: materialRow })
-const assetReply = z.looseObject({ asset: assetRow })
-const materialsReply = z.looseObject({ materials: z.array(materialRow) })
-const assetsReply = z.looseObject({ assets: z.array(assetRow) })
 
 export type AssetLibraryTab = 'assets' | 'materials' | 'assemblies'
 
@@ -389,74 +377,118 @@ export function AssetLibraryPanel({
   const [hostedMaterials, setHostedMaterials] = useState<readonly MaterialDef[]>([])
   const [authorMaterialOpen, setAuthorMaterialOpen] = useState(false)
   const [showGlbUpload, setShowGlbUpload] = useState(false)
+  const host = useOptionalEditorHost()
+  const server = libraryApiBase && typeof fetch === 'function' ? libraryApiBase : null
+  const added = useAddedLibraryItems(host, server)
+  /** The refused item each form still holds. Saving that form again replaces it, whatever it's called by then. */
+  const refusedInForm = useRef<Partial<Record<LibrarySubmission['kind'], string>>>({})
+  const currentTab: AssetLibraryTab = activeTab ?? internalTab
+
+  // Another tab, or hiding the upload, throws the form away. What it held is an item of its own from then on.
+  useEffect(() => () => {
+    refusedInForm.current = {}
+  }, [currentTab, showGlbUpload, server])
 
   const [loadError, setLoadError] = useState<string | null>(null)
   useEffect(() => {
     setHostedAssets([])
     setHostedMaterials([])
     setLoadError(null)
-    if (!libraryApiBase || typeof fetch !== 'function') return
+    if (!server) return
     const controller = new AbortController()
     const { signal } = controller
     const failed = (err: unknown) => {
       if (!signal.aborted) setLoadError(err instanceof Error ? err.message : "Couldn't load the library. Reopen it to try again.")
     }
     // A late list must not replace a newer save. A failed list must not hide the other kind.
-    void readAnswer(fetch(`${libraryApiBase}/assets`, { signal }), assetsReply, 'load visual assets')
-      .then(({ assets }) => { if (!signal.aborted) setHostedAssets((saved) => mergeById(assets, saved)) })
+    const before = added.store.get()
+    void loadLibraryAssets(server, signal)
+      .then(({ assets }) => {
+        if (signal.aborted) return
+        setHostedAssets((saved) => mergeById(assets, saved))
+        added.store.listed('assets', assets, before)
+      })
       .catch(failed)
-    void readAnswer(fetch(`${libraryApiBase}/materials`, { signal }), materialsReply, 'load materials')
-      .then(({ materials }) => { if (!signal.aborted) setHostedMaterials((saved) => mergeById(materials, saved)) })
+    void loadLibraryMaterials(server, signal)
+      .then(({ materials }) => {
+        if (signal.aborted) return
+        setHostedMaterials((saved) => mergeById(materials, saved))
+        added.store.listed('materials', materials, before)
+      })
       .catch(failed)
     return () => controller.abort()
-  }, [libraryApiBase])
+  }, [server, added.store])
+
+  /** Null once the library server has it. Otherwise the item stays in the list, marked as not saved. */
+  const saveToLibrary = (base: string, item: LibrarySubmission): Promise<UnsavedLibraryItem | null> =>
+    added.store.save(libraryItemKey(item), async () => {
+      let sent = item
+      const key = libraryItemKey(item)
+      try {
+        if (sent.kind === 'material') {
+          const { material, license, tags, scope } = sent.submission
+          const saved = await saveLibraryMaterial(base, scope, { ...material, license, tags })
+          added.store.saved(key, { kind: 'material', submission: { ...sent.submission, material: saved } })
+        } else {
+          const { scope, bytes, filename } = sent.submission
+          const file = await uploadLibraryFile(base, bytes, filename)
+          const asset = { ...sent.submission.asset, uri: file.url }
+          // Show the uploaded file even if the next step fails, so a model never holds the whole file in the address.
+          sent = { kind: 'asset', submission: { ...sent.submission, asset } }
+          const saved = await saveLibraryAsset(base, scope, asset, file.sha256)
+          added.store.saved(key, { kind: 'asset', submission: { ...sent.submission, asset: saved } })
+        }
+        return null
+      } catch (err) {
+        const failed: UnsavedLibraryItem = {
+          ...sent,
+          reason: err instanceof Error ? err.message : "The library didn't save it.",
+          refused: err instanceof LibrarySaveError && err.refused,
+          forbidden: err instanceof LibrarySaveError && err.forbidden,
+        }
+        added.store.failed(failed)
+        return failed
+      }
+    })
+
+  /** Throws when the save is refused, so the form stays open with everything still filled in. */
+  const addToLibrary = async (base: string, item: LibrarySubmission) => {
+    const form = refusedInForm.current
+    const failed = await saveToLibrary(base, item)
+    const key = libraryItemKey(item)
+    const replaced = form[item.kind]
+    if (replaced && replaced !== key) added.store.remove(replaced)
+    form[item.kind] = failed?.refused ? key : undefined
+    if (failed?.forbidden) throw new Error(failed.reason)
+    if (failed?.refused) throw new Error(`${failed.reason} Correct it here and save again. Until then it's only available on this page.`)
+  }
 
   const handleSaveMaterial = async (submission: AuthoredMaterialSubmission) => {
-    let saved = submission.material
-    if (onCreateMaterial) {
-      await onCreateMaterial(submission)
-    } else if (libraryApiBase) {
-      const { material, license, tags, scope } = submission
-      const reply = await readAnswer(fetch(`${libraryApiBase}/materials`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ scope, material: { ...material, license, tags } }),
-      }), materialReply, 'save the material')
-      saved = reply.material
+    if (server && !onCreateMaterial) {
+      await addToLibrary(server, { kind: 'material', submission })
+    } else {
+      await onCreateMaterial?.(submission)
+      setHostedMaterials((prev) => [submission.material, ...prev.filter((m) => m.id !== submission.material.id)])
     }
-    setHostedMaterials((prev) => [saved, ...prev.filter((m) => m.id !== saved.id)])
     setAuthorMaterialOpen(false)
   }
 
   const handleUploadVisualAsset = async (submission: GlbAssetSubmission) => {
-    let finalAsset = submission.asset
-    if (onUploadVisualAsset) {
-      await onUploadVisualAsset(submission)
-    } else if (libraryApiBase) {
-      const uploaded = await readAnswer(fetch(`${libraryApiBase}/blobs`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'model/gltf-binary',
-          'x-filename': submission.filename,
-        },
-        body: submission.bytes as unknown as BodyInit,
-      }), blobReply, 'upload the 3D file')
-      const reply = await readAnswer(fetch(`${libraryApiBase}/assets`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          scope: submission.scope,
-          blobSha256: uploaded.sha256,
-          asset: { ...submission.asset, uri: uploaded.url },
-        }),
-      }), assetReply, 'save the visual asset')
-      finalAsset = reply.asset
+    const form = refusedInForm.current
+    if (server && !onUploadVisualAsset) {
+      await addToLibrary(server, { kind: 'asset', submission })
+    } else {
+      await onUploadVisualAsset?.(submission)
+      setHostedAssets((prev) => [submission.asset, ...prev.filter((a) => a.id !== submission.asset.id)])
     }
-    setHostedAssets((prev) => [finalAsset, ...prev.filter((a) => a.id !== finalAsset.id)])
-    setShowGlbUpload(false)
+    // By now the upload may have been hidden and opened again for another file.
+    if (refusedInForm.current === form) setShowGlbUpload(false)
   }
 
-  const currentTab: AssetLibraryTab = activeTab ?? internalTab
+  const retryUnsaved = async (item: UnsavedLibraryItem) => {
+    if (!server || await saveToLibrary(server, item)) return
+    host?.notify.success(`Saved ${libraryItemName(item)} to the library.`)
+  }
 
   const handleTabChange = (value: string) => {
     if (value === 'assets' || value === 'materials' || value === 'assemblies') {
@@ -470,12 +502,12 @@ export function AssetLibraryPanel({
   const registeredLayerSets = allMaterialLayerSets(packSet)
 
   const mergedAssets = useMemo(
-    () => mergeById(mergeById(registeredAssets, extraAssets), hostedAssets),
-    [registeredAssets, extraAssets, hostedAssets],
+    () => mergeById(mergeById(mergeById(registeredAssets, extraAssets), hostedAssets), [...added.assets.values()]),
+    [registeredAssets, extraAssets, hostedAssets, added.assets],
   )
   const mergedMaterials = useMemo(
-    () => mergeById(mergeById(registeredMaterials, extraMaterials), hostedMaterials),
-    [registeredMaterials, extraMaterials, hostedMaterials],
+    () => mergeById(mergeById(mergeById(registeredMaterials, extraMaterials), hostedMaterials), [...added.materials.values()]),
+    [registeredMaterials, extraMaterials, hostedMaterials, added.materials],
   )
   const mergedLayerSets = useMemo(
     () => mergeById(registeredLayerSets, extraLayerSets),
@@ -617,7 +649,6 @@ export function AssetLibraryPanel({
       data-testid="asset-library-panel"
       className={cn('flex h-full min-h-0 flex-col gap-3 bg-background text-foreground', className)}
     >
-      {loadError && <p role="alert" className="text-sm text-destructive">{loadError}</p>}
       {/* Top search & Featured filter row */}
       <div className="flex shrink-0 flex-col gap-2">
         <div className="flex items-center gap-2">
@@ -691,6 +722,14 @@ export function AssetLibraryPanel({
       </div>
 
       <Separator />
+
+      {loadError && <p role="alert" className="text-sm text-destructive">{loadError}</p>}
+      <UnsavedLibraryAlert
+        items={added.unsaved}
+        saving={added.saving}
+        onRetry={(item) => void retryUnsaved(item)}
+        onRemove={(key) => added.store.remove(key)}
+      />
 
       {/* 3-Tab catalog browser */}
       <Tabs
