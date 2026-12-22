@@ -10,7 +10,7 @@ import { AutomationPanel } from '../src/editor/ventilation/AutomationPanel'
 installFirstPartyAddOns()
 const model = createShowcaseDemoModel('automation-panel')
 const props = () => ({
-  model, error: null, canEdit: true, levelId: null, levelName: null, onClose: jest.fn(),
+  model, error: null, canEdit: true, levelId: null, levelName: null, selectedIds: ['rtu-1'], onClose: jest.fn(),
   onCommand: jest.fn(() => null), onOpenView: jest.fn(), onSelectSpace: jest.fn(), onOpenSpaces: jest.fn(),
 })
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
@@ -41,6 +41,51 @@ it('locates linked records and opens only the selected unit’s drawings', () =>
   expect(screen.queryByText('Open RTU-1 Control Points')).toBeNull()
   for (const field of screen.queryAllByLabelText(/ channel$/)) expect(field).toBeDisabled()
   expect(p.onCommand).not.toHaveBeenCalled()
+})
+
+it('opens on the unit selected in the model, then the last one viewed, then the first', () => {
+  const own = { ...model, modelId: 'automation-panel-units' }
+  const unit = () => screen.getByRole('combobox', { name: 'Supply unit' })
+  const open = (selectedIds: readonly string[]) => render(<AutomationPanel {...props()} model={own} selectedIds={selectedIds} initial="points" />)
+  // Nothing viewed yet and no unit selected: the first.
+  let ui = open(['ef-1'])
+  expect(unit()).toHaveValue('rtu-1')
+  ui.unmount()
+  ui = open(['ba201-rtu'])
+  expect(unit()).toHaveValue('ba201-rtu')
+  expect(screen.getByLabelText('HT1 channel')).toHaveValue('BO4')
+  ui.unmount()
+  // A room, or two units at once, says nothing: the last one viewed.
+  for (const ids of [[], ['sp-201'], ['rtu-1', 'erv-1', 'ba201-rtu']]) {
+    ui = open(ids)
+    expect(unit()).toHaveValue('ba201-rtu')
+    ui.unmount()
+  }
+})
+
+it('follows the selected unit while open, but never leaves an unsaved edit', () => {
+  const p = props()
+  const { rerender } = render(<AutomationPanel {...p} initial="points" />)
+  const select = (id: string) => rerender(<AutomationPanel {...p} selectedIds={[id]} initial="points" />)
+  const unit = () => screen.getByRole('combobox', { name: 'Supply unit' })
+  select('ba201-rtu')
+  expect(unit()).toHaveValue('ba201-rtu')
+  // The list still answers until the selection changes again.
+  fireEvent.change(unit(), { target: { value: 'rtu-1' } })
+  expect(unit()).toHaveValue('rtu-1')
+  fireEvent.change(channel(), { target: { value: 'AI8' } })
+  select('rtu-1')
+  select('ba201-rtu')
+  expect(unit()).toHaveValue('rtu-1')
+  click('Discard')
+  select('rtu-1')
+  tab('Sequence')
+  click('Edit Supply fan')
+  fireEvent.change(screen.getByLabelText('Step text'), { target: { value: 'Mine' } })
+  select('ba201-rtu')
+  expect(screen.getByLabelText('Step text')).toHaveValue('Mine')
+  click('Discard step')
+  expect(unit()).toHaveValue('ba201-rtu')
 })
 
 it('retains a refused assignment, submits a corrected one through the host and shows saved state', () => {
