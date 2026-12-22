@@ -7,6 +7,10 @@
  * the kernel.
  */
 export * from "./pack";
+export * from "./automation/controls";
+export * from "./automation/review";
+export * from "./automation/drawing-set";
+export { rtuOperation, simulateRtu } from "./automation/sequence";
 export { MECHANICAL_LINKED_PLAN_DISPLAY } from "./linked-plan-display";
 export { MECHANICAL_LINKED_REFERENCE } from "./linked-reference";
 export * from "./kinds";

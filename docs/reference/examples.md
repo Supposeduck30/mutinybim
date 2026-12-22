@@ -231,7 +231,7 @@ export default defineScript({
 
 ## Unit terminal flow
 
-Read the supply and return shortfalls on Showcase RTU-1 (M-101), or build a heat pump's supply joined to four 500 CFM diffusers, with their summed flow printed beside its 2,000 CFM scheduled flow.
+Check connected supply and return against separate design flows on Showcase RTU-1 (M-101), or build a heat pump's supply joined to four 500 CFM diffusers, with their summed flow printed beside its 2,000 CFM scheduled flow.
 
 Run it: `npm run example -- unit-terminal-flow`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/unit-terminal-flow.ts`](../../packages/bim-script/examples/unit-terminal-flow.ts).
 
@@ -864,6 +864,137 @@ export default defineScript({
   notes: { publicNote: "Checked the Showcase hinge door against stationary native solids." },
   run(ctx) {
     ctx.report("HD-1 swing", ctx.partTravelContact("showcase-hinge-door", "swing", 1));
+  },
+});
+```
+
+## Generate Building Automation drawings
+
+Create four coordinated RTU-1 sheets with a controls schematic, sequence, alarms, commissioning, BACnet objects and trends.
+
+Run it: `npm run example -- rtu-drawings --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/rtu-drawings.ts`](../../packages/bim-script/examples/rtu-drawings.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Preview a second set of the live RTU-1 sheets without disturbing Showcase BA-101 through BA-104. */
+import { automation, defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    levels: true,
+    kinds: [
+      "part", "part_type", "service_link", "mechanical.rtu_controls", "space", "room", "zone",
+      "mep_system", "run_segment", "run_fitting", "load_point", "view", "sheet", "viewport",
+    ],
+  },
+  parameters: {
+    equipmentId: { type: "text", label: "Gas heat and DX rooftop unit ID", default: "rtu-1", maxLength: 80 },
+    start: { type: "number", label: "First BA sheet number", default: 201, integer: true, min: 1 },
+  },
+  run(ctx, { equipmentId, start }) {
+    if (!ctx.model.ofKind("part").some(part => part.id === equipmentId)) {
+      ctx.report("Open Showcase or choose an installed unit", "Set the equipment ID to a rooftop unit with DX cooling and gas heating.");
+      return;
+    }
+    const set = automation.drawings(ctx, { equipmentId, start });
+    if (set.created) {
+      ctx.note({ publicNote: "Create four coordinated Building Automation sheets for " + equipmentId + "." });
+    }
+    ctx.report("Building Automation drawings", set);
+    ctx.report("Printed frames", set.sheets.map(({ number, viewId }) => {
+      const size = documents.printedSize(ctx, viewId);
+      return { number, widthMm: size.widthMm, heightMm: size.heightMm };
+    }));
+  },
+});
+```
+
+## Rooftop unit controls
+
+Review RTU-1 airflow, BACnet objects, sequence, alarm events, trends and commissioning. Preview optional wiring and BACnet mapping changes. Field entry requires a separate observed result.
+
+Run it: `npm run example -- rtu-controls --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/rtu-controls.ts`](../../packages/bim-script/examples/rtu-controls.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Review Showcase RTU-1. The optional edits only change the BIM design. */
+import { automation, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    levels: true,
+    kinds: ["part", "part_type", "service_link", "mechanical.rtu_controls", "space", "room", "zone", "mep_system", "run_segment", "run_fitting", "load_point"],
+  },
+  parameters: {
+    assignCo2: { type: "boolean", label: "Move zone CO2 to AI4 on DDC-1", default: false },
+    remap: { type: "boolean", label: "Move the ZCO2 BACnet object to analog input 103", default: false },
+    scenario: { type: "text", label: "Scenario or field test ID", default: "fan-failure", maxLength: 40 },
+    field: { type: "choice", label: "Field record", default: "none", choices: [
+      { value: "none", label: "Do not record" }, { value: "pass", label: "Observed pass" }, { value: "fail", label: "Observed failure" },
+    ] },
+    date: { type: "text", label: "Field date (YYYY-MM-DD)", default: "", maxLength: 10 },
+    witness: { type: "text", label: "Field witness", default: "", maxLength: 120 },
+    observation: { type: "text", label: "Actual field observation", default: "", maxLength: 400 },
+  },
+  run(ctx, { assignCo2, remap, scenario, field, date, witness, observation }) {
+    const equipmentId = "rtu-1";
+    if (!ctx.model.ofKind("part").some((p) => p.id === equipmentId)) {
+      ctx.report("Open Showcase to review rooftop controls", "This example needs RTU-1.");
+      return;
+    }
+    if (field !== "none") {
+      if (assignCo2 || remap) throw new Error("Record a field observation separately from a design change.");
+      const before = automation.review(ctx, { equipmentId });
+      if (before.version === null) throw new Error("Configure RTU-1 first.");
+      ctx.note({ publicNote: "Record a reported RTU-1 field observation for the selected acceptance test." });
+      automation.recordTest(ctx, {
+        equipmentId, expectedVersion: before.version, expectedBasis: before.basis, testId: scenario,
+        result: field === "pass" ? "pass" : "fail", date, witness, observation,
+      });
+    }
+    if (assignCo2 || remap) {
+      const notes = [];
+      if (remap) notes.push("Change the proposed ZCO2 object on DDC-1 to analog input 103.");
+      if (assignCo2) notes.push("Assign the RTU-1 zone CO2 point to AI4 on DDC-1 so the point schedule identifies the room sensor termination.");
+      ctx.note({ publicNote: notes.join(" ") });
+      automation.configure(ctx, {
+        equipmentId, controllerId: "ddc-1",
+        changes: {
+          ...(assignCo2 ? { sensorId: "zts-1", spaceId: "sp-104", channels: { ZCO2: "AI4" } } : {}),
+          ...(remap ? { bacnet: { instances: { ZCO2: 103 } } } : {}),
+        },
+      });
+    }
+    // Synthetic mismatch test. The fan was requested on and still reports off after the delay.
+    const review = automation.review(ctx, {
+      equipmentId, proof: { request: true, feedback: "off", delayElapsed: true },
+    });
+    ctx.report("RTU-1 assignments", {
+      controller: review.controllerMark, sensor: review.sensorId, space: review.spaceId,
+      confirmed: review.confirmed, points: review.points, issues: review.issues,
+    });
+    ctx.report("Simulated fan proof after the delay", review.proof);
+    ctx.report("RTU-1 supply airflow", review.airflow);
+    const byLevel: Record<string, number> = {};
+    for (const grille of review.airflow.grilles) {
+      if (grille.cfm !== null) byLevel[grille.levelId] = (byLevel[grille.levelId] ?? 0) + grille.cfm;
+    }
+    ctx.report("RTU-1 connected return by level (CFM)", review.airflow.returnCfm === null ? "Unverified" : byLevel);
+    ctx.report("Proposed BACnet objects", {
+      device: review.bacnet.deviceId,
+      points: review.bacnet.points.map(p => [p.tag, p.objectType, p.instance, p.channel, p.mapped]),
+    });
+    if (field === "none") {
+      const trace = automation.simulate(ctx, { equipmentId, scenarioId: scenario });
+      ctx.report("Offline controls test", {
+        scenario, sequence: review.operation.sequence.map(s => s.title),
+        test: review.operation.tests.find(t => t.id === scenario), alarms: review.operation.alarms.length,
+        trends: review.operation.trends.length, events: trace.events, samples: trace.samples.length,
+      });
+    }
+    ctx.report("Field checklist", review.commissioning.map(t => [t.id, t.status]));
   },
 });
 ```
@@ -18431,21 +18562,21 @@ export default defineScript({
 
 ## Roof insulation fit and penetration
 
-Check two explicit Showcase A-201 proxies for solid overlap, an intended air gap and a contact mismatch without changing the model.
+Check contact and an air gap on the uncut data hall roof. See why the east roof with RTU openings needs separate review.
 
 Run it: `npm run example -- insulation-fit --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/insulation-fit.ts`](../../packages/bim-script/examples/insulation-fit.ts).
 
 ```ts
-/** Read only. Run npm run example -- insulation-fit --showcase on the A-201 section. */
+/** Read only. Run npm run example -- insulation-fit --showcase on the data hall roof. */
 import { checks, defineScript, units } from "@permitzip/bim-script";
 
 const { mm } = units;
-const insulationId = "roof-east-flat";
-const liningId = "deck-roof-east";
+const insulationId = "roof-dh-flat";
+const liningId = "deck-dh-roof";
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, ids: ["roof-east-flat", "type-roof-flat-concrete", "deck-roof-east", "type-slab-concrete"] },
+  reads: { levels: true, ids: ["roof-dh-flat", "deck-dh-roof", "roof-east-flat", "type-roof-flat-concrete", "deck-roof-east", "type-slab-concrete"] },
   parameters: {},
   run(ctx) {
     // Explicit proxy roles for this exercise only. The deck and roof stay unchanged.
@@ -18454,12 +18585,16 @@ export default defineScript({
       insulationId, liningId, tolerance: mm(1),
       interface: {
         face: "underside" as const,
-        outline: [point(12000, 3000), point(14000, 3000), point(14000, 3600), point(12000, 3600)],
+        outline: [point(36000, 3000), point(38000, 3000), point(38000, 3600), point(36000, 3600)],
       },
     };
     ctx.report("Solid overlap", checks.insulationPenetration(ctx, { insulationId, counterpartId: liningId }));
-    ctx.report("Designed air gap", checks.insulationFit(ctx, { ...pair, expectedGap: mm(102) }));
     ctx.report("Contact required", checks.insulationFit(ctx, { ...pair, expectedGap: mm(0) }));
+    ctx.report("Air gap required", checks.insulationFit(ctx, { ...pair, expectedGap: mm(102) }));
+    // The RTU duct and gas penetrations preclude a convex, uncut solid check on the east roof.
+    ctx.report("East deck with openings", checks.insulationPenetration(ctx, {
+      insulationId: "roof-east-flat", counterpartId: "deck-roof-east",
+    }));
   },
 });
 ```

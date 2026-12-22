@@ -1206,6 +1206,7 @@ describe("@permitzip/bim-pack-thermal HVAC systems from product data", () => {
     const [, hx] = one(objects, "HeatExchanger:AirToAir:SensibleAndLatent");
     expect(hx).toMatchObject({ sensible_effectiveness_at_100_heating_air_flow: 0.7, latent_effectiveness_at_100_heating_air_flow: 0.6 });
     // The ERV is folded into the RTU's outdoor-air system, not a second air loop.
+    expect(res.summary.airLoops).toMatchObject([{ equipmentId: "eq-rtu-1", hasEnergyRecovery: true }]);
     const row = res.summary.equipment.find((e) => e.equipmentMark === "RTU-1");
     expect(row).toMatchObject({ kind: "rtu", heating: { type: "gas" }, outdoorAir: expect.stringContaining("HeatExchanger:AirToAir:SensibleAndLatent from ERV-1") });
     expect(res.summary.equipment.find((e) => e.equipmentMark === "ERV-1")?.zoneNames.length).toBeGreaterThan(0);

@@ -443,9 +443,10 @@ describe("examples: every showcase script runs through the core tools", () => {
     });
     expect(result.steps).toBe(0);
     expect(result.report).toMatchObject([
-      { value: { insulationId: "roof-east-flat", counterpartId: "deck-roof-east", status: "clear", penetrationMm: 0 } },
-      { value: { liningId: "deck-roof-east", status: "fit", expectedGapMm: 102, minGapMm: 102, maxGapMm: 102 } },
-      { value: { liningId: "deck-roof-east", status: "mismatch", expectedGapMm: 0, minGapMm: 102, maxGapMm: 102 } },
+      { value: { insulationId: "roof-dh-flat", counterpartId: "deck-dh-roof", status: "clear", penetrationMm: 0 } },
+      { value: { liningId: "deck-dh-roof", status: "fit", expectedGapMm: 0, minGapMm: 0, maxGapMm: 0 } },
+      { value: { liningId: "deck-dh-roof", status: "mismatch", expectedGapMm: 102, minGapMm: 0, maxGapMm: 0 } },
+      { value: { insulationId: "roof-east-flat", counterpartId: "deck-roof-east", status: "not_verified", reason: expect.any(String) } },
     ]);
   }, 120_000);
 

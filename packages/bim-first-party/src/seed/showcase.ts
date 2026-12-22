@@ -1,7 +1,8 @@
+import { showcaseAutomation } from "./showcase-automation";
 import { REGISTER_DETAIL_GROUP, REGISTER_DETAIL_IDS, showcaseRegisterRuns, showcaseRegisterSheet } from "./showcase-duct-registers";
 import { DRACO_COFFEE_TABLE_URI } from "./showcase-draco-table";
 import { SHOWCASE_SITE_AERIAL_BOUNDS, SHOWCASE_SITE_AERIAL_CREDIT, SHOWCASE_SITE_AERIAL_URI } from "./showcase-site-aerial";
-import { OPENING_SILL_KEY, roundBore, WALL_RECESS_PARAMS } from "@permitzip/bim-kernel";
+import { OPENING_SHAPE_KEY, OPENING_SILL_KEY, roundBore, WALL_RECESS_PARAMS } from "@permitzip/bim-kernel";
 import { showcaseSiteDem } from "./showcase-site-dem";
 import {
   AUTO_TAG_CATEGORIES,
@@ -176,6 +177,7 @@ import {
   SHOWCASE_WC_COMMERCIAL,
   SHOWCASE_WORKTABLE,
 } from "./showcase-parts";
+import { showcaseRtuBranches, showcaseRtuDamper, showcaseRtuOpenings, showcaseReturnDucts, showcaseCurbOpenings } from "./showcase-rtu-air";
 import { siteLight } from "./showcase-lighting";
 import { SHOWCASE_SHEET_MARKUPS } from "./showcase-markups";
 import { appendShowcaseDetails } from "./showcase-details";
@@ -300,7 +302,7 @@ import { showcaseStructural3dDisciplineCommands } from "./showcase-structural-3d
  *   + 10'-0" L2 conference/loft, board-formed concrete & 2-hr CMU MEP core, dark-bronze
  *   storefront glazing, cedar upper studio, oak U-stair, cut-out quartz dual vanities,
  *   cut-out oak kitchenette counter, and legged studio worktables.
- * - Mechanical: Carrier 48FCDA06 5-ton RTU on east flat parapet roof with vertical curb
+ * - Mechanical: Trane YHK072 candidate on east flat parapet roof with vertical curb
  *   supply/return drops into 10'-8" plenum trunks (zero ceiling clash), real `connect_into`
  *   takeoff taps + curved 8" flex ducts into Titus TMS diffusers, project roof exhaust
  *   fan with vertical shaft riser to stacked restrooms, Equipment + Air Device schedules,
@@ -594,6 +596,13 @@ const MECH_HIDE_NON_HVAC = {
   opening_tags: { visible: false },
   "mep.electrical_equipment": { visible: false },
   "mep.plumbing_fixture": { visible: false },
+} as const;
+
+// M-302 uses load and velocity values in place of the duct sizes printed on M-101.
+const MECH_ANALYSIS_PLAN = {
+  discipline: "mechanical", visualStyle: "hidden_line",
+  viewBottomMm: 0, cutHeightMm: Math.round(4 * FT), viewTopRef: "level_above",
+  categoryOverrides: { ...MECH_HIDE_NON_HVAC, run_labels: { visible: false } },
 } as const;
 
 const ELEC_POWER_HIDE = {
@@ -1066,7 +1075,7 @@ function buildShowcase(modelId: string): ModelState {
       kind: "slab",
       classId: "struct.floor_deck",
       typeId: "type-slab-oak",
-      placement: { kind: "area", outline: [pt(0, 0), pt(W_MAIN, 0), pt(W_MAIN, D_ALL), pt(0, D_ALL)], holes: [stairwellHole, roundBore(pt(5.6 * FT, 19.6 * FT), 4 * IN), roundBore(pt(15.6 * FT, 19.3 * FT), 4 * IN)], spanDirectionDeg: 90 },
+      placement: { kind: "area", outline: [pt(0, 0), pt(W_MAIN, 0), pt(W_MAIN, D_ALL), pt(0, D_ALL)], holes: [stairwellHole, roundBore(pt(5.6 * FT, 19.6 * FT), 4 * IN), roundBore(pt(15.6 * FT, 19.3 * FT), 4 * IN), ...showcaseRtuOpenings()], spanDirectionDeg: 90 },
       size: { thicknessMm: Math.round(8 * IN) },
       values: { "struct.occupancy": "office_space" },
     },
@@ -1077,8 +1086,9 @@ function buildShowcase(modelId: string): ModelState {
       kind: "slab",
       classId: "struct.roof_deck",
       typeId: "type-slab-concrete",
-      baseOffsetMm: -Math.round(4 * IN),
-      placement: { kind: "area", outline: [pt(W_MAIN, 0), pt(W_ALL, 0), pt(W_ALL, D_ALL), pt(W_MAIN, D_ALL)], spanDirectionDeg: 90 },
+      // The level describes the top face. Slab thickness extends below that datum.
+      baseOffsetMm: 0,
+      placement: { kind: "area", outline: [pt(W_MAIN, 0), pt(W_ALL, 0), pt(W_ALL, D_ALL), pt(W_MAIN, D_ALL)], holes: [...showcaseCurbOpenings(), roundBore(pt(13750, 3700), 2 * IN)], spanDirectionDeg: 90 },
       size: { thicknessMm: Math.round(4 * IN) },
       values: { "struct.occupancy": ROOF_ORDINARY_USE },
     },
@@ -1405,7 +1415,7 @@ function buildShowcase(modelId: string): ModelState {
     wall("w-l2-wet", "L2", 0, Y_WET, W_WEST, Y_WET, WET_T, H2, "type-wall-wet"),
     wall("w-l2-stall-1", "L2", 5.75 * FT, Y_WET + 4 * IN, 5.75 * FT, 26.0 * FT, STALL_T, Math.round(6 * FT), "type-wall-stall"),
     wall("w-l2-stall-2", "L2", 9.25 * FT, Y_WET + 4 * IN, 9.25 * FT, 26.0 * FT, STALL_T, Math.round(6 * FT), "type-wall-stall"),
-    // East Studio Parapet Walls (3'-0" tall, neatly screening Carrier RTU-1 from street level!)
+    // East Studio Parapet Walls (3'-0" tall, screening RTU-1 from street level!)
     wall("w-l2-para-s", "L2", W_MAIN, 0, W_ALL, 0, EXT_T, PARAPET_H, "type-wall-concrete"),
     wall("w-l2-para-e", "L2", W_ALL, 0, W_ALL, D_ALL, EXT_T, PARAPET_H, "type-wall-concrete"),
     wall("w-l2-para-n", "L2", W_MAIN, D_ALL, W_ALL, D_ALL, EXT_T, PARAPET_H, "type-wall-concrete"),
@@ -1719,47 +1729,46 @@ function buildShowcase(modelId: string): ModelState {
   ]);
 
   // =========================================================================
-  // 4. MECHANICAL — Carrier 48FCDA06 RTU + Project exhaust EF-1 + Vertical Plenum Drops
+  // 4. MECHANICAL — Precedent by Trane YHK072 candidate + Project exhaust EF-1 + Vertical Plenum Drops
   //                 + Real `connect_into` Takeoff Taps & Curved 8" FLEX DUCTS!
   // =========================================================================
   const SA_SYS = { id: "sys-sa", kind: "supply_air" as const, name: "Supply Air" };
   const RA_SYS = { id: "sys-ra", kind: "return_air" as const, name: "Return Air" };
   const EA_SYS = { id: "sys-ea", kind: "exhaust_air" as const, name: "Exhaust Air" };
-  const PLENUM_Z = Math.round(10.67 * FT); // 10'-8" center (10'-3"..11'-1") — 100% clear above 9'-6" ceiling & below 11'-4" deck!
+  const PLENUM_Z = 3200;
   const CEILING_Z = Math.round(9.5 * FT);
 
   m = runCmds(m, [
-    // Packaged RTU-1 on East flat parapet roof (L2 = 12'-0", hosted on deck-roof-east; 556 lb base weight from Carrier 48FCDA06 cut sheet) + IMC 306.5 compliant indoor inline EF-1 (Project inline) discharging up through passive spun-aluminum roof gravity hood GV-1 seated flush on sloped roof!
-    { type: "place_part", partId: "rtu-1", typeId: SHOWCASE_RTU.id, levelId: "L2", position: pt(48.5 * FT, 16.0 * FT), offsetMm: 0, host: { kind: "slab", elementId: "deck-roof-east" }, mark: "RTU-1", values: { circuit: "HP-1-1,3,5", serves: "Studio & Reception", room: "East Roof", "electrical.disconnect_required": true, "electrical.local_disconnect": "required", "electrical.disconnect_note": "NEC 440.14 — served via wall-mounted SD-RTU-1 within sight on east parapet" } },
+    // RTU-1 on the east roof. The project allows 1,300 lb for the unit and accessories.
+    { type: "place_part", partId: "rtu-1", typeId: SHOWCASE_RTU.id, levelId: "L2", position: pt(14210, 4100), offsetMm: 0, host: { kind: "slab", elementId: "deck-roof-east" }, mark: "RTU-1", values: { circuit: "HP-1-1,3,5", serves: "102–105 and 201–203", room: "East Roof", "electrical.disconnect_required": true, "electrical.local_disconnect": "required", "electrical.disconnect_note": "NEC 440.14 — served via wall-mounted SD-RTU-1 within sight on east parapet" } },
     { type: "place_part", partId: "ef-1", typeId: SHOWCASE_INLINE_FAN.id, levelId: "L2", position: pt(13.0 * FT, 23.5 * FT), offsetMm: Math.round(12.2 * FT), host: { kind: "slab", elementId: "deck-roof-west" }, mark: "EF-1", values: { circuit: "LP-1-7", serves: "Restrooms 102 & 202", room: "Restroom 202 Ceiling Plenum (Indoor)" } },
     { type: "place_part", partId: "gv-1", typeId: SHOWCASE_GRAVITY_HOOD.id, levelId: "ROOF", position: pt(13.0 * FT, 23.5 * FT), offsetMm: Math.round(4.4 * FT), mark: "GV-1", values: { serves: "EF-1 Exhaust Discharge", room: "Upper Roof" } },
 
     // 4 Titus TMS 24×24 louvered supply diffusers (Type Mark SD-1 shared across instances; each keeps its unique id & individual airflow!)
-    { type: "place_part", partId: "sd-1", typeId: SHOWCASE_DIFFUSER.id, levelId: "L1", position: pt(45.0 * FT, 5.0 * FT), offsetMm: CEILING_Z, mark: "", values: { airflow: 450, room: "Design Studio 104" } },
-    { type: "place_part", partId: "sd-2", typeId: SHOWCASE_DIFFUSER.id, levelId: "L1", position: pt(43.0 * FT, 15.0 * FT), offsetMm: CEILING_Z, mark: "", values: { airflow: 450, room: "Design Studio 104" } },
-    { type: "place_part", partId: "sd-3", typeId: SHOWCASE_DIFFUSER.id, levelId: "L1", position: pt(23.5 * FT, 6.5 * FT), offsetMm: CEILING_Z, mark: "", values: { airflow: 400, room: "Reception & Break 103" } },
-    { type: "place_part", partId: "sd-4", typeId: SHOWCASE_DIFFUSER.id, levelId: "L1", position: pt(29.5 * FT, 6.5 * FT), offsetMm: CEILING_Z, mark: "", values: { airflow: 400, room: "Reception & Break 103" } },
-
-    // 2 Return Grilles (Type Mark RG-1; dead-center in Studio ACT 2'×2' half-tile at (45', 25') & Reception at (23.2', 19.2'), 100% clear of supply ducts & stairwell!)
-    { type: "place_part", partId: "rg-1", typeId: rg.id, levelId: "L1", position: pt(45.0 * FT, 25.0 * FT), offsetMm: CEILING_Z, mark: "", values: { airflow: 1000 } },
-    { type: "place_part", partId: "rg-2", typeId: rg.id, levelId: "L1", position: pt(23.2 * FT, 19.2 * FT), offsetMm: CEILING_Z, mark: "", values: { airflow: 700 } },
+    { type: "place_part", partId: "sd-1", typeId: SHOWCASE_DIFFUSER.id, levelId: "L1", position: pt(45 * FT, 7 * FT), offsetMm: CEILING_Z, mark: "", values: { airflow: 320, room: "Design Studio 104" } },
+    { type: "place_part", partId: "sd-2", typeId: SHOWCASE_DIFFUSER.id, levelId: "L1", position: pt(37.0 * FT, 5.0 * FT), offsetMm: CEILING_Z, mark: "", values: { airflow: 320, room: "Design Studio 104" } },
+    { type: "place_part", partId: "sd-3", typeId: SHOWCASE_DIFFUSER.id, levelId: "L1", position: pt(23.5 * FT, 6.5 * FT), offsetMm: CEILING_Z, mark: "", values: { airflow: 170, room: "Reception & Break 103" } },
+    { type: "place_part", partId: "sd-4", typeId: SHOWCASE_DIFFUSER.id, levelId: "L1", position: pt(29.5 * FT, 6.5 * FT), offsetMm: CEILING_Z, mark: "", values: { airflow: 170, room: "Reception & Break 103" } },
 
     // Stacked Restroom Exhaust Grilles (Type Mark EG-1; L1 9'-0" & L2 8'-6" over open restroom aisle north of vanity)
     { type: "place_part", partId: "eg-2", typeId: eg.id, levelId: "L1", position: pt(11.6 * FT, 25.2 * FT), offsetMm: Math.round(9.0 * FT), mark: "", values: { airflow: 150 } },
     { type: "place_part", partId: "eg-1", typeId: eg.id, levelId: "L2", position: pt(10.2 * FT, 23.5 * FT), offsetMm: Math.round(8.5 * FT), mark: "", values: { airflow: 150 } },
 
-    // Supply Air: vertical drop from RTU-1 curb supply connector (47.12', 15.21') → 16"×10" trunk at 10'-8" (Y = 10.5') with 2" external duct wrap insulation!
+    // Design supply of 2,000 CFM. Drop below the grid 3 beam at the Studio partition.
     {
       type: "route_run",
       idPrefix: "sa-main",
       levelId: "L1",
       domain: "duct",
-      size: { shape: "rect", width: 16 * IN, height: 10 * IN },
+      size: { shape: "rect", width: 20 * IN, height: 10 * IN },
       elevationMm: PLENUM_Z,
-      insulation: { kind: "wrap", thicknessMm: Math.round(2 * IN) },
+      insulation: { kind: "liner", thicknessMm: 0.5 * IN },
+      fittings: { elbow_rect: { family: "duct.elbow.radius", params: { r_over_w: 0.75 } } },
       system: SA_SYS,
       from: { kind: "part", partId: "rtu-1", connectorId: "supply" },
-      points: [pt(47.12 * FT, 10.5 * FT), pt(22.0 * FT, 10.5 * FT)],
+      riseStyle: "45",
+      points: [pt(47.12 * FT, 10.5 * FT), { ...pt(35.8 * FT, 10.5 * FT), elevationMm: 3048 },
+        { ...pt(32.9 * FT, 10.5 * FT), elevationMm: PLENUM_Z }, pt(22.0 * FT, 10.5 * FT)],
     },
     // Reception / Break sub-trunk off SA main via SMACNA rectangular tee with double-wall turning vanes
     {
@@ -1772,8 +1781,8 @@ function buildShowcase(modelId: string): ModelState {
       insulation: null,
       system: SA_SYS,
       fittings: { branch_rect: { family: "duct.tee.rect_vanes", params: { vanes: "double" } } },
-      from: { kind: "run_branch", segmentId: "sa-main-s3" },
-      points: [pt(32.5 * FT, 10.5 * FT), pt(32.5 * FT, 8.2 * FT)],
+      from: { kind: "run_branch", segmentId: "sa-main-s7" },
+      points: [pt(26.5 * FT, 10.5 * FT), pt(26.5 * FT, 8.2 * FT)],
       capEnd: true,
     },
     // East Studio South sub-trunk off SA main via SMACNA curved pants (twin-elbow) wye (clear of DESIGN STUDIO label)
@@ -1792,19 +1801,19 @@ function buildShowcase(modelId: string): ModelState {
       capEnd: true,
     },
 
-    // Return Air: vertical drop from RTU-1 curb return connector (47.12', 16.85') → turns NORTH to Y = 19.35' (zero overlap with South-going SA drop!),
-    // runs West in East Studio north of SD-2, jogs South at X = 35.5' (clear East of stairwell), and continues West at Y = 12.7' (2'-6" south of stairwell & 2'-2" north of SA)!
+    // Return intake and Studio pickup, followed by a shallower main for the remaining 940 CFM.
     {
       type: "route_run",
-      idPrefix: "ra-main",
+      idPrefix: "ra-curb",
       levelId: "L1",
       domain: "duct",
-      size: { shape: "rect", width: 16 * IN, height: 12 * IN },
-      elevationMm: PLENUM_Z,
-      insulation: { kind: "wrap", thicknessMm: Math.round(2 * IN) },
+      size: { shape: "rect", width: 18 * IN, height: 12 * IN },
+      elevationMm: 3245,
+      fittings: { elbow_rect: { family: "duct.elbow.mitred_vanes" } },
+      insulation: { kind: "liner", thicknessMm: 0.5 * IN },
       system: RA_SYS,
       from: { kind: "part", partId: "rtu-1", connectorId: "return" },
-      points: [pt(47.12 * FT, 19.35 * FT), pt(35.5 * FT, 19.35 * FT), pt(35.5 * FT, 12.7 * FT), pt(20.5 * FT, 12.7 * FT)],
+      points: [pt(47.12 * FT, 18.7 * FT), pt(42 * FT, 18.7 * FT)],
     },
 
     // Exhaust Air: indoor inline EF-1 in Restroom 202 ceiling plenum (100% clear of walls & D203) → straight L2 plenum header to EG-1 + bottom-face drop to L1 EG-2 + vertical roof discharge to GV-1!
@@ -1846,15 +1855,27 @@ function buildShowcase(modelId: string): ModelState {
     },
   ]);
 
-  // Connect ALL 4 supply diffusers + BOTH return grilles with REAL kernel `connect_into` takeoff taps + curved flex ducts!
-  const airPlan = previewAirConnect(m, ["sd-1", "sd-2", "sd-3", "sd-4", "rg-1", "rg-2"], "hvac-flex");
+  // Keep an explicit short takeoff for the close Studio tile, then auto-connect the longer flex runs.
+  m = runCmds(m, [
+    {
+      type: "route_run", idPrefix: "hvac-flex-studio", domain: "duct", levelId: "L1",
+      system: SA_SYS, size: { shape: "round", diameter: 8 * IN }, elevationMm: PLENUM_Z,
+      from: { kind: "run_branch", segmentId: "sa-main-s3" },
+      points: [pt(45 * FT, 10.5 * FT), pt(45 * FT, 8.5 * FT)],
+    },
+    { type: "route_flex", segmentId: "hvac-flex-studio-flex", from: { elementId: "hvac-flex-studio-s1", port: "end" }, to: { partId: "sd-1", connectorId: "neck" } },
+  ]);
+  const airPlan = previewAirConnect(m, ["sd-2", "sd-3", "sd-4"], "hvac-flex");
   if ("refused" in airPlan) {
     throw new Error(`showcase flex connect refused: ${airPlan.refused}`);
   }
-  if (airPlan.joinable < 6) {
-    throw new Error(`showcase flex connect incomplete (${airPlan.joinable}/6): ${airPlan.lines.filter((l) => !l.ok).map((l) => `${l.elementId}: ${l.text}`).join(" | ")}`);
+  if (airPlan.joinable < 3) {
+    throw new Error(`showcase flex connect incomplete (${airPlan.joinable}/3): ${airPlan.lines.filter((l) => !l.ok).map((l) => `${l.elementId}: ${l.text}`).join(" | ")}`);
   }
   m = runCmds(m, airPlan.plan.commands);
+  m = runCmds(m, showcaseRtuBranches(H1, PLENUM_Z));
+  m = runCmds(m, showcaseRtuDamper(m));
+  m = runCmds(m, showcaseReturnDucts(H1, rg));
 
   // =========================================================================
   // 5. PLUMBING — Exterior Water Meter MTR-1 → RPZ-1 → WH-1 + ET-1 + RP-1 (DHWR) → Stacked L1/L2 Wet Wall
@@ -2755,6 +2776,12 @@ function buildShowcase(modelId: string): ModelState {
       ],
       to: { kind: "part", partId: "gr-1", connectorId: "in" },
     },
+    // Sleeves for the header. The rated core requires a listed firestop assembly by submittal.
+    ...["w-l1-core", "w-l1-studio-div"].map((hostId): Command => ({
+      type: "create_hosted", elementId: `gas-opening-${hostId}`, kind: "opening", openingType: "opening", hostId,
+      side: 1, s: Math.round(8.2 * FT), size: { widthMm: 102, heightMm: 102 },
+      values: { [OPENING_SILL_KEY]: 2949, [OPENING_SHAPE_KEY]: "round" },
+    })),
     {
       type: "route_run",
       idPrefix: "gas-7in-hdr",
@@ -2768,9 +2795,8 @@ function buildShowcase(modelId: string): ModelState {
         { x: Math.round(12.0 * FT), y: Math.round(9.8 * FT), elevationMm: 2600 },
         { x: Math.round(12.0 * FT), y: Math.round(8.2 * FT), elevationMm: 2600 },
         { x: Math.round(12.0 * FT), y: Math.round(8.2 * FT), elevationMm: 3000 },
-        { x: Math.round(35.5 * FT), y: Math.round(8.2 * FT), elevationMm: 3000 },
-        { x: Math.round(35.5 * FT), y: Math.round(8.2 * FT), elevationMm: H1 + 560 },
-        { x: Math.round(48.5 * FT) - 550, y: Math.round(8.2 * FT), elevationMm: H1 + 560 },
+        { x: 13750, y: Math.round(8.2 * FT), elevationMm: 3000 },
+        { x: 13750, y: 3700, elevationMm: 3000 },
       ],
       to: { kind: "part", partId: "rtu-1", connectorId: "g" },
     },
@@ -2944,8 +2970,8 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_part", partId: "lt-1", typeId: SHOWCASE_DOWNLIGHT_6.id, levelId: "L1", position: pt(20.5 * FT, 3.0 * FT), offsetMm: CEILING_Z, mark: "F1-1", values: { switch_leg: "a", control_type: "0-10v", type_mark: "F1" } },
     { type: "place_part", partId: "lt-2", typeId: SHOWCASE_DOWNLIGHT_6.id, levelId: "L1", position: pt(26.0 * FT, 3.0 * FT), offsetMm: CEILING_Z, mark: "F1-2", values: { switch_leg: "a", control_type: "0-10v", type_mark: "F1" } },
     { type: "place_part", partId: "lt-3", typeId: SHOWCASE_DOWNLIGHT_6.id, levelId: "L1", position: pt(31.5 * FT, 3.0 * FT), offsetMm: CEILING_Z, mark: "F1-3", values: { switch_leg: "a", control_type: "0-10v", emergency: true, emergency_mode: "switched", type_mark: "F1E" } },
-    { type: "place_part", partId: "lt-16", typeId: SHOWCASE_DOWNLIGHT_6.id, levelId: "L1", position: pt(20.5 * FT, 10.5 * FT), offsetMm: CEILING_Z, mark: "F1-4", values: { switch_leg: "a", control_type: "0-10v", emergency: true, emergency_mode: "switched", type_mark: "F1E" } },
-    { type: "place_part", partId: "lt-17", typeId: SHOWCASE_DOWNLIGHT_6.id, levelId: "L1", position: pt(32.0 * FT, 10.5 * FT), offsetMm: CEILING_Z, mark: "F1-5", values: { switch_leg: "a", control_type: "0-10v", type_mark: "F1" } },
+    { type: "place_part", partId: "lt-16", typeId: SHOWCASE_DOWNLIGHT_6.id, levelId: "L1", position: pt(20.5 * FT, 9.25 * FT), offsetMm: CEILING_Z, mark: "F1-4", values: { switch_leg: "a", control_type: "0-10v", emergency: true, emergency_mode: "switched", type_mark: "F1E" } },
+    { type: "place_part", partId: "lt-17", typeId: SHOWCASE_DOWNLIGHT_6.id, levelId: "L1", position: pt(32 * FT, 9.25 * FT), offsetMm: CEILING_Z, mark: "F1-5", values: { switch_leg: "a", control_type: "0-10v", type_mark: "F1" } },
     { type: "place_part", partId: "lt-13", typeId: SHOWCASE_DOWNLIGHT_6.id, levelId: "L1", position: pt(20.5 * FT, 17.5 * FT), offsetMm: CEILING_Z, mark: "F1-6", values: { switch_leg: "a", control_type: "0-10v", type_mark: "F1" } },
     { type: "place_part", partId: "lt-14", typeId: SHOWCASE_DOWNLIGHT_6.id, levelId: "L1", position: pt(26.0 * FT, 17.5 * FT), offsetMm: CEILING_Z, mark: "F1-7", values: { switch_leg: "a", control_type: "0-10v", emergency: true, emergency_mode: "switched", type_mark: "F1E" } },
     { type: "place_part", partId: "lt-15", typeId: SHOWCASE_DOWNLIGHT_6.id, levelId: "L1", position: pt(23.5 * FT, 22.5 * FT), offsetMm: CEILING_Z, mark: "F1-8", values: { switch_leg: "a", control_type: "0-10v", type_mark: "F1" } },
@@ -2958,13 +2984,13 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_part", partId: "lt-isl-1", typeId: linearPendant.id, levelId: "L1", position: pt(26.5 * FT, 9.5 * FT), offsetMm: Math.round(7.5 * FT), rotationDeg: 0, mark: "F3-7", values: { switch_leg: "a", control_type: "0-10v", type_mark: "F3" } },
 
     // Zone B — Design Studio 104 2×4 volumetric LED troffers seated DEAD-CENTER in exact 2'×4' ACT cloud tiles (origin 36', 2')!
-    { type: "place_part", partId: "lt-4", typeId: SHOWCASE_TROFFER_2X4.id, levelId: "L1", position: pt(38.0 * FT, 5.0 * FT), offsetMm: CEILING_Z, mark: "F2-1", values: { switch_leg: "b", control_type: "0-10v", emergency: true, emergency_mode: "unswitched", type_mark: "F2E" } },
+    { type: "place_part", partId: "lt-4", typeId: SHOWCASE_TROFFER_2X4.id, levelId: "L1", position: pt(42 * FT, 3 * FT), offsetMm: CEILING_Z, mark: "F2-1", values: { switch_leg: "b", control_type: "0-10v", emergency: true, emergency_mode: "unswitched", type_mark: "F2E" } },
     { type: "place_part", partId: "lt-5", typeId: SHOWCASE_TROFFER_2X4.id, levelId: "L1", position: pt(50.0 * FT, 5.0 * FT), offsetMm: CEILING_Z, mark: "F2-2", values: { switch_leg: "b", control_type: "0-10v", type_mark: "F2" } },
-    { type: "place_part", partId: "lt-21", typeId: SHOWCASE_TROFFER_2X4.id, levelId: "L1", position: pt(42.0 * FT, 3.0 * FT), offsetMm: CEILING_Z, mark: "F2-3", values: { switch_leg: "b", control_type: "0-10v", type_mark: "F2" } },
-    { type: "place_part", partId: "lt-22", typeId: SHOWCASE_TROFFER_2X4.id, levelId: "L1", position: pt(50.0 * FT, 13.0 * FT), offsetMm: CEILING_Z, mark: "F2-4", values: { switch_leg: "b", control_type: "0-10v", type_mark: "F2" } },
-    { type: "place_part", partId: "lt-6", typeId: SHOWCASE_TROFFER_2X4.id, levelId: "L1", position: pt(38.0 * FT, 17.0 * FT), offsetMm: CEILING_Z, mark: "F2-5", values: { switch_leg: "b", control_type: "0-10v", type_mark: "F2" } },
+    { type: "place_part", partId: "lt-21", typeId: SHOWCASE_TROFFER_2X4.id, levelId: "L1", position: pt(42 * FT, 13 * FT), offsetMm: CEILING_Z, mark: "F2-3", values: { switch_leg: "b", control_type: "0-10v", type_mark: "F2" } },
+    { type: "place_part", partId: "lt-22", typeId: SHOWCASE_TROFFER_2X4.id, levelId: "L1", position: pt(50 * FT, 13 * FT), offsetMm: CEILING_Z, mark: "F2-4", values: { switch_leg: "b", control_type: "0-10v", type_mark: "F2" } },
+    { type: "place_part", partId: "lt-6", typeId: SHOWCASE_TROFFER_2X4.id, levelId: "L1", position: pt(42 * FT, 17 * FT), offsetMm: CEILING_Z, mark: "F2-5", values: { switch_leg: "b", control_type: "0-10v", type_mark: "F2" } },
     { type: "place_part", partId: "lt-7", typeId: SHOWCASE_TROFFER_2X4.id, levelId: "L1", position: pt(50.0 * FT, 17.0 * FT), offsetMm: CEILING_Z, mark: "F2-6", values: { switch_leg: "b", control_type: "0-10v", emergency: true, emergency_mode: "switched", type_mark: "F2E" } },
-    { type: "place_part", partId: "lt-23", typeId: SHOWCASE_TROFFER_2X4.id, levelId: "L1", position: pt(46.0 * FT, 19.0 * FT), offsetMm: CEILING_Z, mark: "F2-7", values: { switch_leg: "b", control_type: "0-10v", type_mark: "F2" } },
+    { type: "place_part", partId: "lt-23", typeId: SHOWCASE_TROFFER_2X4.id, levelId: "L1", position: pt(42.0 * FT, 21.0 * FT), offsetMm: CEILING_Z, mark: "F2-7", values: { switch_leg: "b", control_type: "0-10v", type_mark: "F2" } },
     { type: "place_part", partId: "lt-24", typeId: SHOWCASE_TROFFER_2X4.id, levelId: "L1", position: pt(40.5 * FT, 24.5 * FT), offsetMm: CEILING_Z, mark: "F2-8", values: { switch_leg: "b", control_type: "0-10v", type_mark: "F2" } },
     // Print / Plotter 105 centered troffer (8'-6" ACT ceiling for task illuminance >= 20 fc)
     { type: "place_part", partId: "lt-8", typeId: SHOWCASE_TROFFER_2X4.id, levelId: "L1", position: pt(51.5 * FT, 24.5 * FT), offsetMm: Math.round(8.5 * FT), mark: "F2-9", values: { switch_leg: "b", control_type: "0-10v", type_mark: "F2" } },
@@ -3089,8 +3115,8 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_service_link", linkId: "fdr-lp1", sourceId: "t-1", electrical: { ratingA: 225, feederType: "F225", conductors: { sets: 1, phaseSize: "4/0", neutralSize: "4/0", groundSize: "4", material: "cu" } }, description: "Secondary Feeder to Panel LP-1 (208Y/120V)", members: [{ elementId: "lp-1" }] },
 
     // Panel HP-1 (480Y/277V) Branch Circuits — EVERY heavy MEP & lighting load circuited (RTU-1 routed via local rooftop NEMA 3R disconnect SD-RTU-1 per NEC 440.14)!
-    { type: "create_service_link", linkId: "ckt-hp-rtu", sourceId: "hp-1", positions: [1, 3, 5], electrical: { ratingA: 15 }, description: "RTU-1 via Local Disconnect SD-RTU-1", members: [{ elementId: "disc-rtu-1" }] },
-    { type: "create_service_link", linkId: "ckt-disc-rtu1", sourceId: "disc-rtu-1", electrical: { ratingA: 15 }, description: "RTU-1 (Carrier 48FCDA06 5-Ton Packaged Unit)", members: [{ elementId: "rtu-1" }] },
+    { type: "create_service_link", linkId: "ckt-hp-rtu", sourceId: "hp-1", positions: [1, 3, 5], electrical: { ratingA: 25 }, description: "RTU-1 via Local Disconnect SD-RTU-1", members: [{ elementId: "disc-rtu-1" }] },
+    { type: "create_service_link", linkId: "ckt-disc-rtu1", sourceId: "disc-rtu-1", electrical: { ratingA: 25 }, description: "RTU-1 (Trane YHK072, 6 ton)", members: [{ elementId: "rtu-1" }] },
     { type: "create_service_link", linkId: "ckt-hp-wh", sourceId: "hp-1", positions: [2, 4, 6], electrical: { ratingA: 30 }, description: "WH-1 (A.O. Smith DRE-52 18 kW Electric Water Heater)", members: [{ elementId: "wh-1", connector: "power" }] },
     { type: "create_service_link", linkId: "ckt-hp-ltg1", sourceId: "hp-1", positions: [7], electrical: { ratingA: 20 }, description: "L1 Reception & Studio 277V Lighting + Emergency", members: [{ elementId: "lt-1", connector: "power" }, { elementId: "lt-2", connector: "power" }, { elementId: "lt-3", connector: "power" }, { elementId: "lt-16", connector: "power" }, { elementId: "lt-17", connector: "power" }, { elementId: "lt-13", connector: "power" }, { elementId: "lt-14", connector: "power" }, { elementId: "lt-15", connector: "power" }, { elementId: "lt-18", connector: "power" }, { elementId: "lt-19", connector: "power" }, { elementId: "lt-20", connector: "power" }, { elementId: "lt-kit-1", connector: "power" }, { elementId: "lt-kit-2", connector: "power" }, { elementId: "lt-isl-1", connector: "power" }, { elementId: "lt-4", connector: "power" }, { elementId: "lt-5", connector: "power" }, { elementId: "lt-21", connector: "power" }, { elementId: "lt-22", connector: "power" }, { elementId: "lt-6", connector: "power" }, { elementId: "lt-7", connector: "power" }, { elementId: "lt-23", connector: "power" }, { elementId: "lt-24", connector: "power" }, { elementId: "lt-8", connector: "power" }, { elementId: "exit-1" }, { elementId: "exit-2" }] },
     { type: "create_service_link", linkId: "ckt-hp-ltg2", sourceId: "hp-1", positions: [9], electrical: { ratingA: 20 }, description: "L1 MEP Room & Restroom 277V Lighting", members: [{ elementId: "lt-9", connector: "power" }, { elementId: "lt-10", connector: "power" }, { elementId: "lt-9b", connector: "power" }, { elementId: "lt-11", connector: "power" }, { elementId: "lt-11b", connector: "power" }, { elementId: "lt-12b", connector: "power" }, { elementId: "lt-12", connector: "power" }] },
@@ -3940,7 +3966,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "STRUCTURAL DEFLECTION & LOAD PATH BASIS", bold: true }] },
         { runs: [{ text: "1. STEEL FRAMING: ASTM A992 (E = 29,000 KSI), STRONG-AXIS CATALOG Ix, SIMPLY SUPPORTED CONSTANT-EI EULER-BERNOULLI BENDING (NO SHEAR DEFORMATION)." }] },
         { runs: [{ text: "2. LIVE DEFL. / LIVE L/Δ: MODELED ONE-WAY DECK LIVE LOAD ONLY (50 PSF OFFICE FLOOR, 100 PSF BALCONY CORRIDOR, 20 PSF ORDINARY ROOF)." }] },
-        { runs: [{ text: "3. TOTAL DEFL. / TOTAL L/Δ: SERVICE-LEVEL DEAD (BEAM SELF-WEIGHT) + LIVE + EQUIPMENT POINT LOADS (RTU-1 ON 22' CLEAR-SPAN GIRDER G2-B4, EF-1 ON ROOF)." }] },
+        { runs: [{ text: "3. TOTAL DEFL. / TOTAL L/Δ: SERVICE-LEVEL DEAD (BEAM SELF-WEIGHT) + LIVE + EQUIPMENT POINT LOADS (RTU-1 ON 22' CLEAR-SPAN GIRDER G2-B4, EF-1 BELOW THE WEST ROOF)." }] },
         { runs: [{ text: "4. SPAN RATIOS ARE UNFACTORED INFORMATIONAL L/Δ VALUES. NO CODE SERVICEABILITY LIMIT IS EVALUATED. DECK AND FOOTING SELF-WEIGHT ARE EXCLUDED." }] },
         { runs: [{ text: "5. GEOMETRY CHECK: VERIFY THE FULL HEAD OF COLUMN C2B-2 AGAINST THE UNDERSIDE OF THE WEST ROOF DECK." }] },
         { runs: [{ text: "6. SCRIPT READ: RUN structural-load-path WITH showcase = true TO READ THESE BEAM REACTIONS, DEFLECTIONS AND FOOTING LOADS (ctx.read(\"struct.load_path\")). IT CHANGES NOTHING." }] },
@@ -4061,10 +4087,10 @@ function buildShowcase(modelId: string): ModelState {
     {
       type: "create_view",
       viewId: "view-mech-roof",
-      name: "Roof — Mechanical Equipment Plan",
+      name: "Level 2 & Roof — Mechanical Equipment Plan",
       viewType: "floor_plan",
       crop: { min: pt(-2 * FT, -2 * FT), max: pt(W_ALL + 2 * FT, D_ALL + 2 * FT) },
-      props: { level: "Level 2", scale: 64, viewTemplateId: "vt-mech-hvac" },
+      props: { level: "Level 2", scale: 80, viewTemplateId: "vt-mech-hvac" },
     },
     {
       type: "create_view",
@@ -4258,8 +4284,14 @@ function buildShowcase(modelId: string): ModelState {
       },
     },
     { type: "create_sheet", sheetId: "sheet-m201", number: "M-201", name: "ROOF PLAN & AIR SCHEMATIC", discipline: "mechanical", group: "Mechanical", sortOrder: 402 },
-    { type: "place_viewport", viewportId: "vp-mech-roof", sheetId: "sheet-m201", viewId: "view-mech-roof", center: { x: 245, y: 305 } },
-    { type: "place_viewport", viewportId: "vp-diag-air", sheetId: "sheet-m201", viewId: "view-diag-air", center: { x: 620, y: 305 } },
+    { type: "place_viewport", viewportId: "vp-mech-roof", sheetId: "sheet-m201", viewId: "view-mech-roof", center: { x: 153, y: 305 } },
+    { type: "place_viewport", viewportId: "vp-diag-air", sheetId: "sheet-m201", viewId: "view-diag-air", center: { x: 543, y: 305 } },
+    { type: "add_drawing_item", itemId: "tag-m201-loft", ownerId: "view-mech-roof", shape: "tag",
+      points: [pt(25 * FT, 19 * FT)], tag: { elementId: "sp-203", template: "name_number", leader: false, mask: true, textSizeMm: 1.9 } },
+    { type: "add_drawing_item", itemId: "tag-m201-restroom", ownerId: "view-mech-roof", shape: "tag",
+      points: [pt(5 * FT, 26 * FT)], tag: { elementId: "sp-202", template: "name_number", leader: false, mask: true, textSizeMm: 1.9 } },
+    { type: "add_drawing_item", itemId: "tag-m201-exhaust", ownerId: "view-mech-roof", shape: "tag",
+      points: [pt(14.8 * FT, 26 * FT)], tag: { elementId: "eg-1", template: "mark", leader: true } },
 
     {
       type: "create_text_note", itemId: "note-m201-roof-seat", ownerId: "sheet-m201",
@@ -4378,10 +4410,29 @@ function buildShowcase(modelId: string): ModelState {
       sheetId: "sheet-m301",
       at: { x: 422, y: 350 },
       block: {
-        template: "Pressurization for the RTU-1 Level 1 zone",
-        title: "ZONE AIR BALANCE • RTU-1 LEVEL 1",
+        template: "Outdoor air shared by the two RTU-1 zones",
+        title: "ZONE AIR BALANCE • RTU-1 SHARED OUTDOOR AIR",
         table: { kind: "pressurization", scope: { kind: "zone", zoneId: "zone-thermal-rtu1" } },
       },
+    },
+
+    {
+      type: "create_text_note", itemId: "note-m301-selection", ownerId: "sheet-m301",
+      at: { x: 45, y: 443 }, width: 340, textSize: 4,
+      paragraphs: [
+        { runs: [{ text: "RTU-1    /    EQUIPMENT REVIEW    •    HOLD FOR SELECTION", bold: true }] },
+        { runs: [{ text: "Trane Precedent YHK072A4S0M, six tons nominal. This candidate needs a factory selection at the building peak and at part load. Confirm sensible cooling, moisture removal, fan heat and available external static pressure before release." }] },
+        { runs: [{ text: "BA-101 through BA-104 use the proposed terminal flows for balance and controls. Compare each outlet with the calculated room airflow above. Verify supply temperature, ventilation and transfer paths before final balancing." }] },
+      ],
+    },
+    {
+      type: "create_text_note", itemId: "note-m301-connections", ownerId: "sheet-m301",
+      at: { x: 422, y: 443 }, width: 345, textSize: 4,
+      paragraphs: [
+        { runs: [{ text: "RTU-1    /    OCCUPIED AIR BALANCE    •    CFM", bold: true }] },
+        { runs: [{ text: "Supply 2,000. Return 1,070 on Level 1 and 630 on Level 2. Exhaust 150 on each floor through EF-1. At minimum outdoor air, relieve 100 of the 1,700 return and mix 1,600 recirculated with 400 outdoor." }] },
+        { runs: [{ text: "Verify transfers with doors closed. Print to studio 120, reception to restroom 30, loft to restroom 50. Confirm 400 relief at boost and 1,700 at full economizer." }] },
+      ],
     },
 
     // ---- Sheet M-302: Live Color-Coded HVAC Thermal & Duct Analysis Plans (#354) ----
@@ -4394,7 +4445,7 @@ function buildShowcase(modelId: string): ModelState {
       props: {
         level: "Level 1",
         scale: 80,
-        viewTemplateId: "vt-mech-hvac",
+        ...MECH_ANALYSIS_PLAN,
         hiddenElementIds: ["cafe-island-l1"],
         hvacOverlay: { mode: "cooling_density", showLegend: true, showLabels: true },
       },
@@ -4408,7 +4459,7 @@ function buildShowcase(modelId: string): ModelState {
       props: {
         level: "Level 1",
         scale: 80,
-        viewTemplateId: "vt-mech-hvac",
+        ...MECH_ANALYSIS_PLAN,
         hiddenElementIds: ["cafe-island-l1"],
         hvacOverlay: { mode: "duct_critical_path", showLegend: true, showLabels: true },
       },
@@ -4422,7 +4473,7 @@ function buildShowcase(modelId: string): ModelState {
       props: {
         level: "Level 1",
         scale: 80,
-        viewTemplateId: "vt-mech-hvac",
+        ...MECH_ANALYSIS_PLAN,
         hiddenElementIds: ["cafe-island-l1"],
         hvacOverlay: { mode: "duct_velocity", showLegend: true, showLabels: true },
       },
@@ -4436,7 +4487,7 @@ function buildShowcase(modelId: string): ModelState {
       props: {
         level: "Level 2",
         scale: 80,
-        viewTemplateId: "vt-mech-hvac",
+        ...MECH_ANALYSIS_PLAN,
         hvacOverlay: { mode: "cooling_density", showLegend: true, showLabels: true },
       },
     },
@@ -4846,9 +4897,15 @@ function buildShowcase(modelId: string): ModelState {
         tag: { elementId: "clg-l1-service-open", template: "mark", textSizeMm: 2.5, leader: false, mask: photometrics },
       };
     }),
+    // With the new supply outlets, the automatic room labels compete with the ceiling
+    // heights on A-104. Put the studio height west of 104 and stack 105 above its height.
+    { type: "add_drawing_item", itemId: "tag-a104-studio-cloud", ownerId: "view-rcp-l1", shape: "tag", points: [pt(12192, 3353)],
+      tag: { elementId: "clg-l1-studio", template: "mark", textSizeMm: 2.5, leader: false, mask: false } },
+    { type: "add_drawing_item", itemId: "tag-a104-sp-105", ownerId: "view-rcp-l1", shape: "tag", points: [pt(15700, 8300)],
+      tag: { elementId: "sp-105", template: "name_number", textSizeMm: 2, leader: false, mask: false } },
     // The Print 105 finish hangs over troffer F2-9, so its height is tagged beside the fixture on every ceiling plan.
     ...["view-rcp-l1", "view-elec-ltg", "view-elec-ctrl", "view-elec-photometrics"].map((ownerId): Command => ({
-      type: "add_drawing_item", itemId: `tag-print-cloud-${ownerId}`, ownerId, shape: "tag", points: [pt(15700, 8090)],
+      type: "add_drawing_item", itemId: `tag-print-cloud-${ownerId}`, ownerId, shape: "tag", points: [pt(15700, ownerId === "view-rcp-l1" ? 8000 : 8090)],
       tag: { elementId: "clg-print-cloud", template: "mark", textSizeMm: 2.5, leader: false, mask: false },
     })),
     { type: "place_viewport", viewportId: "vp-elec-photometrics", sheetId: "sheet-e203", viewId: "view-elec-photometrics", center: { x: 235, y: 175 } },
@@ -7572,13 +7629,17 @@ function buildShowcase(modelId: string): ModelState {
       typeId: SHOWCASE_RTU.id,
       definition: {
         ...rtuTypeEl.definition,
+        connectors: [...rtuTypeEl.definition.connectors, {
+          id: "bas", label: "Showcase control interface", domain: "electrical", systemKind: "electrical.controls",
+          flowDirection: "in", shape: "none", position: [-676, -500, 650], direction: [-1, 0, 0],
+        }],
         scheduleKey: "occ_showcase_office",
         sections: [
-          { id: "intake", name: "OA / Return Mixing", role: "intake", order: 0, connectorIds: ["return"] },
-          { id: "heat_recovery", name: "Enthalpy Recovery Wheel", role: "heat_recovery", order: 1, params: { recovery_type: "wheel", sensible_effectiveness: 0.72, latent_effectiveness: 0.65 } },
-          { id: "filter", name: "MERV-13 Filter Bank", role: "filter", order: 2, params: { merv: 13, cleanPdInWc: 0.35 } },
-          { id: "cooling_coil", name: "DX Cooling Coil", role: "cooling_coil", order: 3, params: { medium: "dx", cooling_tons: 5 } },
-          { id: "heating_coil", name: "Gas Heating Section", role: "heating_coil", order: 4, params: { medium: "gas", heating_mbh: 54 } },
+          { id: "intake", name: "Outdoor / Return Intake", role: "intake", order: 0, connectorIds: ["return"] },
+          { id: "mixing_box", name: "Economizer and relief", role: "mixing_box", order: 1 },
+          { id: "filter", name: "MERV-13 Filter Bank", role: "filter", order: 2, params: { merv: 13, cleanPdInWc: 0.08 } },
+          { id: "cooling_coil", name: "DX Cooling Coil", role: "cooling_coil", order: 3, params: { medium: "dx", cooling_tons: 6 } },
+          { id: "heating_coil", name: "Gas Heating Section", role: "heating_coil", order: 4, params: { medium: "gas", heating_mbh: 97.2, input_mbh: 120 } },
           {
             id: "supply_fan",
             name: "Supply Fan",
@@ -7602,14 +7663,15 @@ function buildShowcase(modelId: string): ModelState {
         ],
         sectionLinks: [
           { id: "rtu-l1", from: { kind: "connector", connectorId: "return" }, to: { kind: "section", sectionId: "intake" }, kind: "return" },
-          { id: "rtu-l2", from: { kind: "section", sectionId: "intake" }, to: { kind: "section", sectionId: "heat_recovery" }, kind: "flow" },
-          { id: "rtu-l3", from: { kind: "section", sectionId: "heat_recovery" }, to: { kind: "section", sectionId: "filter" }, kind: "flow" },
+          { id: "rtu-l2", from: { kind: "section", sectionId: "intake" }, to: { kind: "section", sectionId: "mixing_box" }, kind: "flow" },
+          { id: "rtu-l3", from: { kind: "section", sectionId: "mixing_box" }, to: { kind: "section", sectionId: "filter" }, kind: "flow" },
           { id: "rtu-l4", from: { kind: "section", sectionId: "filter" }, to: { kind: "section", sectionId: "cooling_coil" }, kind: "flow" },
           { id: "rtu-l5", from: { kind: "section", sectionId: "cooling_coil" }, to: { kind: "section", sectionId: "heating_coil" }, kind: "flow" },
           { id: "rtu-l6", from: { kind: "section", sectionId: "heating_coil" }, to: { kind: "section", sectionId: "supply_fan" }, kind: "flow" },
           { id: "rtu-l7", from: { kind: "section", sectionId: "supply_fan" }, to: { kind: "connector", connectorId: "supply" }, kind: "flow" },
         ],
-        schematic: { mode: "auto" },
+        // Separate the four inlet labels at printed size.
+        schematic: { mode: "auto", heightMm: 32 },
       },
     });
   }
@@ -7842,6 +7904,8 @@ function buildShowcase(modelId: string): ModelState {
           },
         ]
       : []),
+    // Include the actual DDC and sensor in the graph before sizing the M-202 viewport.
+    ...showcaseAutomation(),
     {
       type: "create_view",
       viewId: "view-diag-hvac-system",
@@ -7852,9 +7916,11 @@ function buildShowcase(modelId: string): ModelState {
         diagram: {
           kind: "hvac_system_schematic",
           hints: {
+            systemScope: "air",
             showInternalSections: true,
             showControls: true,
-            hidden: STANDALONE_AIR_SYSTEMS,
+            // M-201 covers EF-1 and both restroom exhausts. The data hall units appear with their chillers at right.
+            hidden: [...STANDALONE_AIR_SYSTEMS, "sys-ea", "dc-crah-1", "dc-crah-2", "dc-crah-3", "dc-crah-4"],
           },
         },
       },
@@ -7872,7 +7938,7 @@ function buildShowcase(modelId: string): ModelState {
       },
     },
     { type: "create_sheet", sheetId: "sheet-m202", number: "M-202", name: "HVAC SYSTEM & CHILLED WATER SCHEMATICS", discipline: "mechanical", group: "Mechanical", sortOrder: 403 },
-    { type: "place_viewport", viewportId: "vp-diag-hvac-system", sheetId: "sheet-m202", viewId: "view-diag-hvac-system", center: { x: 265, y: 315 } },
+    { type: "place_viewport", viewportId: "vp-diag-hvac-system", sheetId: "sheet-m202", viewId: "view-diag-hvac-system", center: { x: 255, y: 305 }, titleOffsetMm: { x: 0, y: -30 } },
     { type: "place_viewport", viewportId: "vp-diag-chw-hydronic", sheetId: "sheet-m202", viewId: "view-diag-chw-hydronic", center: { x: 645, y: 315 } },
     // The campus 3D views were created before Building B existed: their crop boxes were fitted to
     // Building A only and they showed no phase, so Building B (Phase 2 new construction) never drew.

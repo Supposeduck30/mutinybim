@@ -44,8 +44,8 @@ describe("the Mechanical add-on", () => {
     expect(count(TAG_STYLE_PRESET_POINT)).toBe(5);
     // Round 9 A9: `set_terminal_cfm` came with the terminal kind (its stored name unchanged). Round 11 K11: the three
     // round-1 commands' cases for its kinds (`claims`), which are never parsed under their own type.
-    // The seventh: `mechanical.create_control_points`.
-    expect(count(COMMAND_POINT)).toBe(7);
+    // Building Automation's two, and `mechanical.create_control_points`.
+    expect(count(COMMAND_POINT)).toBe(9);
     expect(count(BLOCK_TABLE_POINT)).toBe(6);
     expect(count(OUTDOOR_AIR_READER_POINT)).toBe(1);
     expect(count(PRESSURE_TARGET_POINT)).toBe(1);
@@ -57,8 +57,8 @@ describe("the Mechanical add-on", () => {
     expect(lint).toHaveLength(13);
     expect(lint).toContainEqual(expect.objectContaining({ id: "duct-tap-overhang", version: 1, severity: "error" }));
     // Round 14 M14: air schematic; Wave 3: composable hydronic_schematic and hvac_system_schematic diagrams.
-    expect(count(DIAGRAM_GRAPH_POINT)).toBe(3);
-    expect(count(DIAGRAM_LAYOUT_POINT)).toBe(3);
+    expect(count(DIAGRAM_GRAPH_POINT)).toBe(7);
+    expect(count(DIAGRAM_LAYOUT_POINT)).toBe(7);
     // Declared by lane T: none yet (the duct and airflow tools are generic host tools).
     expect(count(AGENT_TOOL_POINT)).toBe(0);
     // Mechanical airflow clearance purpose (`mechanical.airflow`).
@@ -71,6 +71,7 @@ describe("the Mechanical add-on", () => {
       "mechanical.control_points",
       "mechanical.control_starter_points",
       "mechanical.control_points_list",
+      "mechanical.rtu_controls", "mechanical.rtu_simulation", "mechanical.rtu_drawings",
     ]);
   });
 
@@ -78,7 +79,7 @@ describe("the Mechanical add-on", () => {
     const rows = MECHANICAL_PACK.contributions.filter((c) => c.pointId === COMMAND_POINT.id).flatMap((c) => c.items);
     const typeOf = (r: unknown) => (typeof r === "object" && r !== null && "type" in r ? r.type : null);
     const claimOf = (r: unknown) => (typeof r === "object" && r !== null && "claims" in r ? r.claims : undefined);
-    expect(rows.filter((r) => claimOf(r) === undefined).map(typeOf)).toEqual(["set_run_insulation", "set_pipe_insulation", "set_terminal_cfm", "mechanical.create_control_points"]);
+    expect(rows.filter((r) => claimOf(r) === undefined).map(typeOf)).toEqual(["set_run_insulation", "set_pipe_insulation", "mechanical.configure_rtu", "mechanical.record_rtu_test", "set_terminal_cfm", "mechanical.create_control_points"]);
     // The kernel's stored command names stay the kernel's; the add-on claims their cases for its kinds.
     expect(rows.flatMap((r) => (claimOf(r) === undefined ? [] : [claimOf(r)]))).toEqual([
       { command: "slide_branch", kinds: ["tap"] },

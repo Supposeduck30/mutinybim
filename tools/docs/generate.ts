@@ -49,6 +49,7 @@ const KIT_PAGES: readonly { readonly ns: string; readonly file: string; readonly
   { ns: "schedule", file: "schedule", title: "schedule", about: "4D construction stages, zero-duration milestones, FS/SS/FF/SF dependencies with lag/lead, split work segments, baseline slippage, WBS phase rollups, CPM critical path, and cascading date shifts." },
   { ns: "electrical", file: "electrical", title: "electrical", about: "IES LM-63 photometrics, normal illuminance, NFPA 101 / IBC emergency egress checks, and 2D plan overlays." },
   { ns: "plumbing", file: "plumbing", title: "plumbing", about: "Pack-decoupled plumbing & fuel-gas design, sizing, reports, cleanouts, vertical stacks, combustion vents, schedules, risers, and calc sheets." },
+  { ns: "automation", file: "automation", title: "automation", about: "Building automation and HVAC controls. Review rooftop unit points, assign I/O and check fan proof offline." },
   { ns: "mechanical", file: "mechanical", title: "mechanical", about: "Pack-decoupled HVAC & mechanical design, duct/hydronic sizing, dampers, diffusers, balance reports, and mechanical schedules." },
   { ns: "controls", file: "controls", title: "controls", about: "Building controls: control points on placed devices and unit sections, the links that carry them to a controller, starter points for a unit, and the live points list. The HVAC system schematic tags the same points." },
   { ns: "acoustics", file: "acoustics", title: "acoustics", about: "Mount acoustic treatment, schedule panels and compare cut sizes with source applicability." },

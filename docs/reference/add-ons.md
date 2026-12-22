@@ -119,6 +119,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Calculations | 16 |
 | Clearance purposes | 1 |
 | Commands | 7 |
+| Commands | 8 |
 | Connector end types | 6 |
 | Connector faces | 1 |
 | Design limit defaults | 1 |
@@ -129,7 +130,13 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Element classes | 1 |
 | Element kinds | 6 |
 | Field providers | 3 |
+| Diagram graphs | 7 |
+| Diagram layouts | 7 |
+| Disciplines | 2 |
+| Element kinds | 6 |
+| Field providers | 2 |
 | Fitting families | 20 |
+| Form schedules | 7 |
 | Linked model categories in plans | 5 |
 | Linked model elements as reference geometry | 4 |
 | Lint rules | 13 |
@@ -141,6 +148,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Outdoor-air readers | 1 |
 | Pack reads | 6 |
 | Parameter sets | 4 |
+| Parameter sets | 3 |
 | Pressure targets | 1 |
 | Route constraints | 3 |
 | Schematic role glyphs | 32 |
