@@ -111,9 +111,9 @@ function unitPoints(p: Drawing, r: DrawingReview, picture: UnitPicture) {
   point(p, r, last.x, last.y + 31, "SAT", "SUPPLY TEMP");
 }
 
-function zoneAndExhaust(p: Drawing, r: DrawingReview) {
+function zone(p: Drawing, r: DrawingReview) {
   const sensor = r.sensors.find(s => s.id === r.sensorId);
-  p.heading(520, 34, 250, "02   ZONE AND EXHAUST", r.pages[1]);
+  p.heading(520, 34, 250, r.integration.exhaustId ? "02   ZONE AND EXHAUST" : "02   ZONE", r.pages[1]);
   p.box(524, 50, 242, 80, "thin", true);
   p.text(533, 61, r.confirmed && sensor ? sensor.space.toUpperCase() : "CONTROL SPACE OPEN", 4.5, "left", 155, true);
   p.text(757, 61, sensor?.mark || "SENSOR OPEN", 4.5, "right", 63, true);
@@ -122,8 +122,13 @@ function zoneAndExhaust(p: Drawing, r: DrawingReview) {
   point(p, r, 675, 81, "ZRH", "HUMIDITY");
   point(p, r, 735, 81, "OVR", "LOCAL PUSH");
   p.text(526, 141, r.spaces.length + " served spaces   /   Verify override location and room sensor coverage.", 3.9, "left", 238);
+  // The relief is on the unit. This half is for a separate exhaust fan only.
+  if (r.integration.exhaustId) exhaust(p, r);
+}
+
+function exhaust(p: Drawing, r: DrawingReview) {
   p.line(520, 153, 770, 153, "thin");
-  p.text(525, 167, (r.integration.exhaustMark || "FAN OPEN") + "   /   EXHAUST", 4.5, "left", 144, true);
+  p.text(525, 167, r.integration.exhaustMark + "   /   EXHAUST", 4.5, "left", 144, true);
   p.text(765, 167, "SEPARATE AIR PATH", 4, "right", 90, true);
   p.poly([[523, 201], [539, 185], [766, 185], [750, 201], [766, 217], [539, 217], [523, 201]], "heavy");
   stream(p, 560, 201, "EA", r.integration.exhaustCfm);
@@ -246,7 +251,7 @@ function reheatAndHeat(r: DrawingReview): string[] {
 export function drawAir(p: Drawing, r: DrawingReview): void {
   p.line(510, 30, 510, 276, "thin");
   unit(p, r);
-  zoneAndExhaust(p, r);
+  zone(p, r);
   p.line(0, 276, 770, 276, "heavy");
   p.line(485, 282, 485, 441, "thin");
   ventilation(p, r);
