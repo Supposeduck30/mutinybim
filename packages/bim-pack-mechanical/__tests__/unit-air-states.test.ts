@@ -138,7 +138,10 @@ describe("air states on the schematic", () => {
     const humid = elementsWith({ ...LOAD, design_room_sensible_btuh: 12_000, design_room_latent_btuh: 9_000, [DEHUMIDIFICATION_SETPOINT_PARAM]: 55 });
     const states = unitAirStates(humid.elements, humid.part, humid.def)!;
     expect(states.rows.filter((r) => r.point === "mode").map((r) => r.cells[0])).toEqual(["Leaving, normal cooling", "Leaving, hot gas reheat"]);
-    expect(states.notes.join(" ")).toMatch(/To hold 55% RH, share of the hour: normal cooling \d+%, hot gas reheat \d+%/);
+    // Too wet to hold 55%: the sheet says where the room settles, never "to hold" with shares that don't.
+    expect(states.notes.join(" ")).toMatch(/can't hold 55% RH\. With the thermostat first the room settles at (5[6-9]|6\d)% RH, share of the hour: normal cooling \d+%, hot gas reheat \d+%\. With humidity held first, the room drifts \d/);
+    const drier = elementsWith({ ...LOAD, design_room_sensible_btuh: 12_000, design_room_latent_btuh: 6_000, [DEHUMIDIFICATION_SETPOINT_PARAM]: 55 });
+    expect(unitAirStates(drier.elements, drier.part, drier.def)!.notes.join(" ")).toMatch(/To hold 55% RH, share of the hour: normal cooling \d+%, hot gas reheat \d+%\. The outdoor air/);
     const big = elementsWith({ ...LOAD, design_room_sensible_btuh: 80_000 });
     expect(unitAirStates(big.elements, big.part, big.def)!.notes.join(" ")).toMatch(/Selection: FAIL.*short by [\d,]+ Btu\/h/);
   });

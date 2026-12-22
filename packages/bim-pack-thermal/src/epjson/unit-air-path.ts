@@ -46,17 +46,17 @@ export function unitAirPath(spec: UnitAirPathSpec): UnitAirPath {
   const smoke = new Set(spec.smokeDetectors ?? []);
   const detector = (where: "supply" | "return"): Draft => draft(`${where}_smoke`, `Duct smoke detector, ${where}`, "smoke_detector", "SD", 10);
 
-  const outdoor = [
+  const outdoor: readonly [Draft, Draft] = [
     draft("oa_hood", "Outdoor air hood", "intake", "OA", 10),
     draft("oa_damper", spec.economizer ? "Outdoor air damper, modulating" : "Outdoor air damper, fixed minimum", "damper", spec.economizer ? "MOD" : "MIN", 9),
   ];
-  const ret = [
-    ...(smoke.has("return") ? [detector("return")] : [draft("return_air", "Return air inlet", "return", "RA", 10)]),
+  const ret: readonly [Draft, Draft] = [
+    smoke.has("return") ? detector("return") : draft("return_air", "Return air inlet", "return", "RA", 10),
     draft("ra_damper", "Return air damper", "damper", spec.economizer ? "MOD" : "RA", 9),
   ];
   const relief = spec.relief === "powered" ? draft("relief", "Powered relief", "powered_exhaust", "PE", 12) : spec.relief === "barometric" ? draft("relief", "Barometric relief damper", "relief", "RLF", 10) : null;
   const fan = draft("supply_fan", "Supply fan", "fan", "SF", 12);
-  const main = [
+  const main: readonly [Draft, ...Draft[]] = [
     draft("mixing_box", spec.economizer ? "Economizer mixing box" : "Mixing box", "mixing_box", spec.economizer ? "ECON" : "MIX", 12),
     draft("filter", "Filter", "filter", spec.filterMerv !== undefined ? `M${Math.round(spec.filterMerv)}` : "FLT", 10, spec.filterMerv !== undefined ? { merv: spec.filterMerv } : undefined),
     ...(spec.fan === "blow_through" ? [fan] : []),
@@ -75,7 +75,7 @@ export function unitAirPath(spec: UnitAirPathSpec): UnitAirPath {
   const sum = (v: readonly number[]): number => v.reduce((a, b) => a + b, 0);
   const inner = Math.max(sum(widths) + GAP * (widths.length - 1), sum(all.map((d) => d.widthMm)) + KERNEL_GAP * (all.length - 1));
   const gap = (inner - sum(widths)) / (widths.length - 1);
-  const x = (i: number): number => round(-inner / 2 + sum(widths.slice(0, i)) + gap * i + widths[i]! / 2);
+  const x = (i: number): number => round(-inner / 2 + sum(widths.slice(0, i)) + gap * i + (widths[i] ?? 0) / 2);
   const placed = (d: Draft, at: readonly [number, number]): PartSection => ({ ...d.section, schematic: { label: d.label, widthMm: d.widthMm, heightMm: BOX_H, at: [at[0], at[1]] } });
 
   const sections: PartSection[] = [
@@ -86,16 +86,16 @@ export function unitAirPath(spec: UnitAirPathSpec): UnitAirPath {
   ].map((s, order) => ({ ...s, order }));
 
   const section = (d: Draft): PartSectionLink["from"] => ({ kind: "section", sectionId: d.section.id });
-  const mixing = main[0]!;
-  const pairs: [PartSectionLink["from"], PartSectionLink["to"], PartSectionLink["kind"]][] = [
-    [{ kind: "connector", connectorId: returnPort }, section(ret[0]!), "return"],
-    [section(ret[0]!), section(ret[1]!), "return"],
-    [section(ret[1]!), section(mixing), "return"],
-    ...(relief ? ([[section(ret[0]!), section(relief), "return"]] as [PartSectionLink["from"], PartSectionLink["to"], PartSectionLink["kind"]][]) : []),
-    [section(outdoor[0]!), section(outdoor[1]!), "flow"],
-    [section(outdoor[1]!), section(mixing), "flow"],
-    ...main.slice(1).map((d, i): [PartSectionLink["from"], PartSectionLink["to"], PartSectionLink["kind"]] => [section(main[i]!), section(d), "flow"]),
-    [section(main.at(-1)!), { kind: "connector", connectorId: supplyPort }, "flow"],
+  type Pair = readonly [PartSectionLink["from"], PartSectionLink["to"], PartSectionLink["kind"]];
+  /** Air from each section to the next. */
+  const through = (path: readonly Draft[], kind: PartSectionLink["kind"]): Pair[] => path.slice(1).flatMap((to, i): Pair[] => (path[i] ? [[section(path[i]), section(to), kind]] : []));
+  const pairs: readonly Pair[] = [
+    [{ kind: "connector", connectorId: returnPort }, section(ret[0]), "return"],
+    ...through([...ret, main[0]], "return"),
+    ...(relief ? through([ret[0], relief], "return") : []),
+    ...through([...outdoor, main[0]], "flow"),
+    ...through(main, "flow"),
+    [section(main.at(-1) ?? main[0]), { kind: "connector", connectorId: supplyPort }, "flow"],
   ];
   const widthMm = round(inner + 2 * PAD_X);
   return {

@@ -57,16 +57,26 @@ export function unitAirStates(elements: Readonly<Record<string, BimElement>>, pa
   const dry = result.dehumidification;
   for (const m of dry?.modes ?? []) if (m.leaving) rows.push({ tag: null, point: "mode", cells: cells(`Leaving, ${m.label}`, m.leaving) });
 
+  // The check's own notes state heat in Btu/h.
+  const inUnits = (text: string): string => text.replace(/([\d,]+) Btu\/h/g, (_, n: string) => u.power(Number(n.replaceAll(",", ""))));
   const notes: string[] = [`Selection: ${result.verdict.replace("_", " ").toUpperCase()}. Capacity from ${ran.source}.`];
   for (const c of result.checks) {
     if (c.status === "fail") notes.push(`${c.label} is short by ${u.power(-(c.marginBtuh ?? 0))}.`);
-    else if (c.status === "not_verified") notes.push(`${c.label} is not verified: ${c.note ?? "outside the published table"}.`);
+    else if (c.status === "not_verified") notes.push(`${c.label} is not verified: ${inUnits(c.note ?? "outside the published table").replace(/\.$/, "")}.`);
+    else if (c.note) notes.push(inUnits(c.note));
   }
   if (dry?.called) {
     const runs = dry.modes.map((m) => `${m.label} ${m.runShare === null ? "not known" : `${(m.runShare * 100).toFixed(0)}%`}`).join(", ");
-    notes.push(`To hold ${dry.setpointPct.toFixed(0)}% RH, share of the hour: ${runs}.`);
-    if (!dry.holdsBoth) notes.push(dry.roomDrift ? `It can't hold both: the room drifts ${u.drift(dry.roomDrift.driftF)} with humidity held first.` : "Whether it holds temperature and humidity together is not known.");
+    // The shares and each mode's leaving air are at the humidity setpoint, or where the room settles when the unit can't hold it.
+    const settled = result.balance.roomRelativeHumidityPct;
+    notes.push(dry.holdsBoth
+      ? `To hold ${dry.setpointPct.toFixed(0)}% RH, share of the hour: ${runs}.`
+      : settled === null
+        ? `The unit is not shown to hold ${dry.setpointPct.toFixed(0)}% RH, and where the room settles is not known.`
+        : `The unit can't hold ${dry.setpointPct.toFixed(0)}% RH. With the thermostat first the room settles at ${settled.toFixed(0)}% RH, share of the hour: ${runs}.`);
+    if (!dry.holdsBoth && dry.roomDrift) notes.push(`With humidity held first, the room drifts ${u.drift(dry.roomDrift.driftF)}.`);
   }
+  notes.push("The outdoor air is taken to enter the return mix at the unit.");
   notes.push("Needs licensed review.");
 
   const outdoor = at("outdoor")?.airflowCfm;
@@ -101,15 +111,16 @@ export function airStateTableItems(states: UnitAirStates, top: Vec2, nodeId: str
   if (states.rows.length > 0) {
     const from = y;
     const line = (a: Vec2, b: Vec2): void => void items.push({ shape: "line", points: [a, b], weight: "thin", nodeId });
-    const lefts = COLUMN_MM.map((_, i) => top.x + COLUMN_MM.slice(0, i).reduce((a, b) => a + b, 0));
+    const columns = COLUMN_MM.map((width, i) => ({ left: top.x + COLUMN_MM.slice(0, i).reduce((a, b) => a + b, 0), width }));
     const printed = [{ tag: "", cells: states.header, head: true }, ...states.rows.map((r) => ({ tag: r.tag ?? "", cells: r.cells, head: false }))];
     for (const r of printed) {
       line(pt(top.x, y), pt(top.x + AIR_STATE_TABLE_MM, y));
-      [r.tag, ...r.cells].forEach((cell, i) => text(lefts[i]! + 1.2, y, COLUMN_MM[i]! - 1.4, cell, r.head));
+      const cells = [r.tag, ...r.cells];
+      columns.forEach((c, i) => text(c.left + 1.2, y, c.width - 1.4, cells[i] ?? "", r.head));
       y -= ROW_MM;
     }
     line(pt(top.x, y), pt(top.x + AIR_STATE_TABLE_MM, y));
-    for (const x of [...lefts, top.x + AIR_STATE_TABLE_MM]) line(pt(x, from), pt(x, y));
+    for (const x of [...columns.map((c) => c.left), top.x + AIR_STATE_TABLE_MM]) line(pt(x, from), pt(x, y));
   }
   for (const row of noteRows(states.notes)) {
     text(top.x, y, AIR_STATE_TABLE_MM, row);
