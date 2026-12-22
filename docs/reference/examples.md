@@ -15320,7 +15320,7 @@ export default defineScript({
 
 ## Room airflow from room loads
 
-Changes nothing. Works each room's supply airflow from its own load, with the outdoor air's load left on the coil, at the assumed 55 °F supply air and at the unit's own (60 °F by default) with mechanical.designDayLoads supplyDeltaTF, says whether cooling, heating or outdoor air set it, and runs the ASHRAE 62.1 multiple-zone check with each set of airflows. Ends with each unit's load at its own peak hour beside its rated capacity. On Showcase it works the rooms of sheet M-301.
+Changes nothing. Works each room's supply airflow from its own load, with the outdoor air's load left on the coil, at the assumed 55 °F supply air and at the unit's own (60 °F by default) with mechanical.designDayLoads supplyDeltaTF, says whether cooling, heating or outdoor air set it, and runs the ASHRAE 62.1 multiple-zone check with each set of airflows. Reports each unit’s preliminary peak or explains missing data. On Showcase it shows the simultaneous room peak for M-301 and flags an unverified outdoor air path.
 
 Run it: `npm run example -- room-airflow --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-airflow.ts`](../../packages/bim-script/examples/room-airflow.ts).
 
@@ -15343,9 +15343,9 @@ Run it: `npm run example -- room-airflow --showcase`, or paste it to an assistan
  * which needs more of it for the same room. The script works both, then runs
  * the ASHRAE 62.1 multiple-zone check with each set of airflows.
  *
- * It ends with each unit's load at its own peak hour: every room it serves at
- * the same hour, its outdoor air and its fan's heat, beside its rated
- * capacity. Size a unit with that, not with the sum of the room peaks.
+ * It reports a preliminary cooling peak at the assumed supply temperature.
+ * A unit with incomplete inputs can still show the simultaneous room peak.
+ * Verify the fan, ventilation and equipment data before selecting a unit.
  *
  * The script reads the model it runs on and changes nothing. On Showcase it
  * works the rooms of sheet M-301. To save the loads, add `apply: true`.
@@ -15398,7 +15398,7 @@ export default defineScript({
     ctx.report("System", {
       assumed: { supplyAirF: room_f - assumed.supplyDeltaTF, ...systemOutdoorAir("Assumed supply air", assumed) },
       selected: { supplyAirF: supply_f, ...systemOutdoorAir("Unit's supply air", selected) },
-      note: "The room loads are the same in both. Only the airflow, and the fan heat it adds, moves.",
+      note: "The supply temperature changes the required airflow. Equipment results below use the assumed supply temperature.",
     });
     for (const unit of assumed.units) {
       ctx.report(`${unit.mark} at its own peak hour`, {
@@ -15406,9 +15406,19 @@ export default defineScript({
         roomsBtuh: Math.round(unit.roomSensibleBtuh + unit.roomLatentBtuh),
         outdoorAirBtuh: Math.round(unit.outdoorAirSensibleBtuh + unit.outdoorAirLatentBtuh),
         fanHeatBtuh: Math.round(unit.fanHeatBtuh),
-        totalBtuh: Math.round(unit.totalBtuh),
+        grossLoadBtuh: Math.round(unit.totalBtuh),
+        ratingBasis: unit.ratedFrom,
+        fanAssumed: unit.fanAssumed,
         ratedBtuh: unit.ratedBtuh === null ? null : Math.round(unit.ratedBtuh),
         sumOfRoomPeaksBtuh: Math.round(unit.sumOfRoomPeaksBtuh),
+        note: "Check actual coil capacity at design conditions. The rating may be net or nominal.",
+      });
+    }
+    for (const unit of assumed.incompleteUnits) {
+      ctx.report(`${unit.mark} equipment check incomplete`, {
+        reason: unit.reason,
+        roomPeak: unit.roomPeak,
+        note: "The room peak excludes outdoor air and fan heat. Equipment capacity is unverified.",
       });
     }
   },
