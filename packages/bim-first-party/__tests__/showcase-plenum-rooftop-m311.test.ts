@@ -17,6 +17,7 @@ describe("Showcase M-311 rooftop unit with a plenum return", () => {
     .replace(/[\u00a0\s]+/g, " ");
 
   it("prints how the air mixes and a return of the supply less the outdoor air", () => {
+    expect(sheet).toContain("The open return assumes room conditions. This study assumes zero relief at the unit.");
     expect(sheet).toContain("Outdoor air and return mix, then pass the cooling coil to the supply.");
     expect(sheet).toContain("Supply 2,000 CFM (944 L/s). Outdoor air 400 CFM (189 L/s). Return 1,600 CFM (755 L/s): the supply less the outdoor air.");
   });

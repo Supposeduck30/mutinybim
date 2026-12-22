@@ -15965,7 +15965,8 @@ Run it: `npm run example -- plenum-return-coil-load --showcase`, or paste it to 
  * The coil load of a rooftop unit whose return is open to the ceiling plenum.
  *
  * The unit's type says where its cooling coil is: outdoor air and return mix
- * ahead of it, and the return carries the supply less the outdoor air. What
+ * ahead of it. This example has no relief branch inside the unit. Return
+ * air enters at room conditions, without any plenum heat pickup. What
  * the type cannot say is where the return air comes from on your project, so
  * the unit gives no coil load until you say it. Either duct the return to
  * grilles, or mark the port as open to the ceiling plenum, as here. A type
@@ -16022,6 +16023,10 @@ export default defineScript({
       const waiting = loads.incompleteUnits.find((u) => u.mark === "RTU-R1");
       ctx.report(label, done
         ? {
+            returnAirCfm: done.returnAirCfm,
+            reliefAirCfm: done.reliefAirCfm,
+            recirculatedCfm: done.returnAirCfm - done.reliefAirCfm,
+            openReturn: done.openReturn,
             roomsBtuh: Math.round(done.roomSensibleBtuh + done.roomLatentBtuh),
             outdoorAirBtuh: Math.round(done.outdoorAirSensibleBtuh + done.outdoorAirLatentBtuh),
             fanHeatBtuh: Math.round(done.fanHeatBtuh),

@@ -13,7 +13,7 @@ export interface RtuDrawingSpec {
 }
 
 export interface RtuDrawingSet {
-  /** False when the same four live drawings already exist. */
+  /** False when the same five live drawings already exist. */
   readonly created: boolean;
   readonly sheets: readonly { number: string; name: string; sheetId: string; viewId: string }[];
 }
@@ -146,7 +146,7 @@ function requireControls(ctx: ScriptContext, review: boolean): void {
 
 /** Review and edit design assignments in the working BIM model. */
 export const automation = {
-  /** Preview a coordinated set of four live drawings. The pack checks the whole range before any edit. */
+  /** Preview a coordinated set of five live drawings. The pack checks the whole range before any edit. */
   drawings(ctx: ScriptContext, spec: RtuDrawingSpec): RtuDrawingSet {
     const plan = ctx.read<{ commands: readonly unknown[]; sheets: RtuDrawingSet["sheets"] }>("mechanical.rtu_drawings", spec);
     for (const command of plan.commands) ctx.editSteps(command);
