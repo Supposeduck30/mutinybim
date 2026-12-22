@@ -8955,8 +8955,6 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, [showcaseHeatingDutyNote(m)]);
   // M-304: the finished envelope checked against IECC 2021 C402 as a Group R building in climate zone 1A (an alternate).
   m = runCmds(m, showcaseEnvelopeCodeSheet(m, ARCH_HIDE_MEP, { min: pt(-2 * FT, -2 * FT), max: pt(W_ALL + 2 * FT, D_ALL + 2 * FT) }));
-  // M-305: the zone each HVAC unit goes to in the energy export, and every unit it can't map, from the finished model.
-  m = runCmds(m, showcaseHvacZonesSheet(m));
 
   m = addPresentationFlythrough(m);
   m = runCmds(m, showcaseStructural3dDisciplineCommands());
@@ -8972,6 +8970,8 @@ function buildShowcase(modelId: string): ModelState {
   // M-309: the ceiling space over rooms 102 and 103 as RTU-1's return plenum, and its return path in the energy export.
   m = runCmds(m, showcaseReturnPlenum());
   m = runCmds(m, showcaseReturnPlenumSheet(m));
+  // M-305: the zone each HVAC unit goes to in the energy export, and every unit it can't map, from the finished model.
+  m = runCmds(m, showcaseHvacZonesSheet(m));
   // Read the finished campus so all placed fixtures participate, including later studies.
   const check = requiredFixturesOf(m, {
     occupantLoad: 20, occupantLoadSource: "Synthetic exercise G-001",
