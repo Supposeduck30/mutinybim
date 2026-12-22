@@ -8,6 +8,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 - [`checks.sprinklered`](#checkssprinklered): Read the model sprinklered decision and inherit its evidence state on dependent code notes.
 - [`checks.move`](#checksmove): Check the whole straight translation of one placed box part in its local axes.
+- [`checks.exitWidth`](#checksexitwidth): Compare assigned occupants per exit with supplied width factors, physical minima and a per-exit credit cap.
 - [`checks.floorFinishCoverage`](#checksfloorfinishcoverage): Find gaps in a floor finish before staging edits.
 - [`checks.insulationPenetration`](#checksinsulationpenetration): Check one selected insulation proxy against one solid of any material.
 - [`checks.insulationFit`](#checksinsulationfit): Check a selected insulation and lining pair over a convex plan outline on the insulation top or underside.
@@ -114,6 +115,63 @@ export default defineScript({
     ctx.report("pull-out", { state: answer.state, basis: answer.basis, clearBeforeMm: answer.clearBeforeMm,
       firstContactMm: answer.firstContactMm, contacts: answer.contacts.slice(0, 8), contactCount: answer.contacts.length,
       unresolvedCount: answer.unresolved.length });
+  },
+});
+```
+
+</details>
+
+## checks.exitWidth
+
+Compare assigned occupants per exit with supplied width factors, physical minima and a per-exit credit cap. Include architecture.stair in reads.kinds. Give each stair its native id and supply verified rise, run and clear width with sources. A verified width below the physical minimum gets zero credit. Otherwise missing evidence leaves credited width unknown. A proven shortfall still counts, including assignments above the permitted share. Factors are lengths per person. Supply the criteria source and maxCreditShare as a fraction of total demand. Needs licensed review.
+
+```ts
+exitWidth(ctx: ScriptContext, spec: ExitWidthSpec): ExitWidthReport
+```
+
+Topics: exit width, egress width, stair factors, occupant scenarios, per exit cap, credited width, verified rise and run
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Synthetic comparison only. Supply reviewed project criteria and verified measurements for real work. */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["architecture.stair"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Compare two synthetic stair exits without treating nominal widths as measured clear widths." });
+    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const topLevel = building.level(ctx, { name: "Station 0 trial floor", elevation: mm(3060), buildingStory: false });
+    const stair = (y: number) => building.stair(ctx, {
+      level, topLevel, risers: 18, width: mm(1200),
+      from: { x: mm(-15000), y: mm(y) }, to: { x: mm(-9900), y: mm(y) },
+    });
+    const a = stair(-15000);
+    const b = stair(-9000);
+    const reading = (value: number, verified: boolean) => ({ value: mm(value), verified, source: "Synthetic field log S-69" });
+    const review = checks.exitWidth(ctx, {
+      criteria: {
+        source: "Station 0 synthetic worksheet W-69", maxCreditShare: 0.5,
+        maxRise: mm(175), minRun: mm(270), qualifyingStairPerPerson: mm(7),
+        otherStairPerPerson: mm(9), levelPerPerson: mm(5.5),
+      },
+      exits: [
+        { id: a, kind: "stair", minimum: mm(1050), rise: reading(170, true), run: reading(300, true), clearWidth: reading(1130, true) },
+        { id: b, kind: "stair", minimum: mm(1050), rise: reading(170, false), run: reading(300, true), clearWidth: reading(1130, true) },
+      ],
+      scenarios: [
+        { name: "Day", occupants: 160, assigned: { [a]: 80, [b]: 80 } },
+        { name: "Event", occupants: 320, assigned: { [a]: 170, [b]: 150 } },
+      ],
+    });
+    ctx.report("Station 0 exit widths", review);
+    ctx.label("Review two stair exits with one unverified riser");
   },
 });
 ```
@@ -922,7 +980,7 @@ export default defineScript({
 
 ## checks.clashReport
 
-Use types: ['duplicates'] for overlapping slabs or same-category parts sharing over 90% of the smaller footprint at overlapping heights, plus same-service straight pipes within 2 degrees and 150 mm for at least 100 mm. Script previews include a duplicates report for touched parts, slabs and pipes. Use types: ['nearby_family'] to list same-level family members under 1 m apart. Review each candidate; nothing is deleted. Use onlyRules: ['duct-tap-overhang'] to find a takeoff rim wider than its host as in duct-tap-fit. This checks transverse fit only. Services are checked against structural footing bodies (pad thickness defaults to 18 in., other footings need a stated thickness). Review hard overlaps of native floors and structural components with linked slab bounds in section. Linked bounds cannot prove an opening or a physical clash. Structured clash and clearance report with severity/rule totals, linked-model coverage (include_linked, linked_models, and finding linked refs; includeLinked: false disables linked IFC checks), and configurable verbosity (detail: 'summary' | 'compact' | 'full'). maxFindings defaults to 20 and is held to 1000 (total and by_rule still count every finding; warning says when the cap cut the list). Each finding names its elements as elementIds on every detail level (compact findings also keep the same list as elements, for older scripts); full findings add at (coordinates in feet) and fix. ctx.report keeps about 16 KB per run, so a long list passed straight to ctx.report is cut: report counts (detail: 'summary'), or walk report.findings in the script and report what matters. Use types: ['junctions'] and detail: 'full' for stair arrivals, wall junctions and explicit column head contacts with marker coordinates in feet. The architecture.stair_arrival warning names the stair and slab. For bim_run_script previews request clashes: { types: ['junctions'], detail: 'full' } (scope defaults to 'touched'; read-only runs support scope 'all' or 'level'). A part type edit touches every placed part of that type, so a touched report checks them too (example type-edit-touches-instances). Unbound stairs emit no warning. Use checks.stairArrival for positive evidence. For column head contacts, level (clashes.level in a preview) uses the column's saved work partition. If a column assigned to Level 1 gets a different base level, its findings still appear on Level 1. Measurements use the column's actual placement. Use types: ['structure'] to check structure against structure (the Structural add-on): struct.member_clash reports beams, columns and walls whose solids overlap deeper than the tolerance away from a joint, and a beam rising above the top of a slab it crosses (it also runs under 'hard'), between members that stand at the same time (an existing wall demolished in the phase that builds the new framing is not a clash); seats, framed ends, a beam over a column's top, a column on a beam and a slab over its beams are joints and stay quiet. A beam or column through an opening nothing fills in a wall (a beam pocket cut with building.wallOpening) meets no wall; one that clips the pocket's rim still clashes and says the pocket is too small or off-centre (example beam-pocket-check). struct.bearing_length measures each precast or concrete beam end's seat (the support under its bottom face, within seat_gap_in for a pad) against the larger of clear span/180 and 3 in. (ACI 318-19 16.2.6.2), and an end that stops short of the column the load path counts (both errors). struct.beam_end_unsupported warns, under its own id, of an end that bears on nothing (it may be a cantilever: accept that warning, or turn the rule off with checks.configureRules({ rules: { 'struct.beam_end_unsupported': { enabled: false } } })). Set min_bearing_in, span_ratio, seat_gap_in, end_zone_in or check_steel on struct.bearing_length with checks.configureRules; its seat settings govern both bearing rules. Bring beam, column, wall, slab and opening in reads.kinds. onlyRules runs the named rules and no others (see checks.clashes and checks.rules): checks.clashReport(ctx, { onlyRules: ['trap-arm-length', 'wet-vent-order'], scope: 'all' }) is a plumbing venting check with counts by rule. From bim_run_script, clashes: { only_rules: [...] } does the same. types: ["connectors"] lists every open run end and free part connector as a connector-open-end warning (the same ends checks.openEnds counts), so it never says 0 while ends are open. types: ["junctions"] adds not_checked when walls in scope have no named top/base attachment or end join: a 0 there is not a pass. Severity and scope have fixed values: minSeverity (min_severity in bim_run_script's clashes option) is "error", "warning" or "info", the lowest severity kept, and "hard" is a clash type (types: ["hard"]), not a severity; scope is "touched" (what the script edited, the one to use for 'changed'), "level" or "all". A value it doesn't take is refused with the values it takes and the nearest one meant.
+Use types: ['duplicates'] for overlapping slabs or same-category parts sharing over 90% of the smaller footprint at overlapping heights, plus same-service straight pipes within 2 degrees and 150 mm for at least 100 mm. Script previews include a duplicates report for touched parts, slabs and pipes. Use types: ['nearby_family'] to list same-level family members under 1 m apart. Review each candidate; nothing is deleted. Use onlyRules: ['duct-tap-overhang'] to find a takeoff rim wider than its host as in duct-tap-fit. This checks transverse fit only. Services are checked against structural footing bodies (pad thickness defaults to 18 in., other footings need a stated thickness). Review hard overlaps of native floors and structural components with linked slab bounds in section. Linked bounds cannot prove an opening or a physical clash. Structured clash and clearance report with severity/rule totals, linked-model coverage (include_linked, linked_models, and finding linked refs; includeLinked: false disables linked IFC checks), and configurable verbosity (detail: 'summary' | 'compact' | 'full'). maxFindings defaults to 20 and is held to 1000 (total and by_rule still count every finding; warning says when the cap cut the list). Each finding names its elements as elementIds on every detail level (compact findings also keep the same list as elements, for older scripts); full findings add at (coordinates in feet) and fix. ctx.report keeps about 16 KB per run, so a long list passed straight to ctx.report is cut: report counts (detail: 'summary'), or walk report.findings in the script and report what matters. Use types: ['junctions'] and detail: 'full' for stair arrivals, wall junctions and explicit column head contacts with marker coordinates in feet. The architecture.stair_arrival warning names the stair and slab. For bim_run_script previews request clashes: { types: ['junctions'], detail: 'full' } (scope defaults to 'touched'; read-only runs support scope 'all' or 'level'). A part type edit touches every placed part of that type, so a touched report checks them too (example type-edit-touches-instances). Unbound stairs emit no warning. Use checks.stairArrival for positive evidence. For column head contacts, level (clashes.level in a preview) uses the column's saved work partition. If a column assigned to Level 1 gets a different base level, its findings still appear on Level 1. Measurements use the column's actual placement. Use types: ['structure'] to check structure against structure (the Structural add-on): struct.member_clash reports beams, columns and walls whose solids overlap deeper than the tolerance away from a joint, and a beam rising above the top of a slab it crosses (it also runs under 'hard'), between members that stand at the same time (an existing wall demolished in the phase that builds the new framing is not a clash); seats, framed ends, a beam over a column's top, a column on a beam and a slab over its beams are joints and stay quiet. A beam or column through an opening nothing fills in a wall (a beam pocket cut with building.wallOpening) meets no wall; one that clips the pocket's rim still clashes and says the pocket is too small or off-centre (example beam-pocket-check). struct.bearing_length measures each precast or concrete beam end's seat (the support under its bottom face, within seat_gap_in for a pad) against the larger of clear span/180 and 3 in. (ACI 318-19 16.2.6.2), and an end that stops short of the column the load path counts (both errors). A short seat on an explicitly steel beam remains an error for steel connection review. Its screening threshold does not size the connection. Catalogue wide flanges are measured only with check_steel. struct.beam_end_unsupported warns, under its own id, of an end that bears on nothing (it may be a cantilever: accept that warning, or turn the rule off with checks.configureRules({ rules: { 'struct.beam_end_unsupported': { enabled: false } } })). Set min_bearing_in, span_ratio, seat_gap_in, end_zone_in or check_steel on struct.bearing_length with checks.configureRules; its seat settings govern both bearing rules. Bring beam, column, wall, slab and opening in reads.kinds. onlyRules runs the named rules and no others (see checks.clashes and checks.rules): checks.clashReport(ctx, { onlyRules: ['trap-arm-length', 'wet-vent-order'], scope: 'all' }) is a plumbing venting check with counts by rule. From bim_run_script, clashes: { only_rules: [...] } does the same. types: ["connectors"] lists every open run end and free part connector as a connector-open-end warning (the same ends checks.openEnds counts), so it never says 0 while ends are open. types: ["junctions"] adds not_checked when walls in scope have no named top/base attachment or end join: a 0 there is not a pass. Severity and scope have fixed values: minSeverity (min_severity in bim_run_script's clashes option) is "error", "warning" or "info", the lowest severity kept, and "hard" is a clash type (types: ["hard"]), not a severity; scope is "touched" (what the script edited, the one to use for 'changed'), "level" or "all". A value it doesn't take is refused with the values it takes and the nearest one meant.
 
 ```ts
 clashReport(ctx: ScriptContext, spec?: ClashCheckSpec & { detail?: "summary" | "compact" | "full" }): ClashReport

@@ -53,7 +53,7 @@ import { clipSegment } from "../reference";
 import { applyReferenceDisplayForView, resolveReferenceDisplay } from "../reference-display";
 import { elementValues, elementsOfKind, recordsOfKinds } from "../store";
 import { DEFAULT_PARTITION, type BimElement, type Level, type ModelState, type Sheet, type Vec2, type ViewElement } from "../types";
-import { FaceIndex, cellFor, isoProjector, planProjector, projectSolid, projectSolidFaces, sectionProjector, splitHidden, type Face, type ProjEdge, type ProjectedSolid, type Projector } from "./projection";
+import { FaceIndex, isoProjector, planProjector, projectSolid, projectSolidFaces, sectionProjector, splitHidden, type Face, type ProjEdge, type ProjectedSolid, type Projector } from "./projection";
 import { dashOf, fillHexToGrey, graphicSegments, penOf, planGraphicsContext, planGraphicsOf } from "./plan-graphics";
 import { resolveElementFaceMaterials, resolveElementMaterial } from "../materials";
 import { kindRowOf, storedField } from "../kinds";
@@ -362,9 +362,9 @@ function circleIn(p: Painter, center: Vec2, radius: number, pen: Pen, tone: Tone
 }
 
 /** Use the same clipped bubble geometry for drawing a grid and reserving its labels. */
-function planGridBubbles(p: Painter, el: Extract<BimElement, { kind: "grid" }>) {
+function planGridBubbles(view: ViewElement, p: Painter, el: Extract<BimElement, { kind: "grid" }>) {
   if (p.clipPoly && clipSegmentToPolygon(el.start, el.end, p.clipPoly).length === 0) return null;
-  return gridBubbleEndpoints(el.start, el.end, p.scale, p.min, p.max, p.toPaper);
+  return gridBubbleEndpoints(el.start, el.end, p.scale, p.min, p.max, p.toPaper, view.props?.gridHeadOffsetsMm?.[el.id]);
 }
 
 /** The annotation margin can hold a mark, but it must not pull an off-sheet part into the plan. */
@@ -1154,7 +1154,7 @@ function seedPartLabelObstacles(
     if (el.kind === "grid") {
       if (!elementLook(model, view, el).visible || !shownAs(el).visible) continue;
       const arc = gridArcOf(el);
-      const geo = arc ? null : planGridBubbles(p, el);
+      const geo = arc ? null : planGridBubbles(view, p, el);
       const bubbles = arc ? gridArcMarks(arc, p).flatMap((m) => m.bubbles) : geo ? (geo.hasBubbleB ? [geo.bubbleA, geo.bubbleB] : [geo.bubbleA]) : [];
       const r = GRID_BUBBLE_RADIUS_MM * frame.scale;
       for (const bubble of bubbles) {
@@ -1681,9 +1681,14 @@ function drawPlan(
           }
           break;
         }
-        const geo = planGridBubbles(p, el);
+        const geo = planGridBubbles(view, p, el);
         if (!geo) break;
-        pushGrid({ kind: "line", a: geo.pA, b: geo.pB, pen: "thin", tone: lineTone, dash: GRID_LINE_DASH });
+        pushGrid({ kind: "line", a: geo.shaft.a, b: geo.shaft.b, pen: "thin", tone: lineTone, dash: GRID_LINE_DASH });
+        if (geo.hasJog) {
+          // The opaque ring masks the inner end of each leader.
+          pushGrid({ kind: "line", a: geo.shaft.a, b: geo.bubbleA, pen: "thin", tone: lineTone });
+          if (geo.hasBubbleB) pushGrid({ kind: "line", a: geo.shaft.b, b: geo.bubbleB, pen: "thin", tone: lineTone });
+        }
         drawBubble(geo.bubbleA);
         if (geo.hasBubbleB) drawBubble(geo.bubbleB);
         break;
@@ -1895,7 +1900,7 @@ function drawPlan(
   // Services and equipment are never cut by a plan: it shows them whole through its range, so they hide whole.
   const projector = planProjector(ceiling);
   const cutProjector = planProjector(ceiling, ceiling ? rcpCutZ : floor + (view.props?.cutHeightMm ?? DEFAULT_CUT_HEIGHT_MM));
-  const index = new FaceIndex(cellFor(p.min.x, p.min.y, p.max.x, p.max.y));
+  const index = new FaceIndex();
   const top = new Map<string, number>();
   const roles = new Map<string, SolidRole>();
   const tones = new Map<string, Tone>();
@@ -2919,7 +2924,7 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
     if (look.singleLineBelowMm !== null) return look.singleLineBelowMm > 0 && (s.sizeMm ?? 0) < look.singleLineBelowMm;
     return isSingleLineRun(domain, s.sizeMm !== undefined ? { shape: "round", diameter: s.sizeMm } : undefined, detail, null);
   };
-  const index = new FaceIndex(cellFor(p.min.x, p.min.y, p.max.x, p.max.y));
+  const index = new FaceIndex();
   const faces: Face[] = [];
   const cutPlane = Number.isFinite(projector.nearMax) ? projector.nearMax : null;
   for (const x of projected) {
@@ -2939,7 +2944,7 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
   // Linked-model context (`linked-3d.ts`): hidden by the view's own faces and by itself, never hiding the work.
   let contextIndex: FaceIndex | null = null;
   if (context.length > 0) {
-    contextIndex = new FaceIndex(cellFor(p.min.x, p.min.y, p.max.x, p.max.y));
+    contextIndex = new FaceIndex();
     const contextFaces: Face[] = [];
     for (const f of faces) contextIndex.add(f);
     for (const x of context) {
@@ -3610,7 +3615,7 @@ function halftoned(prim: Primitive): Primitive {
 
 function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undefined, ctx: AnnotationDrawContext, window: { min: Vec2; max: Vec2 }, model: ModelState): void {
   const drawnDetail: Primitive[] = [];
-  if (drawDetailItem({ toPaper: p.toPaper, scale: p.scale, prims: drawnDetail }, item)) {
+  if (drawDetailItem({ unitSystem: unitSystemOf(model), toPaper: p.toPaper, scale: p.scale, prims: drawnDetail }, item)) {
     for (const prim of drawnDetail) {
       if (prim.kind === "line") {
         const clipped = clipSegment(prim.a, prim.b, window.min, window.max);
@@ -4790,7 +4795,7 @@ function drawSheetItems(
   for (const item of items) {
     const [a, b] = item.points;
     if (!a) continue;
-    if (drawDetailItem({ toPaper: (q) => q, scale: 1, prims }, item)) continue;
+    if (drawDetailItem({ unitSystem: unitSystemOf(model), toPaper: (q) => q, scale: 1, prims }, item)) continue;
     const pen = item.lineStyle?.weight ?? "medium";
     const dash = item.lineStyle?.pattern ? PATTERN_DASH[item.lineStyle.pattern] : undefined;
     switch (item.shape) {

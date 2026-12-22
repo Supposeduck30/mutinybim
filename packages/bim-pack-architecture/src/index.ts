@@ -5,6 +5,7 @@
  * through the add-on contract; the kernel imports nothing from it.
  */
 export { sprinkleredDecision, sprinkleredEvidence, type SprinklerEvidenceState, type SprinkleredReport, type SprinkleredSpec } from "./sprinklered";
+export { evaluateExitWidth, type ExitMeasurement, type ExitWidthSpec, type ExitWidthRow, type ExitWidthReport } from "./exit-width";
 export { checkInsulationPenetration, checkInsulationFit, type InsulationPenetrationSpec, type InsulationPenetrationResult, type InsulationFitSpec, type InsulationFitResult } from "./insulation";
 export { checkStairArrival, type StairArrivalResult } from "./stair-arrival";
 export { STAIR_ARRIVAL_RULE } from "./stair-arrival-rule";
@@ -46,5 +47,10 @@ export { ARCHITECTURE_SCHEDULE_TEMPLATES, DOOR_SCHEDULE, WINDOW_SCHEDULE, WALL_T
 export { ARCHITECTURE_STARTER_TYPES } from "./starter-types";
 export { ARCHITECTURE_MATERIALS } from "./materials";
 export { ARCHITECTURE_LAYER_SETS } from "./layer-sets";
-export { acousticPanel, treatmentTakeoff, type AcousticPanelSpec, type AcousticReport } from "./acoustic-treatment";
+export { acousticPanel, TREATMENT_GROUP, treatmentTakeoff, type AcousticPanelSpec, type AcousticReport } from "./acoustic-treatment";
 export { TREATMENT_SCHEDULE } from "./schedules";
+export { reflectionPaths, exchangeTreatment, type ReflectionStudy } from "./reflection-paths";
+export { roomResponse, previewImpulse, type ResponsePreview } from "./room-response";
+export { MAX_WAVE_BYTES, readMonoWave, earlyTrace, octaveDecay, type MonoWave } from "./response-import";
+export { listeningMap, compareListeningMaps, samePositions, type ListeningMap, type ListeningStudy, type ListeningChange } from "./listening-map";
+export { readFieldSummary, checkReadingFile, reviewReading, compareDecay, type FieldReading } from "./field-review";

@@ -47,6 +47,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "structural-member-settings", title: "Structural member design settings",
     builds: "Creates one synthetic W16×26 beam, sets explicit type defaults and a member-level Cb override through set_element_values, and reports both. Values are illustrative; the script runs no design calculation.",
     topics: ["structural", "member settings", "struct.section_behavior", "struct.boundary_condition", "unbraced length", "Lb", "Cb", "serviceability", "type defaults", "member override", "set_element_values"] },
+  { name: "slab-types", title: "Slab types, legend and top of structural concrete notes",
+    builds: "Defines slab type S1 (thickness, bar size, spacing, direction, layer) as an element type, draws two S1 slabs at different elevations, and creates the one tag style that prints either the model-linked slab note or the type key. The legend reads the same type data; a slab concrete schedule can add the type column beside its quantities.",
+    topics: ["slab type", "slab legend", "slab note", "TOSC", "top of structural concrete", "struct.slab_mark", "slab reinforcement", "slab quantities", "create_element_type", "tag style", "struct.slab_tag_note"] },
+  { name: "structural-plan-symbols", title: "Structural deck and reinforcement plan symbols",
+    builds: "Places a bare metal roof deck note, a composite deck note whose TOSC line states a slab's own elevation (linked), a hand-written composite note (manual) and a negative-moment note with two tapered leaders. Drafting notes only: nothing is modeled or designed, and a missing figure is left out.",
+    topics: ["plan symbol", "deck symbol", "metal deck", "composite deck", "TOSC", "negative moment", "reinforcement note", "tapered leader", "boxed note", "drafting.structuralSymbol", "drafting.structuralSymbolLinks", "drafting.refreshStructuralSymbol", "structural.deck_bare", "structural.deck_composite", "structural.negative_moment_note"] },
   { name: "structural-code-of-record", title: "Read Structural Codes of Record", fixture: "showcase",
     builds: "Reads the independently recorded IBC, ASCE 7, AISC 360 and ACI 318 slots, including their saved source references. A missing recorded slot remains unresolved; the script supplies no defaults and makes no design check.",
     topics: ["structural", "code of record", "Code Study", "IBC", "ASCE 7", "AISC 360", "ACI 318", "code edition", "source reference", "determination"] },
@@ -56,6 +62,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "structural-load-criteria-simple-beam", title: "Use one saved criterion in a simple-beam calculation", fixture: "showcase",
     builds: "After a person or agent explicitly requests a check, reads one saved floor-live criterion and a straight Showcase beam, supplies an explicit synthetic tributary width and simple-support assertion, and calls the existing struct.simple_beam calc. It does not assign model loads, apply a combination, include self-weight, or mutate the model.",
     topics: ["structural", "load criteria", "simple beam", "floor live load", "ASCE 7", "tributary width", "agent initiated", "ctx.calc", "read only"] },
+  { name: "code-of-record-edition", title: "Record a code edition calculations resolve",
+    builds: "Records the electrical code of record as NFPA 70 (NEC) 2023, in the words the Codes of Record form saves, and runs a feeder calculation that names no edition: it resolves NEC 2023 from the record. A plumbing code MutinyBIM has no tables for (the UPC) is still recorded, and the plumbing calculation stops and says why.",
+    topics: ["code of record", "code_of_record.electrical", "code_of_record.plumbing", "code_of_record.fuel_gas", "Codes of Record", "code edition", "supported editions", "NFPA 70", "NEC 2023", "NEC 2020", "IPC 2021", "IFGC 2021", "UPC", "no tables", "ctx.decisions.record", "ctx.calc"] },
   { name: "cad-file-link", title: "Link and reload a model drawing",
     builds: "Links synthetic DXF linework, refreshes it in place and reports the retained model file reference.",
     topics: ["CAD", "model files", "documents.linkCad", "documents.reloadCad", "underlay", "DXF"] },
@@ -79,6 +88,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "duct-pressure-part-losses", title: "Duct static pressure with dampers, attenuators and diffusers counted",
     builds: "A rooftop unit, an 18x12 supply trunk, a sound attenuator whose type carries its pressure drop (PartBuilder.airPressureDrop), a balancing damper and a ceiling diffuser. Reads the fan's external static pressure and the critical path with mechanical.airBalance, enters the damper's and the diffuser's drop with mechanical.setPressureDrop, and reads them again: every part is then a step of the critical path, and the warning naming the parts the total left out is gone.",
     topics: ["static pressure", "external static pressure", "fan esp", "critical path", "pressure drop", "air pressure drop", "balancing damper", "volume damper", "fire damper", "smoke damper", "sound attenuator", "silencer", "filter", "coil", "diffuser pressure drop", "grille", "register", "louver", "terminal", "loss coefficient", "mechanical.pressure_drop", "setPressureDrop", "airPressureDrop", "airBalance", "duct accessory", "in. w.g."] },
+  { name: "lined-return-elbow-sound", title: "Lined return elbow: sound taken off, room noise and speech between offices",
+    builds: "Draws two shop-built return elbows, each up from a ceiling grille, through a 90° turn and over, with a 1 in. liner. Reads one elbow's attenuation per octave band and the noise a ceiling unit leaves in the office (NC, with a limit on dBA) with mechanical.ductAcoustics, from entered sound power, then the speech carried to the next office up one elbow, across the ceiling space and down the other with mechanical.roomCrosstalk. Bands with no published value are withheld in words.",
+    topics: ["acoustics", "sound", "noise", "duct noise", "sound attenuation", "attenuation", "octave band", "lined duct", "duct liner", "acoustic liner", "return elbow", "lined elbow", "sound boot", "transfer duct", "return air", "plenum return", "crosstalk", "speech privacy", "NC", "noise criteria", "dBA", "insertion loss", "sound power", "STC", "CAC", "silencer", "mechanical.ductAcoustics", "mechanical.roomCrosstalk", "M-405"] },
   { name: "air-terminals-and-wall-caps", title: "Small air terminals, exterior wall caps and intake hood",
     builds: "Lays out a one-bedroom apartment: 12x12 and 10x10 ceiling diffusers, a 10x6 sidewall register, a 20x20 return filter grille, and on the facade a 6\" hooded wall cap with a damper and bird screen, a dryer cap and a screened intake hood, all built-in, each through a wall opening cut for its sleeve or boot (no hard clash); draws a bath grille with part.terminalParams() so it takes airflow and room; ducts an ERV to the hood, the cap, the bath and the bedroom; and links the ERV to what it serves with mechanical.linkSystems.",
     topics: ["air terminal", "small air terminal", "apartment", "office", "diffuser", "small diffuser", "10x10 diffuser", "12x12 diffuser", "sidewall register", "wall register", "return filter grille", "filter grille", "wall cap", "exterior wall cap", "duct collar", "wall hood", "backdraft damper", "bird screen", "dryer vent", "dryer cap", "intake hood", "outdoor air intake", "ERV", "bath exhaust", "terminalParams", "airflow", "room", "linkSystems", "facade", "wallOpening", "wall penetration"] },
@@ -264,6 +276,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "acoustic-treatment", title: "Acoustic treatment and panel cut list",
     builds: "Place three wall panels and a ceiling cloud, change one air gap, swap a reflector for an absorber and compare the native schedule to the cut list.",
     topics: ["acoustics", "acoustic treatment", "absorber", "reflector", "ceiling cloud", "mounting", "cut list"] },
+  { name: "reflection-paths", title: "First panel reflections between seats",
+    builds: "Compare a room response before and after exchanging panels. Read synthetic impulse and octave decay data.",
+    topics: ["acoustics", "reflection paths", "image source", "listening position", "same BOM", "seat map", "blind listening", "room response", "field reading", "decay comparison", "impulse response", "octave decay"] },
   { name: "inverse-trig-part-formulas", title: "Inverse trig part formulas",
     builds: "Two formula-driven angle markers share y = 1 and the same asin/acos inputs; x = 1 and x = -1 show the two atan2 quadrants. Their schedule reads evaluated atan2, asin, acos and atan parameters.",
     topics: ["parts", "formula", "inverse trig", "asin", "acos", "atan", "atan2", "angle"] },
@@ -281,6 +296,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Station 0 sprinkler evidence on code notes",
     builds: "Station 0 records a specified sprinklered flag if absent. Two code notes inherit the recorded evidence tag on G-165.",
     topics: ["sprinklered", "sprinkler evidence", "code notes", "Station 0", "specified", "fire protection"],
+  },
+  {
+    name: "exit-width",
+    title: "Station 0 exit width and conditional stair factors",
+    builds: "Two stairs with a day and event occupant scenario. One stair has an unverified riser, so its credited width stays unknown.",
+    topics: ["exit width", "stair factors", "credited width", "exit capacity", "unverified riser", "egress"],
   },
   {
     name: "native-space-region-options",
@@ -349,6 +370,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "One design basis for two different assets",
     builds: "A synthetic growing hall and transfer depot from one generator. Verify grids, elevations, grades, cross sections and reference-only omissions before authoring model geometry.",
     topics: ["parametric generation", "asset basis", "grid", "envelope", "section", "slope"],
+  },
+  {
+    name: "grid-head-offsets",
+    title: "Stagger overlapping grid bubbles on a plan",
+    builds: "Separate crowded grid heads on a 1:96 plan. Jog both ends of adjacent grid lines by signed paper lengths without moving the axes or changing dimensions.",
+    topics: ["grid bubbles", "grid head offsets", "offset grid heads", "move grid bubbles", "jog grid lines", "stagger grid heads", "gridHeadOffsets", "overlapping grids", "crowded grid labels", "grid labels"],
   },
   {
     name: "grid-dimension-chains",
@@ -683,8 +710,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "merge-proposal-checks",
     title: "Automated checks on a merge proposal",
-    builds: "Reports branches proposed for review (each branch's `proposal` on branches.list) with the automated checks the host ran when it was proposed (clashes around the changed elements, validation issues naming them, Print Proof on the sheets it changed): counts by severity and the top findings. Step \"propose\" proposes the current branch. The target branch can require complete checks with no errors on the latest revision.",
-    topics: ["merge proposal", "pull request", "ci", "checks", "proposal checks", "propose merge", "clashes", "validation", "print proof", "review", "branch", "branches"],
+    builds: "Reports source branch checks and the base and target revisions when available. Rebase and refresh to include target changes. Lists branches proposed for review (each branch's `proposal` on branches.list) with the automated checks the host ran when it was proposed (clashes around the changed elements, validation issues naming them, Print Proof on the sheets it changed): counts by severity and the top findings. Step \"propose\" proposes the current branch. The target branch can require complete checks with no errors on the latest revision.",
+    topics: ["merge proposal", "pull request", "ci", "checks", "proposal checks", "source branch checks", "target changes", "merge check scope", "check revisions", "rebase and refresh", "propose merge", "clashes", "validation", "print proof", "review", "branch", "branches"],
   },
   {
     name: "grouped-lengths",
@@ -701,7 +728,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "room-rejoin-review",
     title: "Review a saved room rejoin",
-    builds: "Sets up a split office with a sub-room ceiling and zone for a synthetic model. Set review to true after saving to rehearse the rejoin, or set showcase to true to compare the two restrooms and preview rejoining 219 on A-103 without edits.",
+    builds: "Sets up a split office above a stem wall with a sub-room ceiling and zone for a synthetic model. Set review to true after saving to rehearse the rejoin, or set showcase to true to compare the two restrooms and preview rejoining 219 on A-103 without edits.",
     topics: ["room", "space", "split", "rejoin", "zone", "ceiling", "review"],
   },
   {
@@ -922,6 +949,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["mechanical details sheet", "drafting", "detail view", "rtu curb", "exhaust fan", "louver", "callout", "hatch", "cad"],
   },
   {
+    name: "typical-detail-capture",
+    title: "Save a typical detail and reuse it",
+    builds: "Draws a pad footing on a detail view, captures it as a reusable drawing definition with documents.captureDetailAssembly, and places the same drawing on a second detail view. A view that holds dimensions, tags or other content a reusable detail cannot carry is refused with the items named.",
+    topics: ["typical detail", "save detail", "reusable detail", "detail library", "capture detail", "place detail", "footing"],
+  },
+  {
+    name: "typical-detail-revision",
+    title: "Typical detail revisions",
+    builds: "Places a typical detail on a view with its library source recorded (item, scope, revision, hash), reads whether the copy is unchanged or was modified, then updates it to revision 2 with documents.updatePlacedDetail, which refuses to discard local changes unless replaceLocalChanges is true.",
+    topics: ["typical detail", "detail revision", "library revision", "newer revision", "update detail", "detail provenance", "modified detail", "detail library"],
+  },
+  {
     name: "column-resection",
     title: "Re-section a column and a beam in place",
     builds: "Draws two PC24X24 precast columns and an IT32/20 inverted tee, then re-sections column C2 to PC24X36 and the tee to IT42/24 with building.setSection: each is redrawn from the catalogue in one edit and keeps its id, mark and placement. Reports the sizes read back and the words that refuse a made-up PC99X99.",
@@ -1065,6 +1104,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Thermal design day receipt",
     builds: "Authors one synthetic conditioned zone and two explicit typed Fahrenheit design days. Reports the EnergyPlus input digest, zone map, converted SI values and missing authored facts without running a solver.",
     topics: ["EnergyPlus", "thermal", "engineering", "design days", "native solver receipt", "SI units", "zero ACH trial"],
+  },
+  {
+    name: "room-airflow",
+    title: "Room airflow from room loads",
+    fixture: "showcase",
+    builds: "Changes nothing. Compares room airflows at two supply temperatures (55 °F and 60 °F by default) using mechanical.designDayLoads supplyDeltaTF. Shows which load governs and how the raw outdoor air allowance differs from the room load. The ASHRAE 62.1 ventilation trial assumes one zone per ventilated room. M-301 uses the modeled zones. Reports each unit’s preliminary peak or missing data. On Showcase it shows the simultaneous room peak and flags an unverified intake path.",
+    topics: ["room airflow", "supply airflow", "cfm", "supply air temperature", "supplyDeltaTF", "sensible load", "room load", "coil load", "packaged unit", "ASHRAE 62.1", "multi-zone", "mechanical.designDayLoads", "unit peak hour", "rated capacity", "M-301"],
   },
   {
     name: "energyplus-coil-loads",
@@ -1267,6 +1313,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sleeve", "penetration", "wall opening", "floor opening", "core drill", "pipe", "slab", "coordination"],
   },
   {
+    name: "trim-wall-at-device",
+    title: "Trim or extend a wall with a mounted device",
+    fixture: "showcase",
+    builds: "Extend the studio divider 100 mm and compare R-17's wall station and plan position on E-101.",
+    topics: ["trim wall", "extend wall", "wall start", "wall end", "hosted device", "receptacle", "moveWallEnd", "wall station"],
+  },
+  {
     name: "wall-symbol-under-run",
     title: "Wall symbol below an overhead duct",
     fixture: "showcase",
@@ -1359,6 +1412,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["floor finish", "coverage", "finish zone", "uncovered area", "flooring gaps", "exclusions"],
   },
   {
+    name: "beam-roll",
+    title: "Roll a rectangular beam onto a sloping rafter",
+    builds: "Turns a square purlin about its bottom line with set_element_placement and rollDeg. Checks for a clash with the rafter when flat, lowered and seated flush.",
+    topics: ["beam roll", "rolled beam", "rotate beam", "rollDeg", "purlin", "sloping rafter", "purlin clash", "rotate rectangular beam", "tilt beam section"],
+  },
+  {
     name: "rafter-insulation",
     title: "Insulate one rafter bay",
     builds: "Places a 600 × 2000 mm field between two parallel rafters. Its 160 mm thickness perpendicular to the roof gives 0.192 m³. Set resize to change it to 120 mm.",
@@ -1367,8 +1426,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "precast-bearing-check",
     title: "Precast bearing and a beam-column clash",
-    builds: "Builds a precast bay (inverted-tee girders on columns, double tees on their ledges, a topping and a drop beam) and checks structure against structure with checks.clashReport({ types: [\"structure\"] }): a tee seated 1 in. and a beam through a column are reported, the 4 in. seats, girders on columns and topping over the tees are not. Then fixes both, checks again and lists the three rules: struct.member_clash and struct.bearing_length (errors) and struct.beam_end_unsupported (a warning for an end on nothing, which may be a cantilever).",
-    topics: ["structural", "precast", "double tee", "inverted tee", "ledge", "bearing length", "bearing", "seat", "corbel", "girder", "column", "member clash", "beam through column", "structure against structure", "hard clash", "unsupported beam end", "beam end on nothing", "cantilever", "ACI 318 16.2.6.2", "coordination", "struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported"],
+    builds: "Builds a precast bay (inverted-tee girders on columns, double tees on their ledges, a topping and a drop beam) and checks structure against structure with checks.clashReport({ types: [\"structure\"] }): a tee seated 1 in. and a beam through a column are reported, the 4 in. seats, flush ends of a sloped edge beam, girders on columns and topping over the tees are not. Compares the same short overlap on a trial steel tube for connection review, removes the trial, then fixes both bay errors, checks again and lists the three rules: struct.member_clash and struct.bearing_length (errors) and struct.beam_end_unsupported (a warning for an end on nothing, which may be a cantilever).",
+    topics: ["structural", "precast", "double tee", "inverted tee", "ledge", "bearing length", "bearing", "seat", "sloped beam bearing", "steel seat", "HSS bearing", "steel connection review", "plumb ends", "corbel", "girder", "column", "member clash", "beam through column", "structure against structure", "hard clash", "unsupported beam end", "beam end on nothing", "cantilever", "ACI 318 16.2.6.2", "coordination", "struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported"],
   },
   {
     name: "timber-post-and-beam-stages",

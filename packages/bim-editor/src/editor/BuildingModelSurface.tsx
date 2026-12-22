@@ -116,6 +116,8 @@ const ManageMembersDialog = dynamic(() => import('./membership/ManageMembersDial
 const NewListScheduleDialog = dynamic(() => import('./schedules/NewListScheduleDialog').then((m) => m.NewScheduleWindow), { ssr: false })
 const SheetPdfDialog = dynamic(() => import('./views-sheets/SheetPdf').then(m => m.SheetPdfDialog), { ssr: false })
 const SheetFigureDialog = dynamic(() => import('./views-sheets/SheetFigureDialog').then((m) => m.SheetFigureDialog), { ssr: false })
+const DetailRevisionDialog = dynamic(() => import('./views-sheets/DetailRevisionDialog').then((m) => m.DetailRevisionDialog), { ssr: false })
+const SaveDetailDialog = dynamic(() => import('./views-sheets/SaveDetailDialog').then((m) => m.SaveDetailDialog), { ssr: false })
 const SheetContentLibraryDialog = dynamic(() => import('./views-sheets/SheetContentLibraryDialog').then((m) => m.SheetContentLibraryDialog), { ssr: false })
 const InsertCalculationDialog = dynamic(() => import('./calc-sheets/InsertCalculationDialog').then((m) => m.InsertCalculationDialog), { ssr: false })
 // The one-time trackpad tip reads the person's saved preferences (the database client): on demand, never on the first download.
@@ -213,6 +215,7 @@ import { drawingSetsUnavailableReason, ifcExportUnavailableReason } from './host
 import { useLinkedDisplay } from './linked-display/use-linked-display'
 import { clearLinkedReference, setLinkedReferenceError, setLinkedReferenceLoading } from './linked-reference/linked-reference-store'
 import { linkedPickVisibility } from './linked-display/linked-pick-visibility'
+import { contextMenuSurface } from './views-sheets/context-menu-surface'
 import { useLinkedReferenceLoader } from './linked-reference/use-linked-reference'
 import { clipOf, copiedHint, currentClip, pasteBlocked, pasteIds, pasteNear, rememberClip, subscribeClip, typingIn } from './views-sheets/draft/copy-paste'
 import { isDetailShape, type DetailShape } from './ribbon/annotate-tab'
@@ -402,6 +405,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const linkedModelsPort = host.data.linkedModels
   const linkSources = useMemo(() => linkSourcesOf(linkedModelsPort), [linkedModelsPort])
   const firmLibraryPort = host.data.firmLibrary
+  const detailLibrary = useMemo(() => ({ port: firmLibraryPort, projectId }), [firmLibraryPort, projectId])
+  const [saveDetailView, setSaveDetailView] = useState<ViewElement | null>(null)
+  const [revisionView, setRevisionView] = useState<ViewElement | null>(null)
   const [membersOpen, setMembersOpen] = useState(false)
   const mainModelId = (rawModelId: string): string => parseBranchModelId(rawModelId)?.baseModelId ?? rawModelId
   const membersModelId = mainModelId(projectId)
@@ -1929,6 +1935,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     sessionRef.current?.setVisibleReferences(visibleIds)
   }, [])
   const linkedDisplay = useLinkedDisplay({
+    scopeKey: openScopeKey,
     viewer,
     references: currentReferences,
     openView: openView ?? null,
@@ -1943,6 +1950,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     cachedExtent: () => sceneExtent ?? undefined,
     onVisibilityChange: handleReferenceVisibilityChange,
   })
+  /** What a right-click on the canvas opens: the 3D menu, the plan's (no crop), or nothing. */
+  const menuSurface = contextMenuSurface({ crop3dActive: crop3d.active, planViewOpen: planOpen, tool })
   const crop3dRef = useRef(crop3d)
   useEffect(() => {
     crop3dRef.current = crop3d
@@ -1976,8 +1985,11 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     }
   }, [viewer, crop3d.shown, references])
   /** Right-click on the canvas without dragging: the selection's menu. */
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null)
-  const rightDownAt = useRef<{ x: number; y: number } | null>(null)
+  // A delayed pick from another view must never offer actions against this one.
+  const menuScope = useMemo(() => ({ openScopeKey, viewId: openView?.id, menuSurface }), [openScopeKey, openView?.id, menuSurface])
+  type MenuPoint = { x: number; y: number; scope: typeof menuScope }
+  const [contextMenu, setContextMenu] = useState<MenuPoint | null>(null)
+  const rightDownAt = useRef<MenuPoint | null>(null)
   /** This press became a left + right chord pan: its release opens no menu. */
   const chordPressRef = useRef(false)
 
@@ -2090,7 +2102,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         const refusal = submitWithUndo({ type: 'duplicate_view', viewId: r.view.id, newViewId: id }, `duplicate ${r.view.name}`)
         if (refusal) toast.error(refusal)
         else openItem({ kind: 'view', id })
-      } else if (r.kind === 'set_sheet_discipline') {
+      } else if (r.kind === 'save_detail') setSaveDetailView(r.view)
+      else if (r.kind === 'detail_revision') setRevisionView(r.view)
+      else if (r.kind === 'set_sheet_discipline') {
         const refusal = submitWithUndo({ type: 'set_sheet_properties', sheetId: r.sheet.id, discipline: r.discipline }, r.discipline ? `categorize sheet ${r.sheet.number}` : `clear sheet ${r.sheet.number} category`)
         if (refusal) toast.error(refusal)
       } else setRequest(r)
@@ -3627,6 +3641,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     choosePlace: () => chooseTool('place'),
     routeAs,
     previewParts: previewProposal,
+    ...(live3dOpen && viewer && !scheduleGridOpen ? { view3d: viewer } : {}),
     setScalarHeatmap: setViewerScalarHeatmap,
     setLightEmitters: setViewerLightEmitters,
     setLightingPreset: applyLightingPreset,
@@ -4805,7 +4820,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             }}
             onPointerDownCapture={(e) => {
               if (panButtonOf(e.nativeEvent) === null) chordPressRef.current = false
-              if (e.button === 2) rightDownAt.current = { x: e.clientX, y: e.clientY }
+              if (e.button === 2) rightDownAt.current = { x: e.clientX, y: e.clientY, scope: menuScope }
             }}
             onPointerMoveCapture={(e) => {
               // Left + right held together pans (the camera does it); whatever the left press started gives way, nothing is selected or moved.
@@ -4819,9 +4834,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               const from = rightDownAt.current
               rightDownAt.current = null
               // A right-drag or a chord pans; only a right-click opens the menu.
-              if (chordPressRef.current || !from || Math.hypot(e.clientX - from.x, e.clientY - from.y) >= 4 || !crop3d.active || tool !== 'select') return
+              if (chordPressRef.current || from?.scope !== menuScope || Math.hypot(e.clientX - from.x, e.clientY - from.y) >= 4 || !menuSurface) return
               const rect = e.currentTarget.getBoundingClientRect()
-              const at = { x: e.clientX - rect.left, y: e.clientY - rect.top }
+              const at = { x: e.clientX - rect.left, y: e.clientY - rect.top, scope: menuScope }
               if (selection) setContextMenu(at)
               else void sessionRef.current?.selectAt(e.clientX, e.clientY).then(() => setContextMenu(at))
             }}
@@ -4863,12 +4878,12 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             />
           )}
           <SelectionContextMenu
-            at={contextMenu}
+            at={contextMenu?.scope === menuScope ? contextMenu : null}
             onClose={() => setContextMenu(null)}
             selectionLabel={selection?.kind === 'authored' && selectionModel ? describeElement(selectionModel, selection.element) : selection?.kind === 'group' ? `${selection.ids.length} selected` : selection?.kind === 'reference' ? selection.referenceLabel : null}
             blocked={crop3d.selectionBlocked ?? (canEdit ? null : blockedReason)}
-            onCrop={() => void crop3d.toSelection()}
-            onNewView={() => void crop3d.newViewOfSelection()}
+            onCrop={menuSurface === '3d' ? () => void crop3d.toSelection() : undefined}
+            onNewView={menuSurface === '3d' ? () => void crop3d.newViewOfSelection() : undefined}
             visibility={(() => {
               if (selection?.kind === 'reference') return linkedPickVisibility(selection, linkedDisplay, () => void sessionRef.current?.clearSelection(), (message) => toast.info(message))
               const authoredIds =
@@ -6479,11 +6494,52 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           }
         </ModelFromStore>
       )}
+      {revisionView && (
+        <ModelFromStore store={modelStore}>
+          {(shown) =>
+            shown && (
+              <DetailRevisionDialog
+                model={shown}
+                view={revisionView}
+                getServerFeatures={() => sessionRef.current?.serverFeatures()}
+                blockedReason={editBlocked}
+                library={detailLibrary}
+                submit={submitWithUndo}
+                onClose={() => setRevisionView(null)}
+                onDone={(message) => {
+                  setRevisionView(null)
+                  toast.success(message)
+                }}
+              />
+            )
+          }
+        </ModelFromStore>
+      )}
+      {saveDetailView && (
+        <ModelFromStore store={modelStore}>
+          {(shown) =>
+            shown && (
+              <SaveDetailDialog
+                model={shown}
+                view={saveDetailView}
+                library={detailLibrary}
+                onClose={() => setSaveDetailView(null)}
+                onSaved={(message) => {
+                  setSaveDetailView(null)
+                  toast.success(message)
+                }}
+              />
+            )
+          }
+        </ModelFromStore>
+      )}
       {contentLibraryDialog && openSheet && (
         <ModelFromStore store={modelStore}>
           {(shown) =>
             shown && (
               <SheetContentLibraryDialog
+                getServerFeatures={() => sessionRef.current?.serverFeatures()}
+                detailLibrary={detailLibrary}
                 sheet={openSheet}
                 model={shown}
                 submit={submitWithUndo}

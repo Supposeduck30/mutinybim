@@ -2,12 +2,16 @@
 
 import { z } from "zod";
 import { defineCalc, type CalcIssue, type CalcStep, type CalcValue } from "@permitzip/bim-calc";
-import { siteOf, spacesOfZone, zonesServedBy, type ElementId } from "@permitzip/bim-kernel";
+import { asElementId, leafSpaceIndex, siteOf, spacesOfZone, zonesServedBy, type ElementId } from "@permitzip/bim-kernel";
 import { convert } from "@permitzip/bim-units";
 import {
+  DEFAULT_COOLING_SUPPLY_DELTA_T_C,
+  DEFAULT_HEATING_SUPPLY_DELTA_T_C,
   evaluateAnalyticalDesignDaySpaces,
   extractThermalEnvelopeAndAssumptions,
+  type ThermalAirflowGovernor,
 } from "@permitzip/bim-pack-thermal";
+import { evaluateUnitCoolingLoad, unitsServingSpaces } from "./unit-cooling";
 
 function round2(v: number): number {
   const r = Math.round(v * 100) / 100;
@@ -24,7 +28,13 @@ export interface DesignDaySpaceLoadRow {
   readonly coolingLatentBtuh: number;
   readonly coolingTotalBtuh: number;
   readonly heatingTotalBtuh: number;
+  /** The room's peak sensible cooling load without outdoor air: what sizes its cooling airflow. */
+  readonly roomCoolingSensibleBtuh: number;
+  /** The room's peak heat loss without outdoor air: what sizes its heating airflow. */
+  readonly roomHeatingBtuh: number;
   readonly supplyCfm: number;
+  /** Which airflow is the largest: cooling, heating or the outdoor air minimum. */
+  readonly airflowGovernedBy: ThermalAirflowGovernor;
   readonly oaCfm: number;
   readonly peakCoolingConditionId: string;
   readonly peakHeatingConditionId: string;
@@ -42,11 +52,59 @@ export interface DesignDaySpaceLoadRow {
   };
 }
 
+/** One unit's cooling load at its own peak hour: every room it serves at that hour, its outdoor air and its fan's heat. */
+export interface UnitPeakLoadRow {
+  readonly unitId: ElementId;
+  readonly mark: string;
+  readonly spaceIds: readonly ElementId[];
+  readonly conditionId: string;
+  /** Solar hour, 0 to 24. */
+  readonly hour: number;
+  readonly roomSensibleBtuh: number;
+  readonly roomLatentBtuh: number;
+  /** After any energy recovery. */
+  readonly outdoorAirSensibleBtuh: number;
+  readonly outdoorAirLatentBtuh: number;
+  readonly fanHeatBtuh: number;
+  readonly sensibleBtuh: number;
+  readonly latentBtuh: number;
+  readonly totalBtuh: number;
+  /** Sum of individual room peaks, which may occur at different hours. */
+  readonly sumOfRoomPeaksBtuh: number;
+  readonly supplyCfm: number;
+  readonly outdoorAirCfm: number;
+  /** Nameplate reference. Net ratings and nominal tonnage do not establish design capacity. */
+  readonly ratedBtuh: number | null;
+  readonly ratedFrom: "net_rating" | "nominal_tons" | null;
+  /** True when at least one fan input uses a default (600 Pa or 62% efficiency). */
+  readonly fanAssumed: boolean;
+}
+
+export interface IncompleteUnitLoadRow {
+  readonly unitId: string;
+  readonly mark: string;
+  readonly spaceIds: readonly string[];
+  readonly reason: string;
+  /** Same-hour room demand only. Excludes ventilation and fan heat. */
+  readonly roomPeak: {
+    readonly conditionId: string;
+    readonly hour: number;
+    readonly sensibleBtuh: number;
+    readonly latentBtuh: number;
+    readonly totalBtuh: number;
+  } | null;
+}
+
 export interface DesignDayLoadsDetail {
   readonly siteLabel: string;
   readonly barometricPressurePa: number;
   readonly designConditionsEvaluated: readonly string[];
+  /** The supply air the room airflows assume. Not the output of a selected unit. */
+  readonly supplyAirAssumption: { readonly coolingDeltaTF: number; readonly heatingDeltaTF: number };
   readonly spaces: readonly DesignDaySpaceLoadRow[];
+  /** One row per unit whose rooms were all evaluated. */
+  readonly units: readonly UnitPeakLoadRow[];
+  readonly incompleteUnits: readonly IncompleteUnitLoadRow[];
   readonly totals: {
     readonly coolingSensibleBtuh: number;
     readonly coolingLatentBtuh: number;
@@ -73,18 +131,19 @@ const input = z.object({
   indoor_cooling_f: z.number().optional().describe("Indoor cooling setpoint (°F). Defaults to 75 °F."),
   indoor_heating_f: z.number().optional().describe("Indoor heating setpoint (°F). Defaults to 70 °F."),
   indoor_rh_pct: z.number().min(10).max(90).optional().describe("Indoor design relative humidity (%). Defaults to 50%."),
-  supply_delta_t_f: z.number().min(5).max(35).optional().describe("Cooling supply air ΔT (°F). Defaults to 20 °F."),
+  supply_delta_t_f: z.number().min(5).max(35).optional().describe("Room air less supply air in cooling (°F). Sizes room airflow, not the load. Defaults to 20 °F (55 °F supply into a 75 °F room). Packaged units often supply 60 to 62 °F: use 13 to 15."),
+  heating_supply_delta_t_f: z.number().min(5).max(90).optional().describe("Supply air less room air in heating (°F). Sizes room airflow, not the load. Defaults to 34 °F (104 °F supply into a 70 °F room)."),
   infiltration_ach: z.number().min(0).max(5).optional().describe("Design infiltration rate override (ACH). Omit to use per-space authored/ASHRAE values."),
   include_unconditioned: z.boolean().optional().describe("Include spaces outside any thermal/ventilation zone (default false when zones exist)."),
 });
 
 export const thermalDesignDayLoadsCalc = defineCalc({
   id: "mech.thermal_design_day_loads",
-  version: "1.0.1",
+  version: "1.2.0",
   domain: "mechanical",
   title: "Design-day HVAC heating & cooling loads (ASHRAE heat-balance reference)",
   summary:
-    "Computes per-space and building peak cooling (sensible, latent, total Btu/h & tons), peak heating (Btu/h), and supply airflow (CFM) across all site design days (RTU DB, DOAS peak enthalpy, winter 99.6%) from #304 3D analytical space boundaries, site ISA barometric pressure, ASHRAE clear-sky solar, ASHRAE 90.1 internal loads, and 62.1 outdoor air.",
+    "Computes room design-day heating and cooling peaks, their sums and supply airflow at a specified room-to-supply temperature difference. Reports a preliminary coincident coil load only with a verified outdoor air path, airflow and design states. Otherwise reports what is missing and the simultaneous room load when available. Nameplate ratings do not establish capacity at design conditions.",
   codeFamily: null,
   needsModel: true,
   input,
@@ -97,20 +156,21 @@ export const thermalDesignDayLoadsCalc = defineCalc({
     const site = siteOf(model);
     const allConds = site.designConditions ?? [];
 
+    // An explicit empty selection must not turn into a whole-model write.
+    // Use the same leaf rooms as the boundary extractor and sheet schedules.
+    const leaves = leafSpaceIndex(model.elements);
     let allowedIds: Set<string> | null = null;
-    if (args.space_ids && args.space_ids.length > 0) {
-      allowedIds = new Set(args.space_ids);
-    } else if (args.unit_id) {
-      const served = zonesServedBy(model.elements, args.unit_id as ElementId);
-      allowedIds = new Set(served.flatMap((z) => spacesOfZone(model.elements, z.id).map((s) => s.id)));
-    } else if (!args.include_unconditioned) {
-      const zonedSpaces = new Set<string>();
-      for (const el of Object.values(model.elements)) {
-        if (el.kind === "zone" && (el.purpose === "thermal" || el.purpose === "ventilation")) {
-          for (const sp of spacesOfZone(model.elements, el.id)) zonedSpaces.add(sp.id);
-        }
-      }
-      if (zonedSpaces.size > 0) allowedIds = zonedSpaces;
+    if (args.space_ids !== undefined) {
+      allowedIds = new Set(args.space_ids.flatMap((id) => leaves(asElementId(id))));
+    }
+    if (args.unit_id !== undefined || (!allowedIds && !args.include_unconditioned)) {
+      const zones = args.unit_id !== undefined
+        ? zonesServedBy(model.elements, asElementId(args.unit_id))
+        : Object.values(model.elements).filter((el) => el.kind === "zone" && (el.purpose === "thermal" || el.purpose === "ventilation"));
+      const zonedSpaces = new Set(zones.flatMap((z) => spacesOfZone(model.elements, z.id).flatMap((s) => leaves(s.id))));
+      if (allowedIds) {
+        for (const id of allowedIds) if (!zonedSpaces.has(asElementId(id))) allowedIds.delete(id);
+      } else if (args.unit_id !== undefined || zonedSpaces.size > 0) allowedIds = zonedSpaces;
     }
 
     const evaluated = evaluateAnalyticalDesignDaySpaces({
@@ -120,6 +180,7 @@ export const thermalDesignDayLoadsCalc = defineCalc({
       ...(args.indoor_heating_f !== undefined ? { indoorHeatingTempC: ((args.indoor_heating_f - 32) * 5) / 9 } : {}),
       ...(args.indoor_rh_pct !== undefined ? { indoorRelativeHumidity: args.indoor_rh_pct / 100 } : {}),
       ...(args.supply_delta_t_f !== undefined ? { supplyAirDeltaTC: (args.supply_delta_t_f * 5) / 9 } : {}),
+      ...(args.heating_supply_delta_t_f !== undefined ? { supplyAirHeatingDeltaTC: (args.heating_supply_delta_t_f * 5) / 9 } : {}),
       ...(args.infiltration_ach !== undefined ? { infiltrationAch: args.infiltration_ach } : {}),
       // Design outdoor air is the evaluator's default: the governing ventilation result (Voz) from the
       // registered outdoor-air reader, the same figure the EnergyPlus export writes for each zone.
@@ -143,7 +204,10 @@ export const thermalDesignDayLoadsCalc = defineCalc({
         coolingLatentBtuh: toBtuh(spRes.coolingLatentW),
         coolingTotalBtuh: toBtuh(spRes.coolingTotalW),
         heatingTotalBtuh: toBtuh(spRes.heatingTotalW),
+        roomCoolingSensibleBtuh: toBtuh(spRes.airflowBasis.roomCoolingSensibleW),
+        roomHeatingBtuh: toBtuh(spRes.airflowBasis.roomHeatingW),
         supplyCfm: round2(convert(spRes.supplyAirflowM3PerS, "m3/s", "cfm")),
+        airflowGovernedBy: spRes.airflowBasis.governedBy,
         oaCfm: round2(convert(spRes.outdoorAirM3PerS, "m3/s", "cfm")),
         peakCoolingConditionId: spRes.peakCoolingConditionId,
         peakHeatingConditionId: spRes.peakHeatingConditionId,
@@ -160,6 +224,51 @@ export const thermalDesignDayLoadsCalc = defineCalc({
           infiltrationBtuh: toBtuh(spRes.components.infiltrationW),
         },
       };
+    });
+
+    const evaluatedIds = new Set<string>(evaluated.spaces.map((s) => s.spaceId));
+    const incompleteUnits: IncompleteUnitLoadRow[] = [];
+    const units: UnitPeakLoadRow[] = unitsServingSpaces(model.elements, evaluatedIds).flatMap((served): UnitPeakLoadRow[] => {
+      const check = evaluateUnitCoolingLoad(model.elements, { served, spaces: evaluated.spaces, multiZone: null });
+      const { load, roomPeak } = check;
+      if (!load) {
+        incompleteUnits.push({
+          unitId: served.unit.id,
+          mark: served.unit.mark || served.unit.id,
+          spaceIds: served.spaceIds,
+          reason: check.reason,
+          roomPeak: roomPeak ? {
+            conditionId: roomPeak.conditionId,
+            hour: roomPeak.hour,
+            sensibleBtuh: toBtuh(roomPeak.sensibleW),
+            latentBtuh: toBtuh(roomPeak.latentW),
+            totalBtuh: toBtuh(roomPeak.totalW),
+          } : null,
+        });
+        return [];
+      }
+      const { peak } = load;
+      return [{
+        unitId: served.unit.id,
+        mark: served.unit.mark || served.unit.id,
+        spaceIds: served.spaceIds,
+        conditionId: peak.conditionId,
+        hour: peak.hour,
+        roomSensibleBtuh: toBtuh(peak.roomSensibleW),
+        roomLatentBtuh: toBtuh(peak.roomLatentW),
+        outdoorAirSensibleBtuh: toBtuh(peak.outdoorAirSensibleW),
+        outdoorAirLatentBtuh: toBtuh(peak.outdoorAirLatentW),
+        fanHeatBtuh: toBtuh(peak.fanHeatW),
+        sensibleBtuh: toBtuh(peak.sensibleW),
+        latentBtuh: toBtuh(peak.latentW),
+        totalBtuh: toBtuh(peak.totalW),
+        sumOfRoomPeaksBtuh: toBtuh(load.sumOfRoomPeaksW),
+        supplyCfm: round2(load.supplyCfm),
+        outdoorAirCfm: round2(load.outdoorAirCfm),
+        ratedBtuh: load.ratedW === null ? null : toBtuh(load.ratedW),
+        ratedFrom: load.ratedFrom,
+        fanAssumed: load.fanAssumed,
+      }];
     });
 
     const totals = rows.reduce(
@@ -179,11 +288,17 @@ export const thermalDesignDayLoadsCalc = defineCalc({
     const nonConvexSpaceIds = evaluated.boundaries.spaces.filter((s) => !s.isConvex).map((s) => s.spaceId);
     const watertightCount = evaluated.boundaries.spaces.filter((s) => s.watertight).length;
 
+    const coolingDeltaTF = args.supply_delta_t_f ?? Math.round(DEFAULT_COOLING_SUPPLY_DELTA_T_C * 18) / 10;
+    const heatingDeltaTF = args.heating_supply_delta_t_f ?? Math.round(DEFAULT_HEATING_SUPPLY_DELTA_T_C * 18) / 10;
+
     const detail: DesignDayLoadsDetail = {
       siteLabel: site.location?.label ?? "Default site",
       barometricPressurePa: Math.round(evaluated.barometricPa),
       designConditionsEvaluated: [...evaluated.activeCooling, ...evaluated.activeHeating].map((c) => c.id),
+      supplyAirAssumption: { coolingDeltaTF, heatingDeltaTF },
       spaces: rows,
+      units,
+      incompleteUnits,
       totals: { ...totals, coolingTons, ft2PerTon },
       envelope: {
         watertightCount,
@@ -195,23 +310,39 @@ export const thermalDesignDayLoadsCalc = defineCalc({
     };
 
     const values: CalcValue[] = [
-      { key: "cooling_total_btuh", label: "Peak cooling total", value: totals.coolingTotalBtuh, unit: "Btu/h", cite: [] },
-      { key: "cooling_tons", label: "Peak cooling tonnage", value: coolingTons, unit: "ton_r", cite: [] },
-      { key: "cooling_sensible_btuh", label: "Peak cooling sensible", value: totals.coolingSensibleBtuh, unit: "Btu/h", cite: [] },
-      { key: "cooling_latent_btuh", label: "Peak cooling latent", value: totals.coolingLatentBtuh, unit: "Btu/h", cite: [] },
-      { key: "heating_total_btuh", label: "Peak heating total", value: totals.heatingTotalBtuh, unit: "Btu/h", cite: [] },
+      { key: "cooling_total_btuh", label: "Sum of room cooling peaks", value: totals.coolingTotalBtuh, unit: "Btu/h", cite: [] },
+      { key: "cooling_tons", label: "Sum of room cooling peaks in tons", value: coolingTons, unit: "ton_r", cite: [] },
+      { key: "cooling_sensible_btuh", label: "Sensible loads at room peaks", value: totals.coolingSensibleBtuh, unit: "Btu/h", cite: [] },
+      { key: "cooling_latent_btuh", label: "Latent loads at room peaks", value: totals.coolingLatentBtuh, unit: "Btu/h", cite: [] },
+      { key: "heating_total_btuh", label: "Sum of room heating peaks", value: totals.heatingTotalBtuh, unit: "Btu/h", cite: [] },
       { key: "supply_cfm", label: "Total design supply airflow", value: totals.supplyCfm, unit: "cfm", cite: [] },
+      { key: "supply_delta_t_f", label: "Assumed cooling supply air difference", value: coolingDeltaTF, unit: "delta_degF", cite: [] },
+      { key: "heating_supply_delta_t_f", label: "Assumed heating supply air difference", value: heatingDeltaTF, unit: "delta_degF", cite: [] },
       { key: "ft2_per_ton", label: "Cooling intensity", value: ft2PerTon, unit: null, cite: [] },
       { key: "space_count", label: "Spaces evaluated", value: rows.length, unit: null, cite: [] },
     ];
 
     const steps: CalcStep[] = rows.map((r) => ({
       label: `${r.number ? `${r.number} ` : ""}${r.name}`,
-      detail: `Cool ${Math.round(r.coolingTotalBtuh)} Btu/h (${Math.round(r.coolingSensibleBtuh)} S + ${Math.round(r.coolingLatentBtuh)} L), Heat ${Math.round(r.heatingTotalBtuh)} Btu/h, Supply ${Math.round(r.supplyCfm)} cfm [${r.peakCoolingConditionId}]`,
+      detail: `Cool ${Math.round(r.coolingTotalBtuh)} Btu/h (${Math.round(r.coolingSensibleBtuh)} S + ${Math.round(r.coolingLatentBtuh)} L), Heat ${Math.round(r.heatingTotalBtuh)} Btu/h, Supply ${Math.round(r.supplyCfm)} cfm from ${r.airflowGovernedBy === "cooling" ? `${Math.round(r.roomCoolingSensibleBtuh)} Btu/h room sensible at ${Math.round(coolingDeltaTF)} °F` : r.airflowGovernedBy === "heating" ? `${Math.round(r.roomHeatingBtuh)} Btu/h room heat loss at ${Math.round(heatingDeltaTF)} °F` : "the outdoor air minimum"} [${r.peakCoolingConditionId}]`,
       cite: [],
     }));
+    for (const u of units) {
+      steps.push({
+        label: `${u.mark} at its own peak hour`,
+        detail: `${Math.round(u.totalBtuh)} Btu/h at hour ${u.hour} [${u.conditionId}]: rooms ${Math.round(u.roomSensibleBtuh + u.roomLatentBtuh)} + outdoor air ${Math.round(u.outdoorAirSensibleBtuh + u.outdoorAirLatentBtuh)} + fan ${Math.round(u.fanHeatBtuh)}${u.ratedBtuh === null ? "; the unit gives no rated capacity" : `, nameplate ${Math.round(u.ratedBtuh)} Btu/h for reference only`}`,
+        cite: [],
+      });
+    }
 
-    const issues: CalcIssue[] = [];
+    const issues: CalcIssue[] = incompleteUnits.map((u) => ({
+      severity: "warning", message: `${u.mark} coil load incomplete. ${u.reason}`, cite: [],
+    }));
+    for (const u of units) {
+      if (u.ratedBtuh !== null) {
+        issues.push({ severity: "warning", message: `${u.mark}: verify total and sensible capacity at design conditions. The nameplate rating is for reference only.`, cite: [] });
+      }
+    }
     if (allConds.length === 0) {
       issues.push({ severity: "warning", message: "No site design conditions authored; evaluated with default ASHRAE summer/winter design day.", cite: [] });
     }

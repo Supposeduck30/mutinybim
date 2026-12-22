@@ -297,6 +297,14 @@ describe("what can't use an arc yet says so or leaves it out", () => {
     expect(typeof autoDimensionCommand(m.head, "plan", view(m.head), ["s0", "s6000"], opts)).toBe("object");
   });
 
+  it("refuses to jog an arc's bubble sideways in a view, and still jogs a straight grid line's", () => {
+    const m = round();
+    const why = "Grid line C is drawn on an arc, so its bubble can't be offset sideways. Start or end the arc somewhere else to move its bubble";
+    expect(m.refused({ type: "set_view_properties", viewId: "plan", props: { gridHeadOffsetsMm: { gc: 6 } } })).toBe(why);
+    expect(m.refused({ type: "create_view", viewId: "plan2", name: "plan2", viewType: "floor_plan", props: { level: "Level 1", gridHeadOffsetsMm: { gc: 6 } } })).toBe(why);
+    m.ok({ type: "set_view_properties", viewId: "plan", props: { gridHeadOffsetsMm: { g1: 6 } } });
+  });
+
   it("puts a tag or dimension that follows the arc's middle on the arc", () => {
     const m = round();
     const p = modelAnchor(m.head, { elementId: "ga", anchor: "mid" });

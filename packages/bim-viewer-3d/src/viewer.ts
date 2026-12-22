@@ -578,6 +578,7 @@ export class ModelViewer3D {
   private readonly overlayScene = new THREE.Scene();
   private readonly cropOutline: CropBoxOutline;
   private readonly cameraListeners = new Set<() => void>();
+  private readonly resizeListeners = new Set<() => void>();
   private readonly cameraSettledListeners = new Set<() => void>();
   private fovDirty = false;
   private readonly pointerClaims = new Set<symbol>();
@@ -834,6 +835,7 @@ export class ModelViewer3D {
     this.orthoView.right = viewHalf * (width / height);
     this.orthoView.updateProjectionMatrix();
     this.activeBackend?.resize(width, height, this.renderer.getPixelRatio());
+    for (const listener of this.resizeListeners) listener();
     this.renderDirty = true;
     void this.fragments.update(true);
   }
@@ -2887,7 +2889,7 @@ export class ModelViewer3D {
       this.ortho.lookAt(target.x, 0, target.z);
       this.controls = this.makeControls(this.ortho);
       const eye = this.planEye(target);
-      this.controls.setLookAt(eye.x, 200, eye.z, target.x, 0, target.z, false);
+      void this.controls.setLookAt(eye.x, 200, eye.z, target.x, 0, target.z, false);
       this.controls.mouseButtons.left = CameraControls.ACTION.TRUCK;
       this.controls.touches.one = CameraControls.ACTION.TOUCH_TRUCK;
       this.controls.minPolarAngle = 0;
@@ -2918,7 +2920,7 @@ export class ModelViewer3D {
         camera.updateMatrixWorld();
         pinOrbitPoint(this.controls, this.last3dTarget);
       } else {
-        this.controls.setTarget(target.x, target.y, target.z, false);
+        void this.controls.setTarget(target.x, target.y, target.z, false);
       }
       this.carryControlState(enabled);
       void this.refreshOrbitFallback();
@@ -3492,6 +3494,17 @@ export class ModelViewer3D {
     return () => this.cameraListeners.delete(listener);
   }
 
+  /** Overlay coordinates change on camera motion and canvas resize. Resizing alone does not move or settle the camera. */
+  onProjectionChange(listener: () => void): () => void {
+    const repaint = () => listener();
+    const off = this.onCameraChange(repaint);
+    this.resizeListeners.add(repaint);
+    return () => {
+      this.resizeListeners.delete(repaint);
+      off();
+    };
+  }
+
   /** Hear when the camera has stopped moving (every change ends with one). */
   onCameraSettled(listener: () => void): () => void {
     this.cameraSettledListeners.add(listener);
@@ -4019,7 +4032,7 @@ export class ModelViewer3D {
     controls.clearFallbackPivot();
     controls.clearPassThrough();
     this.emitPassThrough(false);
-    controls.setFocalOffset(0, 0, 0, false);
+    void controls.setFocalOffset(0, 0, 0, false);
     const releasePointer = this.claimPointer("Camera tools");
     const guide = route?.length ? cameraRouteGuide(this.scene, route, this.palette.css("selection")) : null;
     let lastPose: { eye: Point3; target: Point3 } | null = null;
@@ -4099,7 +4112,7 @@ export class ModelViewer3D {
     // target and read as a small turn. Clear it and let it apply before re-pinning, because
     // setOrbitPoint keeps the point where it currently sits on screen. The saved camera is
     // the truth; the pin follows it.
-    this.controls.setFocalOffset(0, 0, 0, false);
+    void this.controls.setFocalOffset(0, 0, 0, false);
     this.controls.update(0);
     if (this.orbitPointPinned) {
       pinOrbitPoint(this.controls, target);
@@ -4426,7 +4439,7 @@ export class ModelViewer3D {
     this.ortho.up.copy(planUpVector(deg));
     this.controls = this.makeControls(this.ortho);
     const eye = this.planEye(target);
-    this.controls.setLookAt(eye.x, 200, eye.z, target.x, 0, target.z, false);
+    void this.controls.setLookAt(eye.x, 200, eye.z, target.x, 0, target.z, false);
     this.controls.mouseButtons.left = CameraControls.ACTION.TRUCK;
     this.controls.touches.one = CameraControls.ACTION.TOUCH_TRUCK;
     this.controls.minPolarAngle = 0;

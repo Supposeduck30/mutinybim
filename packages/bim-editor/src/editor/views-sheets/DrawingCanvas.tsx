@@ -626,7 +626,7 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
         const pt = item.points[0] ? toPaperPoint(item.points[0]) : null
         return pt ? { x: pt.x, y: pt.y, w: 152.4, h: 30 } : null
       }
-      return item.dim || item.tag ? annotationBox(model, annotatedView, item, toPaperPoint) : detailBox(item, toPaperPoint)
+      return item.dim || item.tag ? annotationBox(model, annotatedView, item, toPaperPoint) : detailBox(item, toPaperPoint, unitSystemOf(model))
     },
     [drawn.scene, blocks, model, annotatedView, toPaperPoint],
   )
@@ -805,6 +805,7 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
     return () => registerSelectionActions(null)
   }, [registerSelectionActions, canEdit, selectedIds, send])
   const draftInput = useDraftInput({
+    unitSystem: unitSystemOf(model),
     tool,
     settings: draft.settings,
     params: draft.params,
@@ -2401,6 +2402,7 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
   const movingIds = new Set(drag?.kind === 'items-move' ? drag.ids : [])
   const moveGhost = moveDelta
     ? dragGhost({
+        unitSystem: unitSystemOf(model),
         items,
         ids: [...movingIds],
         delta: moveDelta,
@@ -4226,8 +4228,8 @@ function straighten(a: Vec2, b: Vec2): Vec2 {
 }
 
 /** Selection box for detailing items (arcs, splines, components, batts) and plain linework. */
-function detailBox(item: DrawingItem, toPaper: (p: Vec2) => Vec2): { x: number; y: number; w: number; h: number } | null {
-  const b = item.shape === 'text' ? null : detailItemBounds(item, toPaper)
+function detailBox(item: DrawingItem, toPaper: (p: Vec2) => Vec2, units: UnitSystem): { x: number; y: number; w: number; h: number } | null {
+  const b = item.shape === 'text' ? null : detailItemBounds(item, toPaper, units)
   if (!b) return itemBox(item, toPaper)
   return { x: b.min.x, y: b.min.y, w: Math.max(1, b.max.x - b.min.x), h: Math.max(1, b.max.y - b.min.y) }
 }
@@ -5236,6 +5238,7 @@ function SectionMarkerLinks({
       readonly levelId: string
       readonly frame: ViewFrame
       readonly view: ViewElement
+      readonly hasJog: boolean
       readonly pA: Vec2
       readonly pB: Vec2
       readonly bubbleA: Vec2
@@ -5259,7 +5262,7 @@ function SectionMarkerLinks({
         if (!isSelectableUnderLocks(g, selectionLocks, model) || isElementLockedInModel(model, g)) continue
         // These drags write straight ends. An arc is picked and selected like any element, and redrawn from its centre and radius.
         if (gridArcOf(g)) continue
-        const geo = gridBubbleEndpoints(g.start, g.end, frame.scale, bMin, bMax, (pt) => modelToPaper(frame, pt))
+        const geo = gridBubbleEndpoints(g.start, g.end, frame.scale, bMin, bMax, (pt) => modelToPaper(frame, pt), view.props?.gridHeadOffsetsMm?.[g.id])
         if (!geo) continue
         const levelId = g.placement?.kind === 'line' ? g.placement.levelId : firstLevel
         out.push({
@@ -5269,8 +5272,9 @@ function SectionMarkerLinks({
           levelId,
           frame,
           view,
-          pA: geo.pA,
-          pB: geo.pB,
+          hasJog: geo.hasJog,
+          pA: geo.shaft.a,
+          pB: geo.shaft.b,
           bubbleA: geo.bubbleA,
           bubbleB: geo.bubbleB,
           hasBubbleB: geo.hasBubbleB,
@@ -5928,6 +5932,8 @@ function SectionMarkerLinks({
               {(draggingStart || draggingEnd || draggingLine) && (
                 <g className="pointer-events-none">
                   <line x1={lineAx} y1={lineAy} x2={lineBx} y2={lineBy} stroke={PRIMARY} strokeWidth={0.65} strokeDasharray="3 1.5" />
+                  {g.hasJog && <line x1={lineAx} y1={lineAy} x2={bAx} y2={bAy} stroke={PRIMARY} strokeWidth={0.65} />}
+                  {g.hasJog && g.hasBubbleB && <line x1={lineBx} y1={lineBy} x2={bBx} y2={bBy} stroke={PRIMARY} strokeWidth={0.65} />}
                   <circle cx={bAx} cy={bAy} r={g.radius} fill={PRIMARY} fillOpacity={0.14} stroke={PRIMARY} strokeWidth={0.65} />
                   {g.hasBubbleB && <circle cx={bBx} cy={bBy} r={g.radius} fill={PRIMARY} fillOpacity={0.14} stroke={PRIMARY} strokeWidth={0.65} />}
                 </g>

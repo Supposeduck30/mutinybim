@@ -1118,7 +1118,7 @@ export default defineScript({
 
 ## ctx.decisions.record
 
-Records an engineering determination in the model's Provenance Storybook and returns its deterministic id. An input may name an opaque project asset, exact SHA-256 digest and one 1-based PDF page with an optional normalized top-left region, an image region, or worksheet A1 range. Unchecked OCR goes on a draft only. A host must still authorize access to the actual bytes. Under `strictProvenance`, recorded determinations protect their governed subject from unapproved edits.
+Records an engineering determination in the model's Provenance Storybook and returns its deterministic id. An input may name an opaque project asset, exact SHA-256 digest and one 1-based PDF page with an optional normalized top-left region, an image region, or worksheet A1 range. Unchecked OCR goes on a draft only. A host must still authorize access to the actual bytes. Under `strictProvenance`, recorded determinations protect their governed subject from unapproved edits. To record the project's code of record for a discipline, use the model key `code_of_record.<discipline>` with value "<instrument> <edition>", `edition`, and `instrument` and `edition` inputs, as the Codes of Record form saves it. Calculations have tables for electrical: NFPA 70 (NEC) 2020 or NFPA 70 (NEC) 2023; plumbing: IPC 2021; fuel_gas: IFGC 2021. Record one of these in exactly those words and ctx.calc resolves it with no edition named. Other codes may be recorded. Unsupported codes stop automatic table selection. IPC and IFGC values come from Virginia’s adoption. Verify local amendments (see code-of-record-edition).
 
 ```ts
 decisions.record(input: RecordDecisionInput): string

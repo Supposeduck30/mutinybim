@@ -590,15 +590,16 @@ export class GeometryWriter {
     return solid ? this.shape(solid) : null;
   }
 
-  /** A plumb rectangular end swept obliquely along the beam. Its width is horizontal and its height stays vertical. */
-  plumbSweep(start: Vec3, end: Vec3, section: { readonly width: number; readonly height: number }): StepRef | null {
+  /** Sweep a plumb rectangle, optionally rotated about the line through its stated face.
+   * The roll turns the profile frame and leaves the local extrusion direction unchanged. */
+  plumbSweep(start: Vec3, end: Vec3, section: { readonly width: number; readonly height: number },
+    roll?: { readonly normal: Vec3; readonly across: Vec3; readonly centre: Vec2 } | null): StepRef | null {
     const dx = end.x - start.x, dy = end.y - start.y, dz = end.z - start.z;
     const run = Math.hypot(dx, dy);
     if (!(run > EPS && section.width > EPS && section.height > EPS)) return null;
     const length = Math.hypot(run, dz);
-    // Profile x points left, y up and z along the plan axis. Only the extrusion direction slopes.
-    const frame = this.axis(start, { x: dx / run, y: dy / run, z: 0 }, { x: -dy / run, y: dx / run, z: 0 });
-    return this.shape(this.extrude(this.rectangle(section.width, section.height), frame, length, { x: 0, y: dz / length, z: run / length }));
+    const frame = this.axis(start, roll?.normal ?? { x: dx / run, y: dy / run, z: 0 }, roll?.across ?? { x: -dy / run, y: dx / run, z: 0 });
+    return this.shape(this.extrude(this.rectangle(section.width, section.height, roll?.centre), frame, length, { x: 0, y: dz / length, z: run / length }));
   }
 
   /**
