@@ -21,6 +21,8 @@ export * from "./solver/hvac-readback";
 export * from "./solver/http-worker";
 export * from "./solver/native-design-day";
 export * from "./solver/analytical-design-day";
+export * from "./solver/room-airflow";
+export * from "./load-record";
 export * from "./writeback";
 export * from "./pack";
 export * from "./climate";

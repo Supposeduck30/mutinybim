@@ -248,8 +248,11 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
   const initialWaitMs = Math.min(answerMs, APPLY_ANSWER_MS - 5_000);
   const now = options.now ?? Date.now;
   const running = new Map<string, Running>();
-  /** Results of applies that answered pending, for the call that reads them. */
-  const ended = new Map<string, { readonly access: ApplyAccess | undefined; readonly callerId: string; readonly result: ToolResult; readonly at: number; readonly applyId: string }>();
+  /**
+   * Results the caller may not have read: every apply that answered pending, and every saved one. A client that
+   * gave up while the server was busy never saw a pending answer; its retry reads the save instead of running again.
+   */
+  const ended = new Map<string, { readonly answeredPending: boolean; readonly access: ApplyAccess | undefined; readonly callerId: string; readonly result: ToolResult; readonly at: number; readonly applyId: string }>();
 
   const forget = () => {
     const cutoff = now() - ENDED_KEEP_MS;
@@ -328,7 +331,11 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
       if (before && before.callerId === call.callerId) {
         // A saved result stays readable; any other ending is read once, so the same call can then try again.
         if (statusOf(before.result) !== "saved") ended.delete(call.key);
-        return shown(call, before.access, before.result, before.applyId);
+        // Only a caller that was told an apply_id sees one: any other reads the first answer word for word.
+        const again = await shown(call, before.access, before.result, before.answeredPending ? before.applyId : undefined);
+        // Nobody was told to call again for this one. When it can't be shown (the active branch changed since,
+        // say), the call is a new apply and makes its own checks.
+        if (before.answeredPending || statusOf(again) === "saved") return again;
       }
       const joined = running.get(call.key);
       if (joined) {
@@ -369,9 +376,11 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
       running.set(call.key, entry);
       void entry.done.then(async (result) => {
         running.delete(call.key);
-        if (!entry.answeredPending) return;
-        ended.set(call.key, { access: entry.access, callerId: entry.callerId, result, at: now(), applyId: entry.id });
+        const { answeredPending } = entry;
+        if (!answeredPending && (tool !== "bim_apply_output" || statusOf(result) !== "saved")) return;
+        ended.set(call.key, { answeredPending, access: entry.access, callerId: entry.callerId, result, at: now(), applyId: entry.id });
         forget();
+        if (!answeredPending) return;
         try {
           await options.ended?.(call.extra, result);
         } catch (err) {
