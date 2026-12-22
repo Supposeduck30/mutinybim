@@ -202,6 +202,7 @@
     "zone-pressure-off-target"
   ],
   "packages/bim-pack-mechanical/__tests__/m14-lint-rated-crossing.test.ts": [
+    "duct-damper-placeholder",
     "duct-ceiling-clearance",
     "duct-rated-crossing"
   ],

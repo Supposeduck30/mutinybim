@@ -131,6 +131,7 @@ export function showcaseRiserDatumSheet(model: ModelState): readonly Command[] {
         { runs: [{ text: "The 8\" branch is tapped 6\" above the L1 Ceiling datum line. Before #1251 every level line cut the riser, and the takeoff end clearance (11 13/16\") kept branches about a foot clear of each datum. A branch still keeps that clearance from the cut at Level 2." }] },
         { runs: [{ text: "Run rated-wall-elevations. The branch crosses the barrier on L1 Ceiling and clears the 7 ft wall on Level 1. Only the barrier needs a crossing review." }] },
         { runs: [{ text: "Datums read from their names (ceiling, roof, U.S./B.O./T.O., TOS, BOS, beam, joist, truss, bearing) or from building.setBuildingStory, which also marks a datum-named level a story. The riser-datum-taps script demonstrates both." }] },
+        { runs: [{ text: "Preview damper-placeholder. A frame citing this branch still needs a duct connection." }] },
       ],
     },
   ];

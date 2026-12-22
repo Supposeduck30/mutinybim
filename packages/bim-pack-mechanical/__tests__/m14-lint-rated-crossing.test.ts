@@ -18,6 +18,7 @@ import { checkRouteSpan, routeFinishPlan } from "@permitzip/bim-kernel/rated-rou
 import { withPackSet } from "@permitzip/bim-kernel/packs";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { DUCT_CEILING_CLEARANCE_RULE_ID, DUCT_RATED_CROSSING_RULE_ID, routeCrossingRules } from "../src/lint/route-crossings";
+import { damperPlaceholderRule } from "../src/lint/damper-placeholder";
 import { M14_SET, ratedWalls, routeSupply, segmentIds, withDamperType } from "./m14-fixtures";
 import { Log } from "../../bim-kernel/__tests__/a13a-fixtures";
 
@@ -100,6 +101,12 @@ describe("m14 lint: rated crossings and ceiling clearance on touched ducts", () 
         const model = { ...m.head, elements: { ...m.head.elements, [part.id]: { ...part, ...patch } } };
         return routeFinishPlan(model, [lower], "verify").placed.some(hit => hit.hostId === "corridor");
       };
+      const values = { duct_ref: lower };
+      expect(needsFire({ values })).toBe(true);
+      expect(needsFire({ values, supportedRunId: lower })).toBe(false);
+      const engine = new LintEngine([damperPlaceholderRule]);
+      engine.build({ ...m.head, elements: { ...m.head.elements, [part.id]: { ...part, values } } });
+      expect(engine.check({ config: DEFAULT_LINT_CONFIG })).toMatchObject([{ rule: "duct-damper-placeholder", elementIds: [part.id] }]);
       expect(needsFire({ supportedRunId: lower })).toBe(false);
       expect(needsFire({ supportedRunId: upper })).toBe(true);
       expect(needsFire({ links: { in: { elementId: upper, port: "end" } } })).toBe(true);
