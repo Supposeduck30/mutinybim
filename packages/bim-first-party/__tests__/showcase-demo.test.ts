@@ -730,7 +730,7 @@ describe("createShowcaseDemoModel", () => {
     expect(count("wall")).toBeGreaterThanOrEqual(25);
     expect(count("opening")).toBeGreaterThanOrEqual(17);
     expect(count("space")).toBe(21); // 19 parent spaces, plus the two sub-rooms in 219.
-    expect(count("grid")).toBe(22); // 17, plus S-520's five anchored-footing grid lines
+    expect(count("grid")).toBe(31); // 17, plus S-520's five anchored-footing grid lines and S-530's three rings and six radials
     // Three building roofs plus the P-001 vent detail, M-212 wing, A-202 partition,
     // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable and the M-307 stand-in roof.
     expect(count("architecture.roof")).toBe(10);
@@ -1242,6 +1242,7 @@ describe("createShowcaseDemoModel", () => {
       "S-524",
       "S-525",
       "S-526",
+      "S-530",
       "S-601",
       "S-603",
       "S-604",
