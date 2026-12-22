@@ -73,3 +73,18 @@ test("disconnect keeps them and says so; cascade takes only its own; undo restor
     m.ok({ type: "undo", revision: m.head.revision });
     expect(ids(m)).toEqual(["a", "b", "n1", "n2", "n3"]);
   }));
+
+test("cascade visits records about other records, names them all, and restores them together", () =>
+  inSet((m) => {
+    m.ok(remark("n4", "n1"));
+    m.ok(remark("n5", "n4"));
+    const before = m.head.elements;
+    const result = executeCommand(m.head, del(["a"], "cascade"));
+    if (!result.ok) throw new Error(result.error.message);
+    const described = recordsDescribing(before, new Set(result.removedIds), new Set(["a"]));
+    expect(described.map((r) => r.id)).toEqual(["n1", "n2", "n4", "n5"]);
+    expect(said(m, del(["a"], "cascade"))).toContain("Deleted 4 records that described it");
+    expect(ids(m)).toEqual(["b", "n3"]);
+    m.ok({ type: "undo", revision: m.head.revision });
+    expect(ids(m)).toEqual(["a", "b", "n1", "n2", "n3", "n4", "n5"]);
+  }));
