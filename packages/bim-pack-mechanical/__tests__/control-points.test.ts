@@ -178,7 +178,33 @@ describe("control points", () => {
     expect(findings(m.head)).toEqual([]);
   });
 
-  it("deleting a device keeps its points as findings, off the drawing and named missing on the list", () => {
+  it("deleting a device names its points first; they go with it, or stay as findings", () => {
+    const m = plant();
+    expect(m.refused({ type: "delete_elements", ids: ["os1", "wire-panel"], policy: "refuse" } as unknown as Command)).toMatch(/1 record that describes it \(control point OCC-T BI\)/);
+    const kept = m.ok({ type: "delete_elements", ids: ["os1"], policy: "disconnect" } as unknown as Command);
+    expect(JSON.stringify(kept)).toContain("1 record still names what was deleted (control point OCC-T BI)");
+
+    const all = plant();
+    all.ok({ type: "delete_elements", ids: ["os1"], policy: "cascade" } as unknown as Command);
+    expect(listed(all.head).has("p-occ")).toBe(false);
+    expect(findings(all.head)).toEqual([["control-interlock-source-missing", "error", expect.stringMatching(/^Toilet fan start\/stop \(EF2-C\)/)]]);
+    // A device with no points still goes without a question.
+    expect(() => all.ok({ type: "delete_elements", ids: ["panel2"], policy: "refuse" } as unknown as Command)).not.toThrow();
+  });
+
+  it("a network point is told apart from a wired one and never holds a terminal", () => {
+    const m = plant();
+    expect(m.refused(create({ id: "net", hostId: "rtu1", name: "Space CO2", type: "AV", terminal: "AI-1" }))).toMatch(/AV is a network or software value, so it takes a network object and not terminal AI-1/);
+    m.ok(create({ id: "net", hostId: "rtu1", name: "Space CO2", type: "AV", network: "AV:12", alarmLimits: "Above 1,200", failPosition: "Last value", graphic: true }));
+    expect(listed(m.head).get("net")).toMatchObject({ WIRING: "Network", OBJECT: "AV:12", "ALARM LIMITS": "Above 1,200", "NORMAL / FAIL": "Last value" });
+    expect(listed(m.head).get("p-zat")).toMatchObject({ WIRING: "Wired", TERMINAL: "AI-5" });
+    expect(m.refused(set("net", { [POINT.terminal]: "AI-1" }))).toMatch(/not terminal AI-1/);
+    expect(m.refused(set("p-zat", { [POINT.type]: "AV" }))).toMatch(/Clear the terminal/);
+    m.ok(set("p-zat", { [POINT.type]: "AV", [POINT.terminal]: null }));
+    expect(listed(m.head).get("p-zat")).toMatchObject({ TYPE: "AV", WIRING: "Network" });
+  });
+
+  it("deleting a device and keeping its points leaves them as findings, off the drawing and named missing on the list", () => {
     const m = plant();
     m.ok({ type: "delete_elements", ids: ["os1"], policy: "disconnect" } as unknown as Command);
     expect(listed(m.head).get("p-occ")).toMatchObject({ DEVICE: "MISSING DEVICE" });

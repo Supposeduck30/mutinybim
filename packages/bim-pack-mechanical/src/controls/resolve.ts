@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { elementsOfKind, orderedPartSections, type BimElement, type ElementId, type PartInstance, type PartSection, type ServiceLink } from "@permitzip/bim-kernel";
 import { mechanicalLogicalLinks } from "../connections/couplings";
-import { readControlPoints, type ControlPoint } from "./points";
+import { isHardwarePoint, readControlPoints, type ControlPoint } from "./points";
 
 /**
  * What each control point belongs to, read from the model as it stands: its
@@ -147,9 +147,9 @@ function buildIndex(elements: Elements): ControlsIndex {
     return { point, host, section, wiring, systemId };
   });
 
-  // One controller input or output carries one point.
+  // One controller input or output carries one wired point; a network value lands on no terminal.
   const onTerminal = new Map<string, ControlPoint[]>();
-  const terminalKey = (d: (typeof draft)[number]): string | null => (d.wiring.controller && d.point.terminal ? `${d.wiring.controller.id}\n${d.point.terminal.toUpperCase().replace(/\s+/g, "")}` : null);
+  const terminalKey = (d: (typeof draft)[number]): string | null => (d.wiring.controller && d.point.terminal && isHardwarePoint(d.point.type) ? `${d.wiring.controller.id}\n${d.point.terminal.toUpperCase().replace(/\s+/g, "")}` : null);
   for (const d of draft) {
     const k = terminalKey(d);
     if (k) onTerminal.set(k, [...(onTerminal.get(k) ?? []), d.point]);

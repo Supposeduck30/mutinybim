@@ -29,7 +29,7 @@ export interface ControlPointSpec {
   readonly tag?: string;
   /** The section of the device's type it belongs to ("supply_fan"). Absent: the whole device. */
   readonly sectionId?: string;
-  /** Controller input or output ("AI-3"). */
+  /** Controller input or output ("AI-3"). Wired points only: a network value has a `network` object instead. */
   readonly terminal?: string;
   /** Network object ("AV:12"). */
   readonly network?: string;
@@ -39,7 +39,13 @@ export interface ControlPointSpec {
   readonly setpoint?: string;
   readonly range?: string;
   readonly alarm?: boolean;
+  /** When it alarms ("above 1,200 for 10 min"). */
+  readonly alarmLimits?: string;
   readonly trend?: boolean;
+  /** What it is with no power or signal ("Closed", "Normally open"). */
+  readonly failPosition?: string;
+  /** Shown on the operator's graphics. */
+  readonly graphic?: boolean;
   readonly furnished?: "Factory" | "Field" | "Not furnished";
   /** A name to filter a points list by ("core"). */
   readonly group?: string;
@@ -123,7 +129,10 @@ export interface ControlPointRow {
   readonly setpoint: string;
   readonly range: string;
   readonly alarm: boolean;
+  readonly alarmLimits: string;
   readonly trend: boolean;
+  readonly failPosition: string;
+  readonly graphic: boolean;
   readonly furnished: string;
   readonly group: string;
   readonly onSchematic: boolean;
@@ -165,7 +174,7 @@ export interface PointsListViews {
 const KEY = (name: string): string => `mechanical.point_${name}`;
 const VALUE_KEYS = {
   name: "name", tag: "tag", type: "type", terminal: "terminal", network: "network", access: "access", signal: "signal", units: "units", setpoint: "setpoint",
-  range: "range", alarm: "alarm", trend: "trend", furnished: "furnished", group: "group", onSchematic: "on_schematic", notes: "notes", sectionId: "section",
+  range: "range", alarm: "alarm", alarmLimits: "alarm_limits", trend: "trend", failPosition: "fail_position", graphic: "graphic", furnished: "furnished", group: "group", onSchematic: "on_schematic", notes: "notes", sectionId: "section",
 } as const;
 /** "supply_fan" of "supply_fan.proof". */
 const sectionKey = (key: string): string => key.split(".", 1).join("");

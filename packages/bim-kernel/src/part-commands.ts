@@ -12,7 +12,7 @@ import { TranslateWorkingCopy } from "./solver";
 import { carryJoinedEndsOfMove } from "./joins/carry";
 import { hasOpeningCut, openingCutOf, openingHoleSpan } from "./hosting/rows";
 import { translatedFlatLine, translatedPlacement } from "./placement/line-face";
-import { draftElements, elementValues, elementsOfKind } from "./store";
+import { draftElements, elementValues, elementsOfKind, recordsOfKinds } from "./store";
 import type { PlannedPlacement } from "./placement/types";
 import {
   connectorDispositionSchema,
@@ -343,7 +343,8 @@ function label(el: BimElement): string {
     default: {
       // An add-on's kind by what its row calls it ("unit RTU-1"); one no add-on here registers, by its stored kind.
       const row = elementKindTable().row(el.kind);
-      return `${row ? row.label.toLowerCase() : el.kind.replace(/_/g, " ")} ${el.id}`;
+      const text = row?.describes ? row.tagText?.(el, {}) : null;
+      return `${row ? row.label.toLowerCase() : el.kind.replace(/_/g, " ")} ${text ?? el.id}`;
     }
   }
 }
@@ -825,6 +826,7 @@ function planDelete(reader: TrackedReader, requested: readonly ElementId[], poli
     const h = holders(removed);
     if (h.size > 0) for (const member of membersOf(model, h)) if (!removed.has(member)) blocking.add(member);
   }
+  if (policy === "cascade") for (const record of recordsDescribing(model, removed)) removed.add(reader.get(record.id).id);
   // Annotations pointing at a deleted target cannot outlive it (otherwise they render as orphaned "?").
   // They follow the target out on any non-blocking delete rather than blocking removal on refuse/disconnect.
   if (blocking.size === 0) {
@@ -841,6 +843,14 @@ function planDelete(reader: TrackedReader, requested: readonly ElementId[], poli
   const connections = new Map<string, Connection>();
   for (const id of removed) for (const c of net.connectionsOf(id)) connections.set(c.id, c);
   return { removed, connections: [...connections.values()], blocking: [...blocking] };
+}
+
+/** Records that stay while an element they describe is deleted (`ElementKindItem.describes`). */
+function recordsDescribing(model: ModelState, removed: ReadonlySet<ElementId>): BimElement[] {
+  const table = elementKindTable();
+  const kinds = table.kinds.filter((kind) => table.row(kind)?.describes !== undefined);
+  const going: ReadonlySet<string> = removed;
+  return recordsOfKinds(model.elements, kinds).filter((el) => !removed.has(el.id) && (table.row(el.kind)?.describes?.(el) ?? []).some((id) => going.has(id)));
 }
 
 /** Zones that stay while their serving unit or one of their member spaces is deleted. */
@@ -903,7 +913,8 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
   ];
   // Zones that stay but name something going: the unit serving them, or a member space.
   const zoneRefs = zonesNaming(model, plan.removed);
-  if (plan.blocking.length > 0 || (command.policy === "refuse" && (cutsOutside.length > 0 || zoneRefs.length > 0))) {
+  const recordRefs = recordsDescribing(model, plan.removed);
+  if (plan.blocking.length > 0 || (command.policy === "refuse" && (cutsOutside.length > 0 || zoneRefs.length > 0 || recordRefs.length > 0))) {
     const what: string[] = [];
     if (plan.blocking.length > 0) {
       const names = plan.blocking.slice(0, 5).map((id) => label(reader.get(id)));
@@ -914,8 +925,12 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
       const names = zoneRefs.slice(0, 5).map((z) => z.name);
       what.push(`${plural(zoneRefs.length, "zone")} that ${zoneRefs.length === 1 ? "names" : "name"} it (${names.join(", ")}${zoneRefs.length > 5 ? ", …" : ""})`);
     }
+    if (command.policy === "refuse" && recordRefs.length > 0) {
+      const names = recordRefs.slice(0, 5).map((el) => label(el));
+      what.push(`${plural(recordRefs.length, "record")} that ${recordRefs.length === 1 ? "describes" : "describe"} it (${names.join(", ")}${recordRefs.length > 5 ? ", …" : ""})`);
+    }
     const options = command.policy === "refuse" ? "Delete them too, or cut the connections and keep the rest" : "Delete them too";
-    const zoneIds = command.policy === "refuse" ? zoneRefs.map((z) => z.id) : [];
+    const zoneIds = command.policy === "refuse" ? [...zoneRefs, ...recordRefs].map((el) => el.id) : [];
     refuse("has_dependents", `Nothing deleted: this would leave ${what.join(" and ")} pointing at nothing. ${options}.`, [...plan.blocking, ...zoneIds, ...ids]);
   }
   const prunedFittings = expandOrphanedFittings(reader, plan.removed, runPlan.cuts);
@@ -971,6 +986,7 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
     ...runs.summary,
     ...(prunedFittings.length > 0 ? [`Pruned ${plural(prunedFittings.length, "orphaned fitting")}`] : []),
     ...(unservedZones.length > 0 ? [`${plural(unservedZones.length, "zone")} no longer ${unservedZones.length === 1 ? "names" : "name"} what was deleted`] : []),
+    ...(recordRefs.length > 0 ? [`${plural(recordRefs.length, "record")} still ${recordRefs.length === 1 ? "names" : "name"} what was deleted (${recordRefs.slice(0, 5).map((el) => label(el)).join(", ")}${recordRefs.length > 5 ? ", …" : ""})`] : []),
     ...(stranded.length > 0 ? [`${plural(stranded.length, "part")} stood on it and now ${stranded.length === 1 ? "has" : "have"} nothing under ${stranded.length === 1 ? "it" : "them"}`] : []),
   ];
   const done = finish(reader, working, [...runs.touched, ...served, ...sheetsTouched, ...unservedZones], [], NO_INTENTS, { removedIds: [...plan.removed], removedConnections: plan.connections, ...(summary.length > 0 ? { summary } : {}) });

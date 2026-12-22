@@ -42,7 +42,7 @@ export const CONTROL_POINT_FIELD_PROVIDER: FieldProvider = {
     derived("control.system_id", "System id", "The element its system is.", (r) => r.systemId),
     derived("control.device", "Device", "The element it belongs to. Change that element's mark.", (r, elements) => deviceText(elements, r)),
     derived("control.controller", "Controller", "The controller at the other end of its control link.", (r, elements) => (r.controller ? controlName(elements, r.controller.id) : NO_CONTROLLER)),
-    derived("control.wiring", "Hardware or network", "Read from the point type.", (r) => (isHardwarePoint(r.point.type) ? "Hardware" : "Network")),
+    derived("control.wiring", "Wired or network", "Read from the point type: AI, AO, BI and BO are wired to a terminal; AV, BV and MV come over the network.", (r) => (isHardwarePoint(r.point.type) ? "Wired" : "Network")),
     derived("control.interlock", "Interlocked to", "The points that start, stop or release it.", (r, elements, index) => interlockText(elements, index, r)),
     derived("control.location", "Location", "The room or level its device is in.", (r, elements) => locationText(elements, r)),
     derived("control.problem", "Problem", "What the control point checks found.", (r) => r.problems.map((p) => p.message).join("; ")),

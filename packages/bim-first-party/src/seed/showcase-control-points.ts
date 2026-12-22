@@ -97,27 +97,28 @@ export function showcaseControlPointEquipment(model: ModelState): readonly Comma
 /** Every point: each unit's starter set from the sections its type has, then the field-installed ones. Run after `showcaseControlPointEquipment`. */
 export function showcaseControlPoints(model: ModelState): readonly Command[] {
   const own: Readonly<Record<string, Partial<ControlPointInput>>> = {
-    "co2.value": { tag: "CO2", terminal: "AI-1", signal: "4-20 mA", range: "0 to 2,000" },
+    "co2.value": { tag: "CO2", terminal: "AI-1", signal: "4-20 mA", range: "0 to 2,000", alarm: true, alarmLimits: "Above 1,200" },
     "humidity.value": { tag: "RH", terminal: "AI-2", signal: "4-20 mA" },
     "return_temp.value": { tag: "RAT", terminal: "AI-3", signal: "10k thermistor" },
     "supply_temp.value": { tag: "SAT", terminal: "AI-4", signal: "10k thermistor" },
     "smoke.alarm": { tag: "SMK", terminal: "BI-1", notes: "Stops the unit" },
     "supply_fan.proof": { terminal: "BI-2" },
-    "oa_damper.command": { signal: "2-10 V", notes: "Economizer, with CO2 reset of the minimum position" },
-    "unit.cooling_setpoint": { setpoint: "75" },
-    "unit.heating_setpoint": { setpoint: "70" },
+    "oa_damper.command": { signal: "2-10 V", failPosition: "Fails closed", notes: "Economizer, with CO2 reset of the minimum position" },
+    "unit.occupied": { network: "BV:1" },
+    "unit.cooling_setpoint": { setpoint: "75", network: "AV:1" },
+    "unit.heating_setpoint": { setpoint: "70", network: "AV:2" },
   };
   const points: ControlPointInput[] = [];
   for (const n of [1, 2]) {
     const unit = model.elements[id(`rtu-${n}`)];
     if (unit?.kind !== "part") throw new Error("M-701: place the rooftop units before their points");
-    for (const { key, ...p } of starterPointsOf(model.elements, unit)) if (key !== "unit.alarm") points.push({ ...p, ...own[key], id: id(`${n}-${key}`), hostId: unit.id });
+    for (const { key, ...p } of starterPointsOf(model.elements, unit)) if (key !== "unit.alarm") points.push({ ...p, graphic: true, ...own[key], id: id(`${n}-${key}`), hostId: unit.id });
     points.push(
       { id: id(`${n}-proof-relay`), hostId: unit.id, sectionId: "supply_fan", linkId: id("wire-panel"), name: "Supply fan proof to relay panel", tag: `SF${n}-R`, type: "BI", terminal: `IN-${n}`, signal: "Dry contact", range: "Off / running", furnished: "Field" },
       { id: id(`${n}-space-temp`), hostId: id(`ts-${n}`), sectionId: "element", servesId: unit.id, name: "Space temperature", tag: "ZAT", type: "AI", terminal: "AI-5", signal: "10k thermistor", units: "°F", trend: true, furnished: "Field" },
     );
   }
-  const relay = { type: "BO", signal: "24 VAC relay", range: "Off / on", furnished: "Field", sectionId: "fan" } as const;
+  const relay = { type: "BO", signal: "24 VAC relay", range: "Off / on", failPosition: "Normally open", graphic: true, furnished: "Field", sectionId: "fan" } as const;
   points.push(
     { id: id("occupied"), hostId: id("os-1"), servesId: id("ef-2"), name: "Toilet room occupancy", tag: "OCC-T", type: "BI", terminal: "IN-3", signal: "Dry contact", range: "Vacant / occupied", furnished: "Field" },
     { ...relay, id: id("ef-1-start"), hostId: id("ef-1"), name: "Exhaust fan start/stop", tag: "EF1-C", terminal: "OUT-1", interlockIds: [id("1-proof-relay"), id("2-proof-relay")], interlockLogic: "any" },

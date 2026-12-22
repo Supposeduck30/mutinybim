@@ -98,17 +98,19 @@ export default defineScript({
         points: controls.starterPoints(ctx, unit, {
           skip: ["unit.alarm"],
           set: {
-            "co2.value": { terminal: "AI-1", signal: "4-20 mA", range: "0 to 2,000", tag: "CO2" },
+            "co2.value": { terminal: "AI-1", signal: "4-20 mA", range: "0 to 2,000", alarm: true, alarmLimits: "Above 1,200", tag: "CO2" },
             "humidity.value": { terminal: "AI-2", signal: "4-20 mA", tag: "RH" },
             "return_temp.value": { terminal: "AI-3", signal: "10k thermistor", tag: "RAT" },
             "supply_temp.value": { terminal: "AI-4", signal: "10k thermistor", tag: "SAT" },
             "smoke.alarm": { terminal: "BI-1", tag: "SMK", notes: "Stops the unit" },
             "supply_fan.proof": { terminal: "BI-2" },
-            "oa_damper.command": { signal: "2-10 V", notes: "Economizer, with CO2 reset of the minimum position" },
-            "unit.cooling_setpoint": { setpoint: "75" },
-            "unit.heating_setpoint": { setpoint: "70" },
+            "oa_damper.command": { signal: "2-10 V", failPosition: "Fails closed", notes: "Economizer, with CO2 reset of the minimum position" },
+            // Network values: a network object, never a terminal.
+            "unit.occupied": { network: "BV:1" },
+            "unit.cooling_setpoint": { setpoint: "75", network: "AV:1" },
+            "unit.heating_setpoint": { setpoint: "70", network: "AV:2" },
           },
-        }),
+        }).map((point) => ({ ...point, graphic: true })),
       });
       controls.addPoints(ctx, { device: sensor, serves: unit, points: [{ name: "Space temperature", tag: "ZAT", type: "AI", terminal: "AI-5", signal: "10k thermistor", units: "°F", trend: true, furnished: "Field", sectionId: "element" }] });
       return controls.addPoints(ctx, {
@@ -119,8 +121,8 @@ export default defineScript({
     const occupied = controls.addPoints(ctx, { device: occupancy, serves: toiletFan, points: [{ key: "occupied", name: "Toilet room occupancy", tag: "OCC-T", type: "BI", terminal: "IN-3", signal: "Dry contact", range: "Vacant / occupied", furnished: "Field" }] }).byKey.occupied!;
 
     // Both fans start from the panel: one while either unit's fan is proven on, one while the room is occupied.
-    controls.addPoints(ctx, { device: sharedFan, points: [{ sectionId: "fan", name: "Exhaust fan start/stop", tag: "EF1-C", type: "BO", terminal: "OUT-1", signal: "24 VAC relay", range: "Off / on", furnished: "Field", interlock: { any: proofs } }] });
-    controls.addPoints(ctx, { device: toiletFan, points: [{ sectionId: "fan", name: "Toilet fan start/stop", tag: "EF2-C", type: "BO", terminal: "OUT-2", signal: "24 VAC relay", range: "Off / on", furnished: "Field", interlock: { any: [occupied] } }] });
+    controls.addPoints(ctx, { device: sharedFan, points: [{ sectionId: "fan", name: "Exhaust fan start/stop", tag: "EF1-C", type: "BO", terminal: "OUT-1", signal: "24 VAC relay", failPosition: "Normally open", graphic: true, range: "Off / on", furnished: "Field", interlock: { any: proofs } }] });
+    controls.addPoints(ctx, { device: toiletFan, points: [{ sectionId: "fan", name: "Toilet fan start/stop", tag: "EF2-C", type: "BO", terminal: "OUT-2", signal: "24 VAC relay", failPosition: "Normally open", graphic: true, range: "Off / on", furnished: "Field", interlock: { any: [occupied] } }] });
 
     // The two outputs, both live from those points.
     const schematic = mechanical.createSchematicView(ctx, { kind: "hvac_system_schematic", name: "Controls schematic" });

@@ -30,6 +30,8 @@ export const ADDON_UI = {
     { slot: "run-section", id: "run-design", label: "Duct design", order: 20 },
     { slot: "run-section", id: "run-pressure", label: "Pressure", order: 40 },
     { slot: "part-section", id: "part-air-side", label: "Mount, hoods and flex" },
+    { slot: "part-section", id: "part-control-points", label: "Control points" },
+    { slot: "inspector-section", id: "control-point", label: "Control point", elementKind: "mechanical.control_point" },
     { slot: "route-section", id: "route-design", label: "Insulation and airflow" },
     { slot: "rail", id: "thermal-loads-panel", label: "Thermal & loads" },
     { slot: "rail", id: "kitchen-heat-panel", label: "Kitchen heat" },

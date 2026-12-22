@@ -34,7 +34,7 @@ export const CONTROL_ENTRIES: readonly KitEntry[] = [
     name: "controls.addPoints",
     summary:
       "Add control points (inputs, outputs, network values) to a placed device or unit as model records. The HVAC system schematic tags each wired point at its device with a signal line to its controller, and every points list shows it. A point names its device and, for a unit, the section it belongs to (\"supply_fan\"). Its controller and system are read from the control link and the equipment, so nothing is typed twice: rename, relink or delete a device and the drawing, the list and the checks follow. `interlock` names the points that start, stop or release it.",
-    topics: [...TOPICS, "sensor", "CO2 sensor", "damper actuator", "analog input", "binary output", "AI", "AO", "BI", "BO", "BACnet", "interlock", "fan proof", "terminal", "setpoint", "alarm", "trend"],
+    topics: [...TOPICS, "sensor", "CO2 sensor", "damper actuator", "analog input", "binary output", "AI", "AO", "BI", "BO", "BACnet", "interlock", "fan proof", "terminal", "setpoint", "alarm", "alarm limits", "fail position", "graphics", "trend"],
     signature: "addPoints(ctx: ScriptContext, spec: AddControlPointsSpec): AddedControlPoints",
     example: script(`${LINKED}    ctx.report("Added", { proof, start });`),
   },
@@ -86,7 +86,7 @@ export const CONTROL_ENTRIES: readonly KitEntry[] = [
   {
     name: "controls.pointsList",
     summary:
-      "The points list as a live schedule, one row per control point under its system: mark, point, device, type, controller, terminal, network object, signal, units, setpoint, range, alarm, trend, furnished, interlock and notes. A column no point fills is left out. For several sheets pass `split: \"system\"`: one schedule per system, plus one for every system without its own, each to place with `documents.place`. Narrow it with `systems` or `group`, or drop columns with `omit`. For the tags beside it, place `mechanical.createSchematicView({ kind: \"hvac_system_schematic\" })` on the sheet.",
+      "The points list as a live schedule, one row per control point under its system: mark, point, device, type, wired or network, controller, terminal, network object, signal, units, setpoint, range, normal or fail position, alarm and its limits, trend, graphics, furnished, interlock and notes. A column no point fills is left out. For several sheets pass `split: \"system\"`: one schedule per system, plus one for every system without its own, each to place with `documents.place`. Narrow it with `systems` or `group`, or drop columns with `omit`. For the tags beside it, place `mechanical.createSchematicView({ kind: \"hvac_system_schematic\" })` on the sheet.",
     topics: [...TOPICS, "points schedule", "point schedule", "controls schedule", "split points list", "points list on several sheets", "controls drawing", "schematic tags"],
     signature: "pointsList(ctx: ScriptContext, spec?: PointsListSpec): PointsListViews",
     example: script(`${LINKED}    const list = controls.pointsList(ctx);\n    const schematic = mechanical.createSchematicView(ctx, { kind: "hvac_system_schematic", name: "Controls schematic" });\n    const sheet = documents.sheet(ctx, { number: "M-701", name: "CONTROLS", discipline: "mechanical" });\n    const [drawing, table] = [documents.printedSize(ctx, schematic.viewId), documents.printedSize(ctx, list.viewIds[0]!)];\n    documents.place(ctx, sheet, schematic.viewId, { x: units.mm(25 + drawing.widthMm / 2), y: units.mm(25 + drawing.heightMm / 2) });\n    documents.place(ctx, sheet, list.viewIds[0]!, { x: units.mm(35 + drawing.widthMm + table.widthMm / 2), y: units.mm(25 + table.heightMm / 2) });`),
@@ -108,7 +108,7 @@ export interface ControlPointSpec {
   readonly tag?: string;
   /** The section of the device's type it belongs to ("supply_fan"). Absent: the whole device. */
   readonly sectionId?: string;
-  /** Controller input or output ("AI-3"). */
+  /** Controller input or output ("AI-3"). Wired points only: a network value has a \`network\` object instead. */
   readonly terminal?: string;
   /** Network object ("AV:12"). */
   readonly network?: string;
@@ -118,7 +118,13 @@ export interface ControlPointSpec {
   readonly setpoint?: string;
   readonly range?: string;
   readonly alarm?: boolean;
+  /** When it alarms ("above 1,200 for 10 min"). */
+  readonly alarmLimits?: string;
   readonly trend?: boolean;
+  /** What it is with no power or signal ("Closed", "Normally open"). */
+  readonly failPosition?: string;
+  /** Shown on the operator's graphics. */
+  readonly graphic?: boolean;
   readonly furnished?: "Factory" | "Field" | "Not furnished";
   /** A name to filter a points list by ("core"). */
   readonly group?: string;
@@ -202,7 +208,10 @@ export interface ControlPointRow {
   readonly setpoint: string;
   readonly range: string;
   readonly alarm: boolean;
+  readonly alarmLimits: string;
   readonly trend: boolean;
+  readonly failPosition: string;
+  readonly graphic: boolean;
   readonly furnished: string;
   readonly group: string;
   readonly onSchematic: boolean;

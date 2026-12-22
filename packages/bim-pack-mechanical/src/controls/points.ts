@@ -15,9 +15,9 @@ import type { PackClass, PackCommandDef } from "@permitzip/bim-pack/runtime";
  * (`resolve.ts`), so the schematic, the points list and the checks follow a
  * rename, a relink or a deletion without a second copy to keep in step.
  *
- * A record outlives its device on purpose. Deleting a sensor leaves its
- * points, and the checks name them; dropping them silently would hide that a
- * sequence lost an input.
+ * Deleting a device names its points first: they go with it, or they stay and
+ * the checks name them. Dropping them silently would hide that a sequence lost
+ * an input.
  */
 
 export const CONTROL_POINT_KIND = "mechanical.control_point";
@@ -48,7 +48,10 @@ export const POINT = {
   setpoint: key("setpoint"),
   range: key("range"),
   alarm: key("alarm"),
+  alarmLimits: key("alarm_limits"),
   trend: key("trend"),
+  failPosition: key("fail_position"),
+  graphic: key("graphic"),
   furnished: key("furnished"),
   group: key("group"),
   onSchematic: key("on_schematic"),
@@ -78,7 +81,7 @@ export const CONTROL_POINT_PARAMETER_SET: PackParameterSet = {
     text(POINT.name, "Point name"),
     text(POINT.tag, "Point mark", "The short mark the schematic prints (SAT, OAD-C).", 12),
     choice(POINT.type, "Point type", CONTROL_POINT_TYPES, "AI, AO, BI and BO are wired to a controller; AV, BV and MV are network or software values."),
-    text(POINT.terminal, "Controller terminal", "The controller input or output it lands on.", 60),
+    text(POINT.terminal, "Controller terminal", "The controller input or output it lands on. Wired points only.", 60),
     text(POINT.network, "Network object", "Its network object (AV:12).", 60),
     choice(POINT.access, "Network access", CONTROL_POINT_ACCESS),
     text(POINT.signal, "Signal", "0-10 V, 4-20 mA, dry contact, 24 VAC.", 60),
@@ -86,7 +89,10 @@ export const CONTROL_POINT_PARAMETER_SET: PackParameterSet = {
     text(POINT.setpoint, "Setpoint or default"),
     text(POINT.range, "Range"),
     flag(POINT.alarm, "Alarm", "The point raises an alarm."),
+    text(POINT.alarmLimits, "Alarm limits", "When it alarms (above 1,200 for 10 min)."),
     flag(POINT.trend, "Trend", "The point is trended."),
+    text(POINT.failPosition, "Normal or fail position", "What it is with no power or signal (closed, normally open, last position).", 60),
+    flag(POINT.graphic, "On graphics", "The point is shown on the operator's graphics."),
     choice(POINT.furnished, "Furnished", CONTROL_POINT_FURNISHED, "Factory-furnished with the equipment, or field-installed."),
     text(POINT.group, "Points group", "A name to filter a points list by (core, commissioning).", 40),
     flag(POINT.onSchematic, "Tag on schematic", "Draw the point's tag on the HVAC system schematic."),
@@ -121,7 +127,10 @@ export interface ControlPoint {
   readonly setpoint: string;
   readonly range: string;
   readonly alarm: boolean;
+  readonly alarmLimits: string;
   readonly trend: boolean;
+  readonly failPosition: string;
+  readonly graphic: boolean;
   readonly furnished: string;
   readonly group: string;
   readonly onSchematic: boolean;
@@ -156,6 +165,7 @@ export function readControlPoint(el: object): ControlPoint | null {
     ...(opt(POINT_REF.serves) ? { servesId: opt(POINT_REF.serves) } : {}),
     terminal: str(POINT.terminal), network: str(POINT.network), access: str(POINT.access), signal: str(POINT.signal), units: str(POINT.units),
     setpoint: str(POINT.setpoint), range: str(POINT.range), alarm: v[POINT.alarm] === true, trend: v[POINT.trend] === true,
+    alarmLimits: str(POINT.alarmLimits), failPosition: str(POINT.failPosition), graphic: v[POINT.graphic] === true,
     furnished: str(POINT.furnished), group: str(POINT.group), notes: str(POINT.notes),
     onSchematic: typeof onSchematic === "boolean" ? onSchematic : isHardwarePoint(type),
     interlockIds: str(POINT_REF.interlock).split(/\s+/).filter(Boolean),
@@ -211,6 +221,9 @@ function valuesProblem(id: string, stored: Values, incoming: Readonly<Record<str
   const after = { ...stored, ...incoming };
   const ref = (k: string): string => (typeof after[k] === "string" ? (after[k] as string).trim() : "");
   const changed = (...keys: string[]) => keys.some((k) => incoming[k] !== undefined);
+  if (changed(POINT.type, POINT.terminal) && ref(POINT.terminal) && !isHardwarePoint(ref(POINT.type))) {
+    return `${ref(POINT.type)} is a network or software value, so it takes a network object and not terminal ${ref(POINT.terminal)}. Clear the terminal, or make it an AI, AO, BI or BO`;
+  }
   if (changed(POINT_REF.host, POINT_REF.section)) {
     const host = elements[ref(POINT_REF.host)];
     if (host?.kind !== "part") return "A control point belongs to a placed device, sensor, fan or unit. Name one that is in the model";
@@ -257,6 +270,10 @@ export const CONTROL_POINT_KIND_ROW: ElementKindItem = {
     const p = readControlPoint(el);
     return p ? `${p.tag} ${p.type}` : null;
   },
+  describes: (el) => {
+    const host = valuesOf(el)[POINT_REF.host];
+    return typeof host === "string" ? [host] : [];
+  },
   validateValues: (el, incoming, elements) => valuesProblem(el.id, valuesOf(el), incoming, elements),
 };
 
@@ -281,7 +298,10 @@ export const controlPointInputSchema = z
     setpoint: words(120).optional(),
     range: words(120).optional(),
     alarm: z.boolean().optional(),
+    alarmLimits: words(120).optional(),
     trend: z.boolean().optional(),
+    failPosition: words(60).optional(),
+    graphic: z.boolean().optional(),
     furnished: z.enum(CONTROL_POINT_FURNISHED).optional(),
     group: words(40).optional(),
     onSchematic: z.boolean().optional(),
@@ -304,6 +324,7 @@ function storedValues(p: ControlPointInput): Record<string, ParamValue> {
     [POINT.tag]: p.tag ?? abbreviated(p.name),
     [POINT.alarm]: p.alarm ?? false,
     [POINT.trend]: p.trend ?? false,
+    [POINT.graphic]: p.graphic ?? false,
     [POINT.onSchematic]: p.onSchematic ?? isHardwarePoint(p.type),
   };
   const put = (k: string, v: string | undefined) => {
@@ -319,6 +340,8 @@ function storedValues(p: ControlPointInput): Record<string, ParamValue> {
   put(POINT.units, p.units);
   put(POINT.setpoint, p.setpoint);
   put(POINT.range, p.range);
+  put(POINT.alarmLimits, p.alarmLimits);
+  put(POINT.failPosition, p.failPosition);
   put(POINT.furnished, p.furnished);
   put(POINT.group, p.group);
   put(POINT.notes, p.notes);
