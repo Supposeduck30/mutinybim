@@ -163,9 +163,9 @@ export function showcaseSequenceEquipment(model: ModelState): readonly Command[]
 
 const SUPPLY = { type: "route_run", domain: "duct", levelId: "L1", system: { id: SUPPLY_SYSTEM, kind: "supply_air", name: "RTU-81 supply" }, insulation: null } as const;
 
-/** One main down the room, and a drop from it to each outlet. */
+/** Cap the main beyond the last takeoff so the four drops are the only outlets. */
 const supplyMain = (): readonly Command[] => [
-  { ...SUPPLY, idPrefix: "ba201-main", size: { shape: "rect", ...RECT }, elevationMm: MAIN, from: { kind: "part", partId: SEQUENCE_UNIT, connectorId: "supply" }, points: [at(2, 0), at(2, 18.5)] },
+  { ...SUPPLY, idPrefix: "ba201-main", capEnd: true, size: { shape: "rect", ...RECT }, elevationMm: MAIN, from: { kind: "part", partId: SEQUENCE_UNIT, connectorId: "supply" }, points: [at(2, 0), at(2, 18.5)] },
 ];
 function supplyDrops(model: ModelState): readonly Command[] {
   const main = Object.values(model.elements).filter((e) => e.kind === "run_segment" && e.id.startsWith("ba201-main") && Math.abs(e.end.y - e.start.y) > 1000)[0];

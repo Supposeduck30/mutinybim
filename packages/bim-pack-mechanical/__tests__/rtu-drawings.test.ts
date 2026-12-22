@@ -25,6 +25,14 @@ it("limits drawing dependencies to the connected air networks", () => {
   }
 });
 
+it("uses the four connected outlets of RTU-81 without leaving the main open", () => {
+  const duct = initial.elements["ba201-main-s2"];
+  if (duct?.kind !== "run_segment" || !duct.links.end) throw Error("Missing supply trunk end");
+  expect(initial.elements[duct.links.end.elementId]).toMatchObject({ kind: "run_fitting", fittingType: "cap" });
+  expect(reviewRtu(initial.elements, "ba201-rtu")?.airflow).toMatchObject({ connectedCfm: 1600, returnCfm: 1300 });
+  expect(notes(initial, 201).join(" ")).toContain("1,600 CFM at 4 supply outlets");
+});
+
 it("prints connected exhaust on BA-101 but retains the design case when the discharge is missing", () => {
   const elements = { ...initial.elements };
   delete elements["ea-disch-s1"];
