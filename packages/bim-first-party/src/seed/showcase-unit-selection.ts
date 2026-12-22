@@ -4,7 +4,10 @@ import { selectUnit, type SelectionCheck, type UnitSelectionCooling, type UnitSe
 import {
   buildCoolingCapacityTables,
   COOLING_TABLE_SOURCE_PARAM,
+  coolingCapacityAt,
   coolingStageAirflowParam,
+  DX_RATING_POINT,
+  topCoolingStage,
   DEHUMIDIFICATION_SETPOINT_PARAM,
   fitCoolingStage,
   readCoolingCapacityTables,
@@ -118,7 +121,7 @@ const n0 = (v: number | null): string => (v === null ? "not known" : Math.round(
 const btuh = (v: number | null): string => (v === null ? "not known" : `${n0(v)} Btu/h`);
 const signed = (v: number | null, text: (v: number) => string): string => (v === null ? "not known" : `${v >= 0 ? "+" : ""}${text(v)}`);
 const share = (v: number | null | undefined): string => (v === null || v === undefined ? "not known" : `${(v * 100).toFixed(0)}%`);
-const checkLine = (c: SelectionCheck): string => `${c.label} | ${btuh(c.requiredBtuh)} | ${btuh(c.availableBtuh)} | ${signed(c.marginBtuh, btuh)} | ${c.marginBtuh === null || !c.requiredBtuh ? "not known" : signed((c.marginBtuh / c.requiredBtuh) * 100, (v) => `${v.toFixed(0)}%`)} | ${c.status.replace("_", " ").toUpperCase()}${c.status === "pass" && (c.marginBtuh ?? 0) < 0 ? ", with the reheat coil" : ""}`;
+const checkLine = (c: SelectionCheck): string => `${c.label}${c.id === "cooling_total" || c.id === "cooling_sensible" ? " at 50% RH" : ""} | ${btuh(c.requiredBtuh)} | ${btuh(c.availableBtuh)} | ${signed(c.marginBtuh, btuh)} | ${c.marginBtuh === null || !c.requiredBtuh ? "not known" : signed((c.marginBtuh / c.requiredBtuh) * 100, (v) => `${v.toFixed(0)}%`)} | ${c.status.replace("_", " ").toUpperCase()}`;
 
 /** The type and the sheet. */
 export function showcaseUnitSelectionSheet(): readonly Command[] {
@@ -135,11 +138,14 @@ export function showcaseUnitSelectionSheet(): readonly Command[] {
   const results = [...at.entries()];
   const shown = at.get(55);
   if (!shown) throw new Error("M-308: no result at the 55% setpoint.");
+  const top = topCoolingStage(tables);
+  const rating = coolingCapacityAt(top, { ...DX_RATING_POINT, airflowCfm: top.airflowCfm });
+  if (!rating.ok) throw new Error(`M-308: ${rating.reason}`);
   const setpointLine = ([pct, r]: readonly [number, UnitSelectionResult]): string => {
     const d = r.dehumidification;
     const run = (mode: string): string => share(d?.modes.find((m) => m.mode === mode)?.runShare);
     const rh = r.balance.roomRelativeHumidityPct;
-    return `${pct}% RH | ${run("cooling")} | ${run("subcooling")} | ${run("hot_gas_reheat")} | ${rh === null ? "not known" : `${rh.toFixed(1)}%`} | ${d?.holdsBoth ? "both held" : d?.roomDrift ? `${d.roomDrift.driftF.toFixed(1)} °F warmer` : "not known"}`;
+    return `${pct}% RH | ${run("cooling")} | ${run("subcooling")} | ${run("hot_gas_reheat")} | ${rh === null ? "not known" : `${rh.toFixed(1)}%`} | ${d?.holdsBoth ? "both held" : d?.roomDrift ? `${Math.abs(d.roomDrift.driftF).toFixed(1)} °F ${d.roomDrift.driftF < 0 ? "cooler" : "warmer"}` : "not known"}`;
   };
   const leavingLine = (r: UnitSelectionResult): string[] =>
     (r.dehumidification?.modes ?? []).map((m) => `${m.label} | ${btuh(m.totalBtuh)} | ${btuh(m.sensibleBtuh)} | ${btuh(m.latentBtuh)} | ${m.totalBtuh && m.sensibleBtuh !== null ? (m.sensibleBtuh / m.totalBtuh).toFixed(2) : "not known"} | ${m.leaving ? `${m.leaving.dryBulbF.toFixed(1)} °F / ${m.leaving.wetBulbF.toFixed(1)} °F` : "not known"}`);
@@ -151,11 +157,11 @@ export function showcaseUnitSelectionSheet(): readonly Command[] {
     { type: "save_part_types", label: "Rooftop unit with published capacity (M-308)", types: [{ typeId: UNIT_SELECTION_TYPE, definition: unitSelectionPartType() }] },
     { type: "create_sheet", sheetId: UNIT_SELECTION_SHEET, number: "M-308", name: "UNIT SELECTION FROM PUBLISHED CAPACITY", discipline: "mechanical", group: "Mechanical", sortOrder: 408 },
     note("basis", 34, "A ROOFTOP UNIT CHECKED AGAINST ITS PUBLISHED CAPACITY", [
-      `The part type "5 ton two-stage with hot gas reheat (synthetic)" holds gross total and sensible capacity by airflow, entering wet bulb, entering dry bulb and outdoor temperature, for each stage, in normal cooling, subcooling and hot gas reheat. ${SOURCE}.`,
+      `${SOURCE}. Reference only: ${btuh(rating.grossTotalBtuh)} gross at ${DX_RATING_POINT.edbF} °F db / ${DX_RATING_POINT.ewbF} °F wb entering, ${DX_RATING_POINT.odbF} °F outside and ${n0(top.airflowCfm)} cfm. The scenario uses ${UNIT_SELECTION_LOAD.fanW} W of fan heat before the coil.`,
       `Load: ${n0(UNIT_SELECTION_LOAD.roomSensibleBtuh)} Btu/h sensible and ${n0(UNIT_SELECTION_LOAD.roomLatentBtuh)} Btu/h latent in the room, ${UNIT_SELECTION_LOAD.outdoorAirCfm} cfm of outdoor air at ${OUTDOOR.dbF} °F db / ${OUTDOOR.wbF} °F wb: a humid day at part load. Room design 75 °F, 50% RH; up to 60% RH accepted. Worked by the selection function when the Showcase was built; it does not change when the model does.`,
     ]),
-    note("states", 80, "AIR STATES", ["Point | Airflow | Dry bulb | Wet bulb | Humidity ratio | Relative humidity", ...shown.states.map((s) => `${s.label} | ${n0(s.airflowCfm)} cfm | ${s.dryBulbF.toFixed(1)} °F | ${s.wetBulbF.toFixed(1)} °F | ${(s.humidityRatio * 7000).toFixed(1)} gr/lb | ${s.relativeHumidityPct.toFixed(0)}%`)]),
-    note("checks", 176, `CAPACITY AT THE COIL'S REAL ENTERING AIR: ${shown.verdict.replace("_", " ").toUpperCase()}`, ["Check | Needed | Published | Margin | Margin share | Result", ...shown.checks.map(checkLine), shown.summary]),
+    note("states", 80, "AIR STATES AT 50% ROOM RH", ["Point | Airflow | Dry bulb | Wet bulb | Humidity ratio | Relative humidity", ...shown.states.map((s) => `${s.label} | ${n0(s.airflowCfm)} cfm | ${s.dryBulbF.toFixed(1)} °F | ${s.wetBulbF.toFixed(1)} °F | ${(s.humidityRatio * 7000).toFixed(1)} gr/lb | ${s.relativeHumidityPct.toFixed(0)}%`)]),
+    note("checks", 176, `SYNTHETIC CHECK WITH REHEAT AT 55% RH: ${shown.verdict.replace("_", " ").toUpperCase()}`, ["Check | Needed | Available | Margin | Margin share | Result", ...shown.checks.map(checkLine), shown.checks.find((c) => c.id === "cooling_latent")?.note ?? shown.summary]),
     note("reheat", 254, "SUBCOOLING AND HOT GAS REHEAT BY HUMIDITY SETPOINT", [
       "Setpoint | Normal cooling runs | Subcooling runs | Hot gas reheat runs | Room humidity | Room drift, humidity held first",
       ...results.map(setpointLine),

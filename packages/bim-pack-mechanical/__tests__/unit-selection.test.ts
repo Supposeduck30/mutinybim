@@ -99,6 +99,19 @@ describe("the verdict", () => {
     expect(r.stages.map((s) => s.stage)).toEqual([1, 2]);
   });
 
+  it("does not infer a project fan curve from the full-flow input or the rating fan deduction", () => {
+    const ratedFan = convert(450, "W", "Btu/h");
+    const spec = syntheticSpec();
+    const net = tablesOf({ ...spec, basis: "net", stages: spec.stages.map((stage) => ({
+      ...stage, indoorFanW: 450, rows: stage.rows.map((r) => ({ ...r, totalBtuh: r.totalBtuh - ratedFan, sensibleBtuh: r.sensibleBtuh - ratedFan })),
+    })) });
+    const gross = select({ fanW: 900 });
+    const result = select({ fanW: 900 }, { tables: net });
+    expect(result.stages[0]).toMatchObject({ requiredTotalBtuh: null, availableTotalBtuh: null, reason: expect.stringContaining("fan heat") });
+    expect(check(result, "cooling_total").availableBtuh).toBeCloseTo(check(gross, "cooling_total").availableBtuh!, 4);
+    expect(check(result, "cooling_total").requiredBtuh).toBeCloseTo(check(gross, "cooling_total").requiredBtuh, 4);
+  });
+
   it("fails a short unit with the shortfall", () => {
     const r = select({ roomSensibleBtuh: 52_000 });
     const c = check(r, "cooling_sensible");
@@ -161,7 +174,10 @@ describe("the verdict", () => {
   });
 
   it("warns above about 1,000 ft, where the published table needs a correction", () => {
-    expect(select({}, { barometricPressurePa: 84_000 }).issues.join()).toMatch(/altitude correction/);
+    const high = select({}, { barometricPressurePa: 84_000 });
+    expect(high.issues.join()).toMatch(/altitude correction/);
+    expect(high.verdict).toBe("not_verified");
+    expect(high.fullLoadLeaving).toBeNull();
   });
 });
 
@@ -186,6 +202,31 @@ describe("subcooling and hot gas reheat", () => {
     expect(Math.abs(sum("sensibleBtuh") - check(there, "cooling_sensible").requiredBtuh)).toBeLessThan(1);
     expect(Math.abs(sum("latentBtuh") - check(there, "cooling_latent").requiredBtuh)).toBeLessThan(1);
     expect(d.modes.reduce((t, m) => t + m.runShare!, 0)).toBeLessThanOrEqual(1);
+  });
+
+  it("compares the actual hourly mode mix at the accepted condition without approving a negative design margin", () => {
+    const r = dry({ humiditySetpoint: 0.55, maxRoomRelativeHumidity: 0.6 });
+    const modes = r.dehumidification!.modes;
+    const moisture = check(r, "cooling_latent");
+    expect(moisture).toMatchObject({ status: "pass", label: "Latent at 55% RH", note: expect.stringContaining("Design moisture shortfall") });
+    expect(moisture.availableBtuh).toBeCloseTo(modes.reduce((q, m) => q + m.runShare! * m.latentBtuh!, 0), 5);
+    expect(moisture.requiredBtuh).toBeCloseTo(check(select({ ...wet, roomRelativeHumidity: 0.55 }), "cooling_latent").requiredBtuh, 5);
+    expect(moisture.marginBtuh).toBeGreaterThanOrEqual(0);
+    expect(r.balance.runtimeFraction).toBeCloseTo(modes.reduce((n, m) => n + m.runShare!, 0), 8);
+    const missed = dry({ roomSensibleBtuh: 34_000, roomLatentBtuh: 11_500, humiditySetpoint: 0.5, maxRoomRelativeHumidity: 0.6 });
+    expect(missed.dehumidification?.holdsBoth).toBe(false);
+    expect(missed.verdict).toBe("fail");
+  });
+
+  it("withholds a humidity verdict when reheat performance is missing at the requested condition", () => {
+    const spec = syntheticSpec(true);
+    const partial = tablesOf({ ...spec, stages: spec.stages.map((stage) => ({
+      ...stage, hotGasReheat: { rows: stage.hotGasReheat!.rows.filter((row) => row.ewbF <= 62) },
+    })) });
+    const r = select({ ...wet, humiditySetpoint: 0.55, maxRoomRelativeHumidity: 0.8 }, { tables: partial });
+    expect(r.verdict).toBe("not_verified");
+    expect(r.balance.roomRelativeHumidityPct).toBeNull();
+    expect(check(r, "cooling_latent")).toMatchObject({ status: "not_verified", availableBtuh: null });
   });
 
   it("takes the setpoint as an input: the modes stay off where normal cooling already holds it", () => {
