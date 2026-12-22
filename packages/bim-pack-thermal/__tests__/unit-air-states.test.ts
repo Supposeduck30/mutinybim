@@ -182,6 +182,15 @@ describe("the air each section leaves, by mode", () => {
     expect(got!.modes.every((m) => m.occupied === undefined)).toBe(true);
   });
 
+  it("passes over the recovery from a night with the unit off when the room later holds its setpoint", () => {
+    const zone = system.controlZoneName!;
+    const setpoint = { [`${zone}|Zone Thermostat Cooling Setpoint Temperature`]: Array.from({ length: 6 }, () => 24) };
+    const modes = (room: number[]) => readUnitAirStates([system], eso(system, { ...given, ...setpoint, [`${zone}|Zone Mean Air Temperature`]: room }, 6))[0]!.modes;
+    // 9 kW at 14:20 with the room at 30 °C, 5 kW at 14:10 with it at 24 °C.
+    expect(modes([24, 30, 30, 24, 24, 24])[0]).toMatchObject({ mode: "cooling", at: { time: "07/21 14:10" }, occupied: true, settled: true });
+    expect(modes([30, 30, 30, 30, 30, 30])[0]).toMatchObject({ mode: "cooling", at: { time: "07/21 14:20" }, occupied: true, settled: false });
+  });
+
   it("says when a unit with two cooling stages is simulated as one", () => {
     const { system: staged } = compile({ ...FULL, coolingStages: 2 });
     expect(staged.sections!.mismatches).toEqual([{ sectionId: "cooling_coil", message: expect.stringMatching(/2 cooling stages. It is simulated as one stage, at full airflow, because EnergyPlus's reheat coil runs at one stage only/) }]);

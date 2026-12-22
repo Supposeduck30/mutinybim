@@ -39,8 +39,8 @@ const TYPES = { unit: "showcase.ba201.rooftop-unit", fan: "showcase.ba201.exhaus
 const section = (id: string, name: string, role: PartSection["role"], params?: PartSection["params"]) => ({ id, name, role, ...(params ? { params } : {}) });
 const cfm = (name: string, label: string) => ({ name, label, kind: "number" as const, unit: "cfm" as const });
 type Connector = PartTypeDefinition["connectors"][number];
-const below = (id: string, label: string, systemKind: string, x: number, flowDirection: "in" | "out") => ({
-  id, label, domain: "duct" as const, systemKind, position: [Math.round(x * IN), 0, 0] as const, direction: [0, 0, -1] as const, flowDirection,
+const below = (id: string, label: string, systemKind: string, x: number, flowDirection: "in" | "out"): Omit<Connector, "shape"> => ({
+  id, label, domain: "duct", systemKind, position: [Math.round(x * IN), 0, 0], direction: [0, 0, -1], flowDirection,
 });
 
 function definition(typeName: string, familyName: string, size: readonly [number, number, number], params: Readonly<Record<string, readonly [string, number]>>, sections: readonly Omit<PartSection, "order">[], connectors: PartTypeDefinition["connectors"]): PartTypeDefinition {
