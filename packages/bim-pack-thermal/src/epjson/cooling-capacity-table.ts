@@ -200,12 +200,17 @@ export function buildCoolingCapacityTables(
     }
     const ordered: CoolingCapacityRow[] = [];
     const missing: string[] = [];
-    for (const airflowCfm of flows) for (const ewbF of wetBulbs) for (const edbF of dryBulbs) for (const odbF of outdoors) {
+    // A sparse import can describe far more combinations than it supplies.
+    // Count the absent cells directly and visit only enough to show three examples.
+    const cells = flows.length * wetBulbs.length * dryBulbs.length * outdoors.length;
+    const absent = cells - byCell.size;
+    grid: for (const airflowCfm of flows) for (const ewbF of wetBulbs) for (const edbF of dryBulbs) for (const odbF of outdoors) {
       const r = byCell.get(cell({ airflowCfm, ewbF, edbF, odbF }));
       if (r) ordered.push(r);
       else missing.push(`${airflowCfm} cfm, ${ewbF} °F wb, ${edbF} °F db, ${odbF} °F outdoors`);
+      if (missing.length === 3) break grid;
     }
-    if (missing.length > 0) say(`the table is missing ${missing.length} of ${missing.length + ordered.length} combinations (${missing.slice(0, 3).join("; ")}${missing.length > 3 ? "; …" : ""}). Give every combination of the airflows and temperatures listed; a missing cell is not filled in.`);
+    if (absent > 0) say(`the table is missing ${absent} of ${cells} combinations (${missing.join("; ")}${absent > 3 ? "; …" : ""}). Give every combination of the airflows and temperatures listed; a missing cell is not filled in.`);
 
     if (spec.basis === "net") {
       const fanAt = (cfm: number): number | undefined => (typeof st.indoorFanW === "number" ? st.indoorFanW : st.indoorFanW?.[cfm]);
@@ -236,10 +241,13 @@ export function readCoolingCapacityTables(input: {
   const curves = input.def.curves ?? {};
   const has = (s: number, mode: CoolingMode): boolean => QUANTITIES.some((q) => curves[coolingCapacityCurveKey(s, q, mode)] !== undefined);
   const stagesWithData = Array.from({ length: MAX_COOLING_STAGES }, (_, i) => i + 1).filter((s) => has(s, "cooling") || DEHUMIDIFICATION_MODES.some((m) => has(s, m)));
-  if (stagesWithData.length === 0) return { tables: null, issues: [] };
+  const read = (name: string): unknown => paramValue(input.def as PartTypeDefinition, (input.values ?? {}) as never, name);
+  if (stagesWithData.length === 0) {
+    const declared = read(COOLING_TABLE_SOURCE_PARAM) !== undefined || read(coolingStageAirflowParam(1)) !== undefined;
+    return { tables: null, issues: declared ? ["Cooling capacity curves are missing from the part type. Restore the published table."] : [] };
+  }
   const issues: string[] = [];
   const stages: CoolingCapacityStage[] = [];
-  const read = (name: string): unknown => paramValue(input.def as PartTypeDefinition, (input.values ?? {}) as never, name);
   const readMode = (stage: number, mode: CoolingMode, airflowCfm: number): CoolingModeTable | undefined => {
     const say = (m: string): undefined => void issues.push(`cooling stage ${stage}${mode === "cooling" ? "" : `, ${COOLING_MODE_LABELS[mode]}`}: ${m}`);
     const table = (q: "total_capacity" | "sensible_capacity" | "compressor_power", required: boolean): LookupPerformanceCurveND | undefined => {
@@ -275,8 +283,16 @@ export function readCoolingCapacityTables(input: {
     const basis = total.dependentVar === "gross_total_cooling_capacity" ? "gross" : total.dependentVar === "net_total_cooling_capacity" ? "net" : null;
     if (!basis || sensible.dependentVar !== `${basis}_sensible_cooling_capacity`) return say("the tables must both say gross or both say net.");
     const fan = curves[coolingCapacityCurveKey(stage, "fan_power", mode)];
-    if (basis === "net" && (fan === undefined || typeof fan === "string" || fan.kind !== "table_lookup")) return say(`a net table needs the fan power it has deducted (${coolingCapacityCurveKey(stage, "fan_power", mode)}).`);
-    return { stage, mode, airflowCfm, basis, total, sensible, ...(power ? { power } : {}), ...(basis === "net" ? { fan: fan as PerformanceCurve } : {}) };
+    const data = { stage, mode, airflowCfm, basis, total, sensible, ...(power ? { power } : {}) } as const;
+    if (basis === "gross") return fan === undefined ? data : say("a gross table cannot deduct fan power.");
+    if (!fan || typeof fan === "string" || fan.kind !== "table_lookup") return say(`a net table needs the fan power it has deducted (${coolingCapacityCurveKey(stage, "fan_power", mode)}).`);
+    const flows = known(total.axes[0], "the published airflow axis").values;
+    if (fan.independentVar !== "airflow" || fan.independentUnit !== "cfm" || fan.dependentVar !== "deducted_indoor_fan_power" ||
+        fan.dependentUnit !== "W" || performanceCurveIssues(fan).length || fan.points.length !== flows.length ||
+        fan.points.some((point, i) => point.x !== flows[i] || !pos(point.y))) {
+      return say("the deducted fan power must give positive W at every published airflow in cfm.");
+    }
+    return { ...data, fan };
   };
   stagesWithData.forEach((stage, i) => {
     if (stage !== i + 1) return void issues.push(`cooling stage ${i + 1} has no table but stage ${stage} does.`);
@@ -291,7 +307,8 @@ export function readCoolingCapacityTables(input: {
   });
   if (issues.length > 0) return { tables: null, issues };
   const source = read(COOLING_TABLE_SOURCE_PARAM);
-  return { tables: { source: typeof source === "string" && source ? source : "source not stated", stages }, issues };
+  if (typeof source !== "string" || !source.trim()) return { tables: null, issues: ["Cooling capacity source is missing. Give the submittal, table and date."] };
+  return { tables: { source: source.trim(), stages }, issues };
 }
 
 /** The lowest and highest published value on one axis. */

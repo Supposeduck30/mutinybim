@@ -54,6 +54,10 @@ describe("refusing a table that is not whole", () => {
   it("names a missing cell instead of filling it", () => {
     expect(issues(withRows(rows.slice(1)))).toMatch(/missing 1 of 144 combinations \(1600 cfm, 57 °F wb, 75 °F db, 75 °F outdoors\)/);
   });
+  it("counts sparse combinations without materializing missing rows", () => {
+    const sparse = Array.from({ length: 100 }, (_, i) => ({ ...rows[0]!, airflowCfm: 1600 + i, ewbF: 57 + i / 10, edbF: 75 + i / 10, odbF: 95 + i / 10 }));
+    expect(issues(withRows(sparse))).toMatch(/missing 99999900 of 100000000 combinations/);
+  });
   it("refuses impossible rows", () => {
     expect(issues(withRows([{ ...rows[0]!, sensibleBtuh: rows[0]!.totalBtuh + 1 }, ...rows.slice(1)]))).toMatch(/sensible capacity .* is more than total/);
     expect(issues(withRows([{ ...rows[0]!, ewbF: 90 }, ...rows.slice(1)]))).toMatch(/wet bulb \(90 °F\) is above dry bulb/);
@@ -68,11 +72,33 @@ describe("refusing a table that is not whole", () => {
     const spec = syntheticSpec(true);
     expect(issues({ ...spec, stages: [{ ...spec.stages[0]!, hotGasReheat: { rows: syntheticRows(1, 0.7).slice(3) } }] })).toMatch(/stage 1, hot gas reheat: the table is missing 3 of 144/);
   });
+  it("requires the published source on stored tables too", () => {
+    const built = buildCoolingCapacityTables(syntheticSpec());
+    const def = partTypeWith(built.curves, built.stageAirflowCfm);
+    const read = readCoolingCapacityTables({ def: { ...def, typeValues: { ...def.typeValues, cooling_capacity_source: " " } } });
+    expect(read.tables).toBeNull();
+    expect(read.issues.join()).toMatch(/source/);
+  });
+
+  it("rejects a damaged saved fan deduction rather than clamping or treating kW as W", () => {
+    const built = buildCoolingCapacityTables({ basis: "net", source: "Synthetic", stages: [{ airflowCfm: 2000, rows, indoorFanW: 700 }] });
+    const key = coolingCapacityCurveKey(1, "fan_power");
+    const fan = built.curves[key];
+    if (fan?.kind !== "table_lookup") throw new Error("Missing fan fixture");
+    for (const change of [{ dependentUnit: "kW" }, { points: fan.points.slice(1) }, { points: fan.points.map(p => ({ ...p, y: -1 })) }]) {
+      const bad = { ...built.curves, [key]: { ...fan, ...change } };
+      const read = readCoolingCapacityTables({ def: partTypeWith(bad, built.stageAirflowCfm) });
+      expect(read.tables).toBeNull();
+      expect(read.issues.join()).toMatch(/fan/);
+    }
+  });
+
   it("reads nothing from a type with a damaged or half-stored table, and says which", () => {
     const built = buildCoolingCapacityTables(syntheticSpec());
     const { [coolingCapacityCurveKey(2, "sensible_capacity")]: _gone, ...rest } = built.curves;
     expect(readCoolingCapacityTables({ def: partTypeWith(rest, built.stageAirflowCfm) })).toEqual({ tables: null, issues: ["cooling_sensible_capacity_stage_2 is missing."] });
     expect(readCoolingCapacityTables({ def: partTypeWith(built.curves, [1400]) }).issues).toEqual(["cooling_stage_2_airflow_cfm is missing: the supply airflow while stage 2 runs."]);
+    expect(readCoolingCapacityTables({ def: partTypeWith({}, built.stageAirflowCfm) }).issues.join()).toMatch(/curves are missing/);
     expect(readCoolingCapacityTables({ def: partTypeWith({}, []) })).toEqual({ tables: null, issues: [] });
   });
 });

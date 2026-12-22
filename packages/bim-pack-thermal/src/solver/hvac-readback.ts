@@ -118,12 +118,13 @@ const F = (c: number): number => convert(c, "degC", "degF");
 const W = (btuh: number): number => r(btuh * BTUH_TO_W, 1);
 
 /** Published top-stage capacity at the coil's own entering air, in the mix of modes it ran: `share` of the hour in `mode`, the rest in normal cooling. */
-function availableCapacity(tables: CoolingCapacityTables, entering: HvacAirState, outdoorDryBulbC: number, ran: { readonly mode: CoolingMode; readonly share: number }): HvacCoilCapacity | string {
+function availableCapacity(tables: CoolingCapacityTables, entering: Pick<HvacAirState, "dryBulbC" | "wetBulbC">, outdoorDryBulbC: number, ran: { readonly mode: CoolingMode; readonly share: number }): HvacCoilCapacity | string {
   const top = topCoolingStage(tables);
   const at = { airflowCfm: top.airflowCfm, edbF: F(entering.dryBulbC), ewbF: F(entering.wetBulbC), odbF: F(outdoorDryBulbC) };
   const normal = coolingCapacityAt(top, at);
   if (!normal.ok) return normal.reason;
   const table = ran.mode === "cooling" ? undefined : top.modes[ran.mode];
+  if (ran.mode !== "cooling" && !table) return `No published capacity for ${ran.mode} at stage ${top.stage}.`;
   const drying = table ? coolingCapacityAt(table, at) : normal;
   if (!drying.ok) return drying.reason;
   const mix = (of: "grossTotalBtuh" | "grossSensibleBtuh" | "grossLatentBtuh"): number => W(normal[of] * (1 - ran.share) + drying[of] * ran.share);
@@ -167,7 +168,7 @@ function readSystem(system: HvacReportSystem, eso: EsoSeries): HvacSystemResult 
     if (!system.dehumidification) return { mode: "cooling", share: 1 };
     if (!mode || !ratio) return null;
     const v = sample(mode, i);
-    return v < 2 ? { mode: "cooling", share: 1 } : { mode: known(v < 3 ? modes[0] : modes[modes.length - 1], "the dehumidification mode"), share: r(sample(ratio, i), 4) };
+    return v < 2 ? { mode: "cooling", share: 1 } : { mode: known(v < 3 ? modes[0] : modes[modes.length - 1], "the dehumidification mode"), share: sample(ratio, i) };
   };
   let cooling: HvacCoolingResult | null = null;
   let peak = -1;
@@ -177,17 +178,20 @@ function readSystem(system: HvacReportSystem, eso: EsoSeries): HvacSystemResult 
     else {
       const states = statesAt(peak);
       const condenser = system.condenserNode ? series("cooling.outdoorDryBulbC", system.condenserNode, HVAC_NODE_VARIABLES.dryBulbC) : null;
-      const outdoorDryBulbC = condenser ? r(sample(condenser, peak), 2) : (states.outdoorAir?.dryBulbC ?? null);
+      // Use the actual operating point for table limits, before rounding the displayed states.
+      const entering = nodes.get("coilEntering");
+      const outdoor = system.condenserNode ? condenser : nodes.get("outdoorAir")?.dryBulbC;
+      const outdoorDryBulbC = outdoor ? sample(outdoor, peak) : null;
       if (outdoorDryBulbC === null && !system.condenserNode) unavailable.push({ field: "cooling.outdoorDryBulbC", reason: "The unit has no outdoor-air or condenser node to read." });
       let available: HvacCoilCapacity | null = null;
       const ran = ranAt(peak);
       const capacity = !system.coolingTables
         ? "The part type has no published capacity table (PartBuilder.coolingCapacityTables), so there is no real capacity to compare with."
-        : !states.coilEntering || outdoorDryBulbC === null
+        : !entering || outdoorDryBulbC === null
           ? "The coil entering or outdoor condition was not reported."
           : !ran
             ? "EnergyPlus did not report the reheat coil's mode, so its capacity at the peak is not known."
-            : availableCapacity(system.coolingTables, states.coilEntering, outdoorDryBulbC, ran);
+            : availableCapacity(system.coolingTables, { dryBulbC: sample(entering.dryBulbC, peak), wetBulbC: sample(entering.wetBulbC, peak) }, outdoorDryBulbC, ran);
       if (typeof capacity === "string") unavailable.push({ field: "cooling.available", reason: capacity });
       else available = capacity;
       let stage: number | null = null;
@@ -214,7 +218,7 @@ function readSystem(system: HvacReportSystem, eso: EsoSeries): HvacSystemResult 
         stageFraction,
         fanW: r(sample(fan, peak), 1),
         compressorW: r(sample(coil.electricW, peak), 1),
-        outdoorDryBulbC,
+        outdoorDryBulbC: outdoorDryBulbC === null ? null : r(outdoorDryBulbC, 2),
         available,
         loadFraction: available ? r(sample(coil.totalW, peak) / available.grossTotalW, 4) : null,
         states,

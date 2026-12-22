@@ -222,8 +222,14 @@ function solvePass(input: UnitSelectionInput, cfm: number, fanW: number, roomRh:
   return { massKgS: m, room, outdoor, ret, mixed, entering, leavingNeeded, supplyNeeded, needSensible, needLatent, supplyDryerThanPossible: wNeeded > wl + 1e-9 };
 }
 
-function readTable(stage: CoolingModeTable, entering: PsychrometricState, outdoorDryBulbC: number): ReturnType<typeof coolingCapacityAt> {
-  return coolingCapacityAt(stage, { airflowCfm: stage.airflowCfm, edbF: toF(entering.dryBulbC), ewbF: toF(entering.wetBulbC), odbF: toF(outdoorDryBulbC) });
+function readTable(stage: CoolingModeTable, pass: Pass, outdoorDryBulbC: number): ReturnType<typeof coolingCapacityAt> {
+  const { entering } = pass;
+  const got = coolingCapacityAt(stage, { airflowCfm: stage.airflowCfm, edbF: toF(entering.dryBulbC), ewbF: toF(entering.wetBulbC), odbF: toF(outdoorDryBulbC) });
+  if (!got.ok) return got;
+  const off = leavingAir(pass, got.grossSensibleBtuh, got.grossLatentBtuh);
+  if (off?.supersaturated) return { ok: false, reason: "The published total and sensible capacities put the leaving air above saturation. Check the table and airflow." };
+  if (!off) return { ok: false, reason: "The published latent capacity removes more moisture than enters the coil. Check the table and airflow." };
+  return got;
 }
 
 const stateRow = (point: SelectionState["point"], label: string, s: PsychrometricState, cfm: number): SelectionState => ({
@@ -335,7 +341,7 @@ export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
     const pass = solvePass(input, stage.airflowCfm, fanAt(stage.airflowCfm), c.roomRelativeHumidity);
     const none = { availableTotalBtuh: null, availableSensibleBtuh: null, availableLatentBtuh: null };
     if (typeof pass === "string") return { stage: stage.stage, airflowCfm: stage.airflowCfm, requiredTotalBtuh: null, requiredSensibleBtuh: null, requiredLatentBtuh: null, ...none, reason: pass, pass: null };
-    const got = readTable(stage, pass.entering, c.outdoorDryBulbC);
+    const got = readTable(stage, pass, c.outdoorDryBulbC);
     return {
       stage: stage.stage,
       airflowCfm: stage.airflowCfm,
@@ -364,7 +370,7 @@ export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
     if (typeof at === "string") return null;
     const caps: ModeCapacity[] = [];
     for (const t of tables) {
-      const got = readTable(t, at.entering, c.outdoorDryBulbC);
+      const got = readTable(t, at, c.outdoorDryBulbC);
       if (!got.ok) return null;
       caps.push({ mode: t.mode, s: got.grossSensibleBtuh, l: got.grossLatentBtuh });
     }
@@ -398,7 +404,7 @@ export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
   let balanceNote = "";
   let dehumidification: SelectionDehumidification | null = null;
   const canHoldThermostat = sAvail !== null && sAvail >= pass.needSensible;
-  if (runtime === null) balanceNote = "The published table does not cover the design entering condition.";
+  if (runtime === null) balanceNote = full.reason ?? "The published table does not cover the design entering condition.";
   else if (!canHoldThermostat) balanceNote = "The unit can't hold the thermostat at design, so there is no steady room humidity to report.";
   else {
     balanceRh = settle([top], 0.05);
@@ -464,7 +470,7 @@ export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
         const base = { mode: t.mode, label: COOLING_MODE_LABELS[t.mode], runShare: shown ? (shown[t.mode] ?? 0) : null };
         const none = { totalBtuh: null, sensibleBtuh: null, latentBtuh: null, leaving: null };
         if (typeof atSetpoint === "string") return { ...base, ...none, reason: atSetpoint };
-        const got = readTable(t, atSetpoint.entering, c.outdoorDryBulbC);
+        const got = readTable(t, atSetpoint, c.outdoorDryBulbC);
         if (!got.ok) return { ...base, ...none, reason: got.reason };
         const off = leavingAir(atSetpoint, got.grossSensibleBtuh, got.grossLatentBtuh);
         return { ...base, totalBtuh: got.grossTotalBtuh, sensibleBtuh: got.grossSensibleBtuh, latentBtuh: got.grossLatentBtuh, leaving: off ? stateRow("coil_leaving", `Air leaving, ${COOLING_MODE_LABELS[t.mode]}`, off.state, top.airflowCfm) : null };
@@ -514,10 +520,7 @@ export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
   let fullLoadLeaving: SelectionState | null = null;
   if (full.availableTotalBtuh !== null && sAvail !== null && lAvail !== null) {
     const off = leavingAir(pass, sAvail, lAvail);
-    if (off) {
-      if (off.supersaturated) issues.push("The published total and sensible capacities put the leaving air above saturation at this airflow. Check the table and its airflow basis.");
-      fullLoadLeaving = stateRow("coil_leaving", "Coil leaving, full load", off.state, top.airflowCfm);
-    } else issues.push("The published latent capacity is more than the moisture in the entering air. Check the table.");
+    if (off) fullLoadLeaving = stateRow("coil_leaving", "Coil leaving, full load", off.state, top.airflowCfm);
   }
   if (pass.supplyDryerThanPossible) issues.push("The coil takes out more moisture than the room needs at this supply temperature: the room runs drier than the design humidity.");
 

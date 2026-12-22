@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { buildCoolingCapacityTables, coolingStageAirflowParam, readCoolingCapacityTables, type CoolingCapacityRow, type CoolingCapacityTables, type CoolingCapacityTableSpec } from "../src";
+import { COOLING_TABLE_SOURCE_PARAM, buildCoolingCapacityTables, coolingStageAirflowParam, readCoolingCapacityTables, type CoolingCapacityRow, type CoolingCapacityTables, type CoolingCapacityTableSpec } from "../src";
 
 /**
  * A synthetic two-stage unit, not a manufacturer's data. Total capacity is a
@@ -48,16 +48,16 @@ export const syntheticSpec = (reheat = false): CoolingCapacityTableSpec => ({
 export function tablesOf(spec: CoolingCapacityTableSpec): CoolingCapacityTables {
   const built = buildCoolingCapacityTables(spec);
   if (built.issues.length > 0) throw new Error(built.issues.join(" "));
-  const read = readCoolingCapacityTables({ def: partTypeWith(built.curves, built.stageAirflowCfm) });
+  const read = readCoolingCapacityTables({ def: partTypeWith(built.curves, built.stageAirflowCfm, spec.source) });
   if (!read.tables) throw new Error(read.issues.join(" "));
   return read.tables;
 }
 
-export function partTypeWith(curves: ReturnType<typeof buildCoolingCapacityTables>["curves"], stageAirflowCfm: readonly number[]) {
+export function partTypeWith(curves: ReturnType<typeof buildCoolingCapacityTables>["curves"], stageAirflowCfm: readonly number[], source = "Synthetic table for tests") {
   return {
     curves,
     typeParams: stageAirflowCfm.map((_, i) => ({ name: coolingStageAirflowParam(i + 1), label: `Stage ${i + 1} airflow`, kind: "number" as const })),
-    typeValues: Object.fromEntries(stageAirflowCfm.map((cfm, i) => [coolingStageAirflowParam(i + 1), cfm])),
+    typeValues: { ...(stageAirflowCfm.length ? { [COOLING_TABLE_SOURCE_PARAM]: source } : {}), ...Object.fromEntries(stageAirflowCfm.map((cfm, i) => [coolingStageAirflowParam(i + 1), cfm])) },
     instanceParams: [],
   };
 }

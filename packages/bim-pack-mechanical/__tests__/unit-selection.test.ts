@@ -116,6 +116,21 @@ describe("the verdict", () => {
     expect(r.summary).toContain("outdoor temperature 112 °F is outside the published 75 to 105 °F");
   });
 
+  it.each([
+    [300_000, 55_000, /moisture/],
+    [100_000, 78_000, /saturation/],
+  ] as const)("withholds a pass for impossible full-load leaving air at %d Btu/h", (totalBtuh, sensibleBtuh, reason) => {
+    const spec = syntheticSpec();
+    const tables = tablesOf({ ...spec, stages: spec.stages.map(stage => ({
+      ...stage, rows: stage.rows.map(row => ({ ...row, totalBtuh, sensibleBtuh })),
+    })) });
+    const r = select({}, { tables });
+    expect(r.verdict).toBe("not_verified");
+    expect(r.summary).toMatch(reason);
+    expect(r.fullLoadLeaving).toBeNull();
+    expect(check(r, "cooling_total").availableBtuh).toBeNull();
+  });
+
   it("reports the humidity the room settles at, and accepts it only up to the stated limit", () => {
     const wet = select({ roomLatentBtuh: 12_000 });
     expect(check(wet, "cooling_latent").status).toBe("fail");

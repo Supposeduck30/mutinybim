@@ -82,10 +82,9 @@ describe("coil-side results of a real-HVAC run", () => {
     const coolingW = convert(syntheticTotal(2, 67, 95), "Btu/h", "W");
     const publishedW = coolingW * (0.4 + 0.6 * 0.34);
     const sensibleW = coolingW * (syntheticShr(67, 80) - 0.6 * 0.7);
-    // States are read to 0.01 °C, so the capacity at them is within 0.02 %.
-    expect(Math.abs(cooling!.available!.grossTotalW / publishedW - 1)).toBeLessThan(0.0002);
-    // 0.005 °C of rounding on each temperature moves the sensible ratio (0.30 here) by up to 0.00054.
-    expect(Math.abs(cooling!.available!.grossSensibleW / sensibleW - 1)).toBeLessThan(0.002);
+    // Only the returned watts are rounded. The lookup uses the original temperatures.
+    expect(cooling!.available!.grossTotalW).toBeCloseTo(publishedW, 1);
+    expect(cooling!.available!.grossSensibleW).toBeCloseTo(sensibleW, 1);
     expect(cooling!.loadFraction).toBeCloseTo(9000 / publishedW, 3);
     expect(cooling!.states.outdoorAir!.airflowM3PerS).toBe(0.118);
     expect(zones).toEqual([{ zoneName: "Z1", coolingUnmetHours: 0.5, heatingUnmetHours: 0, dryBulbC: 24.6, relativeHumidityPct: 57, maxRelativeHumidityPct: 57 }]);
@@ -118,6 +117,21 @@ describe("coil-side results of a real-HVAC run", () => {
       expect(got).toMatchObject({ cooling: null, heating: null, dehumidification: null });
       expect(got.unavailable[0]).toMatchObject({ field: "all", reason: expect.stringMatching(reason) });
     }
+  });
+
+  it("checks the raw EnergyPlus temperatures before rounding for display", () => {
+    const edge = read(eso({ ...STEPS, "COND|System Node Temperature": Array(4).fill(C(105)) }));
+    expect(edge.cooling?.available?.stage).toBe(2);
+    const past = read(eso({ ...STEPS, "ON|System Node Wetbulb Temperature": Array(4).fill(C(72.001)) }));
+    expect(past.cooling).toMatchObject({ available: null, loadFraction: null });
+  });
+
+  it("does not substitute other data for missing condenser readings or reheat curves", () => {
+    const missing = read(eso(without("COND|System Node Temperature")));
+    expect(missing.cooling).toMatchObject({ outdoorDryBulbC: null, available: null, loadFraction: null });
+    const noReheat = read(eso(), { ...SYSTEM, coolingTables: tablesOf(syntheticSpec()) });
+    expect(noReheat.cooling).toMatchObject({ available: null, loadFraction: null });
+    expect(noReheat.unavailable.map(u => u.reason).join()).toMatch(/reheat/);
   });
 
   it("gives no available capacity without a table, or outside it", () => {
