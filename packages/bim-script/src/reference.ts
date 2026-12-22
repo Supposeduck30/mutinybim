@@ -5682,12 +5682,12 @@ export type RtuFanProof = "differential-pressure" | "airflow-switch" | "unassign
 
 export interface RtuDrawingSpec {
   readonly equipmentId: string;
-  /** First number for the four consecutive BA sheets. Defaults to 101. */
+  /** First number for the five consecutive BA sheets. Defaults to 101. */
   readonly start?: number;
 }
 
 export interface RtuDrawingSet {
-  /** False when the same four live drawings already exist. */
+  /** False when the same five live drawings already exist. */
   readonly created: boolean;
   readonly sheets: readonly { number: string; name: string; sheetId: string; viewId: string }[];
 }

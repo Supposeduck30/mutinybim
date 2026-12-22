@@ -98,7 +98,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "check-door-travel", title: "Check the Showcase hinge door", fixture: "showcase",
     builds: "Reports the first contact bracket for HD-1 from its saved angle to the end of its swing.", topics: ["hinge", "travel", "first contact"] },
   { name: "rtu-drawings", title: "Generate Building Automation drawings", fixture: "showcase",
-    builds: "Create four coordinated RTU-1 sheets with a controls schematic, sequence, alarms, commissioning, BACnet objects and trends.",
+    builds: "Create five coordinated RTU-1 sheets with a controls schematic, sequence, alarms, commissioning, BACnet objects, trends and state points.",
     topics: ["automation.drawings", "RTU", "controls flow diagram", "BAS", "Building Automation", "HVAC controls", "BA-101", "sheet generator"] },
   { name: "rtu-controls", title: "Rooftop unit controls", fixture: "showcase",
     builds: "Review RTU-1 airflow, BACnet objects, sequence, alarm events, trends and commissioning. Preview optional wiring and BACnet mapping changes. Field entry requires a separate observed result.",

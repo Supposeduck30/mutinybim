@@ -5055,7 +5055,7 @@ export default defineScript({
   },
   {
     name: "automation.drawings",
-    summary: "Preview four live Building Automation sheets for one rooftop unit with DX cooling and gas heat. The set covers airflow and controls, sequence, alarms and commissioning, and BACnet points and trends. Pass equipmentId and optionally start (101 by default). Returns sheet and view IDs. An existing matching set returns created=false. Conflicts stop the whole set. Include view, sheet and viewport alongside the controls reads shown in the example.",
+    summary: "Preview five live Building Automation sheets for one rooftop unit. The set covers airflow and controls, sequence, alarms and commissioning, BACnet points and trends, and state points with their EnergyPlus parts. What the model doesn't have prints as missing. Pass equipmentId and optionally start (101 by default). Returns sheet and view IDs. An existing matching set returns created=false. Conflicts stop the whole set. Include view, sheet and viewport alongside the controls reads shown in the example.",
     signature: "drawings(ctx: ScriptContext, spec: RtuDrawingSpec): RtuDrawingSet",
     example: kitExampleSource("rtu-drawings"),
     topics: ["building automation", "BAS", "HVAC controls", "RTU", "control flow diagram", "drawing generator", "BA-101", "sequence of operation", "BACnet", "sheets", "commissioning", "mechanical.rtu_drawings"],
