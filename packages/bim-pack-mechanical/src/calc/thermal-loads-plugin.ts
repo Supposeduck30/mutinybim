@@ -11,7 +11,7 @@ import {
   extractThermalEnvelopeAndAssumptions,
   type ThermalAirflowGovernor,
 } from "@permitzip/bim-pack-thermal";
-import { unitCoolingLoad, unitVentilation, unitsServingSpaces } from "./unit-cooling";
+import { evaluateUnitCoolingLoad, unitsServingSpaces } from "./unit-cooling";
 
 function round2(v: number): number {
   const r = Math.round(v * 100) / 100;
@@ -73,11 +73,26 @@ export interface UnitPeakLoadRow {
   readonly sumOfRoomPeaksBtuh: number;
   readonly supplyCfm: number;
   readonly outdoorAirCfm: number;
-  /** The unit's net rating plus fan heat, or its nominal tons; null when it gives neither. */
+  /** Nameplate reference. Net ratings and nominal tonnage do not establish design capacity. */
   readonly ratedBtuh: number | null;
   readonly ratedFrom: "net_rating" | "nominal_tons" | null;
   /** True when no fan figures are on the unit and 600 Pa at 62% efficiency is assumed. */
   readonly fanAssumed: boolean;
+}
+
+export interface IncompleteUnitLoadRow {
+  readonly unitId: string;
+  readonly mark: string;
+  readonly spaceIds: readonly string[];
+  readonly reason: string;
+  /** Same-hour room demand only. Excludes ventilation and fan heat. */
+  readonly roomPeak: {
+    readonly conditionId: string;
+    readonly hour: number;
+    readonly sensibleBtuh: number;
+    readonly latentBtuh: number;
+    readonly totalBtuh: number;
+  } | null;
 }
 
 export interface DesignDayLoadsDetail {
@@ -89,6 +104,7 @@ export interface DesignDayLoadsDetail {
   readonly spaces: readonly DesignDaySpaceLoadRow[];
   /** One row per unit whose rooms were all evaluated. */
   readonly units: readonly UnitPeakLoadRow[];
+  readonly incompleteUnits: readonly IncompleteUnitLoadRow[];
   readonly totals: {
     readonly coolingSensibleBtuh: number;
     readonly coolingLatentBtuh: number;
@@ -210,14 +226,26 @@ export const thermalDesignDayLoadsCalc = defineCalc({
     });
 
     const evaluatedIds = new Set<string>(evaluated.spaces.map((s) => s.spaceId));
+    const incompleteUnits: IncompleteUnitLoadRow[] = [];
     const units: UnitPeakLoadRow[] = unitsServingSpaces(model.elements, evaluatedIds).flatMap((served): UnitPeakLoadRow[] => {
-      if (!served.spaceIds.every((id) => evaluatedIds.has(id))) return [];
-      const airflow = new Map(evaluated.spaces.map((s) => [s.spaceId as string, convert(s.supplyAirflowM3PerS, "m3/s", "cfm")]));
-      const multiZone = unitVentilation(model.elements, served, Object.fromEntries(
-        served.zones.map((z) => [z.id, spacesOfZone(model.elements, z.id).reduce((sum, s) => sum + (airflow.get(s.id) ?? 0), 0)] as const).filter(([, cfm]) => cfm > 0),
-      ));
-      const load = unitCoolingLoad(model.elements, { served, spaces: evaluated.spaces, multiZone });
-      if (!load) return [];
+      const check = evaluateUnitCoolingLoad(model.elements, { served, spaces: evaluated.spaces, multiZone: null });
+      const { load, roomPeak } = check;
+      if (!load) {
+        incompleteUnits.push({
+          unitId: served.unit.id,
+          mark: served.unit.mark || served.unit.id,
+          spaceIds: served.spaceIds,
+          reason: check.reason,
+          roomPeak: roomPeak ? {
+            conditionId: roomPeak.conditionId,
+            hour: roomPeak.hour,
+            sensibleBtuh: toBtuh(roomPeak.sensibleW),
+            latentBtuh: toBtuh(roomPeak.latentW),
+            totalBtuh: toBtuh(roomPeak.totalW),
+          } : null,
+        });
+        return [];
+      }
       const { peak } = load;
       return [{
         unitId: served.unit.id,
@@ -269,6 +297,7 @@ export const thermalDesignDayLoadsCalc = defineCalc({
       supplyAirAssumption: { coolingDeltaTF, heatingDeltaTF },
       spaces: rows,
       units,
+      incompleteUnits,
       totals: { ...totals, coolingTons, ft2PerTon },
       envelope: {
         watertightCount,
@@ -300,15 +329,17 @@ export const thermalDesignDayLoadsCalc = defineCalc({
     for (const u of units) {
       steps.push({
         label: `${u.mark} at its own peak hour`,
-        detail: `${Math.round(u.totalBtuh)} Btu/h at hour ${u.hour} [${u.conditionId}]: rooms ${Math.round(u.roomSensibleBtuh + u.roomLatentBtuh)} + outdoor air ${Math.round(u.outdoorAirSensibleBtuh + u.outdoorAirLatentBtuh)} + fan ${Math.round(u.fanHeatBtuh)}${u.ratedBtuh === null ? "; the unit gives no rated capacity" : `, against ${Math.round(u.ratedBtuh)} Btu/h rated`}`,
+        detail: `${Math.round(u.totalBtuh)} Btu/h at hour ${u.hour} [${u.conditionId}]: rooms ${Math.round(u.roomSensibleBtuh + u.roomLatentBtuh)} + outdoor air ${Math.round(u.outdoorAirSensibleBtuh + u.outdoorAirLatentBtuh)} + fan ${Math.round(u.fanHeatBtuh)}${u.ratedBtuh === null ? "; the unit gives no rated capacity" : `, nameplate ${Math.round(u.ratedBtuh)} Btu/h for reference only`}`,
         cite: [],
       });
     }
 
-    const issues: CalcIssue[] = [];
+    const issues: CalcIssue[] = incompleteUnits.map((u) => ({
+      severity: "warning", message: `${u.mark} coil load incomplete. ${u.reason}`, cite: [],
+    }));
     for (const u of units) {
-      if (u.ratedBtuh !== null && u.totalBtuh > u.ratedBtuh) {
-        issues.push({ severity: "warning", message: `${u.mark} is rated ${Math.round(u.ratedBtuh)} Btu/h and needs ${Math.round(u.totalBtuh)} Btu/h at its own peak hour. Pick a larger unit or lower the load, then check the unit's product data at these conditions.`, cite: [] });
+      if (u.ratedBtuh !== null) {
+        issues.push({ severity: "warning", message: `${u.mark}: verify total and sensible capacity at design conditions. The nameplate rating is for reference only.`, cite: [] });
       }
     }
     if (allConds.length === 0) {

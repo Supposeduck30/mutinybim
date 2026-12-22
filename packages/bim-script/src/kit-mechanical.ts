@@ -628,11 +628,26 @@ export interface UnitPeakLoad {
   readonly sumOfRoomPeaksBtuh: number;
   readonly supplyCfm: number;
   readonly outdoorAirCfm: number;
-  /** The unit's net rating plus its fan heat, or its nominal tons; null when it gives neither. */
+  /** Nameplate net rating or nominal tons, for reference only. */
   readonly ratedBtuh: number | null;
   readonly ratedFrom: "net_rating" | "nominal_tons" | null;
   /** True when the unit gives no fan figures and 600 Pa at 62% efficiency is assumed. */
   readonly fanAssumed: boolean;
+}
+
+export interface IncompleteUnitLoad {
+  readonly unitId: string;
+  readonly mark: string;
+  readonly spaceIds: readonly string[];
+  readonly reason: string;
+  /** Same-hour room demand only. Excludes ventilation and fan heat. */
+  readonly roomPeak: {
+    readonly conditionId: string;
+    readonly hour: number;
+    readonly sensibleBtuh: number;
+    readonly latentBtuh: number;
+    readonly totalBtuh: number;
+  } | null;
 }
 
 export interface DesignDayLoadsResult {
@@ -650,8 +665,9 @@ export interface DesignDayLoadsResult {
   readonly ft2PerTon: number | null;
   readonly appliedLoadPoints: number;
   readonly spaces: readonly Record<string, unknown>[];
-  /** Each unit's load at its own peak hour, for units whose rooms were all worked. Size equipment with this, not with the totals. */
+  /** Preliminary coil loads for units with verified intake paths. Check equipment data at design conditions. */
   readonly units: readonly UnitPeakLoad[];
+  readonly incompleteUnits: readonly IncompleteUnitLoad[];
   readonly issues: readonly { readonly severity: string; readonly message: string }[];
   readonly detail: unknown;
   readonly raw: ReturnType<ScriptContext["calc"]>;
@@ -1809,6 +1825,7 @@ export const mechanical = {
         appliedLoadPoints: 0,
         spaces: [],
         units: [],
+        incompleteUnits: [],
         issues: [{ severity: "error", message: res.reason }],
         detail: null,
         raw: res,
@@ -1819,6 +1836,7 @@ export const mechanical = {
       return typeof v === "number" ? v : 0;
     };
     const detailRec = asRecord(res.run.detail);
+    const incompleteUnits = Array.isArray(detailRec?.incompleteUnits) ? (detailRec.incompleteUnits as IncompleteUnitLoad[]) : [];
     const units = Array.isArray(detailRec?.units) ? (detailRec.units as UnitPeakLoad[]) : [];
     const spaceRows = Array.isArray(detailRec?.spaces) ? (detailRec.spaces as Record<string, unknown>[]) : [];
 
@@ -1906,6 +1924,7 @@ export const mechanical = {
       appliedLoadPoints,
       spaces: spaceRows,
       units,
+      incompleteUnits,
       issues: res.run.issues.map((i) => ({ severity: i.severity, message: i.message })),
       detail: res.run.detail,
       raw: res,

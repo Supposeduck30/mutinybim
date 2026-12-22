@@ -48,8 +48,18 @@ describe("a unit's cooling load at its own peak hour", () => {
   it("never adds hours from two design days", () => {
     const august = { ...WEST, coolingHours: [hour(15, 5200, "august")] };
     const peak = unitCoolingPeak({ rooms: [EAST, august], outdoorAirM3PerS: 0, fanHeatW: 0 });
-    // East alone in July at 10 AM is 5,500 W; west alone in August is 5,700 W.
-    expect(peak).toMatchObject({ conditionId: "august", totalW: 5700 });
+    // Neither design day has every room. A single-room maximum is not a unit peak.
+    expect(peak).toBeNull();
+  });
+
+  it("refuses partial and duplicate hours, unknown return flow, and invalid recovery", () => {
+    const unit = { rooms: [EAST, WEST], outdoorAirM3PerS: 0.2, fanHeatW: FAN };
+    for (const coolingHours of [[], [hour(10, 500)], [hour(10, 500), hour(10, 500)]]) {
+      expect(unitCoolingPeak({ ...unit, rooms: [EAST, { ...WEST, coolingHours }] })).toBeNull();
+    }
+    expect(unitCoolingPeak({ ...unit, rooms: [{ ...EAST, supplyAirflowM3PerS: 0 }] })).toBeNull();
+    expect(unitCoolingPeak({ ...unit, recovery: { sensible: 1.1, latent: 0.6 } })).toBeNull();
+    expect(unitCoolingPeak({ ...unit, fanHeatW: NaN })).toBeNull();
   });
 
   it("counts an entered load in full at every hour, on top of the worked load or instead of it", () => {
