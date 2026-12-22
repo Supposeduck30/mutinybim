@@ -131,22 +131,22 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report).toMatchObject({ added: 0, changed: 1, deleted: 1, deletes: true, families: [{ family: "delete", elements: 1 }, { family: "geometry", elements: 1 }] });
   }, 120_000);
 
-  it("apply-consequences with showcase: an understated label on the print room still shows the move and the delete, and nothing lands", async () => {
+  it("apply-consequences with showcase: an understated label still shows the move and the delete, and nothing lands", async () => {
     const start = freshShowcase();
     const run = await runScriptThroughCoreTools(start, KIT_EXAMPLE_SOURCES["apply-consequences"] ?? "", { repoRoot: REPO_ROOT, apply: false, values: { showcase: true } });
-    expect(run.preview).toMatchObject({ status: "previewed", label: "Tidy the print room", consequences: { deletes: true, exportsFiles: false } });
+    expect(run.preview).toMatchObject({ status: "previewed", label: "Tidy Level 1", consequences: { deletes: true, exportsFiles: false } });
     const preview = run.preview?.consequences as { deleted: number; changed: number; families: Record<string, number>; lines: string[] };
     // The label names a tidy-up; the approval says a wall and its door go.
     expect(preview.deleted).toBeGreaterThanOrEqual(2);
     expect(preview.families.geometry).toBeGreaterThanOrEqual(1);
     expect(preview.lines[0]).toMatch(/^DELETES \d+ elements? \(delete_elements\)$/);
-    expect(preview.lines).toContain("  - wall w-l1-print-s");
-    expect(preview.lines.some((l) => l.startsWith("  - opening d-106"))).toBe(true);
+    expect(preview.lines).toContain("  - wall w-l1-n-main");
+    expect(preview.lines.some((l) => l.startsWith("  - opening d-105"))).toBe(true);
     expect(preview.lines.some((l) => l.startsWith("  - wall w-l1-print-w") && l.includes("→"))).toBe(true);
     // Previewed only: the Showcase keeps both walls where they were.
-    expect(run.model.elements["w-l1-print-s"]).toEqual(start.elements["w-l1-print-s"]);
+    expect(run.model.elements["w-l1-n-main"]).toEqual(start.elements["w-l1-n-main"]);
     expect(run.model.elements["w-l1-print-w"]).toEqual(start.elements["w-l1-print-w"]);
-    expect(run.model.elements["d-106"]).toEqual(start.elements["d-106"]);
+    expect(run.model.elements["d-105"]).toEqual(start.elements["d-105"]);
   }, 120_000);
 
   it("aav-trap-arm refuses to overwrite an existing project library type", async () => {
