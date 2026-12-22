@@ -2767,7 +2767,7 @@ export type ScheduleEditStep = Extract<EditCommand, { type: "edit_schedule" }>["
 /** The kernel's refusal code and named element IDs (scriptRefusalOf). */
 export interface ScriptRefusal { readonly kernel_code: string; readonly element_ids: readonly string[]; readonly repair_hint?: ScriptRepairHint }
 /** One fixed next step from what the script could see. The revision is the run's saved starting point. Nothing retries for you. */
-export interface ScriptRepairHint { readonly action: "use_fresh_id" | "add_to_reads" | "check_id"; readonly element_ids: readonly string[]; readonly revision: number; readonly text: string }
+export interface ScriptRepairHint { readonly action: "use_fresh_id" | "add_to_reads" | "check_id"; readonly element_ids: readonly string[]; readonly revision: number; readonly text: string; /** The kit call or argument that fixes it (the next convention). */ readonly next: string }
 /** A device an add-on's proposer would place (not in the model yet), with the requirement it meets. Positions are plan mm. */
 export interface GhostPlacement { readonly key: string; readonly roomId: string; readonly hostId?: string; readonly typeId: string; readonly position: { readonly x: number; readonly y: number }; readonly levelId?: string; readonly heightMm: number; readonly rotationDeg: number; readonly requirementId?: string; readonly reason: string; readonly cite?: string }
 export interface ProposerRequest { readonly typeId: string; readonly roomIds: readonly string[]; readonly options?: Readonly<Record<string, unknown>> }

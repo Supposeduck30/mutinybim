@@ -68,7 +68,8 @@ export interface WaitingApproval {
 /** The request as one line a person reads: what changes and in which model by name, never a model id. */
 export function approvalTitle(item: Pick<PendingApproval, "summary" | "modelId" | "modelName">): string {
   const where = `in “${item.modelName}”`;
-  const landing = /^land "([\s\S]*)" in model \S+ as one undo step: ([\s\S]+)$/.exec(item.summary);
+  // The label is the agent's own description of its change: the summary marks it so.
+  const landing = /^land "([\s\S]*)"(?: \(the agent's description\))? in model \S+ as one undo step: ([\s\S]+)$/.exec(item.summary);
   if (landing) return `${landing[1] ?? ""} — ${landing[2] ?? ""}, ${where}`;
   const named = item.modelId ? item.summary.split(` in model ${item.modelId}`).join(` ${where}`) : item.summary;
   const text = !item.modelId || named.includes(where) ? named : `${named}, ${where}`;

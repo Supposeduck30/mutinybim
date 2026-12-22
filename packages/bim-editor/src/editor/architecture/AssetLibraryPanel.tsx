@@ -8,12 +8,16 @@ import {
   assemblyThermalSummary,
   layerSetThicknessMm,
   materialOf,
+  materialRowProblems,
+  visualAssetRowProblems,
   type AssemblyThermalSummary,
   type MaterialDef,
   type MaterialLayerSet,
   type VisualAssetBoundsMm,
   type VisualAssetDef,
 } from '@permitzip/bim-kernel'
+import { z } from 'zod'
+import { readAnswer } from '../../contracts/read-answer'
 import { withPackSet, type PackSet } from '@permitzip/bim-kernel/packs'
 import { getCachedVisualAssetThumbnail, renderVisualAssetThumbnail } from '@permitzip/bim-viewer-3d'
 import { Box, Download, Layers, Palette, Plus, Search, Sparkles, Star, Trees, Upload, X } from 'lucide-react'
@@ -29,6 +33,24 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Input } from '../../ui/input'
 import { Separator } from '../../ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ui/tabs'
+
+// The local and hosted endpoints share these definition envelopes. Keep extension
+// fields and have the same kernel checks guard saved replies and later list reads.
+const label = z.string().trim().min(1)
+const materialRow: z.ZodType<MaterialDef> = z.looseObject({
+  id: label, name: label, category: z.string().optional(), color: label,
+  textures: z.looseObject({}).optional(),
+}).refine((row) => materialRowProblems([row]).length === 0)
+const assetRow: z.ZodType<VisualAssetDef> = z.looseObject({
+  id: label, name: label, uri: label, category: z.string().optional(), domain: z.string().optional(),
+  tags: z.array(z.string()).optional(), description: z.string().optional(), materialIds: z.array(z.string()).optional(),
+  boundsMm: z.looseObject({ widthMm: z.number(), depthMm: z.number(), heightMm: z.number() }).optional(),
+}).refine((row) => visualAssetRowProblems([row]).length === 0)
+const blobReply = z.looseObject({ url: label, sha256: z.string().regex(/^[a-f0-9]{64}$/) })
+const materialReply = z.looseObject({ material: materialRow })
+const assetReply = z.looseObject({ asset: assetRow })
+const materialsReply = z.looseObject({ materials: z.array(materialRow) })
+const assetsReply = z.looseObject({ assets: z.array(assetRow) })
 
 export type AssetLibraryTab = 'assets' | 'materials' | 'assemblies'
 
@@ -368,48 +390,41 @@ export function AssetLibraryPanel({
   const [authorMaterialOpen, setAuthorMaterialOpen] = useState(false)
   const [showGlbUpload, setShowGlbUpload] = useState(false)
 
+  const [loadError, setLoadError] = useState<string | null>(null)
   useEffect(() => {
+    setHostedAssets([])
+    setHostedMaterials([])
+    setLoadError(null)
     if (!libraryApiBase || typeof fetch !== 'function') return
-    let cancelled = false
-    void (async () => {
-      try {
-        const [assetsRes, matsRes] = await Promise.all([
-          fetch(`${libraryApiBase}/assets`).catch(() => null),
-          fetch(`${libraryApiBase}/materials`).catch(() => null),
-        ])
-        if (cancelled) return
-        if (assetsRes?.ok) {
-          const body = (await assetsRes.json()) as { assets?: readonly VisualAssetDef[] }
-          if (Array.isArray(body.assets)) setHostedAssets(body.assets)
-        }
-        if (matsRes?.ok) {
-          const body = (await matsRes.json()) as { materials?: readonly MaterialDef[] }
-          if (Array.isArray(body.materials)) setHostedMaterials(body.materials)
-        }
-      } catch {
-        // Offline or non-hosted environment; fall back cleanly to built-in + prop catalogs.
-      }
-    })()
-    return () => {
-      cancelled = true
+    const controller = new AbortController()
+    const { signal } = controller
+    const failed = (err: unknown) => {
+      if (!signal.aborted) setLoadError(err instanceof Error ? err.message : "Couldn't load the library. Reopen it to try again.")
     }
+    // A late list must not replace a newer save. A failed list must not hide the other kind.
+    void readAnswer(fetch(`${libraryApiBase}/assets`, { signal }), assetsReply, 'load visual assets')
+      .then(({ assets }) => { if (!signal.aborted) setHostedAssets((saved) => mergeById(assets, saved)) })
+      .catch(failed)
+    void readAnswer(fetch(`${libraryApiBase}/materials`, { signal }), materialsReply, 'load materials')
+      .then(({ materials }) => { if (!signal.aborted) setHostedMaterials((saved) => mergeById(materials, saved)) })
+      .catch(failed)
+    return () => controller.abort()
   }, [libraryApiBase])
 
   const handleSaveMaterial = async (submission: AuthoredMaterialSubmission) => {
+    let saved = submission.material
     if (onCreateMaterial) {
       await onCreateMaterial(submission)
-    } else if (libraryApiBase && typeof fetch === 'function') {
-      try {
-        await fetch(`${libraryApiBase}/materials`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ scope: submission.scope, material: submission.material }),
-        })
-      } catch {
-        // Keep locally authored material visible in the current session even without a backend.
-      }
+    } else if (libraryApiBase) {
+      const { material, license, tags, scope } = submission
+      const reply = await readAnswer(fetch(`${libraryApiBase}/materials`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ scope, material: { ...material, license, tags } }),
+      }), materialReply, 'save the material')
+      saved = reply.material
     }
-    setHostedMaterials((prev) => [submission.material, ...prev.filter((m) => m.id !== submission.material.id)])
+    setHostedMaterials((prev) => [saved, ...prev.filter((m) => m.id !== saved.id)])
     setAuthorMaterialOpen(false)
   }
 
@@ -417,34 +432,25 @@ export function AssetLibraryPanel({
     let finalAsset = submission.asset
     if (onUploadVisualAsset) {
       await onUploadVisualAsset(submission)
-    } else if (libraryApiBase && typeof fetch === 'function') {
-      try {
-        const blobRes = await fetch(`${libraryApiBase}/blobs`, {
-          method: 'POST',
-          headers: {
-            'content-type': 'model/gltf-binary',
-            'x-filename': submission.filename,
-          },
-          body: submission.bytes as unknown as BodyInit,
-        })
-        if (blobRes.ok) {
-          const uploaded = (await blobRes.json()) as { url?: string; sha256?: string }
-          if (uploaded.url) {
-            finalAsset = { ...submission.asset, uri: uploaded.url }
-          }
-          await fetch(`${libraryApiBase}/assets`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({
-              scope: submission.scope,
-              blobSha256: uploaded.sha256,
-              asset: finalAsset,
-            }),
-          })
-        }
-      } catch {
-        // Keep uploaded asset available in the current session.
-      }
+    } else if (libraryApiBase) {
+      const uploaded = await readAnswer(fetch(`${libraryApiBase}/blobs`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'model/gltf-binary',
+          'x-filename': submission.filename,
+        },
+        body: submission.bytes as unknown as BodyInit,
+      }), blobReply, 'upload the 3D file')
+      const reply = await readAnswer(fetch(`${libraryApiBase}/assets`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          scope: submission.scope,
+          blobSha256: uploaded.sha256,
+          asset: { ...submission.asset, uri: uploaded.url },
+        }),
+      }), assetReply, 'save the visual asset')
+      finalAsset = reply.asset
     }
     setHostedAssets((prev) => [finalAsset, ...prev.filter((a) => a.id !== finalAsset.id)])
     setShowGlbUpload(false)
@@ -611,6 +617,7 @@ export function AssetLibraryPanel({
       data-testid="asset-library-panel"
       className={cn('flex h-full min-h-0 flex-col gap-3 bg-background text-foreground', className)}
     >
+      {loadError && <p role="alert" className="text-sm text-destructive">{loadError}</p>}
       {/* Top search & Featured filter row */}
       <div className="flex shrink-0 flex-col gap-2">
         <div className="flex items-center gap-2">
