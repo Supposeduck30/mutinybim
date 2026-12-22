@@ -8795,6 +8795,8 @@ function buildShowcase(modelId: string): ModelState {
             { path: "stack.level_range", header: false, footer: false, totals: false },
           ],
           grandTotals: true,
+          // A pipe piece count would be misleading on a stack schedule.
+          showAutoCount: false,
           itemize: false,
           presentation: { kind: "list" },
           display: { textSizeMm: 2.3, emptyText: "—" },
