@@ -233,8 +233,11 @@ export default defineScript({
   reads: { all: true },
   parameters: {},
   run(ctx) {
-    const unit = ctx.model.parts().find((p) => p.mark === "RTU-1");
-    if (!unit) throw new Error("Place RTU-1 first.");
+    const unit = ctx.model.ofKind("part").find((p) => p.mark === "RTU-1");
+    if (!unit) {
+      ctx.report("RTU-1 air states", { note: "Place RTU-1 first." });
+      return;
+    }
     const { status, run, values } = thermal.unitAirStates(ctx, unit.id);
     ctx.report("RTU-1 air states", { status, run, cooling: values.filter((v) => v.mode === "cooling") });
   },
