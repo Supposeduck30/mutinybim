@@ -137,6 +137,7 @@ test("missing link geometry is distinct from no clashes, and unresolved merges h
       const conflict = checks.mergeBranches(ctx, { base: model, theirs, compareClashes: true });
       expect(conflict.clean).toBe(false);
       expect(conflict.clashComparison).toBeUndefined();
+      ctx.report("Unresolved conflicts", conflict.conflicts.length);
     },
   });
   await runScript(script, { slice: sliceModel(base, script.manifest.reads, [], []), values: {}, scriptHash: "merge-conflict" });
