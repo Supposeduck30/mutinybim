@@ -19,7 +19,7 @@ import { controlPointRules } from "../src/controls/lint";
 import { CONTROL_POINT_KIND, CREATE_CONTROL_POINTS, POINT, POINT_REF, type ControlPointInput } from "../src/controls/points";
 import { controlsIndexOf } from "../src/controls/resolve";
 import { starterPointsOf } from "../src/controls/starter";
-import { taggedPoints } from "../src/diagrams/control-tags";
+import { drawControlTags, taggedPoints, tagRailsOf } from "../src/diagrams/control-tags";
 import { HVAC_SYSTEM_SCHEMATIC_KIND, hvacSystemSchematicGraph, layoutHvacSystemSchematic } from "../src/diagrams/hvac-system-schematic";
 import { CONTROL_POINTS_LIST } from "../src/schedules/control-points";
 
@@ -416,6 +416,34 @@ describe("the drawn tags", () => {
     expect(after.box.x0 - before.box.x0).toBeCloseTo(30, 1);
     expect(after.box.y0 - before.box.y0).toBeCloseTo(-12, 1);
     expect([before.joins, after.joins]).toEqual([true, true]);
+  });
+
+  it("hang from each section's place in a taller cutaway, below its lowest edge", () => {
+    const m = plant();
+    // Two decks, as a detailed cutaway stacks them: the sensors over the fan and the coil.
+    const box = (sectionId: string, x: number, y: number, role = "sensor") => ({ sectionId, name: sectionId, role, min: { x: x - 10, y: y - 20 }, max: { x: x + 10, y: y + 20 }, center: { x, y } });
+    const cutaway = (heightMm: number) => ({
+      items: [], widthMm: 160, heightMm, bounds: { min: { x: -80, y: -heightMm / 2 }, max: { x: 80, y: heightMm / 2 } }, ports: new Map(),
+      sectionBoxes: [box("smoke", -60, 25), box("co2", -40, 25), box("humidity", -20, 25), box("return_temp", 0, 25), box("oa_damper", -60, -25, "damper"), box("supply_fan", 0, -25, "fan"), box("heat", 30, -25, "heating_coil"), box("controller", 65, 0, "controls")],
+    });
+    const drawn = (heightMm: number) => {
+      const composed = new Map([["rtu1", cutaway(heightMm)]]);
+      const rails = tagRailsOf(m.head.elements, new Set(["rtu1"]), (id) => composed.get(id) ?? null);
+      const { items } = drawControlTags(m.head.elements, { rails, composed, bandIds: new Set(), inner: new Map(), laneBaseY: heightMm / 2 + 12, lowestY: -heightMm / 2, leftX: -80, movedBy: () => undefined });
+      return items.flatMap((i) => (i.shape === "polyline" ? [{ id: i.nodeId, closed: i.closed === true, points: i.points }] : []));
+    };
+    const tall = drawn(100);
+    const tags = tall.filter((i) => i.closed).map((i) => boxOf(i.points));
+    expect(tags.length).toBeGreaterThan(8);
+    for (const t of tags) expect(t.y1).toBeLessThan(-50);
+    tags.forEach((a, i) => tags.slice(i + 1).forEach((b) => expect(overlap(a, b)).toBe(false)));
+    // The leader leaves the cutaway under the section its point belongs to, whichever deck that is.
+    const leaves = (id: string) => tall.filter((i) => !i.closed && i.id === `piece:point:${id}`).flatMap((i) => i.points).find((p) => p.y === -50)?.x;
+    expect(leaves("rtu1.oa_damper.command")).toBeCloseTo(-60, 0);
+    expect(leaves("rtu1.heat.stage_1")).toBeCloseTo(30, 0);
+    // A taller unit moves its tags down by just as much and changes nothing else.
+    const shifted = drawn(140).map((i) => i.points.map((p) => ({ x: p.x, y: Math.round((p.y + 20) * 100) / 100 })));
+    expect(shifted).toEqual(tall.map((i) => i.points.map((p) => ({ x: p.x, y: Math.round(p.y * 100) / 100 }))));
   });
 
   it("go away with the controls layer", () => {
