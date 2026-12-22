@@ -12,6 +12,7 @@ import { activePackSet } from "./packs/scope";
 import type { PackSet } from "./packs/set";
 import type { RunPoint } from "./routing/types";
 import type { ViewProps } from "./documents";
+import { gridArcOf } from "./datums/grid-curve";
 import type { BimElement, ModelState, ViewElement } from "./types";
 import { workingAngleOf } from "./work-frame";
 
@@ -506,7 +507,8 @@ function gridPositions(model: ModelState): { xs: number[]; ys: number[] } {
   const xs: number[] = [];
   const ys: number[] = [];
   for (const el of elementValues(model.elements)) {
-    if (el.kind !== "grid" || ("deleted" in el && el.deleted)) continue;
+    // An arc has no one position square to an axis; the straight grid lines and the planning module still do.
+    if (el.kind !== "grid" || ("deleted" in el && el.deleted) || gridArcOf(el)) continue;
     if (Math.abs(el.start.x - el.end.x) < 1) xs.push((el.start.x + el.end.x) / 2);
     else if (Math.abs(el.start.y - el.end.y) < 1) ys.push((el.start.y + el.end.y) / 2);
   }

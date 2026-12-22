@@ -1684,10 +1684,10 @@ export default defineScript({
   },
   {
     name: "building.grid",
-    summary: "A structural column grid line (`grid`, e.g. `1`, `A`) drawn with Revit circular bubbles across every plan, RCP, and building section; returns its id.",
-    signature: "grid(ctx: ScriptContext, spec: { readonly level: string; readonly from: PlanPoint; readonly to: PlanPoint; readonly label?: string; readonly id?: string }): string",
-    example: layout(`    building.grid(ctx, { level: "L1", label: "1", from: { x: units.ft(0), y: units.ft(-4) }, to: { x: units.ft(0), y: units.ft(34) } });`),
-    topics: ["grid", "datum", "structure", "architecture"],
+    summary: "A structural column grid line (`grid`, e.g. `1`, `A`) drawn with Revit circular bubbles across every plan, RCP, and building section; returns its id. Straight `from` one point `to` another, or on a circular `arc` (a ring grid line of a round building): `center`, `radius`, `startDeg` (counter-clockwise from east, default 0) and `sweepDeg` (1 to 360 either way, negative clockwise; default 360, a full circle). A ring is drawn, picked, crossed, sectioned and exported (IFC, DXF, DWG) as the true arc. Automatic dimension strings, trim and align work to straight lines and refuse an arc in words.",
+    signature: "grid(ctx: ScriptContext, spec: { readonly level: string; readonly label?: string; readonly id?: string } & ({ readonly from: PlanPoint; readonly to: PlanPoint } | { readonly arc: { readonly center: PlanPoint; readonly radius: Measure; readonly startDeg?: number; readonly sweepDeg?: number } })): string",
+    example: layout(`    building.grid(ctx, { level: "L1", label: "1", from: { x: units.ft(0), y: units.ft(-4) }, to: { x: units.ft(0), y: units.ft(34) } });\n    building.grid(ctx, { level: "L1", label: "RA", arc: { center: { x: units.ft(0), y: units.ft(15) }, radius: units.ft(12) } });`),
+    topics: ["grid", "datum", "structure", "architecture", "arc grid", "ring grid", "curved grid", "radial grid", "circular grid", "round building"],
   },
   {
     name: "building.column",
@@ -1852,10 +1852,10 @@ export default defineScript({
   },
   {
     name: "building.gridIntersection",
-    summary: "Where two grid lines cross, as infinite lines, as a plan point (lengths). Throws, with the reason, when an id doesn't exist or isn't a grid line, is repeated, or the two lines are parallel. Reads the script's own grid lines too. To place something that follows the intersection, anchor it with `{ kind: \"grid_intersection\", grids }`.",
-    signature: "gridIntersection(ctx: ScriptContext, a: string, b: string): { readonly x: Measure; readonly y: Measure }",
+    summary: "Where two grid lines cross, as a plan point (lengths): straight ones as infinite lines, an arc over the sweep it is drawn. A radial line meets a ring once, on its own side of the centre; where they cross twice, `near` picks the crossing nearest a point. Throws, with the reason, when an id doesn't exist or isn't a grid line, is repeated, the two lines don't cross, or they cross twice with no `near`. Reads the script's own grid lines too. To place something that follows the intersection, anchor it with `{ kind: \"grid_intersection\", grids }`.",
+    signature: "gridIntersection(ctx: ScriptContext, a: string, b: string, options?: { readonly near?: PlanPoint }): { readonly x: Measure; readonly y: Measure }",
     example: layout(`${FOUNDATION_GRID}\n    ctx.report("1/A", building.gridIntersection(ctx, g1, gA));`),
-    topics: ["grid intersection", "where grids cross", "grid crossing point", "column at grid", "grid point"],
+    topics: ["grid intersection", "where grids cross", "grid crossing point", "ring grid crossing", "radial grid intersection", "column at grid", "grid point"],
   },
   {
     name: "building.furniture",

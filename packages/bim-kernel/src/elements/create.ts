@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { finish, refuse, type ExecuteResult } from "../command-core";
 import { gridAxisFamily } from "../datums/rows";
+import { gridArcPlacement, gridArcProblem } from "../datums/grid-curve";
 import { nextGridLabel } from "../datums/grid-labels";
 import type { ReferencePlane } from "../datums/reference-plane";
 import { lengthText, unitSystemOf } from "../display-units";
@@ -12,7 +13,7 @@ import { hostedIds } from "../qto/hosted";
 import { SURFACE_BIND_TARGETS, type GeometricPlacement, type LinePlacement, type PointPlacement, type SurfaceBinding } from "../placement/geometric";
 import { surfaceFaceRow } from "../surfaces/faces";
 import { MIN_TIED_HEIGHT_MM, tiedHeightMm, topTieRow } from "../placement/top-tie";
-import { areaOf } from "../placement/geometric-math";
+import { areaOf, pathEnd } from "../placement/geometric-math";
 import { areaHolesProblem } from "../placement/area-holes";
 import { activeClassRegistry } from "../registry";
 import { builtinRegistry } from "../registry/builtin";
@@ -21,7 +22,7 @@ import { kindCreateValueMax, type KindCreateInput } from "../registry/kind-row-f
 import { currentSchemaVersion } from "../schema-version/registry";
 import { elementsOfKind } from "../store";
 import { MARK_MAX_LENGTH, asElementId, type BimElement, type Beam, type Column, type Component, type ElementId, type ElementTypeElement, type GridLine, type Level, type Opening, type ParamValue, type Partition, type SectionPoint, type Slab, type Vec2, type Wall } from "../types";
-import { ELEMENTS_CREATE_FEATURE, ELEMENTS_CREATE_LONG_VALUES_FEATURE, ELEMENTS_CREATE_POLYLINE_FEATURE } from "./create-feature";
+import { ELEMENTS_CREATE_FEATURE, ELEMENTS_CREATE_LONG_VALUES_FEATURE, ELEMENTS_CREATE_POLYLINE_FEATURE, GRIDS_ARC_FEATURE } from "./create-feature";
 import { PARAM_TEXT_DEFAULT_MAX, PARAM_TEXT_LONG_MAX } from "../text-limits";
 import { ELEMENT_TYPES_FEATURE, isCoreElement, peerReads, type CoreElement } from "./feature";
 import { elementTypeSize, starterElementType, starterTypeRecord } from "./starter-types";
@@ -105,6 +106,8 @@ export function checkSurfaceBindings(reader: TrackedReader, kind: string, name: 
 const drawPlacementSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("point"), position: vec2Schema, rotationDeg: z.number().finite().min(-3600).max(3600).optional() }).strict(),
   z.object({ kind: z.literal("line"), start: vec2Schema, end: vec2Schema }).strict(),
+  /** A grid line drawn on a circular arc (`grids:arc`), up to a full circle: degrees counter-clockwise from east, a negative sweep running clockwise. */
+  z.object({ kind: z.literal("arc"), center: vec2Schema, radiusMm: z.number().finite(), startAngleDeg: z.number().finite().min(-3600).max(3600), sweepDeg: z.number().finite() }).strict(),
   /** An add-on kind drawn along a path through every point (`elements:create_polyline`); `closed` runs back from the last to the first, which is not repeated. */
   z.object({ kind: z.literal("polyline"), points: z.array(vec2Schema).min(2).max(POLYLINE_MAX_POINTS), closed: z.boolean().optional() }).strict(),
   z
@@ -242,7 +245,14 @@ function plural(n: number, word: string): string {
 }
 
 /** The kernel kind as drawn here, or a refusal that says how it is made instead. */
-function drawnAs(kind: string, as: "line" | "polyline" | "area" | "point" | "chain"): "line" | "polyline" | "area" | "point" {
+function drawnAs(kind: string, as: "line" | "arc" | "polyline" | "area" | "point" | "chain"): "line" | "polyline" | "area" | "point" {
+  if (as === "arc") {
+    if (kind === "grid") return "line";
+    const row = kindRowOf(kind);
+    if (!row) refuse("invalid_value", `There is no "${kind}" kind in this model`);
+    const drawn = DRAWN[kind];
+    refuse("unsupported_geometry", `${article(row.label)} is ${drawn === undefined ? "not" : `drawn ${drawn === "area" ? "as an area" : `on a ${drawn}`}, not`} on an arc; only a grid line is drawn on an arc`);
+  }
   let drawn: "line" | "polyline" | "area" | "point" | undefined = DRAWN[kind];
   if (drawn === undefined) {
     const row = kindRowOf(kind);
@@ -408,16 +418,19 @@ function checkClassId(classId: string, kind: string): void {
 /** Kinds that accept a vertical offset above their level (`baseOffsetMm`). */
 const OFFSET_KINDS: ReadonlySet<string> = new Set(["wall", "column", "beam", "slab", "component"]);
 
-function gridLabelFor(d: Draft, given: string | undefined, start: Vec2, end: Vec2): string {
+/** The grid's label: the one given, or the next of its series. Lines running up the plan take numbers; lines running across, and arcs, take letters. */
+function gridLabelFor(d: Draft, given: string | undefined, series: "numbers" | "letters"): string {
   const used = [...elementsOfKind(d.reader.model.elements, "grid").map((g) => g.label.trim()), ...d.gridLabels];
-  // Lines running up the plan take numbers, lines running across take letters.
-  const label = given ?? nextGridLabel(used, gridAxisFamily(start, end) === "U" ? "numbers" : "letters");
+  const label = given ?? nextGridLabel(used, series);
   if (given !== undefined && used.includes(given)) refuse("already_exists", `There is already a grid line ${given}; give this one another label, or leave the label out to take the next one`);
   d.gridLabels.push(label);
   return label;
 }
 
 const sameVec = (a: Vec2, b: Vec2): boolean => a.x === b.x && a.y === b.y;
+
+/** A peer that doesn't read arc grid lines would keep one as the straight line between its ends. */
+export const ARC_GRID_OLDER_SERVER = "A grid line can't be drawn on an arc yet: the model server this model is open on is an older version that would keep it as a straight line. Try again once the server is updated";
 
 /** A kind must receive the same usable plan geometry on creation and relocation. Check the coordinates it will store. */
 export function checkedKindPlacement(p: DrawPlacement, id: ElementId): KindCreateInput["placement"] {
@@ -428,6 +441,7 @@ export function checkedKindPlacement(p: DrawPlacement, id: ElementId): KindCreat
     if (sameVec(start, end)) refuse("invalid_value", "The run would start and end at the same point. Give two different points", [id]);
     return { kind: "line", start, end };
   }
+  if (p.kind === "arc") refuse("unsupported_geometry", "Only a grid line is drawn on an arc", [id]);
   if (p.kind === "polyline") {
     const points = p.points.map(roundVec);
     const closed = p.closed === true;
@@ -543,7 +557,7 @@ function draw(d: Draft, id: string, level: Level, input: Common, placement: Draw
         break;
       }
       case "grid": {
-        const grid: GridLine = { ...base, ...core, kind: "grid", label: gridLabelFor(d, input.label, start, end), start, end, placement: p };
+        const grid: GridLine = { ...base, ...core, kind: "grid", label: gridLabelFor(d, input.label, gridAxisFamily(start, end) === "U" ? "numbers" : "letters"), start, end, placement: p };
         el = finished(grid, level);
         break;
       }
@@ -553,6 +567,14 @@ function draw(d: Draft, id: string, level: Level, input: Common, placement: Draw
         el = plane;
       }
     }
+  } else if (placement.kind === "arc") {
+    if (!peerReads(GRIDS_ARC_FEATURE)) refuse("invalid_value", ARC_GRID_OLDER_SERVER);
+    const problem = gridArcProblem(placement);
+    if (problem) refuse("invalid_value", problem, [eid]);
+    topLevelFor(d, level, input);
+    const p = gridArcPlacement(level.id, placement);
+    const grid: GridLine = { ...base, ...core, kind: "grid", label: gridLabelFor(d, input.label, "letters"), start: p.start, end: pathEnd(p), placement: p };
+    el = finished(grid, level);
   } else if (placement.kind === "polyline") {
     refuse("unsupported_geometry", `${article(words(input.kind))} isn't drawn along a polyline`);
   } else if (placement.kind === "area") {

@@ -28,8 +28,8 @@ interface Eccentric {
  * - `free`: deliberately followed by nothing (a combined footing placed by hand); the default of a combined footing.
  * - `element`: the plan point of one element of any class: a column, a pedestal, an imported member, by id.
  * - `centroid`: the middle of two or more elements, only when you choose it.
- * - `grid_intersection`: where two grid lines cross (infinite lines; parallel lines are refused).
- * - `grid_offset`: `along` from a grid line's start toward its end, `offset` to its left (negative: right).
+ * - `grid_intersection`: where two grid lines cross (straight ones as infinite lines, an arc as drawn; parallel lines are refused).
+ * - `grid_offset`: `along` from a grid line's start toward its end (round an arc), `offset` to its left (negative: right).
  */
 export type AnchorSpec =
   | { readonly kind: "free" }
@@ -118,10 +118,15 @@ export const foundationAnchors = {
       };
     });
   },
-  /** Where two grid lines cross, as infinite lines; throws, with the reason, for a missing, non-grid or parallel pair. */
-  gridIntersection(ctx: ScriptContext, a: string, b: string): { readonly x: Measure; readonly y: Measure } {
+  /**
+   * Where two grid lines cross: straight ones as infinite lines, an arc over the sweep it is drawn. A radial line meets a ring once, on
+   * its own side of the centre; where they cross twice, `near` picks the crossing nearest a point. Throws, with the reason, when they
+   * don't cross, cross twice with no `near`, or one isn't a grid line.
+   */
+  gridIntersection(ctx: ScriptContext, a: string, b: string, options: { readonly near?: { readonly x: Measure; readonly y: Measure } } = {}): { readonly x: Measure; readonly y: Measure } {
+    const near = options.near ? { near: { x: mmOf(options.near.x, "Near x"), y: mmOf(options.near.y, "Near y") } } : {};
     return onWorking(ctx, "building.gridIntersection", (model) => {
-      const hit = gridIntersection(model.elements, a as ElementId, b as ElementId);
+      const hit = gridIntersection(model.elements, a as ElementId, b as ElementId, near);
       if (!hit.ok) throw new Error(`building.gridIntersection: ${hit.reason}`);
       return { x: len(hit.point.x), y: len(hit.point.y) };
     });

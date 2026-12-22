@@ -42,7 +42,9 @@ import { OPENING_CUT_KEYS, OPENING_SHAPE_KEY, OPENING_SILL_KEY, OPENING_VOID_ROW
 import { hostedIds } from "../qto/hosted";
 import { asElementId, KNOWN_LOCK_STATES, type BimElement, type Component, type ElementId, type ElementTypeElement, type ElementTypeSize, type ModelState, type Opening, type ParamValue, type PartInstance, type SlabEdgeThickening, type Vec2 } from "../types";
 import { coreElementName, ELEMENT_CORE_KINDS, ELEMENT_TYPES_FEATURE, elementCoreWritable, elementName, peerReads, isClassifiedElement, isCoreElement, type ClassifiedElement, type CoreElement, type ElementCoreKind } from "./feature";
-import { checkedKindPlacement, checkSurfaceBindings, createCommandSchemas, executeCreateCommand, isCreateCommand, surfaceBindingSchema, toBinding } from "./create";
+import { GRIDS_ARC_FEATURE } from "./create-feature";
+import { gridArcOf, gridArcOfPath, isGridPath } from "../datums/grid-curve";
+import { ARC_GRID_OLDER_SERVER, checkedKindPlacement, checkSurfaceBindings, createCommandSchemas, executeCreateCommand, isCreateCommand, surfaceBindingSchema, toBinding } from "./create";
 import { withLockChange } from "./lock";
 import { upgradeToElementCore } from "./upgrade";
 import { sectionParameterFor } from "./section-parameter-point";
@@ -828,6 +830,10 @@ function checkPlacement(reader: TrackedReader, el: CoreElement, p: GeometricPlac
   if ((p.kind === "line" || p.kind === "point") && p.topLevelId !== undefined && reader.find(asElementId(p.topLevelId))?.kind !== "level") refuse("element_not_found", `${name}'s top level ${p.topLevelId} isn't a level in this model`, [el.id]);
   if (p.kind === "line") checkSurfaceBindings(reader, el.kind, name, el.id, p);
   if (p.kind === "line" && sameVec(p.start, p.end)) refuse("invalid_value", `${name} would start and end at the same point`, [el.id]);
+  if (p.kind === "path" && el.kind === "grid") {
+    if (!isGridPath(p)) refuse("unsupported_geometry", `${name} can't follow that path: a grid line is one straight line or one circular arc`, [el.id]);
+    if (gridArcOfPath(p) && !peerReads(GRIDS_ARC_FEATURE)) refuse("invalid_value", ARC_GRID_OLDER_SERVER, [el.id]);
+  }
   if (p.kind === "path" && p.profile) {
     for (let i = 1; i < p.profile.length; i++) {
       const a = p.profile[i - 1];
@@ -1321,6 +1327,7 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
         if (!el) refuse("element_not_found", `${command.elementId} doesn't exist`);
         const base = current(el);
         if (command.placement === null) {
+          if (el.kind === "grid" && gridArcOf(el)) refuse("unsupported_geometry", `${coreElementName(el)} is drawn on an arc, and its placement is that arc; place it on another arc or on a line instead`, [el.id]);
           write(el, without(base, "placement"));
           summary = `Cleared the placement of ${coreElementName(el)}`;
           break;

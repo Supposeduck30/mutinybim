@@ -1,4 +1,5 @@
 import type { ViewCategory } from "../documents";
+import { gridCurveExtremes, gridCurveOf } from "../datums/grid-curve";
 import { statedBeamDimensions } from "../elements/read";
 import { rectangularBeamPrism } from "../elements/beam-prism";
 import { perp, sub, tiltedZ, unit, type Tilt } from "../geometry";
@@ -542,6 +543,7 @@ const KERNEL_BODY_KINDS: ReadonlySet<string> = new Set(["run_segment", "run_fitt
 
 /** Plan points of an element, for the quick reject before building its solid. */
 export function planPointsOf(el: BimElement): Vec2[] {
+  if (el.kind === "grid") return gridCurveExtremes(gridCurveOf(el));
   if ("start" in el && "end" in el) return [el.start, el.end];
   if (el.kind === "run_fitting") return [el.position, ...el.ports.map((p) => p.position)];
   if ("position" in el) return [el.position];

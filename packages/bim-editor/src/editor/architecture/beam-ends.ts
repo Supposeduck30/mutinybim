@@ -1,5 +1,5 @@
 import {
-  distance, elementLevel, elementPlacementOf, elementsOfKind, lineIntersection, organizationOf, phasesCoexist, roundVec, withMovedLineEnd,
+  distance, elementLevel, elementPlacementOf, elementsOfKind, gridArcMeetings, gridArcOf, gridCurveNearest, gridCurveOf, lineIntersection, organizationOf, phasesCoexist, roundVec, withMovedLineEnd,
   type BimElement, type Command, type LinePlacement, type ModelState, type Vec2,
 } from '@permitzip/bim-kernel'
 import { closestOn } from './tools/snap'
@@ -97,8 +97,13 @@ export function snapBeamEnd(input: { readonly model: ModelState; readonly levelI
   }
   crossings(beams, 'crossing', 'Where two beams cross')
   if (best) return best
-  const grids = elementsOfKind(els, 'grid').filter(grid => near(grid, raw, toleranceMm) && eligible(grid))
-  crossings(grids, 'grid_crossing', 'Grid intersection')
+  const grids = elementsOfKind(els, 'grid').filter(grid => eligible(grid) && gridCurveNearest(gridCurveOf(grid), raw).distanceMm <= toleranceMm)
+  crossings(grids.filter(grid => !gridArcOf(grid)), 'grid_crossing', 'Grid intersection')
+  for (const [i, a] of grids.entries()) {
+    for (const b of grids.slice(0, i)) {
+      for (const point of gridArcMeetings(gridCurveOf(a), gridCurveOf(b))) offer(point, 'grid_crossing', 'Grid intersection')
+    }
+  }
   if (best) return best
   for (const line of beams) offer(closestOn(line, raw, true), 'beam_line', 'Along a beam')
   return best ?? { point: roundVec(raw), kind: 'free', label: 'Free' }

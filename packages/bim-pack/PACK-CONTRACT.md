@@ -1038,6 +1038,15 @@ own words. Every name is trade-neutral.
   members; `withoutDropped` takes a dropped member off a link and a dropped link's name off the
   parts, and drops a link whose source is dropped (`linksLostWith` gives the reason for the report).
 
+- 1.15.0 (Dec 22 2026), additive. A grid line may be a circular arc, up to a full circle.
+  `gridCurveOf(grid)` answers the one curve a grid line is, straight or arc, from the arc segments its
+  `path` placement could already hold; the flat `start` and `end` are only its two ends, so a pack that
+  draws or measures along a grid line asks it instead of joining them. `gridArcOf` answers the arc or
+  null. `create_element` takes an `arc` placement (`center`, `radiusMm`, `startAngleDeg`, `sweepDeg`) for
+  kind `grid`; every other kind refuses it. The grid's `DatumRow.snapLines` leaves an arc out, because a
+  snap line is straight. Sent only to a peer advertising `grids:arc`; an older peer is refused in words.
+  Straight grids and stored records do not change.
+
 - 1.15.0 (Dec 20 2026), additive. The viewer and travel checker share
   `ElementKindItem.displaySupplement` for stair guards, posts and top risers.
   The checker requests the whole body. A missing supplement leaves the

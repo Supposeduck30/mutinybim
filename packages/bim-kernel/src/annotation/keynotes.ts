@@ -1,6 +1,7 @@
 import { documentIndex } from "../commands/views";
 import { viewLevelNames } from "../levels";
 import { isLiveElement, recordsOfKinds } from "../store";
+import { gridCurveMiddle, gridCurveOf } from "../datums/grid-curve";
 import { DEFAULT_PARTITION, type BimElement, type ElementId, type ModelState, type Sheet, type Vec2 } from "../types";
 import type { RenderedBlock } from "../blocks/types";
 import type { KeynoteBadgeShape, SheetTableGraphics } from "../drawing/table-graphics";
@@ -57,6 +58,7 @@ export function keynoteOf(el: BimElement): string | null {
 }
 
 function anchorOf(el: BimElement): Vec2 | null {
+  if (el.kind === "grid") return gridCurveMiddle(gridCurveOf(el));
   if ("position" in el && el.position && typeof el.position === "object" && "x" in el.position) return { x: el.position.x, y: el.position.y };
   if ("start" in el && "end" in el && el.start && el.end && typeof el.start === "object" && typeof el.end === "object" && "x" in el.start && "x" in el.end) return { x: (el.start.x + el.end.x) / 2, y: (el.start.y + el.end.y) / 2 };
   return null;

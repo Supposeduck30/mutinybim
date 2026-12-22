@@ -246,6 +246,7 @@ import { showcaseBeamConcreteSheet, showcaseConcreteTieBeams } from "./showcase-
 import { FOOTING_BODIES_GROUP, showcaseFootingBodies, showcaseFootingBodiesSheet } from "./showcase-footing-bodies";
 import { showcaseSlabEdges, showcaseSlabEdgesSheet } from "./showcase-slab-edges";
 import { FOUNDATION_ANCHORS_GROUP, showcaseFoundationAnchors, showcaseFoundationAnchorsSheet } from "./showcase-foundation-anchors";
+import { RING_GRID_GROUP, showcaseRingGrid, showcaseRingGridSheet } from "./showcase-ring-grid";
 import { showcaseSectionOutlines, showcaseSectionOutlinesSheet } from "./showcase-section-outlines";
 import { showcaseBeamEndStretch, showcaseBeamEndStretchMembers, showcaseBeamEndStretchSheet } from "./showcase-beam-end-stretch";
 import { showcaseColumnResection, showcaseColumnResectionMembers, showcaseColumnResectionSheet } from "./showcase-column-resection";
@@ -3838,6 +3839,7 @@ function buildShowcase(modelId: string): ModelState {
             { path: "group_id", op: "not_equals", value: STRUCTURAL_ANNOTATION_GROUP },
             { path: "group_id", op: "not_equals", value: DOUBLE_TEE_TROUGH_GROUP },
             { path: "group_id", op: "not_equals", value: FOUNDATION_ANCHORS_GROUP },
+            { path: "group_id", op: "not_equals", value: RING_GRID_GROUP },
             { path: "group_id", op: "not_equals", value: ANCHORAGE_GROUP },
           ],
         },
@@ -8266,6 +8268,9 @@ function buildShowcase(modelId: string): ModelState {
   // S-520: footings anchored to a column and a grid intersection (a combined footing left free), with dimensions that follow them.
   m = runCmds(m, showcaseFoundationAnchors());
   m = runCmds(m, showcaseFoundationAnchorsSheet(m));
+  // S-530: ring and radial grid lines (building.grid with an arc), with a footing anchored to each crossing.
+  m = runCmds(m, showcaseRingGrid());
+  m = runCmds(m, showcaseRingGridSheet(m));
   m = runCmds(m, showcaseSectionOutlines());
   m = runCmds(m, showcaseSectionOutlinesSheet(m));
   // S-507: a precast column and tee re-sectioned in place (struct.section redraws the member; building.setSection).

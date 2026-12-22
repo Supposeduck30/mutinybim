@@ -115,7 +115,9 @@ import { boxAabb, boxKeepPlanes, boxOverRect, elementFloorMm, viewCropBox3d } fr
 import type { LinkedSurfaceSource } from "../surfaces/surfaces-at";
 import { linkedContextSolids } from "./linked-3d";
 import { drawViewGraphics } from "../layout/view-graphics-point";
-import { drawCallout, drawElevationMark, drawSectionMark, drawViewTitleBubble, gridBubbleEndpoints, planReferenceClip, planReferenceViews, referencingSheet, viewportTitleLayout } from "../annotation/callouts";
+import { drawCallout, drawElevationMark, drawSectionMark, drawViewTitleBubble, GRID_BUBBLE_RADIUS_MM, gridBubbleEndpoints, planReferenceClip, planReferenceViews, referencingSheet, viewportTitleLayout } from "../annotation/callouts";
+import { GRID_LINE_DASH, gridArcMarks } from "../annotation/grid-arc-marks";
+import { gridArcLineCrossings, gridArcOf, gridCurveExtremes } from "../datums/grid-curve";
 import { clipPolygonToPieces, clipSegmentToPolygon, decomposePolygonConvex, pointInPolygon, type ConvexClipPiece } from "./polygon-clip";
 import { inkGreyTextOnFills } from "./text-ground";
 import { typicalCopiesOf } from "../organization/typicals";
@@ -933,12 +935,23 @@ function elementHeightRange(model: ModelState, el: BimElement, floorMm: number):
 /** Margin around the window for the quick reject, so ducts and labels straddling the crop edge still draw (and clip). */
 const REJECT_MARGIN_MM = 10 * FT;
 
+function pointsBox(points: readonly Vec2[]): Rect {
+  const xs = points.map((q) => q.x);
+  const ys = points.map((q) => q.y);
+  return { min: { x: Math.min(...xs), y: Math.min(...ys) }, max: { x: Math.max(...xs), y: Math.max(...ys) } };
+}
+
 /** Cheap test before drawing: can any part of this element fall inside the window? */
 function nearWindow(p: Painter, el: BimElement): boolean {
   const minX = p.min.x - REJECT_MARGIN_MM;
   const minY = p.min.y - REJECT_MARGIN_MM;
   const maxX = p.max.x + REJECT_MARGIN_MM;
   const maxY = p.max.y + REJECT_MARGIN_MM;
+  const arc = el.kind === "grid" ? gridArcOf(el) : null;
+  if (arc) {
+    const { min, max } = pointsBox(gridCurveExtremes(arc));
+    return !(max.x < minX || min.x > maxX || max.y < minY || min.y > maxY);
+  }
   if ("start" in el && "end" in el) {
     return !(Math.max(el.start.x, el.end.x) < minX || Math.min(el.start.x, el.end.x) > maxX || Math.max(el.start.y, el.end.y) < minY || Math.min(el.start.y, el.end.y) > maxY);
   }
@@ -1140,10 +1153,11 @@ function seedPartLabelObstacles(
     if (!nearWindow(p, el) || leftOutOfDisciplineView(view, el)) continue;
     if (el.kind === "grid") {
       if (!elementLook(model, view, el).visible || !shownAs(el).visible) continue;
-      const geo = planGridBubbles(p, el);
-      if (!geo) continue;
-      const r = geo.radius * frame.scale;
-      for (const bubble of geo.hasBubbleB ? [geo.bubbleA, geo.bubbleB] : [geo.bubbleA]) {
+      const arc = gridArcOf(el);
+      const geo = arc ? null : planGridBubbles(p, el);
+      const bubbles = arc ? gridArcMarks(arc, p).flatMap((m) => m.bubbles) : geo ? (geo.hasBubbleB ? [geo.bubbleA, geo.bubbleB] : [geo.bubbleA]) : [];
+      const r = GRID_BUBBLE_RADIUS_MM * frame.scale;
+      for (const bubble of bubbles) {
         const c = paperToModel(frame, bubble);
         takenPartBoxes.add({ min: { x: c.x - r, y: c.y - r }, max: { x: c.x + r, y: c.y + r }, words: true });
       }
@@ -1643,23 +1657,33 @@ function drawPlan(
       }
       case "grid": {
         // Revit/AIA structural grid: chain-dash line extending past the crop box into the annotation margin with circular white-masked grid bubble.
-        const geo = planGridBubbles(p, el);
-        if (!geo) break;
         const pushGrid = (prim: Primitive) => {
           p.prims.push(prim);
           p.unclipped?.add(prim);
         };
-        pushGrid({ kind: "line", a: geo.pA, b: geo.pB, pen: "thin", tone: tone === "ink" ? "halftone" : tone, dash: [6, 1.5, 1, 1.5] });
         const drawBubble = (c: Vec2) => {
           const ring: Vec2[] = [];
           for (let i = 0; i < 24; i++) {
             const ang = (i / 24) * Math.PI * 2;
-            ring.push({ x: c.x + geo.radius * Math.cos(ang), y: c.y + geo.radius * Math.sin(ang) });
+            ring.push({ x: c.x + GRID_BUBBLE_RADIUS_MM * Math.cos(ang), y: c.y + GRID_BUBBLE_RADIUS_MM * Math.sin(ang) });
           }
           pushGrid({ kind: "fill", points: ring, grey: 1 });
-          pushGrid({ kind: "circle", at: c, r: geo.radius, pen: "thin", tone });
+          pushGrid({ kind: "circle", at: c, r: GRID_BUBBLE_RADIUS_MM, pen: "thin", tone });
           pushGrid({ kind: "text", at: { x: c.x, y: c.y + 1.05 }, text: el.label, size: 2.8, anchor: "middle", bold: true, tone });
         };
+        const lineTone = tone === "ink" ? "halftone" : tone;
+        const arc = gridArcOf(el);
+        if (arc) {
+          for (const mark of gridArcMarks(arc, p)) {
+            if (mark.circle) pushGrid({ kind: "circle", ...mark.circle, pen: "thin", tone: lineTone, dash: GRID_LINE_DASH });
+            for (const [a, b] of mark.strokes) pushGrid({ kind: "line", a, b, pen: "thin", tone: lineTone });
+            for (const c of mark.bubbles) drawBubble(c);
+          }
+          break;
+        }
+        const geo = planGridBubbles(p, el);
+        if (!geo) break;
+        pushGrid({ kind: "line", a: geo.pA, b: geo.pB, pen: "thin", tone: lineTone, dash: GRID_LINE_DASH });
         drawBubble(geo.bubbleA);
         if (geo.hasBubbleB) drawBubble(geo.bubbleB);
         break;
@@ -3220,22 +3244,26 @@ function drawSectionGridLines(model: ModelState, view: ViewElement, p: Painter, 
   const yTop = p.max.y - (r * 2 + 1.2) * p.scale;
   for (const g of grids) {
     if (hidden(model, view, g)) continue;
-    const t = crossing(cutStart, cutEnd, g.start, g.end);
-    if (t === null) continue;
-    const u = t * cutLen;
-    if (u < p.min.x - 500 || u > p.max.x + 500) continue;
-    const pBot = p.toPaper({ x: u, y: yBot });
-    const pTop = p.toPaper({ x: u, y: yTop });
-    p.prims.push({ kind: "line", a: pBot, b: pTop, pen: "thin", tone: "halftone", dash: [6, 1.5, 1, 1.5] });
-    const c = { x: pTop.x, y: pTop.y - r };
-    const ring: Vec2[] = [];
-    for (let i = 0; i < 24; i++) {
-      const ang = (i / 24) * Math.PI * 2;
-      ring.push({ x: c.x + r * Math.cos(ang), y: c.y + r * Math.sin(ang) });
+    const arc = gridArcOf(g);
+    // An arc can meet the cut twice; each crossing has its own line and bubble.
+    const straight = arc ? null : crossing(cutStart, cutEnd, g.start, g.end);
+    const crossings = arc ? gridArcLineCrossings(arc, cutStart, cutEnd).flatMap(({ s }) => (s >= 0 && s <= 1 ? [s] : [])) : straight === null ? [] : [straight];
+    for (const t of crossings) {
+      const u = t * cutLen;
+      if (u < p.min.x - 500 || u > p.max.x + 500) continue;
+      const pBot = p.toPaper({ x: u, y: yBot });
+      const pTop = p.toPaper({ x: u, y: yTop });
+      p.prims.push({ kind: "line", a: pBot, b: pTop, pen: "thin", tone: "halftone", dash: [6, 1.5, 1, 1.5] });
+      const c = { x: pTop.x, y: pTop.y - r };
+      const ring: Vec2[] = [];
+      for (let i = 0; i < 24; i++) {
+        const ang = (i / 24) * Math.PI * 2;
+        ring.push({ x: c.x + r * Math.cos(ang), y: c.y + r * Math.sin(ang) });
+      }
+      p.prims.push({ kind: "fill", points: ring, grey: 1 });
+      for (let i = 0; i < ring.length; i++) p.prims.push({ kind: "line", a: ring[i]!, b: ring[(i + 1) % ring.length]!, pen: "thin" });
+      p.prims.push({ kind: "text", at: { x: c.x, y: c.y + 1.0 }, text: g.label, size: 2.6, anchor: "middle", bold: true });
     }
-    p.prims.push({ kind: "fill", points: ring, grey: 1 });
-    for (let i = 0; i < ring.length; i++) p.prims.push({ kind: "line", a: ring[i]!, b: ring[(i + 1) % ring.length]!, pen: "thin" });
-    p.prims.push({ kind: "text", at: { x: c.x, y: c.y + 1.0 }, text: g.label, size: 2.6, anchor: "middle", bold: true });
   }
 }
 

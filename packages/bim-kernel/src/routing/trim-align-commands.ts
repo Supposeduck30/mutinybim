@@ -3,7 +3,8 @@ import { finish, refuse, type ExecuteResult } from "../command-core";
 import { unitSystemOf } from "../display-units";
 import { TrackedReader } from "../model";
 import { draftElements } from "../store";
-import { asElementId, type BimElement, type ElementId, type ModelState, type Vec2 } from "../types";
+import { gridArcOf } from "../datums/grid-curve";
+import { asElementId, type BimElement, type ElementId, type GridLine, type ModelState, type Vec2 } from "../types";
 import { isReferencePlane } from "../datums/reference-plane";
 import type { Command } from "../commands";
 import { Chain } from "./command-chain";
@@ -374,6 +375,11 @@ function requireSegment(model: ModelState, id: string, role: string): RunSegment
   return el;
 }
 
+/** These edits work to a straight line; an arc grid line's chord is not where it is drawn. */
+function refuseArcGrid(grid: GridLine, doing: string): void {
+  if (gridArcOf(grid)) refuse("unsupported_geometry", `Can't ${doing} grid line ${grid.label}: it is drawn on an arc, and this works to straight lines. Use a straight grid line, or a reference plane across the arc`, [grid.id]);
+}
+
 function boundaryLineOf(model: ModelState, id: string): {
   readonly element: BimElement;
   readonly start: Vec2;
@@ -387,6 +393,7 @@ function boundaryLineOf(model: ModelState, id: string): {
     if (isVertical(segmentAxis(el))) refuse("unsupported_geometry", `Boundary ${runLabel(model.elements, el)} is vertical`, [el.id]);
     return { element: el, start: { x: el.start.x, y: el.start.y }, end: { x: el.end.x, y: el.end.y }, segment: el };
   }
+  if (el.kind === "grid") refuseArcGrid(el, "trim or extend to");
   if (el.kind === "wall" || el.kind === "grid") {
     return { element: el, start: el.start, end: el.end, segment: null };
   }
@@ -587,6 +594,7 @@ function referenceFrameOf(model: ModelState, id: string): ReferenceFrame {
       z: r3((el.start.z + el.end.z) / 2),
     };
   }
+  if (el.kind === "grid") refuseArcGrid(el, "align to");
   if (el.kind === "wall" || el.kind === "grid") {
     const lu = planUnit(el.start, el.end);
     const mid: Vec2 = { x: (el.start.x + el.end.x) / 2, y: (el.start.y + el.end.y) / 2 };
