@@ -29,6 +29,7 @@ export * from "./solver/room-airflow";
 export * from "./solver/unit-peak";
 export * from "./load-record";
 export * from "./writeback";
+export * from "./unit-air-record";
 export * from "./pack";
 export * from "./climate";
 export * from "./code-limits";
