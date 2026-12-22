@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BimElement, ElementId, PartInstance } from "@permitzip/bim-kernel";
-import { exhaustCfmOf, unitPointsOf } from "../sequence/unit";
+import { exhaustPathOf } from "../automation/airflow";
+import { unitPointsOf } from "../sequence/unit";
 import { olderTagFor, type OlderRtuTag } from "./older-record";
 import { isHardwarePoint, trendText, type ControlPointType } from "./points";
 import { controlLinks, controlName, controlsIndexOf, deviceText, sectionsOf, type ResolvedControlPoint } from "./resolve";
@@ -152,6 +153,7 @@ export function unitControlsOf(elements: Elements, unitId: string): UnitControls
   for (const r of all) {
     for (const id of [r.olderRecordId ?? r.point.id, r.host?.id, r.host?.typeId, r.controller?.id, r.controller?.typeId, r.link?.id]) if (id) reads.add(id);
   }
+  for (const id of fans.keys()) for (const read of exhaustPathOf(elements, id).reads) reads.add(read);
   for (const c of controllers) if (c.supervisor) reads.add(c.supervisor);
   const elsewhere = wired.flatMap((r) => (r.host && r.host.id !== unitId && !fans.has(r.host.id) ? [{ sensor: sectionsOf(elements, r.host).some((s) => s.role === "sensor"), point: shown(elements, r) }] : []));
   return {
@@ -159,7 +161,7 @@ export function unitControlsOf(elements: Elements, unitId: string): UnitControls
     room: elsewhere.filter((e) => e.sensor).map((e) => e.point),
     other: elsewhere.filter((e) => !e.sensor).map((e) => e.point),
     values: [...values, ...proposedValues],
-    exhaust: [...fans.values()].map((part) => ({ part, mark: controlName(elements, part.id), cfm: exhaustCfmOf(elements, part), points: wired.filter((r) => r.host?.id === part.id).map((r) => shown(elements, r)) })),
+    exhaust: [...fans.values()].map((part) => ({ part, mark: controlName(elements, part.id), cfm: exhaustPathOf(elements, part.id).connectedCfm, points: wired.filter((r) => r.host?.id === part.id).map((r) => shown(elements, r)) })),
     controllers,
     loose: wired.filter((r) => !r.controller).map((r) => r.point.tag),
     reads: [...reads].sort() as ElementId[],

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  connectorRoleOf, elementsOfKind, isLiveElement, leafSpaceIndex, orderedPartSections, partNode, runNeighbours,
+  connectorRoleOf, elementsOfKind, isLiveElement, leafSpaceIndex, linksOf, orderedPartSections, partNode, runNeighbours,
   spaceAreaM2, spaceAt, zoneSpaceIds, zonesServedBy,
   type ElementId, type ModelState, type PartConnector, type PartInstance, type PartTypeDefinition,
 } from "@permitzip/bim-kernel";
@@ -10,7 +10,7 @@ import { resolveAirTerminalFlow } from "../air-terminal-flow";
 import { returnOpensToPlenum } from "../units/unit-description";
 
 const cfm = (m3s: number | undefined) => m3s === undefined ? null : convert(m3s, "m3/s", "cfm");
-type AirStream = "supply_air" | "return_air";
+type AirStream = "supply_air" | "return_air" | "exhaust_air";
 
 /** Only allocate a known surplus when the whole set of served spaces and connected outlets can be located. */
 function assumedFlows(
@@ -108,13 +108,13 @@ function plenumGrilles(elements: ModelState["elements"], part: PartInstance, rea
   return { kind: "return_air", visited, terminals, complete };
 }
 
-function traceTerminals(elements: ModelState["elements"], part: PartInstance, def: PartTypeDefinition, kind: AirStream, reads: Set<ElementId>): Trace {
+function traceTerminals(elements: ModelState["elements"], part: PartInstance, def: PartTypeDefinition, kind: AirStream, reads: Set<ElementId>, discharge = false): Trace {
   const matches = (c: PartConnector) => c.domain === "duct" && c.systemKind === kind;
-  const direction = kind === "supply_air" ? "out" : "in";
+  const direction = kind === "supply_air" || discharge ? "out" : "in";
   const visited = new Set<string>();
   const terminals = new Map<ElementId, PartInstance>();
   const pending = def.connectors.filter(c => matches(c) && c.flowDirection === direction).map(c => partNode(part.id, c.id));
-  let complete = true;
+  let complete = pending.length > 0;
   while (pending.length) {
     const node = pending.pop();
     if (node === undefined) break;
@@ -126,6 +126,15 @@ function traceTerminals(elements: ModelState["elements"], part: PartInstance, de
     if (!el || !isLiveElement(el)) {
       complete = false;
       continue;
+    }
+    // A port left pointing at a disconnected peer is not a physical path. Inspect only the
+    // current connector on equipment so an unrelated service cannot spoil this balance.
+    for (const [port, link] of linksOf(el)) {
+      if (el.kind === "part" && port !== node.slice(hash + 1)) continue;
+      const peer = elements[link.elementId];
+      if (!peer || !linksOf(peer).some(([id, back]) => id === link.port && back.elementId === el.id && back.port === port)) {
+        complete = false;
+      }
     }
     if (el.kind === "run_segment" || el.kind === "run_fitting") {
       reads.add(el.systemId);
@@ -144,7 +153,11 @@ function traceTerminals(elements: ModelState["elements"], part: PartInstance, de
       }
       if (el.id !== part.id) {
         const role = connectorRoleOf(elements, el, port);
-        if (role === "load" && type.definition.category === "air_terminal") {
+        // A discharge hood terminates the separate outward path. Never add its flow to the room grilles.
+        const end = discharge
+          ? type.definition.category === "duct_accessory" && type.definition.connectors.some(c => c.id === port && c.flowDirection === "in")
+          : type.definition.category === "air_terminal";
+        if (role === "load" && end) {
           terminals.set(el.id, el);
           continue;
         }
@@ -158,7 +171,9 @@ function traceTerminals(elements: ModelState["elements"], part: PartInstance, de
       complete = false;
       continue;
     }
-    pending.push(...runNeighbours(elements, node));
+    const neighbours = runNeighbours(elements, node);
+    if (!neighbours.length || (el.kind === "run_segment" && (!el.links.start || !el.links.end))) complete = false;
+    pending.push(...neighbours);
   }
   return { kind, visited, terminals, complete };
 }
@@ -187,4 +202,45 @@ function terminalFlows(elements: ModelState["elements"], trace: Trace) {
   outlets.sort((a, b) => a.id.localeCompare(b.id));
   const connectedCfm = complete && outlets.length ? total : null;
   return { outlets, connectedCfm };
+}
+
+/** The room-side total is distinct from the fan rating used in design cases. The
+ * discharge hood is a separate path, never an extra room grille. */
+function traceExhaust(elements: ModelState["elements"], fanId: string) {
+  const reads = new Set<ElementId>();
+  const part = elements[fanId];
+  const type = part?.kind === "part" ? elements[part.typeId] : undefined;
+  if (part?.kind !== "part" || !isLiveElement(part) || type?.kind !== "part_type" || !isLiveElement(type)) {
+    return { reads, connectedCfm: null, outlets: [] };
+  }
+  reads.add(part.id);
+  reads.add(type.id);
+  const def = type.definition;
+  const inlet = traceTerminals(elements, part, def, "exhaust_air", reads);
+  const { outlets, connectedCfm } = terminalFlows(elements, inlet);
+  // Integral roof fans can have only an intake. Follow any actual discharge to its end.
+  const discharge = def.connectors.some(c => c.domain === "duct" && c.systemKind === "exhaust_air" && c.flowDirection === "out")
+    ? traceTerminals(elements, part, def, "exhaust_air", reads, true) : null;
+  return { reads, outlets, connectedCfm: discharge && (!discharge.complete || !discharge.terminals.size) ? null : connectedCfm };
+}
+
+const exhaustPaths = new WeakMap<ModelState["elements"], Map<string, ReturnType<typeof traceExhaust>>>();
+
+/** One trace per fan and model state, including when several units release a shared fan. */
+export function exhaustPathOf(elements: ModelState["elements"], fanId: string) {
+  let paths = exhaustPaths.get(elements);
+  if (!paths) exhaustPaths.set(elements, (paths = new Map<string, ReturnType<typeof traceExhaust>>()));
+  let path = paths.get(fanId);
+  if (!path) paths.set(fanId, (path = traceExhaust(elements, fanId)));
+  return path;
+}
+
+export function exhaustIssue(path: ReturnType<typeof exhaustPathOf>, rated: number | null, spaces: ReadonlySet<string>) {
+  if (path.connectedCfm === null || path.outlets.some(o => !o.spaceId || !spaces.has(o.spaceId))) {
+    return "Trace the exhaust grilles in served spaces and the fan discharge before verifying air balance.";
+  }
+  if (rated === null || Math.abs(path.connectedCfm - rated) > 0.01) {
+    return "Reconcile connected exhaust with the assigned exhaust fan airflow.";
+  }
+  return null;
 }

@@ -6,9 +6,10 @@ import { controlContext, controlsVersion, missingRtuReads } from "./controls";
 import { csvRows, pointKey, rtuMap } from "./bacnet";
 import { FAN_PROOF_SIGNAL } from "../controls/older-record";
 import { unitControlsOf, wiredPointsOf, type UnitControls, type UnitPoint } from "../controls/unit-controls";
+import { exhaustCfmOf } from "../sequence/unit";
 import { rtuOperation, simulateRtu } from "./sequence";
 import { supportsRtuDrawings } from "./drawing-set";
-import { supplyReview, traceAirflow } from "./airflow";
+import { exhaustIssue, exhaustPathOf, supplyReview, traceAirflow } from "./airflow";
 
 const FAN_PROOFS = ["differential-pressure", "airflow-switch"] as const;
 const proofSchema = z.object({
@@ -63,15 +64,21 @@ function reviewContext(elements: ModelState["elements"], context: NonNullable<Re
   const fanId = unit.def.sections?.find(s => s.role === "fan")?.id ?? "supply_fan";
   const proofPoint = wired.find(p => p.purpose === fanId + ".proof" && p.hostId === equipmentId);
   const said = FAN_PROOFS.find(m => FAN_PROOF_SIGNAL[m] === proofPoint?.signal);
+  const exhaust = context.exhaust && exhaustPathOf(elements, context.exhaust.part.id);
   const integration = {
     fanProof: (!proofPoint || proofPoint.older || !proofPoint.id ? active?.fanProof : said) ?? "unassigned" as const,
     exhaustId: active?.exhaustId || context.exhaust?.part.id || "",
     exhaustMark: context.exhaust?.part.mark || context.exhaust?.part.id || "UNASSIGNED",
-    exhaustCfm: context.exhaust?.cfm ?? null,
+    exhaustCfm: exhaust?.connectedCfm ?? null,
     authority: "DDC requests / OEM outputs" as const,
   };
   const exhaustCfm = onboard ? exhaustWithUnit(controls) : integration.exhaustCfm;
-  if (exhaustCfm === null) issues.push("Assign an exhaust fan with design airflow and independent proof.");
+  const fanIssues = onboard
+    ? controls?.exhaust.map(({ part }) => exhaustIssue(exhaustPathOf(elements, part.id), exhaustCfmOf(elements, part), spaces))
+    : context.exhaust && exhaust ? [exhaustIssue(exhaust, context.exhaust.cfm, spaces)] : [];
+  const problem = fanIssues?.find(issue => issue !== null);
+  if (problem) issues.push(problem);
+  else if (exhaustCfm === null) issues.push("Assign an exhaust fan with design airflow and independent proof.");
   else if (airflow.returnCfm == null || airflow.connectedCfm == null || Math.abs(airflow.connectedCfm - airflow.returnCfm - exhaustCfm) > 0.01) {
     issues.push("Supply, less return and exhaust, is not zero. Reconcile the three airflows.");
   }

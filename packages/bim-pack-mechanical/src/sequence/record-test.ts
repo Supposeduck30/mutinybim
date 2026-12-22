@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { asElementId, draftElements, finish, guard, refuse, TrackedReader, type BimElement, type ParamValue } from "@permitzip/bim-kernel";
 import type { PackCommandDef } from "@permitzip/bim-pack/runtime";
-import { sequenceProgramOf } from "./program";
+import { checksAirPath, sequenceProgramOf } from "./program";
 import { SEQUENCE_TEST_KIND, TEST } from "./results";
 
 /** Records a witnessed field test. The offline simulation can't call it a result: this asks who saw what, and when. */
@@ -53,7 +53,7 @@ export const RECORD_SEQUENCE_TEST_COMMAND: PackCommandDef = {
       // A pass says the sequence works as written, so what it is written from must be there.
       if (input.result === "pass" && test.open.length > 0) refuse("invalid_value", `"${test.title}" can't pass yet: ${test.open[0]}`, [unit.id]);
       // Everything it was read against, so an edit saved meanwhile refuses this record.
-      for (const id of [...program.reads, ...(test.key === "balance" ? program.airPath : [])]) if (model.elements[id]) reader.get(asElementId(id));
+      for (const id of [...program.reads, ...(checksAirPath(test.key) ? program.airPath : [])]) if (model.elements[id]) reader.get(asElementId(id));
       const working = draftElements(model.elements);
       const points = test.pointIds.join(" ");
       const values: Record<string, ParamValue> = {

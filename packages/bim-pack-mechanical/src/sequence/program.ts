@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import { canonicalJson, sha384Digest, type BimElement } from "@permitzip/bim-kernel";
-import { traceAirflow } from "../automation/airflow";
+import { asElementId, canonicalJson, isLiveElement, leafSpaceIndex, zoneSpaceIds, zonesServedBy, sha384Digest, type BimElement } from "@permitzip/bim-kernel";
+import { exhaustIssue, exhaustPathOf, traceAirflow } from "../automation/airflow";
+import { controlContext, recordId } from "../automation/controls";
 import type { ResolvedControlPoint } from "../controls/resolve";
 import { unitNames } from "./aliases";
 import { airBalanceOf, type AirBalance } from "./balance";
@@ -50,6 +51,9 @@ export interface SequenceProgram {
   readonly reads: readonly string[];
 }
 
+/** The procedures that explicitly measure the connected air paths. */
+export const checksAirPath = (key: string) => key === "balance" || key === "exhaust" || key === "occupied";
+
 const programs = new WeakMap<Elements, Map<string, SequenceProgram | null>>();
 
 export function sequenceProgramOf(elements: Elements, unitId: string): SequenceProgram | null {
@@ -85,7 +89,35 @@ function build(elements: Elements, unitId: string): SequenceProgram | null {
   const stepDesign = (s: ResolvedStep) => [s.step.starter ?? s.step.id, s.step.text, s.step.sectionIds, s.points.map(({ name, point }) => [name, pointDesign(point)])];
 
   const type = elements[facts.unit.typeId];
-  const airPath = type?.kind === "part_type" ? [...traceAirflow(elements, facts.unit, type.definition).reads].sort() : [];
+  const path: Set<string> = type?.kind === "part_type" ? traceAirflow(elements, facts.unit, type.definition).reads : new Set<string>();
+  const exhaustIssues: string[] = [];
+  // Older records can still assign a fan before the designer adds explicit points.
+  // That is evidence for checking a path, never a reason to invent an interlock.
+  const legacy = !balance?.fans.length && elements[recordId(unitId)] ? controlContext(elements, unitId) : null;
+  const fans = legacy?.exhaust
+    ? [{ id: legacy.exhaust.part.id, mark: legacy.exhaust.part.mark || legacy.exhaust.part.id, cfm: legacy.exhaust.cfm }]
+    : balance?.fans ?? [];
+  if (legacy?.config?.exhaustId && !legacy.exhaust) exhaustIssues.push("Verify the assigned exhaust fan and controller.");
+  if (legacy?.config?.exhaustId) path.add(recordId(unitId));
+  if (fans.length) {
+    // A shared fan can serve grilles in any of the units it is interlocked with.
+    const rooms = new Set<string>();
+    const leaves = leafSpaceIndex(elements);
+    for (const id of balance?.unitIds ?? [unitId]) for (const zone of zonesServedBy(elements, asElementId(id)).filter(isLiveElement)) {
+      path.add(zone.id);
+      for (const room of zoneSpaceIds(zone).flatMap(leaves)) {
+        rooms.add(room);
+        path.add(room);
+      }
+    }
+    for (const fan of fans) {
+      const exhaust = exhaustPathOf(elements, fan.id);
+      for (const id of exhaust.reads) path.add(id);
+      const issue = exhaustIssue(exhaust, fan.cfm, rooms);
+      if (issue) exhaustIssues.push(`${fan.mark}: ${issue}`);
+    }
+  }
+  const airPath = [...path].sort();
   // As drawn, without the bookkeeping: an undone resize is the same design again.
   const drawnPath = plan.length === 0 ? [] : airPath.map((id) => {
     const { version: _version, authoredRev: _authored, ...drawn }: Record<string, unknown> = { ...elements[id] };
@@ -95,11 +127,12 @@ function build(elements: Elements, unitId: string): SequenceProgram | null {
   const tests = plan.map((t): ProgramTest => {
     // A point check depends on its point; a functional test on its step too; the rest on the whole sequence.
     const own = t.category === "Functional" ? steps.filter((s) => s.step.starter === t.stepKey) : t.category === "Point check" ? [] : steps;
+    const checksExhaust = checksAirPath(t.key);
     const design = {
       key: t.key,
       points: t.pointIds.flatMap((id) => { const r = pointsById.get(id); return r ? [pointDesign(r)] : [[id, "missing"]]; }),
       ...(t.category === "Point check" ? {} : { unit: unitDesign, steps: own.map(stepDesign), balance: balanceDesign }),
-      ...(t.key === "balance" ? { airPath: drawnPath } : {}),
+      ...(checksExhaust ? { airPath: drawnPath } : {}),
     };
     const basis = sha384Digest(new TextEncoder().encode(canonicalJson(design)));
     const history = results.filter((r) => r.testKey === t.key).map((r) => ({ ...r, current: r.basis === basis }));
@@ -107,7 +140,7 @@ function build(elements: Elements, unitId: string): SequenceProgram | null {
     return {
       ...t, basis, history,
       status: !last ? "pending" : !last.current ? "retest" : last.result,
-      open: [...new Set([...own.flatMap((s) => s.problems.map((p) => p.message)), ...t.unresolved.map((u) => `it has no value for {${u}}`)])],
+      open: [...new Set([...(checksExhaust ? exhaustIssues : []), ...own.flatMap((s) => s.problems.map((p) => p.message)), ...t.unresolved.map((u) => `it has no value for {${u}}`)])],
       simulated: coverage.covered ? simulatedResult(t.simulation) : null,
     };
   });

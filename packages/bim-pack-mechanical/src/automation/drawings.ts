@@ -2,7 +2,7 @@
 import {
   asElementId, oneLineItemsExtent, type DiagramGraphDef, type DiagramLayoutRow,
 } from "@permitzip/bim-kernel";
-import { traceAirflow } from "./airflow";
+import { exhaustPathOf, traceAirflow } from "./airflow";
 import { controlContext, recordId } from "./controls";
 import { Drawing, type DrawingReview } from "./drawing-paper";
 import { drawAir } from "./drawing-air";
@@ -44,7 +44,7 @@ export const RTU_GRAPHS: DiagramGraphDef[] = RTU_DRAWING_KINDS.map(kind => ({
       if (sheet?.kind === "sheet") reads.add(sheet.id);
     }
     if (ctx.config) reads.add(recordId(part.id));
-    if (ctx.exhaust) { reads.add(ctx.exhaust.part.id); reads.add(ctx.exhaust.part.typeId); }
+    if (ctx.exhaust) for (const id of exhaustPathOf(elements, ctx.exhaust.part.id).reads) reads.add(id);
     for (const d of [...ctx.controllers,...ctx.sensors]) {
       reads.add(d.part.id);
       reads.add(d.part.typeId);
@@ -54,7 +54,10 @@ export const RTU_GRAPHS: DiagramGraphDef[] = RTU_DRAWING_KINDS.map(kind => ({
     for (const z of ctx.zones) reads.add(z.id);
     for (const space of ctx.spaces) if (elements[space]) reads.add(space);
     if (kind === "mechanical.rtu_flow" || kind === "mechanical.rtu_objects") for (const read of unitControlsOf(elements, part.id)?.reads ?? []) if (elements[read]) reads.add(read);
-    if (kind === "mechanical.rtu_modes" || kind === "mechanical.rtu_tests") for (const read of sequenceProgramOf(elements, part.id)?.reads ?? []) reads.add(asElementId(read));
+    if (kind === "mechanical.rtu_modes" || kind === "mechanical.rtu_tests") {
+      const program = sequenceProgramOf(elements, part.id);
+      if (program) for (const read of [...program.reads, ...program.airPath]) reads.add(asElementId(read));
+    }
     return { roots: [{ id: part.id, elementId: part.id, kind, labelKind: "equipment", name: part.mark || part.id,
       lines: [], levelId: part.levelId, service: "automation", children: [] }], warnings: [], reads: [...reads].sort() };
   },
