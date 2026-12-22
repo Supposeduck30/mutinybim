@@ -108,6 +108,44 @@ describe("examples: every showcase script runs through the core tools", () => {
     for (const f of files) expect(OPT_IN_EXAMPLE_SOURCES[f]).toBe(readFileSync(resolve(optIn, `${f}.ts`), "utf8").replace(/\r\n/g, "\n"));
   });
 
+  it("apply-consequences: the script's ctx.consequences() and the preview's consequences agree, and a delete is flagged", async () => {
+    const drawn = await run("apply-consequences");
+    expect(ofKind(drawn.model, "wall")).toHaveLength(2);
+    expect(drawn.report?.[0]?.value).toMatchObject({ changed: 0, deleted: 0, deletes: false, exportsFiles: false, bulk: false });
+    expect((drawn.report?.[0]?.value as { families: { family: string }[] }).families.map((f) => f.family)).toEqual(["create"]);
+    const rework = await runScriptThroughCoreTools(drawn.model, KIT_EXAMPLE_SOURCES["apply-consequences"] ?? "", { repoRoot: REPO_ROOT, apply: false, values: { rework: true } });
+    // The tool sees what the script's own reading can't yet: the run's work note, recorded as a determination when the output is built.
+    expect(rework.preview).toMatchObject({
+      status: "previewed",
+      consequences: { added: 1, changed: 1, deleted: 1, deletes: true, exportsFiles: false, families: { delete: 1, geometry: 1, create: 1 } },
+    });
+    const lines = (rework.preview?.consequences as { lines: string[] }).lines;
+    expect(lines[0]).toBe("DELETES 1 element (delete_elements)");
+    expect(lines).toContain("Moves, reshapes or resizes: 1 element (move_elements)");
+    expect(lines.find((l) => l.startsWith("  - wall ") && l.includes("start {\"x\":0,\"y\":0} → {\"x\":0,\"y\":609.6}"))).toBeDefined();
+    expect(lines).toContain("Creates: 1 element (record_determination)");
+    const report = (rework.preview?.report as { value: unknown }[] | undefined)?.[0]?.value;
+    expect(report).toMatchObject({ added: 0, changed: 1, deleted: 1, deletes: true, families: [{ family: "delete", elements: 1 }, { family: "geometry", elements: 1 }] });
+  }, 120_000);
+
+  it("apply-consequences with showcase: an understated label on the print room still shows the move and the delete, and nothing lands", async () => {
+    const start = freshShowcase();
+    const run = await runScriptThroughCoreTools(start, KIT_EXAMPLE_SOURCES["apply-consequences"] ?? "", { repoRoot: REPO_ROOT, apply: false, values: { showcase: true } });
+    expect(run.preview).toMatchObject({ status: "previewed", label: "Tidy the print room", consequences: { deletes: true, exportsFiles: false } });
+    const preview = run.preview?.consequences as { deleted: number; changed: number; families: Record<string, number>; lines: string[] };
+    // The label names a tidy-up; the approval says a wall and its door go.
+    expect(preview.deleted).toBeGreaterThanOrEqual(2);
+    expect(preview.families.geometry).toBeGreaterThanOrEqual(1);
+    expect(preview.lines[0]).toMatch(/^DELETES \d+ elements? \(delete_elements\)$/);
+    expect(preview.lines).toContain("  - wall w-l1-print-s");
+    expect(preview.lines.some((l) => l.startsWith("  - opening d-106"))).toBe(true);
+    expect(preview.lines.some((l) => l.startsWith("  - wall w-l1-print-w") && l.includes("→"))).toBe(true);
+    // Previewed only: the Showcase keeps both walls where they were.
+    expect(run.model.elements["w-l1-print-s"]).toEqual(start.elements["w-l1-print-s"]);
+    expect(run.model.elements["w-l1-print-w"]).toEqual(start.elements["w-l1-print-w"]);
+    expect(run.model.elements["d-106"]).toEqual(start.elements["d-106"]);
+  }, 120_000);
+
   it("aav-trap-arm refuses to overwrite an existing project library type", async () => {
     const typeId = "example.aav.valve";
     const existing = builtinPartType("builtin:lavatory-wall@1");
@@ -161,6 +199,19 @@ describe("examples: every showcase script runs through the core tools", () => {
         },
       },
     }]);
+  }, 120_000);
+
+  it("follow-next-step reports the next step each refused edit names on the native Showcase without applying edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["follow-next-step"] ?? "", { repoRoot: REPO_ROOT, start: "showcase" });
+    expect(result.steps).toBe(0);
+    expect(result.report).toEqual([{ label: "Next steps", value: {
+      level: "L1",
+      steps: [
+        { refused: "A level ID already in use", kernel_code: "already_exists", next: 'ctx.id("<prefix>") as the id of a new element' },
+        { refused: "A level that isn't there", kernel_code: "element_not_found", next: expect.stringMatching(/^(reads: \{ ids: \["level-not-in-showcase"\] \}|ctx\.model\.find\("level-not-in-showcase"\))$/) },
+      ],
+      freshId: expect.any(String),
+    } }]);
   }, 120_000);
 
   it("exit-width credits the verified stair and leaves the other stair unknown", async () => {
@@ -1731,6 +1782,42 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(label).toBe("Flip DEMO-1 and verify the Door Schedule handing");
   }, 120_000);
 
+  it("zone-ceiling-evidence: reads exact native hosts and leaves the saved zone unchanged", async () => {
+    const { model } = await run("zone-ceiling-evidence");
+    const reviewed = await runScriptThroughCoreTools(model, KIT_EXAMPLE_SOURCES["zone-ceiling-evidence"]!, {
+      repoRoot: REPO_ROOT, apply: false, values: { review: true },
+    });
+    expect(reviewed.preview).toMatchObject({ status: "reported", report: [{ value: {
+      status: "reviewed", snapshot: { modelId: model.modelId, revision: model.revision }, zone: { id: "sample-ceiling-zone" },
+      rooms: [{ status: "read_at_seed", roomId: "zone-alpha", ceiling: { id: "alpha-ceiling" }, material: { source: { id: "example-ceiling-type" } } },
+        { status: "read_at_seed", roomId: "zone-beta", ceiling: { id: "beta-ceiling" } }, { status: "missing", roomId: "zone-gamma" }],
+      heightAboveLevel: { status: "partial", groups: [{ value: { value: 2.7 }, roomIds: ["zone-alpha", "zone-beta"] }], notReadRoomIds: ["zone-gamma"] },
+    } }] });
+    expect(reviewed.preview).not.toHaveProperty("apply_with");
+    expect(reviewed.model).toEqual(model);
+  }, 120_000);
+
+  it("zone-ceiling-evidence: reads the Studio 104 finish without treating the slab or detached ceiling as its finish", async () => {
+    const { createShowcaseDemoModel } = await import("@permitzip/bim-first-party/seed");
+    const model = createShowcaseDemoModel("room-assembly-showcase");
+    expect(model.elements["sheet-a101"]).toMatchObject({ number: "A-101" });
+    expect(model.elements["note-a101-studio-finish"]).toMatchObject({ ownerId: "sheet-a101" });
+    const checked = await runScriptThroughCoreTools(model, KIT_EXAMPLE_SOURCES["zone-ceiling-evidence"]!, {
+      repoRoot: REPO_ROOT, apply: false, values: { showcase: true },
+    });
+    expect(checked.preview).toMatchObject({ status: "reported", report: [{ label: "Studio 104 finish at the probe", value: {
+      status: "read_at_point", spaceId: "sp-104",
+      floorSlab: { status: "measured", material: { value: "architecture.terrazzo" },
+        layerSet: { value: "architecture.floor_terrazzo_on_concrete" }, layers: { status: "registered", layerSetId: "architecture.floor_terrazzo_on_concrete" } },
+      ceiling: { status: "detached" }, roomFinish: { status: "placed_at_point", sourceId: "studio-finish-sample", origin: { kind: "native" },
+        layers: { status: "matched_supplied_catalogue", layerSetId: "showcase:studio-vinyl", layers: [
+          { thickness: { value: 0.003 } }, { thickness: { value: 0.025 } },
+        ] } },
+    } }] });
+    expect(checked.preview).not.toHaveProperty("apply_with");
+    expect(checked.model).toEqual(model);
+  }, 120_000);
+
   it("room-rejoin-review: saves the setup, then reviews without a new approval or revision", async () => {
     const { model } = await run("room-rejoin-review");
     const room = model.elements["demo-room-rejoin"];
@@ -2068,7 +2155,10 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     type Out = { findings?: { severity: string; elements: string[]; message: string }[]; ibc?: string[]; landing60in?: string[]; linkedDoors?: number; parameters?: { name: string; value: unknown }[] };
     const r = await run("door-clearance-mep");
     const out = (r.report?.find((x) => x.label === "Door clearance")?.value ?? {}) as Out;
-    expect(r.label).toMatch(/^Door DC-1: [1-9]\d* clearance finding\(s\) on the drain stack; overhead pipe and sink clear$/);
+    expect(r.label).toMatch(/^Door DC-1: [1-9]\d* clearance finding\(s\) on the drain stack and one on the low beam\. Overhead pipe and sink clear$/);
+    const beam = ofKind(r.model, "beam").find((b) => b.kind === "beam" && b.values?.mark === "DC-B1");
+    expect(beam).toBeDefined();
+    expect(out.findings?.some(f => f.elements.includes(beam!.id))).toBe(true);
     const door = ofKind(r.model, "opening").find((o) => field<string>(o, "mark") === "DC-1");
     expect(door).toBeDefined();
     expect(out.findings?.length).toBeGreaterThan(0);

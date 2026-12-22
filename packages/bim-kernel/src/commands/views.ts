@@ -1741,7 +1741,7 @@ function checkReferences(reader: TrackedReader, ownerId: string, itemId: string,
       continue;
     }
     const el = reader.find(asElementId(ref));
-    if (!el || ("deleted" in el && el.deleted)) fail(`The element ${ref} this annotation points at doesn't exist.`, [itemId, ref], "element_not_found");
+    if (!el || ("deleted" in el && el.deleted)) refuseMissing(`The element ${ref} this annotation points at doesn't exist.`, [{ id: asElementId(ref) }], [asElementId(itemId)]);
     if (el.kind === "drawing_item" && el.ownerId !== ownerId) fail("A dimension can follow drawing items only in its own view.", [itemId, ref]);
     if (tag && ref === tag.elementId && (el.kind === "drawing_item" || el.kind === "view" || el.kind === "sheet" || el.kind === "viewport")) fail("Tags label model elements, not drawings.", [itemId, ref], "wrong_kind");
   }
@@ -1749,7 +1749,7 @@ function checkReferences(reader: TrackedReader, ownerId: string, itemId: string,
     // Read the style's record (when stored) so an edit racing its deletion conflicts.
     reader.find(asElementId(tag.styleId));
     const style = organizationOf(reader.model).tagStyleById.get(tag.styleId);
-    if (!style) fail(`There is no tag style "${tag.styleId}". It may have been deleted; pick another in Tag styles.`, [itemId, tag.styleId], "element_not_found");
+    if (!style) refuseMissing(`There is no tag style "${tag.styleId}". It may have been deleted; pick another in Tag styles.`, [{ id: asElementId(tag.styleId) }], [asElementId(itemId)]);
     const appliesTo = style.entry.appliesTo ?? [];
     const el = reader.model.elements[tag.elementId];
     const kind = el ? tagStyleCategoryOf(reader.model, el) : null;

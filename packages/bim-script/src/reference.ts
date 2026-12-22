@@ -2055,6 +2055,15 @@ export interface BeamAnnotationSpec {
 export interface ColumnAnnotationSpec {
   readonly footing?: string | null; readonly basePlate?: string | null; readonly basePlateSize?: string | null; readonly note?: string | null; readonly gradeNote?: string | null;
 }
+export interface FoundationTypeSpec {
+  readonly family: "pad" | "continuous" | "pedestal" | "pier"; readonly mark?: string;
+  readonly width?: Measure; readonly depth?: Measure; readonly thickness?: Measure; readonly height?: Measure; readonly penetration?: Measure;
+  readonly topReinf?: string; readonly bottomReinf?: string; readonly vertReinf?: string; readonly ties?: string; readonly notes?: string; readonly id?: string;
+}
+export interface FoundationTypeProposal {
+  readonly family: "pad" | "continuous" | "pedestal" | "pier"; readonly mark: string; readonly values: Readonly<Record<string, string | number>>;
+  readonly instanceIds: readonly string[]; readonly currentMarks: readonly string[];
+}
 export interface StructuralAnnotationSpec {
   readonly notation?: "compact" | "legacy";
   readonly references?: readonly {
@@ -2252,6 +2261,27 @@ export interface ComponentRatingReview {
   }[];
 }
 export interface PlanPoint { readonly x: Measure; readonly y: Measure }
+export interface ZoneCeilingAssemblySpec { readonly zoneId: string; readonly expected?: { readonly modelId: string; readonly revision: number } }
+export interface ZoneAssemblySource { readonly id: string; readonly version: number; readonly kind: string }
+export type ZoneAssemblyFact<T> = RoomAssemblyUnavailable | { readonly status: "read"; readonly source: ZoneAssemblySource; readonly value: T };
+export type ZoneCeilingAssemblyRoom =
+  | { readonly status: "missing" | "ambiguous" | "not_checked"; readonly roomId: string; readonly room?: ZoneAssemblySource;
+      readonly reason: string; readonly ceilingCandidates?: { readonly total: number; readonly shown: readonly ZoneAssemblySource[] } }
+  | { readonly status: "read_at_seed"; readonly roomId: string; readonly room: ZoneAssemblySource; readonly level: ZoneAssemblySource;
+      readonly ceiling: ZoneAssemblySource; readonly at: PlanPoint; readonly heightAboveLevel: Measure; readonly statedHeight: ZoneAssemblyFact<Measure>;
+      readonly statementComparison: "agrees_at_seed" | "differs_at_seed" | "not_read"; readonly ceilingType: ZoneAssemblyFact<string>;
+      readonly material: ZoneAssemblyFact<string>; readonly layerSet: ZoneAssemblyFact<string> };
+export interface ZoneAssemblyComparison<T> {
+  readonly status: "agrees" | "disagrees" | "partial" | "not_read";
+  readonly groups: readonly { readonly value: T; readonly roomIds: readonly string[] }[]; readonly notReadRoomIds: readonly string[];
+}
+export type ZoneCeilingAssemblyReport =
+  | { readonly status: "not_checked"; readonly message: string }
+  | { readonly status: "reviewed"; readonly scope: "saved_zone_member_ceiling_seed_evidence";
+      readonly snapshot: { readonly modelId: string; readonly revision: number }; readonly zone: ZoneAssemblySource & { readonly purpose: string };
+      readonly rooms: readonly ZoneCeilingAssemblyRoom[]; readonly heightAboveLevel: ZoneAssemblyComparison<Measure>;
+      readonly ceilingType: ZoneAssemblyComparison<string>; readonly materialReference: ZoneAssemblyComparison<string>;
+      readonly layerSetReference: ZoneAssemblyComparison<string> };
 /** What a component's plan position follows (\`building.anchor\`): \`free\`, one \`element\` by id, the \`centroid\` of elements, a \`grid_intersection\` of two grid lines, or a \`grid_offset\` along one. \`dx\`/\`dy\`: an eccentric offset in the model's x and y. */
 export type AnchorSpec =
   | { readonly kind: "free" }
@@ -2422,6 +2452,73 @@ export interface FloorRoomCoverageAreas { readonly area: Measure; readonly regio
 export type FloorRoomCoverage =
   | { readonly status: "not_checked"; readonly slabId: string; readonly reason: string; readonly excluded: readonly FloorRoomCoverageExclusion[] }
   | { readonly status: "checked"; readonly scope: "supplied_rooms_only"; readonly slabId: string; readonly levelId: string; readonly checkedRoomIds: readonly string[]; readonly excluded: readonly FloorRoomCoverageExclusion[]; readonly floorArea: Measure; readonly coveredArea: Measure; readonly unclaimed: FloorRoomCoverageAreas; readonly overlap: FloorRoomCoverageAreas };
+export interface RoomAssemblySpec {
+  readonly spaceId: string;
+  readonly at: PlanPoint;
+  readonly floorSlabId?: string;
+  readonly ceilingId?: string;
+  readonly structureSlabId?: string;
+  readonly floorFinishId?: string;
+  readonly finishLayerCatalogue?: { readonly source: string; readonly entry: unknown };
+}
+export type RoomAssemblyOrigin =
+  | { readonly kind: "native" }
+  | { readonly kind: "linked_copy"; readonly linkId: string; readonly globalId: string; readonly version: string }
+  | { readonly kind: "unreadable_link_stamp"; readonly reason: string };
+export interface RoomAssemblyUnavailable {
+  readonly status: "unread" | "missing" | "not_requested" | "detached" | "not_checked" | "not_stored" | "not_registered";
+  readonly sourceId?: string;
+  readonly reason: string;
+}
+export interface RoomAssemblyValue<T> { readonly status: "read"; readonly sourceId: string; readonly value: T }
+export type RoomAssemblySurface =
+  | RoomAssemblyUnavailable
+  | {
+      readonly status: "measured";
+      readonly sourceId: string;
+      readonly levelId: string;
+      readonly sourceKind: "slab" | "ceiling";
+      readonly relation: "section_context" | "authored_space_host";
+      readonly elevation: Measure;
+      readonly material: RoomAssemblyValue<string> | RoomAssemblyUnavailable;
+      readonly layerSet: RoomAssemblyValue<string> | RoomAssemblyUnavailable;
+      readonly layers: RoomAssemblyLayers;
+      readonly origin: RoomAssemblyOrigin;
+    };
+export interface RoomAssemblyLayer { readonly materialId: string; readonly thickness: Measure; readonly function?: string }
+export type RoomAssemblyLayers = RoomAssemblyUnavailable
+  | { readonly status: "registered"; readonly layerSetId: string; readonly sourceId: string; readonly name?: string;
+      readonly totalThickness: Measure; readonly layers: readonly RoomAssemblyLayer[] }
+  | { readonly status: "matched_supplied_catalogue"; readonly layerSetId: string; readonly sourceId: string; readonly catalogueSource: string;
+      readonly layers: readonly RoomAssemblyLayer[]; readonly unknownFunctions: readonly string[] };
+export type RoomAssemblyFinish =
+  | RoomAssemblyUnavailable
+  | {
+      readonly status: "placed_at_point";
+      readonly sourceId: string;
+      readonly levelId: string;
+      readonly category: "floor_finish";
+      readonly typeName: string;
+      readonly material: RoomAssemblyValue<string> | RoomAssemblyUnavailable;
+      readonly layerSet: RoomAssemblyValue<string> | RoomAssemblyUnavailable;
+      readonly layers: RoomAssemblyLayers;
+      readonly origin: RoomAssemblyOrigin;
+    };
+export type RoomAssemblyReport =
+  | RoomAssemblyUnavailable
+  | {
+      readonly status: "read_at_point";
+      readonly spaceId: string;
+      readonly point: PlanPoint;
+      readonly planArea: RoomAssemblyValue<Measure>;
+      readonly levelDatum: RoomAssemblyValue<Measure>;
+      readonly statedCeilingHeight: RoomAssemblyValue<Measure> | RoomAssemblyUnavailable;
+      readonly statedSlabToSlabHeight: RoomAssemblyValue<Measure> | RoomAssemblyUnavailable;
+      readonly floorSlab: RoomAssemblySurface;
+      readonly ceiling: RoomAssemblySurface;
+      readonly structureSlab: RoomAssemblySurface;
+      readonly roomFinish: RoomAssemblyFinish;
+    };
 export interface StoreyWallFacePartCopySpec {
   readonly circuit?: { readonly sourceLinkId: string; readonly copyLinkId: string; readonly panelId: string; readonly position: number };
   readonly sourcePartId: string;
@@ -2804,7 +2901,7 @@ export type ScheduleEditStep = Extract<EditCommand, { type: "edit_schedule" }>["
 /** The kernel's refusal code and named element IDs (scriptRefusalOf). */
 export interface ScriptRefusal { readonly kernel_code: string; readonly element_ids: readonly string[]; readonly repair_hint?: ScriptRepairHint }
 /** One fixed next step from what the script could see. The revision is the run's saved starting point. Nothing retries for you. */
-export interface ScriptRepairHint { readonly action: "use_fresh_id" | "add_to_reads" | "check_id"; readonly element_ids: readonly string[]; readonly revision: number; readonly text: string }
+export interface ScriptRepairHint { readonly action: "use_fresh_id" | "add_to_reads" | "check_id"; readonly element_ids: readonly string[]; readonly revision: number; readonly text: string; /** The kit call or argument that fixes it (the next convention). */ readonly next: string }
 /** A device an add-on's proposer would place (not in the model yet), with the requirement it meets. Positions are plan mm. */
 export interface GhostPlacement { readonly key: string; readonly roomId: string; readonly hostId?: string; readonly typeId: string; readonly position: { readonly x: number; readonly y: number }; readonly levelId?: string; readonly heightMm: number; readonly rotationDeg: number; readonly requirementId?: string; readonly reason: string; readonly cite?: string }
 export interface ProposerRequest { readonly typeId: string; readonly roomIds: readonly string[]; readonly options?: Readonly<Record<string, unknown>> }
@@ -2995,7 +3092,7 @@ export interface RegisteredSystemKind { readonly id: string; readonly label: str
 /** A linked reference-model element involved in a coordination finding (read-only). */
 export interface LinkedRef { readonly modelId: string; readonly globalId: string; readonly name: string; readonly ifcClass: string }
 /** A coordination finding: the rule, the elements, where, and what to do. */
-export interface Finding { readonly id: string; readonly rule: string; readonly severity: string; readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[]; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number }; readonly message: string }
+export interface Finding { readonly id: string; readonly rule: string; readonly subject?: string; readonly fix?: { readonly tool: string; readonly hint: string }; readonly severity: string; readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[]; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number }; readonly message: string }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
 export interface Level extends BimElement { readonly kind: "level"; readonly name: string; readonly elevationMm: number; readonly buildingStory?: boolean }
 export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; linkedPoints?: { xMm: number; yMm: number }[]; undo?: number | true }
@@ -3277,6 +3374,9 @@ export interface ElementLayers {
     readonly materialId: string;
     /** The material's name; null when this model doesn't have it. */
     readonly material: string | null;
+    /** Its surface colour, \`#rrggbb\` (one an IFC import made has the file's), and opacity, 0 to 1. Null with \`material\`. */
+    readonly color: string | null;
+    readonly opacity: number | null;
     readonly thicknessMm: number;
     readonly function: string | null;
   }[];
@@ -4137,7 +4237,7 @@ export interface ClashCheckSpec {
   /** Parameters for this check only, by rule id (checks.rules lists them), e.g. { "architecture.door_clearance": { code_basis: "IBC 1010.1.5" } }. Unknown rules, parameters or bad values are refused. */
   readonly ruleParams?: Readonly<Record<string, Readonly<Record<string, number | string | boolean | readonly string[]>>>>;
 }
-/** checks.doorClearance: the landing's code basis and size, and which doors' findings to return. */
+/** checks.doorClearance: screen beams, services and components against door landings and swings. Include beam in reads.kinds for framing. */
 export interface DoorClearanceSpec {
   /** "IRC R311.3" (36 in. landing, exterior doors; default) or "IBC 1010.1.5" (44 in. under the 2021 code). "IBC 1010.1.5 Exception" (36 in.) is its exception for Groups R-3 and U and within individual R-2 units. Legacy "IBC 1010.1.6" also uses 44 in. */
   readonly codeBasis?: "IRC R311.3" | "IBC 1010.1.5" | "IBC 1010.1.5 Exception" | "IBC 1010.1.6";
@@ -4478,7 +4578,7 @@ export interface ScriptExportRequest {
   readonly upAxis?: "y" | "z";
 }
 export interface ExportModelSpec {
-  /** Use format "pdf" and scope { sheet: "M-101" } to print one review sheet or { sheets: ["M-101", "A-101"] } for one ordered PDF. */
+  /** Use format "pdf" and scope { sheet: "M-101" } to print one review sheet or { sheets: ["M-101", "A-101"] } for one ordered PDF. Format "ifc" writes the whole model as IFC 4.3; the file's metadata.skipped lists what it left out and why. */
   readonly format?: string;
   readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string } | { readonly sheets: readonly string[] };
   readonly label?: string;
@@ -7233,6 +7333,8 @@ export interface RenderingMaterialInfo {
   readonly emissive?: string; readonly emissiveIntensity?: number; readonly textures?: RenderingMaterialTextureMaps;
   readonly thermalConductivityWPerMK?: number; readonly densityKgPerM3?: number; readonly specificHeatJPerKgK?: number;
   readonly solarReflectance?: number; readonly thermalEmittance?: number;
+  /** true: the colour is only how it looks, not a measured surface (an IFC import's material). */
+  readonly displayColorOnly?: true;
   /** true for a material saved in this model (rendering.defineMaterial). */
   readonly project?: true;
 }
@@ -7259,6 +7361,8 @@ export interface RenderingProjectMaterialSpec {
   readonly rPerInch?: number;
   readonly densityKgPerM3?: number; readonly specificHeatJPerKgK?: number;
   readonly reflectance?: number; readonly solarReflectance?: number; readonly thermalEmittance?: number;
+  /** true: the colour is only how it looks, not a measured surface; light reads keep standard values. Leave it out to clear it. */
+  readonly displayColorOnly?: true;
   readonly clearcoat?: number; readonly clearcoatRoughness?: number;
   readonly planCutFill?: string | number; readonly planCutHatch?: string; readonly surfaceHatch?: string;
   readonly provenance?: RenderingAssetProvenance;

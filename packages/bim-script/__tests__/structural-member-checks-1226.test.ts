@@ -83,15 +83,15 @@ describe("#1226 structure against structure: the precast bay example", () => {
     const seat = before.findings?.find((f: Finding) => f.message.includes("IT-1"));
     expect(seat).toMatchObject({ severity: "error", at: { level: "PC Level 2", x_ft: 622, y_ft: 0.9 } });
     expect(report<string[][]>(output, "Steel connection review")).toEqual([
-      [expect.stringContaining('HSS-1 bears 1" on C-6'), expect.stringContaining("Verify the steel connection")],
+      ["steel_connection:start", expect.stringContaining('HSS-1 bears 1" on C-6'), expect.stringContaining("Verify the steel connection")],
     ]);
     expect(report<ClashReport>(output, "After: structure against structure").total).toBe(0);
     const rules = report<{ id: string; severity: string; parameters: string[]; limits?: string }[]>(output, "The rules and their settings");
     expect(rules.map((r) => r.id)).toEqual(["struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported"]);
     expect(rules.map((r) => r.severity)).toEqual(["error", "error", "warning"]);
     expect(rules[1]!.parameters).toEqual(expect.arrayContaining(["min_bearing_in = 3 in", "span_ratio = 180 ratio", "seat_gap_in = 1 in"]));
-    // The free-end rule has no settings of its own: what counts as a seat is set on struct.bearing_length.
-    expect(rules[2]!.parameters).toEqual([]);
+    // Only the review list lives here. Seat settings remain on struct.bearing_length.
+    expect(rules[2]!.parameters).toEqual(["candidate_part_ids = "]);
     expect(rules[2]!.limits).toMatch(/set on struct\.bearing_length \(seat_gap_in, end_zone_in, check_steel\)/);
   });
 
@@ -282,7 +282,7 @@ describe("#1226 struct.bearing_length", () => {
   it("one short of the column the load path counts is a bearing error; an end on nothing is a warning under its own rule id", async () => {
     const result = await check(shortAndFree);
     expect(brief(result())).toEqual([
-      "struct.beam_end_unsupported: B-2 bears on nothing at its end: no seat, no member it frames into, no column under it",
+      "struct.beam_end_unsupported: B-2 has no verified support at its end. Check for a missing seat, connection or cantilever.",
       "struct.bearing_length: B-1 stops 1\" short of C-2 at its end: the load path counts it, but nothing carries it",
     ]);
     // One severity per rule id: accepting the free end's warning can never hide a bearing error at the same end.
@@ -321,8 +321,8 @@ describe("#1226 struct.bearing_length", () => {
       },
     });
     expect(report<string[]>((await exec(empty(), raised(null))).output, "found")).toEqual([
-      "struct.beam_end_unsupported: B-1 bears on nothing at its end: no seat, no member it frames into, no column under it",
-      "struct.beam_end_unsupported: B-1 bears on nothing at its start: no seat, no member it frames into, no column under it",
+      "struct.beam_end_unsupported: B-1 has no verified support at its end. Check for a missing seat, connection or cantilever.",
+      "struct.beam_end_unsupported: B-1 has no verified support at its start. Check for a missing seat, connection or cantilever.",
     ]);
     expect(report<string[]>((await exec(empty(), raised(2))).output, "found")).toEqual([]);
   });
@@ -350,6 +350,37 @@ describe("#1226 struct.bearing_length", () => {
     }
   });
 
+  it("keeps connection reviews distinct from seat sizing at the same two supports", async () => {
+    // Both 34 in. columns extend 17 in. past their centre. Each end engages 1 in.
+    const bay = (material: string, inset = 16) => check((ctx, l) => {
+      for (const x of [0, 12]) {
+        building.column(ctx, { id: `column-${x}`, level: l.l1, topLevel: l.l2, at: { x: ft(x), y: ft(0) },
+          width: inch(34), depth: inch(34), columnMaterial: "concrete" });
+      }
+      building.beam(ctx, { id: "beam", level: l.l2, from: { x: inch(inset), y: ft(0) }, to: { x: inch(144 - inset), y: ft(0) },
+        width: inch(5), depth: inch(8), baseOffset: inch(8), material });
+    }, { compact: { onlyRules: ["struct.bearing_length"], detail: "compact" } });
+    const steel = await bay("steel");
+    const concrete = await bay("concrete");
+    for (const detail of ["structure", "compact"]) {
+      expect(steel(detail).by_severity.error).toBe(2);
+      expect(steel(detail).findings?.map(f => f.subject).sort()).toEqual(["steel_connection:end", "steel_connection:start"]);
+    }
+    const ids = (r: ClashReport) => r.findings?.map(f => "id" in f ? f.id : "");
+    expect(ids(steel())).toEqual([
+      expect.stringContaining("subject:steel_connection:"),
+      expect.stringContaining("subject:steel_connection:"),
+    ]);
+    // Same member and supports, but shorten both ends to leave a 1 in. gap.
+    // The old "start"/"end" acceptances are ambiguous for all three cases.
+    const gap = await bay("concrete", 18);
+    expect(concrete().findings?.map(f => f.subject).sort()).toEqual(["bearing_seat:end", "bearing_seat:start"]);
+    expect(gap().findings?.map(f => f.subject).sort()).toEqual(["support_gap:end", "support_gap:start"]);
+    const allIds = [steel, concrete, gap].flatMap(result => ids(result()) ?? []);
+    expect(new Set(allIds).size).toBe(6);
+    for (const id of allIds) expect(id).not.toMatch(/subject:(start|end)$/);
+  });
+
   it("reads a steel type, respects instance overrides and withholds extension advice if the beam type is missing", async () => {
     const frame = async (type: Record<string, string>, values?: Record<string, string>) => {
       const script = defineScript({ kind: "layout", parameters: {}, reads: { all: true }, run(ctx) {
@@ -371,7 +402,7 @@ describe("#1226 struct.bearing_length", () => {
     const type = { "material.id": "struct.steel_a992" };
     const beam = await frame(type);
     expect(await findings(beam)).toMatchObject([{ severity: "error", message: expect.stringMatching(/bears 1" on C-1 at its start.*Review the steel connection\.$/) }]);
-    expect(await findings(beam, false)).toMatchObject([{ severity: "error", fix: { hint: expect.stringContaining("element_type") } }]);
+    expect(await findings(beam, false)).toMatchObject([{ severity: "error", subject: "beam_type:start", fix: { hint: expect.stringContaining("element_type") } }]);
     for (const model of [
       await frame(type, { "material.id": "concrete" }),
       await frame(type, { material_id: "unregistered_paint" }),
@@ -451,15 +482,15 @@ describe("sloped beams with plumb ends", () => {
   it("a shallow girder cannot borrow depth from beyond a sloping end", async () => {
     // Each flush girder stops 30 mm above the joist bottom. Its far edge is 64 mm beyond the cut.
     expect(await inspect(-1500, 0, 0, 170)).toEqual([
-      "struct.beam_end_unsupported: J bears on nothing at its end: no seat, no member it frames into, no column under it",
-      "struct.beam_end_unsupported: J bears on nothing at its start: no seat, no member it frames into, no column under it",
+      "struct.beam_end_unsupported: J has no verified support at its end. Check for a missing seat, connection or cantilever.",
+      "struct.beam_end_unsupported: J has no verified support at its start. Check for a missing seat, connection or cantilever.",
     ]);
   });
 
   it("still warns when neither girder meets the beam", async () => {
     expect(await inspect(-100, -50)).toEqual([
-      "struct.beam_end_unsupported: J bears on nothing at its end: no seat, no member it frames into, no column under it",
-      "struct.beam_end_unsupported: J bears on nothing at its start: no seat, no member it frames into, no column under it",
+      "struct.beam_end_unsupported: J has no verified support at its end. Check for a missing seat, connection or cantilever.",
+      "struct.beam_end_unsupported: J has no verified support at its start. Check for a missing seat, connection or cantilever.",
     ]);
   });
 });

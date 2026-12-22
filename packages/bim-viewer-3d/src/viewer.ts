@@ -2458,7 +2458,11 @@ export class ModelViewer3D {
 
   private loadRealisticModule(): Promise<typeof import("./realistic-pipeline")> {
     if (!this.realisticModulePromise) {
-      this.realisticModulePromise = import("./realistic-pipeline");
+      this.realisticModulePromise = import("./realistic-pipeline").catch((err: unknown) => {
+        // Kept, one dropped download would fail every later export and render until a reload.
+        this.realisticModulePromise = null;
+        throw err;
+      });
     }
     return this.realisticModulePromise;
   }
@@ -4134,7 +4138,8 @@ export class ModelViewer3D {
 
   /** The visible references' combined box (outliers trimmed), cached until a reference is added, removed, shown or hidden. */
   private referencesBox(): Promise<THREE.Box3> {
-    this.referencesBoxCache ??= (async () => {
+    if (this.referencesBoxCache) return this.referencesBoxCache;
+    const measuring = (async () => {
       const box = new THREE.Box3();
       const items: THREE.Box3[] = [];
       for (const { model } of this.references.values()) {
@@ -4145,7 +4150,12 @@ export class ModelViewer3D {
       for (const b of robustCore(items)) box.union(b);
       return box;
     })();
-    return this.referencesBoxCache;
+    this.referencesBoxCache = measuring;
+    // A failure isn't an answer: the next caller measures again.
+    measuring.catch(() => {
+      if (this.referencesBoxCache === measuring) this.referencesBoxCache = null;
+    });
+    return measuring;
   }
 
   /**
@@ -4797,6 +4807,8 @@ export class ModelViewer3D {
     for (const id of touched) {
       const entry = this.references.get(id);
       if (entry) await this.paintReference(id, entry);
+      // A newer pick may have repainted while the linked worker answered.
+      if (this.selected !== pick) return;
     }
     if (this.markerMaterials) {
       const { normal, selected } = this.markerMaterials;
