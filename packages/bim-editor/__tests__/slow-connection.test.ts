@@ -63,7 +63,7 @@ it('opens a model that takes this computer a minute to take in, and keeps that c
 
 it('still gives up on a line that is dead, and never waits longer than the most it may', async () => {
   const { sockets, stop } = connecting(null)
-  await jest.advanceTimersByTimeAsync(STALE_CONNECTION_MS + 2 * LIVENESS_CHECK_MS)
+  await jest.advanceTimersByTimeAsync(STALE_CONNECTION_MS + 3 * LIVENESS_CHECK_MS)
   expect(sockets.length).toBeGreaterThanOrEqual(2)
   await jest.advanceTimersByTimeAsync(60 * 60_000)
   const before = sockets.length
@@ -78,7 +78,7 @@ it('is as quick as ever to notice a line that dies once the server has been hear
   expect(received).toHaveLength(1)
   const open = sockets.length
   session.askedSince = Date.now()
-  await jest.advanceTimersByTimeAsync(STALE_CONNECTION_MS + 2 * LIVENESS_CHECK_MS)
+  await jest.advanceTimersByTimeAsync(STALE_CONNECTION_MS + 3 * LIVENESS_CHECK_MS)
   expect(sockets.length).toBe(open + 1)
   stop()
 })

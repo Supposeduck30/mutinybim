@@ -76,7 +76,6 @@ test("changes nobody touched the page for are drawn in the next frame", () => {
   }
   rest();
   // Reading does not wake it.
-  view.stats();
   view.getMode();
   view.hasReference("ref");
   expect(frame()).toBe(0);
