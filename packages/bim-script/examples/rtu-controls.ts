@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 /** Review Showcase RTU-1. The optional edits only change the BIM design. */
-import { automation, defineScript } from "@permitzip/bim-script";
+import { automation, defineScript, sequence } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
   reads: {
     levels: true,
-    kinds: ["part", "part_type", "service_link", "mechanical.rtu_controls", "space", "room", "zone", "mep_system", "run_segment", "run_fitting", "load_point"],
+    kinds: ["part", "part_type", "service_link", "mechanical.rtu_controls", "mechanical.control_point", "mechanical.sequence_step", "mechanical.sequence_test", "space", "room", "zone", "mep_system", "run_segment", "run_fitting", "load_point"],
   },
   parameters: {
     assignCo2: { type: "boolean", label: "Move zone CO2 to AI4 on DDC-1", default: false },
     remap: { type: "boolean", label: "Move the ZCO2 BACnet object to analog input 103", default: false },
-    scenario: { type: "text", label: "Scenario or field test ID", default: "fan-failure", maxLength: 40 },
+    scenario: { type: "text", label: "Offline scenario", default: "fan-failure", maxLength: 40 },
+    test: { type: "text", label: "Field test key", default: "fan_failure", maxLength: 140 },
     field: { type: "choice", label: "Field record", default: "none", choices: [
       { value: "none", label: "Do not record" }, { value: "pass", label: "Observed pass" }, { value: "fail", label: "Observed failure" },
     ] },
@@ -19,7 +20,7 @@ export default defineScript({
     witness: { type: "text", label: "Field witness", default: "", maxLength: 120 },
     observation: { type: "text", label: "Actual field observation", default: "", maxLength: 400 },
   },
-  run(ctx, { assignCo2, remap, scenario, field, date, witness, observation }) {
+  run(ctx, { assignCo2, remap, scenario, test: testKey, field, date, witness, observation }) {
     const equipmentId = "rtu-1";
     if (!ctx.model.ofKind("part").some((p) => p.id === equipmentId)) {
       ctx.report("Open Showcase to review rooftop controls", "This example needs RTU-1.");
@@ -27,13 +28,10 @@ export default defineScript({
     }
     if (field !== "none") {
       if (assignCo2 || remap) throw new Error("Record a field observation separately from a design change.");
-      const before = automation.review(ctx, { equipmentId });
-      if (before.version === null) throw new Error("Configure RTU-1 first.");
+      const test = sequence.review(ctx, equipmentId).tests.find((t) => t.key === testKey);
+      if (!test) throw new Error(`RTU-1 has no test "${testKey}".`);
       ctx.note({ publicNote: "Record a reported RTU-1 field observation for the selected acceptance test." });
-      automation.recordTest(ctx, {
-        equipmentId, expectedVersion: before.version, expectedBasis: before.basis, testId: scenario,
-        result: field === "pass" ? "pass" : "fail", date, witness, observation,
-      });
+      sequence.recordTest(ctx, { unit: equipmentId, test: test.key, basis: test.basis, result: field === "pass" ? "pass" : "fail", date, witness, observation });
     }
     if (assignCo2 || remap) {
       const notes = [];
@@ -70,11 +68,13 @@ export default defineScript({
     if (field === "none") {
       const trace = automation.simulate(ctx, { equipmentId, scenarioId: scenario });
       ctx.report("Offline controls test", {
-        scenario, sequence: review.operation.sequence.map(s => s.title),
-        test: review.operation.tests.find(t => t.id === scenario), alarms: review.operation.alarms.length,
+        scenario, test: review.operation.tests.find(t => t.id === scenario), alarms: review.operation.alarms.length,
         trends: review.operation.trends.length, events: trace.events, samples: trace.samples.length,
       });
     }
-    ctx.report("Field checklist", review.commissioning.map(t => [t.id, t.status]));
+    const program = sequence.review(ctx, equipmentId);
+    ctx.report("Sequence of operation", program.steps.map((s) => [s.title, s.text]));
+    ctx.report("Simulation covers this unit", program.simulation);
+    ctx.report("Field checklist", program.tests.map((t) => [t.key, t.status]));
   },
 });

@@ -40,7 +40,7 @@ import { RTU_PROGRAM_FORMS, RTU_FORM, RTU_PROOF_FORM, RTU_SPACES_FORM } from "./
 import { CONFIGURE_RTU, RTU_CONTROL_KIND } from "./automation/controls";
 import { RTU_GRAPHS, RTU_LAYOUTS } from "./automation/drawings";
 import { RTU_DRAWINGS } from "./automation/drawing-set";
-import { RECORD_RTU_TEST, RTU_READ, RTU_SIMULATION } from "./automation/review";
+import { RTU_READ, RTU_SIMULATION } from "./automation/review";
 import { MECHANICAL_MATERIALS } from "./materials";
 import { MECHANICAL_DETAIL_SYMBOLS } from "./detail-symbols";
 import { MECHANICAL_DETAIL_ASSEMBLIES } from "./annotation/detail-assemblies";
@@ -95,6 +95,11 @@ import { MECHANICAL_FIELD_PROVIDER } from "./fields/mechanical";
 import { CONTROL_POINT_CLASS, CONTROL_POINT_KIND_ROW, CONTROL_POINT_PARAMETER_SET, CREATE_CONTROL_POINTS_COMMAND } from "./controls/points";
 import { CONTROL_POINT_FIELD_PROVIDER } from "./controls/fields";
 import { controlPointRules } from "./controls/lint";
+import { SEQUENCE_FIELD_PROVIDER } from "./sequence/fields";
+import { sequenceRules } from "./sequence/lint";
+import { RECORD_SEQUENCE_TEST_COMMAND } from "./sequence/record-test";
+import { SEQUENCE_TEST_CLASS, SEQUENCE_TEST_KIND_ROW } from "./sequence/results";
+import { CREATE_SEQUENCE_STEPS_COMMAND, SEQUENCE_STEP_CLASS, SEQUENCE_STEP_KIND_ROW, SEQUENCE_STEP_PARAMETER_SET } from "./sequence/steps";
 import { VENTILATION_FIELD_PROVIDER } from "./fields/ventilation";
 import { balanceRules } from "./lint/balance";
 import { routeCrossingRules } from "./lint/route-crossings";
@@ -113,6 +118,7 @@ const FIELDS: readonly FieldProviderRow[] = [
   { id: "mechanical", provider: MECHANICAL_FIELD_PROVIDER, rank: 40 },
   { id: "ventilation", provider: VENTILATION_FIELD_PROVIDER, rank: 80 },
   { id: "mechanical.control_points", provider: CONTROL_POINT_FIELD_PROVIDER, rank: 90 },
+  { id: "mechanical.sequence", provider: SEQUENCE_FIELD_PROVIDER, rank: 91 },
 ];
 
 const TAG_PRESETS: readonly TagStylePresetRow[] = [
@@ -183,13 +189,13 @@ export const MECHANICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(CLEARANCE_PURPOSE_POINT, MECHANICAL_CLEARANCE_PURPOSES),
   contribute(NETWORK_ADAPTER_POINT, [ADAPTER]),
   contribute(FIELD_PROVIDER_POINT, FIELDS),
-  contribute(PARAMETER_SET_POINT, [MECHANICAL_THERMAL_PARAMETER_SET, MECHANICAL_AIR_TERMINAL_PARAMETER_SET, MECHANICAL_AIR_PRESSURE_DROP_PARAMETER_SET, CONTROL_POINT_PARAMETER_SET]),
-  contribute(CLASS_POINT, [CONTROL_POINT_CLASS]),
+  contribute(PARAMETER_SET_POINT, [MECHANICAL_THERMAL_PARAMETER_SET, MECHANICAL_AIR_TERMINAL_PARAMETER_SET, MECHANICAL_AIR_PRESSURE_DROP_PARAMETER_SET, CONTROL_POINT_PARAMETER_SET, SEQUENCE_STEP_PARAMETER_SET]),
+  contribute(CLASS_POINT, [CONTROL_POINT_CLASS, SEQUENCE_STEP_CLASS, SEQUENCE_TEST_CLASS]),
   contribute(SPACE_USE_RATE_POINT, THERMAL_SPACE_USE_RATE_TARGETS),
   contribute(SPACE_USE_RATE_VALUE_POINT, THERMAL_SPACE_USE_RATE_VALUES),
   contribute(TAG_STYLE_PRESET_POINT, TAG_PRESETS),
   contribute(TAG_FIELD_ALIAS_POINT, TAG_FIELD_ALIASES),
-  contribute(ELEMENT_KIND_POINT, [...MECHANICAL_KINDS, CONTROL_POINT_KIND_ROW, RTU_CONTROL_KIND]),
+  contribute(ELEMENT_KIND_POINT, [...MECHANICAL_KINDS, CONTROL_POINT_KIND_ROW, SEQUENCE_STEP_KIND_ROW, SEQUENCE_TEST_KIND_ROW, RTU_CONTROL_KIND]),
   contribute(FORM_SCHEDULE_POINT, [RTU_FORM, RTU_PROOF_FORM, RTU_SPACES_FORM, ...RTU_PROGRAM_FORMS]),
   contribute(FITTING_FAMILY_POINT, DUCT_FITTING_FAMILY_ROWS),
   contribute(LINKED_PLAN_DISPLAY_POINT, MECHANICAL_LINKED_PLAN_DISPLAY),
@@ -202,12 +208,12 @@ export const MECHANICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(LOAD_SECTION_POINT, [MECHANICAL_AIR_LOAD_SECTION]),
   contribute(CONNECTOR_END_TYPE_POINT, MECHANICAL_END_TYPES),
   contribute(PART_TYPE_POINT, mechanicalStarterPartTypeRows(BUILTIN_LIBRARY_VERSION)),
-  contribute(COMMAND_POINT, [...INSULATION_COMMANDS, CONFIGURE_RTU, RECORD_RTU_TEST, TERMINAL_AIRFLOW_COMMAND, ...MECHANICAL_LEGACY_COMMANDS, CREATE_CONTROL_POINTS_COMMAND]),
+  contribute(COMMAND_POINT, [...INSULATION_COMMANDS, CONFIGURE_RTU, TERMINAL_AIRFLOW_COMMAND, ...MECHANICAL_LEGACY_COMMANDS, CREATE_CONTROL_POINTS_COMMAND, CREATE_SEQUENCE_STEPS_COMMAND, RECORD_SEQUENCE_TEST_COMMAND]),
   contribute(BLOCK_TABLE_POINT, TABLES),
   ventilationReaderContribution(OUTDOOR_AIR_ENGINE),
   contribute(PRESSURE_TARGET_POINT, [SPACE_USE_TARGETS]),
   contribute(CALC_POINT, [...MECHANICAL_CALCS, ...VENTILATION_CALCS, ...MULTI_ZONE_VENTILATION_CALCS, ...PRESSURIZATION_CALCS, ...PSYCHROMETRIC_CALCS, ...UNIT_SELECTION_CALCS, ...THERMAL_DESIGN_DAY_CALCS, loadCalculationReportCalc, ...DUCT_ACOUSTIC_CALCS]),
-  contribute(LINT_RULE_POINT, withLintRank([...balanceRules, ...routeCrossingRules, ...opposedTakeoffRules, tapRimRule, ...controlPointRules], BALANCE_LINT_RANK)),
+  contribute(LINT_RULE_POINT, withLintRank([...balanceRules, ...routeCrossingRules, ...opposedTakeoffRules, tapRimRule, ...controlPointRules, ...sequenceRules], BALANCE_LINT_RANK)),
   contribute(AGENT_TOOL_POINT, MECHANICAL_AGENT_TOOLS),
   contribute(PACK_READ_POINT, [...MECHANICAL_PACK_READS, RTU_READ, RTU_SIMULATION, RTU_DRAWINGS]),
   contribute(MEASURE_RULE_POINT, [MECHANICAL_MEASURE_RULE]),

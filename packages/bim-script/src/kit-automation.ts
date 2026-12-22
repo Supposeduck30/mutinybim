@@ -57,17 +57,6 @@ export interface RtuControlPoint {
   readonly check: string;
 }
 
-export interface RtuTestRecord {
-  readonly equipmentId: string;
-  readonly expectedVersion: number;
-  readonly expectedBasis: string;
-  readonly testId: string;
-  readonly witness: string;
-  readonly date: string;
-  readonly result: "pass" | "fail";
-  readonly observation: string;
-}
-
 export interface RtuSimulation {
   readonly steps: readonly { atSec: number; mode: string; outputs: Readonly<Record<string, number | boolean | string | null>> }[];
   readonly events: readonly { atSec: number; id: string; state: string }[];
@@ -76,7 +65,6 @@ export interface RtuSimulation {
 
 export interface RtuReview {
   readonly version: number | null;
-  readonly basis: string;
   readonly integration: {
     readonly fanProof: RtuFanProof;
     readonly exhaustMark: string;
@@ -92,18 +80,13 @@ export interface RtuReview {
     }[];
     readonly csv: string;
   };
+  /** The offline simulation's own case, not this unit's sequence: `sequence.review` has that. */
   readonly operation: {
     readonly sequence: readonly { id: string; title: string; text: string }[];
     readonly alarms: readonly { id: string; tag: string; priority: string; delaySec: number; condition: string; response: string; latched: boolean }[];
     readonly trends: readonly { tag: string; method: string; intervalSec: number; retentionDays: number }[];
     readonly tests: readonly { id: string; title: string; procedure: string; expected: string; actual: string; passed: boolean }[];
   };
-  readonly commissioningCsv: string;
-  readonly commissioning: readonly {
-    category: "Readiness" | "Point check" | "Functional" | "Turnover"; title: string; procedure: string; expected: string;
-    id: string; status: "pending" | "pass" | "fail" | "retest";
-    history: readonly { witness: string; date: string; result: "pass" | "fail"; observation: string; current: boolean }[];
-  }[];
   readonly equipmentId: string;
   readonly mark: string;
   readonly controllerId: string | null;
@@ -167,10 +150,5 @@ export const automation = {
   simulate(ctx: ScriptContext, spec: { equipmentId: string; scenarioId: string }): RtuSimulation {
     requireControls(ctx, false);
     return ctx.read<RtuSimulation>("mechanical.rtu_simulation", spec);
-  },
-
-  recordTest(ctx: ScriptContext, spec: RtuTestRecord): void {
-    requireControls(ctx, true);
-    ctx.edit({ ...spec, type: "mechanical.record_rtu_test" });
   },
 };

@@ -1,22 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Drawing, DrawingReview } from "./drawing-paper";
-import { drawUnitPicture, type UnitPicture, type UnitPictureSection } from "./drawing-unit";
+import { drawControllers, drawPoint, drawPointTags } from "./drawing-points";
+import { drawUnitPicture } from "./drawing-unit";
 import { limits } from "./policies";
+
+const FRAME_RIGHT = 496;
 
 function cfm(value: number | null) {
   return value === null || value < -0.01 ? "MISSING" : Math.max(0, Math.round(value)).toLocaleString("en-US");
-}
-
-/** A field tag and its proposed physical terminal. Never substitute the BACnet instance. */
-function point(p: Drawing, r: DrawingReview, x: number, y: number, tag: string, label: string, above = false) {
-  const field = r.points.find(q => q.tag === tag) ?? r.bacnet.points.find(q => q.tag === tag);
-  const sign = above ? -1 : 1;
-  p.box(x - 18, y - 5, 36, 10, "medium");
-  p.text(x, y, tag, 4.1, "center", 34, true);
-  p.line(x, y + 5 * sign, x, y + 10 * sign, "thin", true);
-  p.circle(x, y + 18 * sign, 8, "medium");
-  p.text(x, y + 18 * sign, field?.mapped && field.channel ? field.channel : "OPEN", 3.6, "center", 14, true);
-  if (label) p.text(x, y + 34 * sign, label, 3.7, "center", 54, true);
 }
 
 function fan(p: Drawing, x: number, y: number) {
@@ -37,24 +28,6 @@ function station(p: Drawing, x: number, y: number, left: boolean) {
   for (let j = -12; j <= 12; j += 6) p.arrow(x - d, y + j, x + d, y + j);
 }
 
-function probe(p: Drawing, x: number, y: number, end: number) {
-  p.circle(x, y, 1.6, "medium");
-  p.line(x, y + Math.sign(end - y) * 1.6, x, end, "thin");
-}
-
-/** Differential switch, with taps on opposite sides of the device. */
-function pressureTaps(p: Drawing, x: number, y: number, span: number, end: number, highSide: "left" | "right") {
-  const high = highSide === "left" ? x - span : x + span;
-  const low = 2 * x - high;
-  const join = end + 5 * Math.sign(y - end);
-  for (const tap of [high, low]) {
-    probe(p, tap, y, join);
-    p.text(tap + (tap < x ? 4 : -4), y, tap === high ? "+" : "-", 3.8, "center", 4, true);
-    const port = x + (tap < x ? -10 : 10);
-    p.poly([[tap, join], [port, join], [port, end]], "thin");
-  }
-}
-
 function stream(p: Drawing, x: number, y: number, tag: string, flow: number | null) {
   p.text(x, y - 4, tag, 4.8, "center", 34, true);
   p.text(x, y + 6, cfm(flow), 4.6, "center", 34);
@@ -65,86 +38,57 @@ function unit(p: Drawing, r: DrawingReview) {
   p.heading(0, 34, 500, "01   " + r.mark + "   /   UNIT AIR PATH", "MINIMUM OA   /   CFM");
   const picture = drawUnitPicture(p, { def: r.def, unit: r.unit, values: r.values, returnCfm: r.airflow.returnCfm, outlets: { cfm: r.airflow.connectedCfm, count: r.airflow.outlets.length } });
   if (!picture) return;
-  unitPoints(p, r, picture);
+  const left = drawPointTags(p, picture, r.controls?.unit ?? []);
+  if (left.length) p.text(FRAME_RIGHT, 271, "ALSO ON THE UNIT: " + left.join(", "), 3.9, "right", 380, true);
 }
 
-/** Each point beside the section it reads or commands. One whose section the unit doesn't have is left to the points sheet. */
-function unitPoints(p: Drawing, r: DrawingReview, picture: UnitPicture) {
-  const at = (role: string) => [...picture.sections.values()].find(s => s.role === role);
-  const intake = at("intake"), damper = picture.sections.get("oa_damper"), filter = at("filter"), coil = at("cooling_coil"), heat = at("heating_coil"), reheat = at("reheat"), fanAt = at("fan"), relief = at("relief") ?? at("powered_exhaust");
-  const above = (s: UnitPictureSection | undefined, tag: string, label: string, dx = 0) => {
-    if (!s) return;
-    p.line(s.x + dx, s.top, s.x + dx, s.top - 19, "thin");
-    point(p, r, s.x + dx, s.top - 24, tag, label, true);
-  };
-  const below = (s: UnitPictureSection | undefined, tag: string, label: string, dx = 0) => {
-    if (!s) return;
-    p.line(s.x + dx, s.bottom, s.x + dx, s.bottom + 10, "thin");
-    point(p, r, s.x + dx, s.bottom + 15, tag, label);
-  };
-  above(intake, "OAT", "INTAKE TEMP");
-  below(intake, "OA-CFM", "MEASURED OA");
-  below(damper, "OA-CMD", "OA REQUEST");
-  if (filter) {
-    pressureTaps(p, filter.x, filter.bottom - 10, 14, filter.bottom + 10, "left");
-    point(p, r, filter.x, filter.bottom + 15, "FILTER", "FILTER SWITCH");
-  }
-  below(coil, "DX1-CMD", "DX 1");
-  above(coil, "DX2-CMD", "DX 2");
-  below(reheat, "DH-CMD", "DRY REQUEST");
-  above(heat, "HTG-CMD", "HEAT REQUEST");
-  below(fanAt, "SF-CMD", "FAN REQUEST");
-  if (fanAt && r.integration.fanProof === "differential-pressure") {
-    pressureTaps(p, fanAt.x, fanAt.top + 7, 16, fanAt.top - 19, "right");
-    point(p, r, fanAt.x, fanAt.top - 24, "SF-STS", "FAN DP SWITCH", true);
-  } else if (fanAt && r.integration.fanProof === "airflow-switch") {
-    probe(p, fanAt.x + 16, fanAt.top + 7, fanAt.top - 19);
-    point(p, r, fanAt.x + 16, fanAt.top - 24, "SF-STS", "AIRFLOW SWITCH", true);
-  } else above(fanAt, "SF-STS", "PROOF OPEN");
-  if (relief) {
-    // Closer to the duct than the rest: the heading is just above.
-    p.line(relief.x, relief.top, relief.x, relief.top - 6, "thin");
-    point(p, r, relief.x, relief.top - 11, "RELIEF-CFM", "", true);
-  }
-  const last = picture.supplyEnd;
-  probe(p, last.x, last.y + 7, last.y + 26);
-  point(p, r, last.x, last.y + 31, "SAT", "SUPPLY TEMP");
-}
-
-function zone(p: Drawing, r: DrawingReview) {
-  const sensor = r.sensors.find(s => s.id === r.sensorId);
-  p.heading(520, 34, 250, r.integration.exhaustId ? "02   ZONE AND EXHAUST" : "02   ZONE", r.pages[1]);
+/** The unit's room points and its exhaust fan. A place with no point in the model says so instead of proposing one. */
+function zoneAndExhaust(p: Drawing, r: DrawingReview) {
+  const room = r.controls?.room ?? [];
+  const devices = [...new Set(room.map(q => q.device))];
+  const sensor = r.sensors.find(s => s.mark === devices[0]);
+  p.heading(520, 34, 250, "02   ZONE AND EXHAUST", r.pages[1]);
   p.box(524, 50, 242, 80, "thin", true);
-  p.text(533, 61, r.confirmed && sensor ? sensor.space.toUpperCase() : "CONTROL SPACE OPEN", 4.5, "left", 155, true);
-  p.text(757, 61, sensor?.mark || "SENSOR OPEN", 4.5, "right", 63, true);
-  point(p, r, 555, 81, "ZT", "TEMPERATURE");
-  point(p, r, 615, 81, "ZCO2", "CO2");
-  point(p, r, 675, 81, "ZRH", "HUMIDITY");
-  point(p, r, 735, 81, "OVR", "LOCAL PUSH");
-  p.text(526, 141, r.spaces.length + " served spaces   /   Verify override location and room sensor coverage.", 3.9, "left", 238);
-  // The relief is on the unit. This half is for a separate exhaust fan only.
-  if (r.integration.exhaustId) exhaust(p, r);
-}
-
-function exhaust(p: Drawing, r: DrawingReview) {
+  p.text(533, 61, sensor?.space ? sensor.space.toUpperCase() : "CONTROL SPACE NOT SET", 4.5, "left", 155, true);
+  p.text(757, 61, devices.join(", ") || "NO SENSOR", 4.5, "right", 63, true);
+  room.slice(0, 4).forEach((q, i) => drawPoint(p, 555 + i * 60, 81, q, q.name.toUpperCase()));
+  if (!room.length) p.text(645, 92, "NO ROOM SENSOR HAS A CONTROL POINT", 4.2, "center", 230, true);
+  p.text(526, 141, r.spaces.length + " served spaces." + (room.length > 4 ? " Also " + room.slice(4).map(q => q.tag).join(", ") + "." : ""), 3.9, "left", 238);
   p.line(520, 153, 770, 153, "thin");
-  p.text(525, 167, r.integration.exhaustMark + "   /   EXHAUST", 4.5, "left", 144, true);
-  p.text(765, 167, "SEPARATE AIR PATH", 4, "right", 90, true);
+  const [exhaust, ...more] = r.controls?.exhaust ?? [];
+  const mark = exhaust?.mark ?? (r.integration.exhaustId ? r.integration.exhaustMark : "");
+  if (!mark) {
+    p.text(525, 167, "NO EXHAUST FAN IS CONTROLLED WITH THIS UNIT", 4.5, "left", 240, true);
+    return;
+  }
+  const at = (key: string) => exhaust?.points.find(q => q.purpose.endsWith("." + key));
+  const flow = at("airflow"), start = at("start"), proof = at("proof");
+  p.text(525, 167, mark + "   /   EXHAUST", 4.5, "left", 144, true);
+  p.text(765, 167, more.length ? "ALSO " + more.map(f => f.mark).join(", ") : "SEPARATE AIR PATH", 4, "right", 90, true);
   p.poly([[523, 201], [539, 185], [766, 185], [750, 201], [766, 217], [539, 217], [523, 201]], "heavy");
-  stream(p, 560, 201, "EA", r.integration.exhaustCfm);
-  station(p, 597, 201, true);
+  stream(p, 560, 201, "EA", exhaust ? exhaust.cfm : r.integration.exhaustCfm);
+  if (flow) {
+    station(p, 597, 201, true);
+    p.line(597, 217, 597, 227, "thin");
+    drawPoint(p, 597, 232, flow, "MEASURED EA");
+  }
   p.arrow(631, 201, 611, 201);
   fan(p, 652, 201);
   p.arrow(698, 201, 679, 201);
   p.text(725, 197, "FROM", 4.2, "center", 35, true);
   p.text(725, 206, "SPACES", 4.2, "center", 35, true);
-  p.line(597, 217, 597, 227, "thin");
-  point(p, r, 597, 232, "EA-CFM", "MEASURED EA");
-  p.line(652, 214, 652, 227, "thin");
-  point(p, r, 652, 232, "EF-CMD", "FAN ENABLE");
-  probe(p, 687, 208, 222);
-  p.poly([[687, 222], [711, 222], [711, 227]], "thin");
-  point(p, r, 711, 232, "EF-STS", "AIRFLOW SWITCH");
+  if (start) {
+    p.line(652, 214, 652, 227, "thin");
+    drawPoint(p, 652, 232, start, "START / STOP");
+  }
+  if (proof) {
+    p.circle(687, 208, 1.6, "medium");
+    p.poly([[687, 209.6], [687, 222], [711, 222], [711, 227]], "thin");
+    drawPoint(p, 711, 232, proof, "PROOF");
+  }
+  const rest = exhaust?.points.filter(q => q !== flow && q !== start && q !== proof) ?? [];
+  if (rest.length) p.text(765, 245, "ALSO " + rest.map(q => q.tag).join(", "), 3.7, "right", 34, true);
+  if (!exhaust?.points.length) p.text(645, 238, "NO CONTROL POINT ON THIS FAN", 4.2, "center", 230, true);
 }
 
 function block(p: Drawing, x: number, w: number, title: string, detail: string) {
@@ -189,32 +133,10 @@ function ventilation(p: Drawing, r: DrawingReview) {
   });
 }
 
-function ownership(p: Drawing, r: DrawingReview) {
-  p.heading(494, 288, 276, "04   CONTROLLER RESPONSIBILITY", r.pages[3]);
-  block(p, 496, 71, r.network || "NETWORK OPEN", "Supervisor");
-  block(p, 589, 74, r.controllerMark || "DDC OPEN", "Device " + (r.bacnet.deviceId ?? "open"));
-  block(p, 685, 83, r.mark, "Factory control");
-  for (const x of [567, 663]) {
-    p.arrow(x, 314, x + 22, 314, true);
-    p.arrow(x + 22, 324, x, 324, true);
-  }
-  const priority = r.bacnet.points.find(q => q.tag === "OCC")?.priority;
-  const rows = [
-    ["SUPERVISOR", "Schedule OCC at " + (priority ? "priority " + priority : "an open priority") + ". Monitor COMM-FAIL. Verify local fallback."],
-    ["PROJECT DDC", "Request unit functions and enable exhaust. Monitor independent fan proof and measured airflow."],
-    ["FACTORY", "Control unit outputs, relief, staging, purge and reheat. Retain local protection and prevent dual writes."],
-    ["SAFETY", "Monitor SAFETY. Confirm each independent trip and reset path."],
-  ] as const;
-  rows.forEach(([label, note], i) => {
-    const y = 349 + i * 24;
-    p.text(496, y, label, 4.1, "left", 49, true);
-    p.paragraph(550, y, 218, note, 4.1, 8);
-  });
-}
-
 function legend(p: Drawing, r: DrawingReview) {
   p.line(0, 446, 770, 446, "heavy");
-  p.text(0, 456, "PROPOSED TERMINALS", 4.2, "left", 183, true);
+  p.text(0, 456, "POINTS AND TERMINALS", 4.2, "left", 90, true);
+  p.text(94, 456, "Dashed tag: proposed", 3.9, "left", 95);
   for (const [x, y, code, label] of [[9, 471, "AI", "Analog input"], [96, 471, "AO", "Analog output"],
     [9, 491, "BI", "Binary input"], [96, 491, "BO", "Binary output"]] as const) {
     p.circle(x, y, 7, "medium");
@@ -251,10 +173,10 @@ function reheatAndHeat(r: DrawingReview): string[] {
 export function drawAir(p: Drawing, r: DrawingReview): void {
   p.line(510, 30, 510, 276, "thin");
   unit(p, r);
-  zone(p, r);
+  zoneAndExhaust(p, r);
   p.line(0, 276, 770, 276, "heavy");
   p.line(485, 282, 485, 441, "thin");
   ventilation(p, r);
-  ownership(p, r);
+  if (r.controls) drawControllers(p, r.controls, r.nameOf, r.pages[3]);
   legend(p, r);
 }

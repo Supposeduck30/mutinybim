@@ -3,8 +3,8 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { installFirstPartyAddOns } from '@permitzip/bim-first-party'
 import { createShowcaseDemoModel } from '@permitzip/bim-first-party/seed'
-import { executeCommand, withUpgradePolicy, type Command } from '@permitzip/bim-kernel'
-import { controlsVersion, reviewRtu } from '@permitzip/bim-pack-mechanical'
+import { asElementId, executeCommand, withUpgradePolicy, type Command } from '@permitzip/bim-kernel'
+import { controlsVersion, fieldLogCsv, POINT, reviewRtu, sequenceProgramOf, STEP } from '@permitzip/bim-pack-mechanical'
 import { AutomationPanel } from '../src/editor/ventilation/AutomationPanel'
 
 installFirstPartyAddOns()
@@ -80,7 +80,8 @@ it('keeps editing disabled during a block while allowing offline tests without a
   expect(screen.getByLabelText('Controller network')).toBeDisabled()
   expect(screen.getByLabelText('Room sensor and control space')).toBeDisabled()
   tab('Sequence')
-  expect(screen.getByText(/Independent proof|independent proof/)).toBeVisible()
+  expect(screen.getByText(/Prove airflow at/)).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Edit Supply fan' })).toBeDisabled()
   click('Check fan proof')
   expect(screen.getByText('inconclusive')).toBeVisible()
   const feedback = screen.getByLabelText(/Independent feedback/)
@@ -118,7 +119,8 @@ const change = (label: string, value: string) => fireEvent.change(screen.getByLa
 function editable() {
   let current = model
   const submit = jest.fn((command: Command) => {
-    const saved = executeCommand(current, command)
+    // The isolated kernel defaults to a legacy peer. Simulate a host that stores field tests.
+    const saved = withUpgradePolicy(() => true, () => executeCommand(current, command))
     if (!saved.ok) return saved.error.message
     current = saved.model
     return null
@@ -129,6 +131,7 @@ function editable() {
     submit,
     show: () => ui.rerender(<AutomationPanel {...p} model={current} />),
     read: () => reviewRtu(current.elements, 'rtu-1')!,
+    program: () => sequenceProgramOf(current.elements, 'rtu-1')!,
   }
 }
 
@@ -197,10 +200,41 @@ function enterObservation(result: 'pass' | 'fail', note: string) {
   change('Field observation', note)
 }
 
+it('prints the unit’s own steps and edits their words, not the values in them', () => {
+  const { show, submit, program } = editable()
+  tab('Sequence')
+  const fan = program().steps.find(s => s.step.starter === 'supply_fan')!
+  expect(screen.getByText(fan.text)).toBeVisible()
+  expect(fan.text).toMatch(/for 10 s/)
+  click('Edit ' + fan.step.title)
+  expect(screen.getByLabelText('Step text')).toHaveValue(fan.step.text)
+  change('Step text', 'Prove the fan for {proof.setpoint}.')
+  click('Save step')
+  show()
+  expect(submit.mock.calls[0]?.[0]).toMatchObject({ type: 'set_element_values', elementIds: [fan.step.id], values: { [STEP.text]: 'Prove the fan for {proof.setpoint}.' } })
+  expect(screen.getByText('Prove the fan for 10 s.')).toBeVisible()
+  click('Edit ' + fan.step.title)
+  change('Step text', 'Prove the fan for {proof.setpoint')
+  click('Save step')
+  expect(screen.getByRole('alert')).toHaveTextContent(/closing/)
+  click('Discard step')
+  expect(screen.getByText('Prove the fan for 10 s.')).toBeVisible()
+})
+
+it('lists alarms with the marks and limits of the unit’s own points', () => {
+  const { program } = editable()
+  tab('Alarms')
+  const alarm = program().alarms.find(a => a.key === 'fan_start')!
+  expect(alarm.trigger).toMatch(/30 s/)
+  expect(screen.getByText(alarm.trigger)).toBeVisible()
+})
+
 it('retains field history across a failed observation, retest and later design edit', () => {
-  const { show, read, submit } = editable()
+  const { show, program, submit } = editable()
   tab('Commissioning')
-  const start = read()
+  change('Field checklist', 'fan_failure')
+  const test = () => program().tests.find(t => t.key === 'fan_failure')!
+  const { basis } = test()
   expect(screen.getByText('Save field check')).toBeDisabled()
   enterObservation('fail', '  ')
   expect(screen.getByText('Save field check')).toBeDisabled()
@@ -208,64 +242,61 @@ it('retains field history across a failed observation, retest and later design e
   click('Save field check')
   show()
   expect(submit.mock.calls[0]?.[0]).toMatchObject({
-    type: 'mechanical.record_rtu_test', expectedVersion: start.version, expectedBasis: start.basis,
-    testId: start.operation.tests[0]!.id, result: 'fail', observation: 'Synthetic failure',
+    type: 'mechanical.record_sequence_test', unitId: 'rtu-1', basis,
+    testKey: 'fan_failure', result: 'fail', observation: 'Synthetic failure',
   })
-  expect(read().commissioning[0]?.status).toBe('fail')
+  expect(test().status).toBe('fail')
   enterObservation('pass', 'Synthetic correction')
   click('Save retest')
   show()
-  expect(read().commissioning[0]?.status).toBe('pass')
+  expect(test().status).toBe('pass')
   expect(screen.getByText('Synthetic correction')).toBeVisible()
   expect(screen.getByText('Synthetic failure')).toBeVisible()
-  tab('Points')
-  change('ZCO2 channel', 'AI4')
-  click('Save changes')
+  expect(submit({ type: 'set_element_values', elementIds: [asElementId('seq-rtu-1-supply_fan.proof_delay')], values: { [POINT.setpoint]: '20' } })).toBeNull()
   show()
-  tab('Commissioning')
-  expect(read().commissioning[0]?.status).toBe('retest')
-  expect(screen.getAllByText('Earlier configuration')).toHaveLength(2)
+  expect(test().status).toBe('retest')
+  expect(screen.getAllByText('Earlier design')).toHaveLength(2)
 })
 
-it('blocks stale field drafts even when an airflow edit leaves the controller version alone', () => {
-  const { submit, show, read } = editable()
+it('blocks a field draft whose design changed under it', () => {
+  const { submit, show } = editable()
   tab('Commissioning')
+  change('Checklist category', 'Readiness')
+  change('Field checklist', 'balance')
   enterObservation('fail', 'An earlier design')
-  const before = read()
   expect(submit({ type: 'set_parameters', id: 'sd-1', scope: 'instance', values: { airflow: 500 } })).toBeNull()
   show()
-  expect(read().version).toBe(before.version)
-  expect(read().basis).not.toEqual(before.basis)
   expect(screen.getByText('Save field check')).toBeDisabled()
-  expect(screen.getByText(/configuration changed/)).toBeVisible()
+  expect(screen.getByText(/design changed/)).toBeVisible()
   click('Discard')
   expect(screen.getByLabelText('Field observation')).toHaveValue('')
   expect(submit).toHaveBeenCalledTimes(1)
 })
 
 it('groups every field check, records point checks and exports the saved log separately', async () => {
-  const { show, read, submit } = editable()
-  const start = read()
+  const { show, read, program, submit } = editable()
+  const { tests } = program()
   tab('Commissioning')
-  expect(screen.getByText('0/' + start.commissioning.length + ' passed')).toBeVisible()
+  expect(screen.getByText('0/' + tests.length + ' passed')).toBeVisible()
   for (const group of ['Readiness', 'Functional', 'Turnover', 'Point check']) {
     change('Checklist category', group)
     const field = screen.getByLabelText<HTMLSelectElement>('Field checklist')
-    const ids = start.commissioning.filter(t => t.category === group).map(t => t.id)
-    expect(ids.length).toBeGreaterThan(0)
-    expect(Array.from(field.options, option => option.value)).toEqual(ids)
+    const keys = tests.filter(t => t.category === group).map(t => t.key)
+    expect(keys.length).toBeGreaterThan(0)
+    expect(Array.from(field.options, option => option.value)).toEqual(keys)
   }
-  change('Field checklist', 'point-ZCO2')
-  expect(screen.getByText(/Trace AI3 to device 1001/)).toBeVisible()
-  enterObservation('pass', 'Synthetic verification of AI3')
+  const co2 = 'point_seq-rtu-1-space.co2'
+  change('Field checklist', co2)
+  enterObservation('pass', 'Synthetic verification of the CO2 sensor')
   expect(screen.getByText('Download field log')).toBeDisabled()
   expect(screen.getByLabelText('Checklist category')).toBeDisabled()
   click('Save field check')
   show()
-  expect(submit.mock.calls[0]?.[0]).toMatchObject({ type: 'mechanical.record_rtu_test', testId: 'point-ZCO2' })
-  expect(screen.getByText('1/' + start.commissioning.length + ' passed')).toBeVisible()
-  const { commissioningCsv, bacnet, csv } = read()
-  expect(commissioningCsv).toContain('Synthetic verification of AI3')
+  expect(submit.mock.calls[0]?.[0]).toMatchObject({ type: 'mechanical.record_sequence_test', testKey: co2 })
+  expect(screen.getByText('1/' + tests.length + ' passed')).toBeVisible()
+  const { bacnet, csv } = read()
+  const log = fieldLogCsv(program())
+  expect(log).toContain('Synthetic verification of the CO2 sensor')
   const files: string[] = []
   const originalCreate = Object.getOwnPropertyDescriptor(URL, 'createObjectURL')
   const originalRevoke = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL')
@@ -288,7 +319,7 @@ it('groups every field check, records point checks and exports the saved log sep
       reader.onerror = () => reject(reader.error)
       reader.readAsText(blob)
     })))
-    expect(contents).toEqual([commissioningCsv, bacnet.csv, csv])
+    expect(contents).toEqual([log, bacnet.csv, csv])
   } finally {
     download.mockRestore()
     if (originalCreate) Object.defineProperty(URL, 'createObjectURL', originalCreate)
@@ -315,15 +346,15 @@ it('creates a coordinated set as one undo step, then opens the new views', () =>
   const number = screen.getByLabelText('Start at BA')
   fireEvent.change(number, { target: { value: '102' } })
   expect(screen.getByText(/conflicts with/)).toBeVisible()
-  fireEvent.change(number, { target: { value: '201' } })
+  fireEvent.change(number, { target: { value: '301' } })
   click('Generate five sheets')
   expect(onCommand).toHaveBeenCalledTimes(1)
   expect(onCommand.mock.calls[0]?.[0]).toMatchObject({ type: 'batch_edits' })
-  expect(current.elements['sheet-ba204']).toMatchObject({ kind: 'sheet', number: 'BA-204' })
+  expect(current.elements['sheet-ba304']).toMatchObject({ kind: 'sheet', number: 'BA-304' })
   ui.rerender(<AutomationPanel {...p} model={current} onCommand={onCommand} />)
-  click('BA-204 · BACnet and trends')
-  expect(p.onOpenView).toHaveBeenCalledWith('view-ba204')
-  fireEvent.change(number, { target: { value: '301' } })
+  click('BA-304 · BACnet and trends')
+  expect(p.onOpenView).toHaveBeenCalledWith('view-ba304')
+  fireEvent.change(number, { target: { value: '401' } })
   ui.rerender(<AutomationPanel {...p} canEdit={false} model={current} onCommand={onCommand} />)
   expect(screen.getByRole('button', { name: 'Generate five sheets' })).toBeDisabled()
 })
