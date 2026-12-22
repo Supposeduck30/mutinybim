@@ -116,7 +116,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Add-on library rows | 6 |
 | Block tables | 6 |
 | Built-in part types | 41 |
-| Calculations | 16 |
+| Calculations | 17 |
 | Clearance purposes | 1 |
 | Commands | 7 |
 | Commands | 8 |
@@ -151,7 +151,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Parameter sets | 3 |
 | Pressure targets | 1 |
 | Route constraints | 3 |
-| Schematic role glyphs | 32 |
+| Schematic role glyphs | 33 |
 | Service inline codes | 8 |
 | Services | 15 |
 | Space-use rate values | 26 |

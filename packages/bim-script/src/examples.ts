@@ -1131,6 +1131,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["EnergyPlus", "thermal", "outdoor air", "ventilation", "Voz", "DesignSpecification:OutdoorAir", "latent load", "loadBasis", "coil load", "zone load", "native loads", "runEnergyPlus", "writeback", "M-305"],
   },
   {
+    name: "rtu-real-performance",
+    title: "A rooftop unit checked against its published capacity",
+    builds: "Two classrooms on a 5 ton two-stage rooftop unit with a reheat coil, its type carrying synthetic capacity tables by airflow, entering wet bulb, entering dry bulb and outdoor temperature, for normal cooling, subcooling and hot gas reheat. Checks the unit against the room loads at the coil's real entering air (mechanical.selectUnit): total, sensible, latent and heating with the margin or shortfall, the share of the hour each reheat mode runs at a stated humidity setpoint, and the room humidity or temperature drift that is left. Then compiles the same tables to an EnergyPlus Coil:Cooling:DX and reports the fit error and what EnergyPlus's reheat coil leaves out, and draws the unit's airside schematic (outdoor air hood and damper, economizer, filter, fan, DX coil, hot gas reheat coil, electric heat, smoke detectors) on sheet M-611 with its air states and airflows.",
+    topics: ["packaged rooftop unit", "RTU", "equipment selection", "capacity table", "expanded performance data", "psychrometrics", "mixed air", "entering wet bulb", "sensible capacity", "latent capacity", "hot gas reheat", "HGRH", "subcooling", "dehumidification", "humidity setpoint", "humidistat", "two-stage", "EnergyPlus", "Coil:Cooling:DX", "undersized unit", "coolingCapacityTables", "selectUnit", "airside schematic", "unit schematic", "air states", "state points", "unitAirPath", "M-310"],
+  },
+  {
+    name: "return-plenum",
+    title: "A ceiling return plenum in the energy model",
+    builds: "Two offices and a file room under one flat roof, with a ceiling return plenum over all three (thermal.returnPlenum) and a rooftop unit with diffusers. The offices' return air passes through the plenum on its way to the unit and the file room's returns in duct. Reports which rooms return through the plenum from thermal.compileEpJson, then queues an EnergyPlus run whose result gives the heat the return air picks up there. The unit's numbers are synthetic.",
+    topics: ["return plenum", "ceiling plenum", "plenum return", "return air", "ducted return", "AirLoopHVAC:ReturnPlenum", "plenum heat", "heat pickup", "lighting heat to return", "roof load", "coil load", "EnergyPlus", "rooftop unit", "M-309"],
+  },
+  {
     name: "split-room-energy-zones",
     title: "A split room in the energy model",
     builds: "Splits a 30 x 20 ft office into two sub-rooms with a window across the line, compiles epJSON and checks the sub-rooms are the zones and the office is not one beside them: summary.splitRooms names the zones that hold it and the window is written once. On Showcase it also lists room 219, held by 219A and 219B (M-305).",

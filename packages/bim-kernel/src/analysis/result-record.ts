@@ -163,11 +163,17 @@ registerKernelKindRows("kernel.analysis", [ANALYSIS_RESULT_KIND_ROW]);
 
 const digests = new WeakMap<BimElement, string>();
 
-/** One element's content. Its version, authorship and storage format are left out, so an undo back to the same content reads the same. */
+/** Fields any write may add or change without changing what the element is: its version, authorship and storage format. */
+const BOOKKEEPING = new Set(["version", "authoredRev", "schemaVersion"]);
+/** The class a write fills in by recognition. One a person chose is content. */
+const RECOGNISED_CLASS = new Set(["classId", "classSource"]);
+
+/** One element's content, so an undo back to the same content reads the same. */
 function contentDigest(el: BimElement): string {
   const known = digests.get(el);
   if (known) return known;
-  const { version: _version, authoredRev: _authored, schemaVersion: _format, ...content } = el;
+  const recognised = Reflect.get(el, "classSource") === "recognised";
+  const content = Object.fromEntries(Object.entries(el).filter(([key]) => !BOOKKEEPING.has(key) && !(recognised && RECOGNISED_CLASS.has(key))));
   const digest = sha256HexOf(canonicalJson(content));
   digests.set(el, digest);
   return digest;
