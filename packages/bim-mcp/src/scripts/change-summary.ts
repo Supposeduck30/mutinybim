@@ -113,12 +113,12 @@ export function editsChange(head: ModelState, output: Extract<ScriptOutput, { ki
     const unreadRecords = new Set<string>();
     for (const batch of output.batches) {
       const deleting = new Set(batch.commands.flatMap((c) => (c.type === "delete_elements" ? c.ids : [])));
-      for (const el of recordsDescribing(model.elements, deleting)) {
-        if (!slice.elements[el.id]) unreadRecords.add(describedRecordWords(el));
-      }
       const landing = landingOf(batch, previewCtx, { ...(slice.undo ? { undo: slice.undo } : {}), ...(branchBase ? { branchBase } : {}) });
       const applied = withUpgradePolicy((f) => features.has(f), () => executeCommand(model, landing.command, landing.context));
       if (!applied.ok) return { refused: applied.error.message, kernel_code: applied.error.code, element_ids: [...applied.error.elementIds] };
+      if (deleting.size) for (const el of recordsDescribing(model.elements, new Set(applied.removedIds), deleting)) {
+        if (!slice.elements[el.id]) unreadRecords.add(describedRecordWords(el));
+      }
       if (applied.resolvedStoreys) resolvedStoreys.push(...applied.resolvedStoreys);
       for (const id of applied.changedIds) changed.add(id);
       for (const id of applied.removedIds) changed.add(id);

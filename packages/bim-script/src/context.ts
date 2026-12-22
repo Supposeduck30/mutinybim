@@ -1115,7 +1115,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         ctx.report(`Step ${n} (connect_into): not all connected`, result.summary.join(". "));
       }
       // Records about something this step deleted, kept or gone with it: said in the preview, never silent.
-      const about = step.type === "delete_elements" ? recordsDescribing(priorElements, new Set(step.ids)) : [];
+      const about = step.type === "delete_elements" ? recordsDescribing(priorElements, new Set(result.removedIds), new Set(step.ids)) : [];
       if (about.length > 0) {
         const words = (gone: boolean) => about.filter((el) => (working.elements[el.id] === undefined) === gone).map(describedRecordWords);
         ctx.report(`Step ${n} (delete_elements): records about what it deleted`, { deletedToo: words(true), keptWithoutIt: words(false) });

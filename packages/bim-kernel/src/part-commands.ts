@@ -30,7 +30,7 @@ import { GLOBAL_PARTITION, disciplineSchema } from "./partition";
 import { authoredFieldValue, directTouchedIdsOf, finish, recordDirectTouched, refuse, withReportingSettings, type AuthoredWrite, type ExecuteOk, type ExecuteResult, type IntentPredicate } from "./command-core";
 import { elementKindTable, type ElementKindItem, type ElementKindValue } from "./registry/element-kind-point";
 import { kindRowOf, storedField, writeKindValue } from "./kinds";
-import { describedRecordList, recordsDescribing } from "./kinds/describes";
+import { describedRecordList, descriptionIndex, descriptionsOf, recordsDescribing } from "./kinds/describes";
 import { isEmptyStarterLevel } from "./commands/levels";
 import { applyTextReplaces, textReplaceOpsSchema } from "./annotation/text-patch";
 import {
@@ -861,7 +861,7 @@ interface DeletePlan {
   readonly blocking: ElementId[];
 }
 
-function planDelete(reader: TrackedReader, requested: readonly ElementId[], policy: "refuse" | "disconnect" | "cascade"): DeletePlan {
+function planDelete(reader: TrackedReader, requested: readonly ElementId[], policy: "refuse" | "disconnect" | "cascade", descriptions: ReturnType<typeof descriptionIndex>): DeletePlan {
   const model = reader.model;
   const net = networkOf(model);
   const removed = new Set<ElementId>(requested);
@@ -869,6 +869,8 @@ function planDelete(reader: TrackedReader, requested: readonly ElementId[], poli
   const dependentsOf = (id: ElementId): ElementId[] => {
     const el = model.elements[id];
     const out: ElementId[] = [...net.dependents(id)];
+    // A record can itself have dependents. Use the same visited set and frontier for all of them.
+    if (policy === "cascade") for (const record of descriptions.get(id) ?? []) out.push(record.id);
     // Records hosted on it (openings, hosted items with hostId, branch takeoffs) go with it.
     for (const hosted of hostedIds(model.elements, id)) {
       if (model.elements[hosted]) out.push(asElementId(hosted));
@@ -935,7 +937,6 @@ function planDelete(reader: TrackedReader, requested: readonly ElementId[], poli
     const h = holders(removed);
     if (h.size > 0) for (const member of membersOf(model, h)) if (!removed.has(member)) blocking.add(member);
   }
-  if (policy === "cascade") for (const record of recordsDescribing(model.elements, removed)) removed.add(reader.get(record.id).id);
   // Annotations pointing at a deleted target cannot outlive it (otherwise they render as orphaned "?").
   // They follow the target out on any non-blocking delete rather than blocking removal on refuse/disconnect.
   if (blocking.size === 0) {
@@ -994,7 +995,8 @@ function refuseNamedMeshFiles(model: ModelState, removed: ReadonlySet<ElementId>
 function deleteElements(model: ModelState, command: Extract<PartCommand, { type: "delete_elements" }>): ExecuteResult {
   const reader = new TrackedReader(model);
   const ids = uniqueIds(command.ids, "delete");
-  const plan = planDelete(reader, ids, command.policy);
+  const descriptions = descriptionIndex(model.elements);
+  const plan = planDelete(reader, ids, command.policy, descriptions);
   // The starter Level 1 is the empty model's only floor: it goes once there is another level to draw on.
   for (const id of plan.removed) {
     const el = model.elements[id];
@@ -1014,7 +1016,8 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
   ];
   // Zones that stay but name something going: the unit serving them, or a member space.
   const zoneRefs = zonesNaming(model, plan.removed);
-  const recordRefs = recordsDescribing(model.elements, plan.removed);
+  const described = descriptionsOf(descriptions, plan.removed, new Set(ids));
+  const recordRefs = described.filter((el) => !plan.removed.has(el.id));
   if (plan.blocking.length > 0 || (command.policy === "refuse" && (cutsOutside.length > 0 || zoneRefs.length > 0 || recordRefs.length > 0))) {
     const what: string[] = [];
     if (plan.blocking.length > 0) {
@@ -1082,7 +1085,7 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
   }
   // Parts that stood on a deleted slab stay where they are; their host now names a slab that is gone.
   const stranded = partsHostedOn(model, plan.removed);
-  const recordsGone = recordsDescribing(model.elements, new Set(ids)).filter((el) => plan.removed.has(el.id));
+  const recordsGone = described.filter((el) => plan.removed.has(el.id));
   const summary = [
     ...runs.summary,
     ...(prunedFittings.length > 0 ? [`Pruned ${plural(prunedFittings.length, "orphaned fitting")}`] : []),

@@ -114,15 +114,12 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 
 | What it contributes | Items |
 | --- | --- |
-| Add-on library rows | 5 |
+| Add-on library rows | 6 |
 | Block tables | 7 |
 | Built-in part types | 41 |
 | Calculations | 18 |
 | Clearance purposes | 1 |
 | Commands | 7 |
-| Commands | 8 |
-| Connector end types | 6 |
-| Commands | 6 |
 | Connector end types | 7 |
 | Connector faces | 1 |
 | Design limit defaults | 1 |

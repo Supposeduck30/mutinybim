@@ -46,6 +46,7 @@ export interface ControlsIndex {
   readonly points: readonly ResolvedControlPoint[];
   readonly byId: ReadonlyMap<string, ResolvedControlPoint>;
   /** Sensors, and parts on a control link, that no point names. Empty until the model has a control point. */
+  readonly bareById: ReadonlyMap<string, ControlsIndex["bareDevices"][number]>;
   readonly bareDevices: readonly { readonly part: PartInstance; readonly sections: readonly PartSection[] }[];
 }
 
@@ -127,7 +128,7 @@ export function controlsIndexOf(elements: Elements): ControlsIndex {
   return index;
 }
 
-const EMPTY: ControlsIndex = { points: [], byId: new Map(), bareDevices: [] };
+const EMPTY: ControlsIndex = { points: [], byId: new Map(), bareById: new Map(), bareDevices: [] };
 
 function buildIndex(elements: Elements): ControlsIndex {
   const points = readControlPoints(elements);
@@ -234,7 +235,7 @@ function buildIndex(elements: Elements): ControlsIndex {
       if (bare.length > 0) bareDevices.push({ part, sections: bare });
     }
   }
-  return { points: resolved, byId: new Map(resolved.map((r) => [r.point.id, r])), bareDevices };
+  return { points: resolved, byId: new Map(resolved.map((r) => [r.point.id, r])), bareDevices, bareById: new Map(bareDevices.map((d) => [d.part.id, d])) };
 }
 
 /** "RTU-1 Supply fan", or "MISSING DEVICE". */

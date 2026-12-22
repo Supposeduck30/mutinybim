@@ -71,7 +71,7 @@ export const controlPointRules: readonly RuleDef[] = [
     reads: READS,
     partialModelReadIssue,
     run: (ctx, el) => {
-      const bare = controlsIndexOf(ctx.model.elements).bareDevices.find((d) => d.part.id === el.id);
+      const bare = controlsIndexOf(ctx.model.elements).bareById.get(el.id);
       if (!bare) return;
       const name = controlName(ctx.model.elements, el.id);
       const what = bare.sections.length > 0 && bare.sections.length < 4 ? `${name}: ${bare.sections.map((s) => s.name.toLowerCase()).join(", ")}` : name;

@@ -29,10 +29,10 @@ test("reviews an actual saved Showcase wall in the existing core script tools wi
   `;
   const options = { repoRoot: resolve(__dirname, "../../.."), apply: false };
   const limited = await runScriptThroughCoreTools(model, script({ kinds: ["wall"], levels: true }), options);
-  expect(JSON.stringify(limited.preview)).toContain("Include all model kinds");
-  // Showcase now has more kinds than fit in a selective read. Request the complete saved model.
+  expect(JSON.stringify(limited.preview)).toContain("Include all model kinds (set reads: { all: true })");
+  // The model can have more kinds than the 50 allowed in a selective read.
   const result = await runScriptThroughCoreTools(model, script({ all: true }), options);
-  if (result.preview?.status !== "reported") throw new Error(JSON.stringify(result.preview));
+  if (result.preview?.status !== "reported") throw new Error(JSON.stringify(result.preview ?? result.checked));
   expect(result.preview).toMatchObject({ status: "reported", report: [{ label: "Funding", value: {
     model: map.model, counts: { splitReview: 1 },
     budgetComparison: { overall: { difference: { minor: 3000, currency: "USD" } } },

@@ -9180,7 +9180,10 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseControlPointEquipment(m));
   m = runCmds(m, showcaseControlPoints(m));
   m = runCmds(m, showcaseControlPointViews());
-  return runCmds(m, showcaseControlPointSheet(m));
+  m = runCmds(m, showcaseControlPointSheet(m));
+  // M-305: the zone each HVAC unit goes to in the energy export, and every unit it can't map, from the finished model.
+  m = runCmds(m, showcaseHvacZonesSheet(m));
+  return m;
 }
 
 /** The Showcase presentation flythrough: shots framed by the saved realistic views, captions, title cards and a soundtrack. */
