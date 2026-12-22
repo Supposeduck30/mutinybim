@@ -720,7 +720,12 @@ class Session implements ScheduleSession {
     this.registry = registry;
     this.elements = model.elements;
     this.revision = revision;
-    this.readers = new FieldReaders(registry, () => this.elements, model.settings?.unitSystem === "metric" ? "metric" : model.settings?.unitSystem === "imperial" ? "imperial" : undefined);
+    this.readers = new FieldReaders(
+      registry,
+      () => this.elements,
+      model.settings?.unitSystem === "metric" ? "metric" : model.settings?.unitSystem === "imperial" ? "imperial" : undefined,
+      model.settings?.connectorToleranceMm,
+    );
     this.profile = scheduleProfile(definition, model.settings?.unitSystem);
 
     const problems: ScheduleProblem[] = [];

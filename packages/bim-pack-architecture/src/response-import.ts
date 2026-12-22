@@ -71,7 +71,7 @@ export function earlyTrace(samples: ArrayLike<number>, rateHz: number, directSam
     !Number.isSafeInteger(directSample) || directSample < 0 || directSample >= samples.length) {
     throw new Error("Mark the direct arrival with a zero-based sample index inside the recording.");
   }
-  const peaks: (number | null)[] = Array(200).fill(null);
+  const peaks = Array<number | null>(200).fill(null);
   const count = Math.min(samples.length - directSample, Math.ceil(rateHz / 20));
   for (let i = 0; i < count; i++) {
     const x = samples[i + directSample];
