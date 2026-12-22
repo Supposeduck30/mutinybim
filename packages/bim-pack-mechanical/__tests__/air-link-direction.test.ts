@@ -8,7 +8,7 @@
  */
 import { asElementId, type BimElement, type PartConnector, type PartInstance, type PartTypeDefinition, type PartTypeElement, type ServiceLink } from "@permitzip/bim-kernel";
 import { mechanicalLogicalLinks } from "../src/connections/couplings";
-import { hvacSystemSchematicGraph } from "../src/diagrams/hvac-system-schematic";
+import { hvacSystemSchematicGraph, layoutHvacSystemSchematic } from "../src/diagrams/hvac-system-schematic";
 
 type Port = readonly [id: string, systemKind: string, flowDirection?: "in" | "out"];
 
@@ -80,6 +80,20 @@ describe("which way the air runs on a service link", () => {
       "erv-1#sa_out → bed#neck supply_air/flow",
       "hood#outlet → erv-1#oa_in outside_air/flow",
     ]);
+  });
+
+  it("keeps outdoor and room exhaust drops separate at their two inlet ports", () => {
+    const elements = model(part("erv-1", "t-erv"), part("bath", "t-exhaust"), part("hood", "t-hood"),
+      link("lnk-1", "erv-1", "sa_out", [["bath", "neck"], ["hood", "outlet"]]));
+    const graph = hvacSystemSchematicGraph(elements);
+    const drawing = layoutHvacSystemSchematic({ elements, graph, roots: graph.roots, hints: {} });
+    const drops = drawing.items.flatMap((item) => {
+      if (item.shape !== "polyline" || !item.nodeId?.startsWith("piece:")) return [];
+      const lastVertical = item.points.filter((p, i) => p.x === item.points[i + 1]?.x).at(-1);
+      return lastVertical ? [lastVertical.x] : [];
+    });
+    expect(drops).toHaveLength(2);
+    expect(new Set(drops).size).toBe(2);
   });
 
   it("runs exhaust into a fan, whichever fan port the link was made from", () => {
