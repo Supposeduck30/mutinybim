@@ -3601,6 +3601,7 @@ export interface RouteSelectionReview {
   readonly issues: readonly { readonly code: string; readonly message: string; readonly elementIds: readonly string[] }[];
   readonly unassessed: readonly string[];
 }
+/** For a hot water return tee use routes.branch with the return system and the hot supply trunk. */
 export interface RouteSpec {
   level: string; domain: Extract<EditCommand, { type: "route_run" }>["domain"]; size: RunSize; system: Extract<EditCommand, { type: "route_run" }>["system"];
   insulation?: Extract<EditCommand, { type: "route_run" }>["insulation"] | null;

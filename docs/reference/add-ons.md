@@ -99,7 +99,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Service inline codes | 12 |
 | Services | 22 |
 | Services that allow intentional open ends | 2 |
-| Services that branch off other services | 1 |
+| Services that branch off other services | 2 |
 | Sheet chart kinds | 2 |
 | Starter connection types | 91 |
 | System words | 1 |
