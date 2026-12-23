@@ -275,6 +275,8 @@ import type { ProvenanceBlockedEdit } from './checklist/ProvenanceOverrideDialog
 import { proposedSystemName } from './system-name'
 import { runCreateSimilar, useCreateSimilar } from './create-similar'
 import { ToolReadinessNotice } from './ToolReadinessNotice'
+import { typingInField } from './input/typing-in-field'
+import { WalkControls } from './WalkControls'
 import { NewVersionNotice, reloadWaitReason } from './page-build/NewVersionNotice'
 import { toolBlocker } from './tool-readiness'
 import { escapeLeavesField, leftFieldHint } from './escape-step'
@@ -310,11 +312,6 @@ const ORGANIZATION_ZONES: ReadonlySet<string> = new Set([ORGANIZATION_ZONE])
 export type BuildingModelView = '3d' | 'plan' | 'sheet'
 
 export type { BuildingModelTool } from './building-model-ribbon'
-
-/** Keys typed into a field are the field's, not the view's. */
-function typingInField(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
-}
 
 interface Props {
   projectId: string
@@ -1397,8 +1394,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       const sweeps = doorLeafSweeps(door, elements) ?? []
       if (!length || operation.startsWith('SWING_FIXED') || (!sweeps.length && operation !== 'ROLLINGUP')) return null
       return { operation, sweeps, sectional: door.classId === 'arch.sectional_door', along: { x: dx / length, y: dy / length } }
-    }, setWalkHint)
-  }, [viewer, gameWalking])
+    }, setWalkHint, actor.id)
+  }, [viewer, gameWalking, actor.id])
 
   const course = live3dOpen && openView?.viewType === 'three_d' ? openView.props?.walkCourse : undefined
   const [reached, setReached] = useState(0)
@@ -5664,26 +5661,11 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           )}
           {gameWalking && !showDrawing && !planOpen && (
             <div
-              className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex w-max max-w-[62%] -translate-x-1/2 flex-wrap justify-center gap-x-3 gap-y-1 text-center rounded-xl border border-white/20 bg-black/70 px-3.5 py-1.5 text-xs text-white shadow-md backdrop-blur-sm"
+              className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex w-max max-w-[62%] -translate-x-1/2 flex-wrap justify-center gap-x-3 gap-y-1 text-center rounded-xl border bg-background/90 px-3.5 py-1.5 text-xs text-foreground shadow-md"
               data-testid="walk-controls-hud"
               style={propertiesOpen ? { marginLeft: -(propertiesWidth / 2), maxWidth: `calc(100% - ${propertiesWidth + 24}px)` } : undefined}
             >
-              <span><strong>WASD / Arrows</strong> Move</span>
-              <span><strong>Move pointer or swipe</strong> Look</span>
-              <span><strong>Click</strong> Lock cursor</span>
-              <span><strong>Pinch</strong> Zoom</span>
-              <span><strong>Wheel</strong> Speed</span>
-              {flying ? (
-                <span role="status"><strong>Flying</strong> · Look up or down as you move forward · Space rise · Shift descend · Double-tap Space to land</span>
-              ) : (
-                <>
-                  <span><strong>Space</strong> Jump · Double-tap to fly</span>
-                  <span><strong>Shift</strong> Sprint</span>
-                </>
-              )}
-              <span><strong>E</strong> Use</span>
-              <span><strong>C</strong> Crouch</span>
-              <span><strong>Esc</strong> Exit</span>
+              <WalkControls flying={flying} />
             </div>
           )}
           {!gameWalking && toolHint && !dragHint && !blocker && (

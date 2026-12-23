@@ -1181,7 +1181,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     const readSurfaces = scopedSurfaceReader(helpers, extra, modelArgs, head);
     const slice = await scriptReadSlice(head, (model, arrivalLevelReaders) =>
       sliceModel(model, script.reads, pin?.element_ids ?? args.selection ?? [], features, library, {
-        includePrivateNotes, arrivalLevelReaders,
+        includePrivateNotes, arrivalLevelReaders, areaOnly: args.level !== undefined || args.zone !== undefined,
         ...(undo ? { undo } : {}),
         ...(pullRequests ? { pullRequests } : {}),
         ...(asked ? { branchQuestions: asked.read } : {}),

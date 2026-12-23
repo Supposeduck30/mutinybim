@@ -2976,7 +2976,7 @@ export default defineScript({
 
 ## building.setMullions
 
-Set how storefronts are framed, by wall id or wall type id; a wall's own setting beats its type's. `spacing` is the widest a bay may be (the bays between openings stay even), or give `positions`: each mullion's centre from the wall's start. The ends and door and window jambs always have a mullion, and one that would run into them is left out. `width` is the face of every bar, 20 to 300 mm. `transoms` lists each bar's centre above the wall's base; `[]` for none. Null clears a setting. Without any: bays of about 1200 mm, 55 mm mullions, and a transom at 2400 mm in a wall over 2700 mm tall.
+Set how storefronts are framed, by wall id or wall type id; a wall's own setting beats its type's. `spacing` is the widest a bay may be (the bays between openings stay even), or give `positions`: each mullion's centre from the wall's start. The ends and door and window jambs always have a mullion, and one that would run into them is left out. `width` is the face of every bar, 20 to 300 mm. `transoms` lists each bar's centre above the wall's base; `[]` for none. Null clears a setting. A spacing is refused where the same wall or type already has exact positions, since those win: pass `positions: null` with it to replace them. Without any: bays of about 1200 mm, 55 mm mullions, and a transom at 2400 mm in a wall over 2700 mm tall.
 
 ```ts
 setMullions(ctx: ScriptContext, ids: string | readonly string[], spec: MullionSpec): void

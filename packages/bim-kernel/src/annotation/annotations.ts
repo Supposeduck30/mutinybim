@@ -16,7 +16,7 @@ import { modelToShared, siteOf, formatSharedFt } from "../site";
 import type { DrawingItem } from "../documents";
 import type { Primitive } from "../drawing/sheet";
 import type { BimElement, ElementId, ModelSettings, ModelState, Vec2, ViewElement } from "../types";
-import { DEFAULT_UNIT_SYSTEM, lengthText, quantityText, unitSystemOf, type UnitSystem } from "../display-units";
+import { DEFAULT_UNIT_SYSTEM, elevationText, paperLengthText, quantityText, roundedMark, unitSystemOf, type UnitSystem } from "../display-units";
 import { querySurfaceElevation } from "../placement/terrain-query";
 import { organizationOf, resolveTextStyle, type TagLeaderEnd, type TagStyleBox, type TagStyleCategory, type TagStyleUnits } from "../organization/model";
 import { fieldPaths, fieldText, isListedFieldPath, isRelationshipField, isResolvableFieldPath } from "../fields/resolver";
@@ -902,7 +902,9 @@ export function dimensionLabels(model: Pick<ModelState, "elements"> & { readonly
       const offset = view ? viewSpotElevationOffsetMm(model.elements, view) : 0;
       if (values.length === 0 || offset === null) return [dimText(spec, "EL. ?")];
       const v = (values[0] ?? 0) + offset;
-      const body = formatLength(v, style);
+      // A rounding the style names is the person's choice. Otherwise it prints as every elevation does.
+      const own = spec.style?.roundTo !== undefined && (spec.style.units ?? style.units) === style.units;
+      const body = own || (style.units !== "ft_in" && style.units !== "in") ? formatLength(v, style) : inchElevationText(Math.abs(v), style.units);
       if (spec.prefix) {
         const sign = v < -1e-4 ? "-" : "";
         return [dimText(spec, `${sign}${body}`)];
@@ -1104,6 +1106,21 @@ export function tagLengthText(mm: number, units?: TagStyleUnits, system: UnitSys
   }
 }
 
+/** An elevation in feet and inches, or in inches alone: to 1/16", with a ± where that still rounds it. */
+function inchElevationText(mm: number, units: "ft_in" | "in"): string {
+  return units === "ft_in" ? elevationText(mm) : `${paperLengthText(mm)}${roundedMark(mm)}`;
+}
+
+/**
+ * An elevation as a tag prints it, in the tag style's units (`tagLengthText`),
+ * at the precision someone builds to: 1/16" in inches, 0.01' in decimal feet.
+ */
+function tagElevationText(mm: number, units: TagStyleUnits | undefined, system: UnitSystem): string {
+  const shown = units ? unitsInSystem(units, system) : system === "metric" ? "mm" : "ft_in";
+  if (shown === "ft_in" || shown === "in") return inchElevationText(mm, shown);
+  return shown === "ft" ? `${(mm / 304.8).toFixed(2)}'` : tagLengthText(mm, units, system);
+}
+
 /** How a tag's fields print: lengths and heights in these units (absent: the model's `settings.unitSystem`). */
 export interface TagFieldOptions {
   readonly units?: TagStyleUnits;
@@ -1135,7 +1152,7 @@ export function tagFieldValue(model: Pick<ModelState, "elements"> & { readonly s
     if (name === "type") return type?.kind === "part_type" ? type.definition.typeName : "";
     if (name === "type_mark") return type?.kind === "part_type" ? (type.definition.typeMark ?? "") : "";
     if (name === "mark") return mark || (type?.kind === "part_type" ? (type.definition.typeMark ?? "") : "");
-    if (name === "elevation") return feetInches(levelZ(model, el.levelId) + el.offsetMm);
+    if (name === "elevation") return tagElevationText(levelZ(model, el.levelId) + el.offsetMm, opts.units, system);
     return "";
   }
   if (el.kind === "room" || el.kind === "space") {
@@ -1187,7 +1204,7 @@ export function tagFieldValue(model: Pick<ModelState, "elements"> & { readonly s
         return horiz < 0.01 && dz >= 1800 ? verticalRunDirection(model.elements, el) : "";
       }
       case "elevation":
-        return feetInches((el.start.z + el.end.z) / 2);
+        return tagElevationText((el.start.z + el.end.z) / 2, opts.units, system);
       case "length":
         return feetInches(segmentAxisLengthMm(el));
     }
@@ -1483,10 +1500,7 @@ export function tagLines(model: Pick<ModelState, "elements"> & { readonly settin
           const role = ceilingRole(el);
           const mid = outlineCentroid(el.outline);
           const mm = mid ? ceilingHeightAtPoint(el, mid) : el.heightMm;
-          // Metric: whole millimetres (2 743 mm). Otherwise feet and inches to the inch, as before (9'-0").
-          const units = unitSystemOf(model);
-          const ftIn = units === "metric" ? lengthText(mm, units) : tagLengthText(mm, "ft_in");
-          return [`${role.id === "ceiling" ? "" : `${role.label.toUpperCase()} `}${ftIn}`];
+          return [`${role.id === "ceiling" ? "" : `${role.label.toUpperCase()} `}${elevationText(mm, unitSystemOf(model))}`];
         }
         return [mark || "?"];
       case "fields":

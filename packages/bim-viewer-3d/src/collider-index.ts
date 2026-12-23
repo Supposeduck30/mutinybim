@@ -22,6 +22,11 @@ export function interactionHit(hit: THREE.Intersection | undefined): THREE.Inter
   return owner ? { ...hit, ...owner } : hit;
 }
 
+/** What a target from `ColliderSpatialIndex.query` was drawn as: the instanced mesh and its slot, or the mesh itself. */
+export function colliderSource(target: THREE.Object3D): { readonly object: THREE.Object3D; readonly instanceId?: number } {
+  return instanceOwners.get(target) ?? { object: target };
+}
+
 /** One collider's plan bounds. Its raycast target is only made when a walker comes near it. */
 class Entry {
   minX = Infinity;
@@ -52,7 +57,13 @@ class Entry {
 
   /** False once the drawing it stands for is hidden, as a part's still drawing is while the part moves. */
   shown(): boolean {
-    return this.source.visible;
+    const { source, instance } = this;
+    if (!source.visible) return false;
+    if (instance < 0 || !isInstancedMesh(source)) return true;
+    // One instance is hidden by shrinking it to nothing.
+    const { array } = source.instanceMatrix;
+    const at = instance * 16;
+    return array[at] !== 0 || array[at + 1] !== 0 || array[at + 2] !== 0;
   }
 
   collider(): THREE.Object3D {

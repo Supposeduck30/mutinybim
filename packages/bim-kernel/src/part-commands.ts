@@ -561,7 +561,11 @@ function moveElements(model: ModelState, command: Extract<PartCommand, { type: "
   }
   const workingModel: ModelState = { ...model, elements: p.working };
   const wallFaceAllowed = peerReads(PARTS_WALL_FACE_HOST_FEATURE);
-  for (const id of ids) {
+  // A part and opening can slide together. Test the destination against
+  // the moved hole regardless of the order in which they were selected.
+  const openings = ids.filter(id => model.elements[id]?.kind === "opening");
+  const order = openings.length ? [...openings, ...ids.filter(id => model.elements[id]?.kind !== "opening")] : ids;
+  for (const id of order) {
     const el = p.current(id);
     if (el.kind === "run_segment" || el.kind === "run_fitting" || el.kind === "wall") continue;
     if (dz !== 0 && el.kind !== "part") refuse("unsupported_geometry", `${label(el)} has no height of its own to change; only parts move up and down`, [id]);
@@ -572,12 +576,14 @@ function moveElements(model: ModelState, command: Extract<PartCommand, { type: "
         const offsetMm = round(el.offsetMm + dz);
         const movingWithHostWall = el.host?.kind === "wall_face" && movingWallIds.has(el.host.elementId);
         const snapped = movingWithHostWall
-          ? { position: rawPos, rotationDeg: el.rotationDeg, host: el.host, changed: false }
+          ? { position: rawPos, rotationDeg: el.rotationDeg, host: el.host, changed: false, refusal: undefined }
           : resolveMovedWallFacePart(workingModel, el, rawPos, {
               wallFaceAllowed,
+              heightMm: offsetMm,
               baseElements: model.elements,
               overlayWallIds: movingWallIds,
             });
+        if (snapped.refusal) refuse("outside_host", snapped.refusal, [el.id]);
         const position = snapped.position;
         const rotationDeg = snapped.rotationDeg;
         const { host: _prevHost, ...partBase } = el;
