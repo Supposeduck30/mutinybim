@@ -14,7 +14,8 @@ import {
   type ModelState,
   type Revision,
 } from "@permitzip/bim-kernel";
-import { defineScript, markups, runScript, sliceModel } from "../src/index";
+import { defineScript, kitDeclarations, markups, runScript, sliceModel } from "../src/index";
+import { typeCheck } from "./support/type-check";
 
 const FEATURES = [SHEET_MARKUPS_FEATURE] as const;
 
@@ -154,5 +155,20 @@ describe("bim-script WS-6 rich review markups & executable revisions", () => {
     expect(updatedCallout?.markup?.revisionStatus).toBe("accepted");
     expect(updatedCallout?.markup?.revision?.appliedAtRevision).toBe(2);
     expect(updatedCallout?.markup?.status).toBe("addressed");
+  });
+
+  it("lets a typed review script read the kind and optional revision of each markup", () => {
+    const source = `
+      import { markups, type ScriptContext } from "@permitzip/bim-script";
+      declare const ctx: ScriptContext;
+      for (const mark of markups.list(ctx, "P-101")) {
+        const kind: "stroke" | "callout" | "arrow" | "cloud" | "highlight" | "comment" | undefined = mark.markupKind;
+        const state: "proposed" | "accepted" | "dismissed" | undefined = mark.revisionStatus;
+        const summary: string | undefined = mark.revision?.summary;
+        // @ts-expect-error A comment can have no proposed change.
+        const required: string = mark.revision.summary;
+      }
+    `;
+    expect(typeCheck(new Map([["/kit/bim-script.d.ts", kitDeclarations()], ["/ex/review.ts", source]]))).toEqual([]);
   });
 });

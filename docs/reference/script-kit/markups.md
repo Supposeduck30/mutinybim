@@ -8,7 +8,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 - [`markups.orphaned`](#markupsorphaned): Preflight orphaned review markups before printing a check set or after branch rebase.
 - [`markups.sheetsWithMarkups`](#markupssheetswithmarkups): Lists every sheet in the drawing set that carries review markups matching status (default "open"), with counts, paper bounds, and overlapped viewports.
-- [`markups.list`](#markupslist): Lists review markups on one sheet (by id or sheet number), including paper bounds and exact model coordinates (ft) for every viewport each stroke sits over.
+- [`markups.list`](#markupslist): Lists review markups on one sheet (by id or sheet number), including paper bounds and model coordinates (ft) in each viewport.
 - [`markups.renderSheet`](#markupsrendersheet): Queues a sheet PNG image with human review markups drawn in vivid colour over crisp monochrome linework, each with its note printed beside it in black, optionally auto-cropped around specific markup ids or open markups (the crop takes in their notes).
 - [`markups.renderAllMarkedSheets`](#markupsrenderallmarkedsheets): Finds every sheet with open review markups and queues full-sheet + zoomed-crop PNG images in one call (up to 6 images), returning the sheet summary.
 - [`markups.add`](#markupsadd): Adds a felt-tip marker or highlighter review markup stroke onto a sheet in paper coordinates (mm or units.*).
@@ -82,7 +82,7 @@ export default defineScript({
 
 ## markups.list
 
-Lists review markups on one sheet (by id or sheet number), including paper bounds and exact model coordinates (ft) for every viewport each stroke sits over.
+Lists review markups on one sheet (by id or sheet number), including paper bounds and model coordinates (ft) in each viewport. Read markupKind to distinguish comments from other marks. The optional revision and revisionStatus describe an attached change. The markup's own status tracks the review.
 
 ```ts
 list(ctx: ScriptContext, sheetRef: string, opts?: { status?: MarkupStatus | "all" }): readonly SheetMarkupSummary[]
@@ -96,12 +96,15 @@ Topics: markups, redlines, list markups, model coordinates, review
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { levels: true },
+  reads: { kinds: ["sheet", "drawing_item", "view", "viewport"] },
   parameters: {},
   run(ctx) {
-    const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });
-    markups.add(ctx, sh, { points: [{ x: 120, y: 120 }, { x: 240, y: 160 }] });
-    ctx.report("Markups on M-101", markups.list(ctx, "M-101"));
+    const [sheet] = markups.sheetsWithMarkups(ctx, { status: "all" });
+    const marks = sheet ? markups.list(ctx, sheet.sheetId) : [];
+    ctx.report("Review on the first marked sheet", marks.map(m => ({
+      id: m.id, kind: m.markupKind, status: m.status, note: m.note,
+      change: m.revision?.summary, changeStatus: m.revisionStatus,
+    })));
   },
 });
 ```

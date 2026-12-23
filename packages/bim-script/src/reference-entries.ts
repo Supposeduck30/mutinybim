@@ -3672,9 +3672,9 @@ export default defineScript({
   },
   {
     name: "markups.list",
-    summary: "Lists review markups on one sheet (by id or sheet number), including paper bounds and exact model coordinates (ft) for every viewport each stroke sits over.",
+    summary: "Lists review markups on one sheet (by id or sheet number), including paper bounds and model coordinates (ft) in each viewport. Read markupKind to distinguish comments from other marks. The optional revision and revisionStatus describe an attached change. The markup's own status tracks the review.",
     signature: "list(ctx: ScriptContext, sheetRef: string, opts?: { status?: MarkupStatus | \"all\" }): readonly SheetMarkupSummary[]",
-    example: layout(`    const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });\n    markups.add(ctx, sh, { points: [{ x: 120, y: 120 }, { x: 240, y: 160 }] });\n    ctx.report("Markups on M-101", markups.list(ctx, "M-101"));`),
+    example: layout(`    const [sheet] = markups.sheetsWithMarkups(ctx, { status: "all" });\n    const marks = sheet ? markups.list(ctx, sheet.sheetId) : [];\n    ctx.report("Review on the first marked sheet", marks.map(m => ({\n      id: m.id, kind: m.markupKind, status: m.status, note: m.note,\n      change: m.revision?.summary, changeStatus: m.revisionStatus,\n    })));`, '{ kinds: ["sheet", "drawing_item", "view", "viewport"] }'),
     topics: ["markups", "redlines", "list markups", "model coordinates", "review"],
   },
   {
