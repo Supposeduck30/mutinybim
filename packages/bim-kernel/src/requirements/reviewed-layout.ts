@@ -195,7 +195,8 @@ function parseLayout(d: { value: unknown; title?: string; inputs: readonly { key
       .filter((i) => i.key.startsWith("target."))
       .map((i) => {
         if (typeof i.value !== "string" || i.value.length > 400) return null;
-        return JSON.parse(i.value);
+        const point: unknown = JSON.parse(i.value);
+        return point;
       });
     const typeIds = d.inputs.filter((i) => i.key.startsWith("type.")).map((i) => i.value);
     const source = d.inputs.find((i) => i.key === "source")?.value;
