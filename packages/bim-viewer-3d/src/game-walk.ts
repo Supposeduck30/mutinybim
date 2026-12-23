@@ -731,9 +731,9 @@ export class GameWalkController {
   }
 
   /** Sweep the entire vertical step before moving, even at maximum pace or a low frame rate. */
-  private stepAir(position: THREE.Vector3, dt: number, speed: number): void {
+  private stepAir(position: THREE.Vector3, dt: number): void {
     const dy = this.flying
-      ? (Number(this.spaceHeld) - Number(this.sprinting)) * speed * dt
+      ? this.velocity.y * dt
       : (this.verticalSpeed - GRAVITY_MPS2 * dt / 2) * dt;
     if (!this.flying) this.verticalSpeed -= GRAVITY_MPS2 * dt;
     if (dy === 0) return;
@@ -851,11 +851,14 @@ export class GameWalkController {
       moved = true;
     }
 
-    // Horizontal camera basis derived from yaw
-    this.scratchForward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    // In flight, forward follows the camera. Strafing stays level, and the
+    // vertical keys can override pitch for precise adjustments beside equipment.
+    const lift = this.flying ? Number(this.spaceHeld) - Number(this.sprinting) : 0;
+    if (this.flying && !lift) this.scratchForward.set(0, 0, -1).applyQuaternion(camera.quaternion);
+    else this.scratchForward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     this.scratchRight.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
 
-    this.scratchDesiredVel.set(0, 0, 0);
+    this.scratchDesiredVel.set(0, lift, 0);
     if (this.heldKeys.has("forward")) this.scratchDesiredVel.add(this.scratchForward);
     if (this.heldKeys.has("back")) this.scratchDesiredVel.sub(this.scratchForward);
     if (this.heldKeys.has("right")) this.scratchDesiredVel.add(this.scratchRight);
@@ -869,6 +872,8 @@ export class GameWalkController {
 
     const moveAlpha = 1 - Math.exp(-dt * MOVE_SMOOTH_RATE);
     this.velocity.lerp(this.scratchDesiredVel, moveAlpha);
+    // Hover immediately on release, including blur and the transition back to walking.
+    if (lift || !this.scratchDesiredVel.y) this.velocity.y = this.scratchDesiredVel.y;
     if (this.heldKeys.size === 0 && this.velocity.lengthSq() < 1e-5) {
       this.velocity.set(0, 0, 0);
     }
@@ -883,10 +888,11 @@ export class GameWalkController {
     // several risers behind while sprinting or on a slow frame.
     let groundY: number | null = null;
     let movedHoriz = false;
-    if (this.velocity.lengthSq() > 0) {
+    const horizontal = this.velocity.x !== 0 || this.velocity.z !== 0;
+    if (horizontal) {
       this.scratchStepDelta.copy(this.velocity).multiplyScalar(dt);
       const resolveHorizontal = this.config.resolveHorizontal ?? resolveHorizontalSlide;
-      const interval = this.config.resolveHorizontal?.supportIntervalM ?? TREAD_SAMPLE_M;
+      const interval = this.flying ? TREAD_SAMPLE_M : this.config.resolveHorizontal?.supportIntervalM ?? TREAD_SAMPLE_M;
       const steps = interval > 0
         ? Math.min(MAX_SUPPORT_STEPS, Math.max(1, Math.ceil(this.scratchStepDelta.length() / interval)))
         : 1;
@@ -903,6 +909,14 @@ export class GameWalkController {
           this.spatialIndex,
           this.supportY,
         );
+        if (this.flying) {
+          // Trace the diagonal in bounded steps so a fast climb cannot skip
+          // the underside of an obstruction between the start and end points.
+          camera.position.x += safeDelta.x;
+          camera.position.z += safeDelta.z;
+          this.stepAir(camera.position, dt / steps);
+          continue;
+        }
         if (Math.abs(safeDelta.x) <= 1e-6 && Math.abs(safeDelta.z) <= 1e-6) break;
         const oldX = camera.position.x;
         const oldZ = camera.position.z;
@@ -931,7 +945,7 @@ export class GameWalkController {
     // Ease the camera once per frame. A pause over a seam must keep the
     // accepted support rather than reselect the lower floor through it.
     if (this.airborne) {
-      this.stepAir(camera.position, dt, speed);
+      if (!this.flying || !horizontal) this.stepAir(camera.position, dt);
     } else if (movedHoriz || !this.groundSettled) {
       if (!movedHoriz) {
         groundY = resolveGroundHeight(camera.position, this.supportY, colliders, this.config.maxStepUpM, this.spatialIndex);

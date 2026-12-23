@@ -28,17 +28,20 @@ import {
   type ErasedContribution,
   type Pack,
 } from "@permitzip/bim-pack/runtime";
+import { SEQUENCE_VENTILATION_READER } from "./sequence/ventilation-settings";
 import {
   MECHANICAL_THERMAL_PARAMETER_SET,
   THERMAL_SPACE_USE_RATE_TARGETS,
   THERMAL_SPACE_USE_RATE_VALUES,
   ROOM_LOAD_SAVE_CHECK,
+  SEQUENCE_VENTILATION_POINT,
+  UNIT_VENTILATION_CHART,
 } from "@permitzip/bim-pack-thermal";
 import { BUILTIN_LIBRARY_VERSION, guard, isDuctDesignCommand, ductDesignCommandSchemas, refuse, type BlockTableDef, type FieldProviderRow, type NetworkAdapterItem, type PackCommandDef, type PressureTargetRow, type TagFieldAliasRow, type TagStylePresetRow } from "@permitzip/bim-kernel";
 import { mechanicalStarterPartTypeRows } from "./library/mechanical";
 import { MECHANICAL_MANIFEST } from "@permitzip/bim-kernel/packs";
 import { CLEARANCE_PURPOSE_POINT, CONNECTOR_FACE_POINT, CONNECTOR_END_TYPE_POINT, DETAIL_ASSEMBLY_POINT, DISCIPLINE_POINT, ELEMENT_KIND_POINT, FITTING_FAMILY_POINT, LIBRARY_ROWS_POINT, LINKED_PLAN_DISPLAY_POINT, LINKED_REFERENCE_POINT, LOAD_SECTION_POINT, MATERIAL_POINT, SERVICE_LINE_CODE_POINT, SERVICE_POINT, SYMBOL_POINT, type ClearancePurposeDef } from "@permitzip/bim-kernel";
-import { FORM_SCHEDULE_POINT, OCCUPANT_DENSITY_SOURCE_POINT } from "@permitzip/bim-kernel";
+import { CHART_KIND_POINT, FORM_SCHEDULE_POINT, OCCUPANT_DENSITY_SOURCE_POINT } from "@permitzip/bim-kernel";
 import { RTU_PROGRAM_FORMS, RTU_FORM, RTU_PROOF_FORM, RTU_SPACES_FORM } from "./automation/schedule";
 import { CONFIGURE_RTU, RTU_CONTROL_KIND } from "./automation/controls";
 import { RTU_GRAPHS, RTU_LAYOUTS } from "./automation/drawings";
@@ -229,6 +232,8 @@ export const MECHANICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(CALC_POINT, [...MECHANICAL_CALCS, ...VENTILATION_CALCS, ...MULTI_ZONE_VENTILATION_CALCS, ...INDOOR_AIR_QUALITY_CALCS, ...PRESSURIZATION_CALCS, ...PSYCHROMETRIC_CALCS, ...UNIT_SELECTION_CALCS, ...ENERGY_CODE_CALCS, ...THERMAL_DESIGN_DAY_CALCS, loadCalculationReportCalc, ...DUCT_ACOUSTIC_CALCS]),
   contribute(PROVISION_SET_POINT, ENERGY_CODE_SETS),
   contribute(CATALOG_ENTRY_POINT, [ENERGY_CODE_CATALOG_ROW, IAQ_DESIGN_CATALOG_ROW]),
+  contribute(SEQUENCE_VENTILATION_POINT, [SEQUENCE_VENTILATION_READER]),
+  contribute(CHART_KIND_POINT, [UNIT_VENTILATION_CHART]),
   contribute(LINT_RULE_POINT, withLintRank([...balanceRules, ...routeCrossingRules, ...opposedTakeoffRules, tapRimRule, energyCodeOptionRule, occupancyBelowTableRule, ...controlPointRules, ...sequenceRules], BALANCE_LINT_RANK)),
   contribute(AGENT_TOOL_POINT, MECHANICAL_AGENT_TOOLS),
   contribute(PACK_READ_POINT, [...MECHANICAL_PACK_READS, RTU_READ, RTU_SIMULATION, RTU_DRAWINGS]),

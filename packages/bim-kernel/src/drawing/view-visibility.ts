@@ -1,4 +1,4 @@
-import { disciplineCovers, disciplineDef } from "../disciplines/registry";
+import { disciplineCovers, disciplineDef, disciplineListCovers } from "../disciplines/registry";
 import { DOCUMENT_ZONE } from "../commands/views";
 import { DEFAULT_CUT_HEIGHT_MM, DEFAULT_RCP_CUT_HEIGHT_MM, resolveViewProps } from "../documents";
 import { modelLevels, viewFloorMm, viewLevelNames, viewModelLevel } from "../levels";
@@ -192,7 +192,7 @@ function framingLeftOut(props: NonNullable<ViewElement["props"]>): ReadonlySet<s
   const discipline = props.discipline;
   if (!discipline) return new Set();
   const asked = props.showReferenceDisciplines ?? [];
-  const kept = (own: string) => disciplineCovers(own, discipline) || disciplineCovers(discipline, own) || asked.some((d) => d === "all" || disciplineCovers(d, own));
+  const kept = (own: string) => disciplineCovers(own, discipline) || disciplineCovers(discipline, own) || disciplineListCovers(asked, own);
   return new Set([...classesHiddenAboveCut()].filter(([, own]) => !kept(own)).map(([id]) => id));
 }
 

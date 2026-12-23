@@ -251,7 +251,7 @@ export interface SectionCut {
   readonly splitGap?: boolean;
   /** Optional explicit source plan view id this section/elevation references back to (overrides automatic sheet lookup). */
   readonly referencingViewId?: string;
-  /** Optional discipline ids of plans on which this section/elevation mark should appear (absent: all matching-level plans). */
+  /** Optional discipline ids of plans on which this section/elevation mark should appear, a parent covering its children (absent, empty or `"all"`: all matching-level plans). */
   readonly showInDisciplines?: readonly string[];
 }
 
@@ -650,7 +650,8 @@ export interface ViewProps extends ViewGraphicsHints {
   /** Plans: emit a combined multi-line callout tag (service code, nominal size, and elevation) for each stacked single-line run group, suppressing redundant per-segment labels on grouped runs. Absent: off. */
   readonly stackedRunCallout?: boolean;
   /**
-   * Plans: limit which section/elevation view disciplines show reference marks on this plan (absent: all allowed by each vertical view).
+   * Plans: limit which section/elevation view disciplines show reference marks on this plan, a parent covering its children
+   * (absent or `"all"`: all allowed by each vertical view; empty: none).
    * In a plan drawn for one discipline, also the other disciplines whose members (beams, columns, walls, slabs, footings) print their
    * automatic labels here (`"all"`: every one); absent, another discipline's members print as reference without their labels.
    * A floor plan also shows a listed discipline's framing above its cut, which it otherwise leaves out (`planCutLeavesOut`).

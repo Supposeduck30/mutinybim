@@ -792,9 +792,9 @@ describe("createShowcaseDemoModel", () => {
     expect(count("space")).toBe(22); // 19 parent spaces, the two sub-rooms in 219, and M-309's return plenum.
     expect(count("grid")).toBe(30); // 17, plus S-520's five anchored-footing grid lines and S-530's eight grid-head demonstration lines
     // Three building roofs plus the P-001 vent detail, M-212 wing, A-202 partition,
-    // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof, A-203's five bays
-    // and the A-1109 gable roof with openings.
-    expect(count("architecture.roof")).toBe(16);
+    // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof, A-203's five bays, the one A-204's
+    // sloped wall follows and the A-1109 gable roof with openings.
+    expect(count("architecture.roof")).toBe(17);
     expect(count("architecture.stair")).toBe(1);
     expect(count("part")).toBeGreaterThanOrEqual(70);
     expect(count("run_segment")).toBeGreaterThanOrEqual(45);
@@ -1299,6 +1299,7 @@ describe("createShowcaseDemoModel", () => {
       "M-312",
       "M-313",
       "M-314",
+      "M-315",
       "M-401",
       "M-402",
       "M-403",
@@ -1728,9 +1729,9 @@ describe("createShowcaseDemoModel", () => {
         expect(labels).toEqual(expect.arrayContaining(["MV-C1", "MV-C2", "MV-C3", "MV-C4", "GRAND TOTAL", `40'-0"`]));
         expect(scene.textBlocks?.some((block) => block.itemId === "note-s532-basis")).toBe(true);
       } else if (sh.number === "A-204") {
-        // Three walls in plan, what stands in them, and what the check says.
+        // Four walls in plan, what stands in them, and what the check says.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
-        for (const mark of ["W-1", "W-2", "W-3", "BUP-1", "HDR-1", "CD-1", "CD-2", "CD-3", "BX-1", "BX-2"]) expect(printed).toContain(mark);
+        for (const mark of ["W-1", "W-2", "W-3", "W-4", "BUP-1", "HDR-1", "CD-1", "CD-2", "CD-3", "BX-1", "BX-2", "BX-3", "BX-4"]) expect(printed).toContain(mark);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-a204-studs")).toBe(true);
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);

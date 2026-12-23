@@ -161,12 +161,14 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
   });
   if (overhead.length > 0) {
     const n = overhead.length;
-    const list = [...new Set([...(props.showReferenceDisciplines ?? []), ...(props.discipline ? [props.discipline] : []), ...overhead])];
+    // A list already there also limits the marks, so it only grows by what is missing.
+    const listed = props.showReferenceDisciplines;
+    const list = listed ? [...new Set([...listed, ...overhead])] : ["all"];
     findings.push({
       code: "overhead_framing_left_out",
       severity: "setting",
       message: `${n} framing member${n === 1 ? " stands" : "s stand"} wholly above this plan's ${length(planCutHeightMm(view))} cut, so the plan leaves ${n === 1 ? "it" : "them"} out. Plans of the framing's own discipline keep it.`,
-      fix: `To show it here, set showReferenceDisciplines to ${JSON.stringify(list)}. That also prints the framing's sizes. The list decides whose section and elevation marks show too, so add every discipline whose marks the plan needs.`,
+      fix: `To show it here, set showReferenceDisciplines to ${JSON.stringify(list)}. ${listed ? "That also prints the framing's sizes, and shows its discipline's section and elevation marks." : "The plan keeps its section and elevation marks, and also prints the labels of other disciplines' beams, columns, walls, slabs and footings."}`,
     });
   }
   if (suppressed > 0) {

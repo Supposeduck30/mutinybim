@@ -7,6 +7,7 @@
  * Before the move the package was an empty `export {}`: every count below was
  * zero and there was no `MECHANICAL_PACK` to check.
  */
+import { THERMAL_POINTS } from "@permitzip/bim-pack-thermal";
 import {
   AGENT_TOOL_POINT,
   BLOCK_TABLE_POINT,
@@ -114,7 +115,7 @@ describe("the Mechanical add-on", () => {
   });
 
   it("passes the add-on conformance suite", () => {
-    const r = runPackConformance(MECHANICAL_PACK);
+    const r = runPackConformance(MECHANICAL_PACK, { points: THERMAL_POINTS });
     expect(r.problems).toEqual([]);
     expect(r.ok).toBe(true);
   });

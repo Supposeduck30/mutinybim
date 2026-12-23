@@ -1342,6 +1342,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["energy code", "local amendment", "state amendment", "code edition", "jurisdiction", "custom rule", "custom provision", "energyCode", "saveEnergyCode", "energyCodeCheck", "IECC", "C403", "ASHRAE 90.1", "Title 24", "code as data", "economizer", "M-313"],
   },
   {
+    name: "co2-outdoor-air-control",
+    title: "A rooftop unit that sets its outdoor air from CO2",
+    builds: "A gym and an office on one synthetic 5 ton rooftop unit whose type says how it controls outdoor air (PartBuilder.ventilationControl): a linear reset on its return air CO2 sensor. Compiles CO2 and that control for EnergyPlus (thermal.compileEpJson with ventilation), reports the least and most airflow with where each was read, queues the run and a trial on the occupancy schedule, and places two charts that fill in when a run is saved: the sensor against the most crowded room, and outdoor air against what the rooms need.",
+    topics: ["CO2", "carbon dioxide", "demand control ventilation", "DCV", "return air sensor", "room sensor", "outdoor air reset", "indoor air quality procedure", "IAQ procedure", "contaminant", "formaldehyde", "ventilation", "gym", "EnergyPlus", "ZoneAirContaminantBalance", "Controller:MechanicalVentilation", "ventilationControl", "ventilationResult", "M-614", "BA-106"],
+  },
+  {
     name: "return-plenum",
     title: "A ceiling return plenum in the energy model",
     builds: "Two offices and a file room under one flat roof, with a ceiling return plenum over all three (thermal.returnPlenum) and a rooftop unit with diffusers. The offices' return air passes through the plenum on its way to the unit and the file room's returns in duct. Reports which rooms return through the plenum from thermal.compileEpJson, then queues an EnergyPlus run whose result gives the heat the return air picks up there. The unit's numbers are synthetic.",
@@ -1789,8 +1795,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "wall-recess",
     title: "Flush outlet in a one-sided wall recess",
-    builds: "Check a custom centred box and the duplex and GFCI starter outlets. The starters declare a 20 mm deep recess centred 60 mm above insertion with wall_recess_offset. The recess records fit without cutting a hole through the wall. Preview with showcase=true and the Studio IFC to review a linked wall clash even when the native recess fits.",
-    topics: ["wall recess", "recessed box", "flush outlet", "recessed device", "wall pocket", "back box", "flush receptacle", "duplex outlet", "GFCI outlet", "wall_recess_offset", "wall_recess_depth", "linked wall recess", "linked wall clash"],
+    builds: "Check a custom centred box and the duplex and GFCI starter outlets. The starters declare a 20 mm deep recess centred 60 mm above insertion with wall_recess_offset. The recess records fit without cutting a hole through the wall. A box set 5 mm too far in is a hard clash that says how far it stands past its pocket, until it is seated on the face again. Preview with showcase=true and the Studio IFC to review a linked wall clash even when the native recess fits.",
+    topics: ["wall recess", "recessed box", "flush outlet", "recessed device", "wall pocket", "back box", "flush receptacle", "duplex outlet", "GFCI outlet", "wall_recess_offset", "wall_recess_depth", "linked wall recess", "linked wall clash", "past its pocket", "box too deep", "seat on the face"],
   },
   {
     name: "window-trim-on-wall-face",
