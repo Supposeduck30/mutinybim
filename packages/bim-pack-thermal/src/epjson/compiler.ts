@@ -1054,7 +1054,9 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       const { people, lighting, equipment, problems } = loads.gains;
       warnings.push(...problems.map((p) => `${spaceLabel(spaceEl)}: ${p}`));
       if (loads.occupantsNote && loads.sources.occupants === "ashrae_default") {
-        assumedPeople.set(loads.occupantsNote, [...(assumedPeople.get(loads.occupantsNote) ?? []), spaceLabel(spaceEl)]);
+        const grouped = assumedPeople.get(loads.occupantsNote);
+        if (grouped) grouped.push(spaceLabel(spaceEl));
+        else assumedPeople.set(loads.occupantsNote, [spaceLabel(spaceEl)]);
       }
       if (loads.occupants > 0) {
         const activityName = `Activity_${people.heatW.value}W`;
