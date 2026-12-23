@@ -1,6 +1,7 @@
 import { canonicalJson, isLiveElement, readAuthorRef, validateModel, withTypeInstances, writeAuthorRef, type BimElement, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import type { Finding, Severity } from "@permitzip/bim-lint";
+import { clashComparisonKey } from "./clash-comparison-key";
 import { clashChecksRead, evaluateClashes, type RawClashReportOptions } from "./kit-checks";
 import { touchedScopeWarning } from "./touched-scope";
 
@@ -14,8 +15,8 @@ import { touchedScopeWarning } from "./touched-scope";
  *   sides, and the ids on one side only;
  * - findings: model checks and touched-scope clash findings on the landed
  *   records (and the placed parts of a landed part type), before and after;
- *   only the ones this change introduced (by
- *   stable finding id) are listed, the ones already there are only counted;
+ *   only the ones this change introduced (by stable finding id and linked
+ *   source) are listed, the ones already there are only counted;
  * - preservation: records outside the previewed set that changed (should be
  *   none);
  * - one verdict: "verified", "verified with new findings" or "mismatch".
@@ -209,7 +210,8 @@ function modelFindingsOn(model: ModelState, touched: ReadonlySet<string>): Map<s
 function clashFindingsOn(model: ModelState, ids: readonly string[], clashes: RawClashReportOptions, linked: readonly LinkedSurfaceSource[] | undefined, deadline: number | undefined): Map<string, LandedFinding> {
   const present = ids.filter((id) => id in model.elements);
   if (present.length === 0) return new Map();
-  return new Map(withModelStatePacks(model, () => evaluateClashes(model, clashes, present, undefined, linked, deadline)).map((f) => [f.id, clashFinding(f)]));
+  const findings = withModelStatePacks(model, () => evaluateClashes(model, clashes, present, undefined, linked, deadline));
+  return new Map(findings.map((f) => [clashComparisonKey(f), clashFinding(f)]));
 }
 
 /** Whether the clash check could answer differently after this save. When not, a host need not read the linked models. */
@@ -389,8 +391,10 @@ function* landedSteps(input: VerifyLandedInput, limit?: Required<LandedTurnOptio
       }
     }
   }
-  const introduced = [...has.values()].filter((f) => !had.has(f.id)).sort(byWorst);
-  const alreadyPresent = [...has.keys()].filter((id) => had.has(id)).length;
+  const introduced: LandedFinding[] = [];
+  for (const [key, finding] of has) if (!had.has(key)) introduced.push(finding);
+  introduced.sort(byWorst);
+  const alreadyPresent = has.size - introduced.length;
   const resolved = [...had.keys()].filter((id) => !has.has(id)).length;
   const findings: LandedFindings = {
     introduced: introduced.slice(0, LANDED_MAX_FINDINGS),
