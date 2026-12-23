@@ -1025,7 +1025,10 @@ describe("@permitzip/bim-pack-thermal HVAC systems from product data", () => {
     const position = { x: 0, y: 0 };
     function compile(secondCfm: number | undefined, withDoas = false) {
       const extras: BimElement[] = [
-        makePartType("air", { familyName: "Ducted split air handler", typeName: "Split", category: "mechanical_equipment", connectors: supplyAir }),
+        makePartType("air", {
+          familyName: "Ducted split air handler", typeName: "Split", category: "mechanical_equipment",
+          connectors: supplyAir, typeValues: { heating_type: "heat_pump" },
+        }),
         makePartType("diff", { familyName: "Supply diffuser", typeName: "Ceiling", category: "air_terminal", connectors: neck }),
         makePart("first", "air", levelId, "AH-1", position),
         makePart("second", "air", levelId, "AH-2", position),
