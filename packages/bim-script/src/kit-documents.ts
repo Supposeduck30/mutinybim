@@ -1517,7 +1517,7 @@ export interface PlanViewSpec {
   readonly viewTop?: Measure;
   /** Plans: reference datum for `viewTop` (`"associated_level"`, `"level_above"` = Revit MEP default, or `"unlimited"`). */
   readonly viewTopRef?: "associated_level" | "level_above" | "unlimited";
-  /** Optional Project Browser folder/group label for organizing views. */
+  /** By discipline, "Plumbing / Domestic Water" nests under the matching Plumbing heading. Other labels stay top-level. */
   readonly browserGroup?: string;
   /** Optional numeric sort key for ordering views in the Project Browser. */
   readonly sortOrder?: number;
@@ -1591,7 +1591,7 @@ export interface ViewChanges {
   readonly viewTop?: Measure | null;
   /** Plans: reference datum for `viewTop` (`"associated_level"`, `"level_above"`, `"unlimited"`, or `null` to reset). */
   readonly viewTopRef?: "associated_level" | "level_above" | "unlimited" | null;
-  /** Optional Project Browser folder/group label (`null` clears). */
+  /** By discipline, use "Discipline heading / Subfolder" under a matching heading or a plain label for a top-level folder. `null` clears. */
   readonly browserGroup?: string | null;
   /** Optional numeric sort key for ordering views in the Project Browser (`null` clears). */
   readonly sortOrder?: number | null;
@@ -1741,7 +1741,7 @@ export interface SetDiagramSpec {
   readonly name?: string;
   /** Optional discipline (`null` clears). */
   readonly discipline?: string | null;
-  /** Optional Project Browser folder/group label (`null` clears). */
+  /** By discipline, use "Discipline heading / Subfolder" under a matching heading or a plain label for a top-level folder. `null` clears. */
   readonly browserGroup?: string | null;
   /** Optional numeric sort key (`null` clears). */
   readonly sortOrder?: number | null;

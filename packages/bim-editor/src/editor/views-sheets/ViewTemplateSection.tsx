@@ -1097,7 +1097,7 @@ function ManageViewTemplatesDialog({
                 value={draftProps.browserGroup ?? ''}
                 disabled={!canEdit}
                 maxLength={80}
-                placeholder="Optional folder label (e.g. Mechanical)"
+                placeholder="e.g. Mechanical / Supply"
                 onChange={(e) => {
                   const val = e.target.value
                   patchDraft({ browserGroup: val.trim() ? val : null })

@@ -65,6 +65,19 @@ Click a view or sheet to open it in a tab.
 Each saved view and sheet has a menu with **Rename…**, **Duplicate** (views)
 and **Delete…**.
 
+In **By discipline**, you can put related plans, diagrams and schedules
+in one subfolder. For example, set **Project Browser group** in a plumbing
+view template to `Plumbing / Domestic Water`. Use the exact discipline
+heading, a slash with a space on each side, and one folder name.
+A script can set the same label with `documents.setView` and `browserGroup`.
+Each subfolder opens independently. A plain group label stays at the top
+level. Grouping views leaves sheet folders unchanged.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/view-subfolders-dark.png">
+  <img alt="The Plumbing heading with Domestic Water expanded to show a riser, schedule and plans" src="images/view-subfolders-light.png" width="440">
+</picture>
+
 To make a new view, press **+** beside **Views and sheets**, or use
 **Views › New view**. The choices are:
 
