@@ -288,6 +288,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "wc-closet-bend", title: "Water closet on a closet bend",
     builds: "Places a floor-mounted water closet and routes its 3 in. PVC waste down, level 16 in. and around a turn, with a closet bend under the outlet named by its slot (fittings.drain_turn_vh). Two default long sweeps don't fit that leg: set closet_bend off to read the refusal, which names the family whose take-out it used and the shorter family and slot that fit. Lists the fittings slots a sanitary run fills (routes.fittingSlots).",
     topics: ["water closet", "WC", "toilet", "closet bend", "closet flange", "short sweep", "long sweep", "quarter bend", "take-out", "takeout", "leg too short", "shorter fitting", "elbow family", "fittings", "fittings slot", "drain_turn_vh", "pipe_elbow_90", "elbow_pipe", "elbow_round", "routes.fittingSlots", "sanitary", "DWV", "3 inch"] },
+  { name: "fitting-finish", title: "Pipe and duct fittings in their runs' finish",
+    builds: "Routes an L of 2 in. PVC pipe and an L of 14x10 duct, gives the straights white PVC and galvanized steel with rendering.setMaterial, and leaves the elbows alone: each looks like the runs it joins in 3D, stills and exports. Reports the look of each L from the GLB export (one material when the elbow matches). Set elbow to own to give the pipe elbow copper of its own, or to cleared to take it off again with null.",
+    topics: ["material", "finish", "elbow", "fitting", "pipe", "duct", "PVC", "white pipe", "galvanized", "copper", "rendering.setMaterial", "clear a finish", "null", "3D", "GLB"] },
   { name: "short-leg-elbows", title: "Short duct leg on a smooth elbow",
     builds: "Routes a 10 in. round outside-air duct that jogs 24 in. north. Two of its system's 5-gore r/D 1.5 elbows don't fit that leg, so the refusal names the gentlest elbow that does: fittings: { elbow_round: { family: \"duct.elbow.round_smooth\", params: { r_over_w: 1 } } }, which the route then names. Shorter legs step to r/D 0.75; rectangular duct steps from r/W 1 to 0.75, then turning vanes. An unvaned mitred elbow is named only as a last resort, with why, and making one puts a last-resort warning in the preview. The radius parameter is r_over_w (r/D on round duct); r_over_d or any parameter the family lacks is refused in words. Lists the round duct elbows (routes.fittingTypes).",
     topics: ["short leg", "leg too short", "duct elbow", "round elbow", "smooth elbow", "stamped elbow", "gored elbow", "r/D", "r_over_w", "r_over_d", "unknown parameter", "centreline radius", "tighter radius", "radius elbow", "turning vanes", "mitred elbow", "mitered elbow", "unvaned", "last resort", "warning", "min_straight_length", "shorter fitting", "elbow_round", "elbow_rect", "fittings slot", "outside air", "swap_fitting"] },
@@ -1541,6 +1544,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Wall layers in an enlarged plan and section",
     builds: "A cavity wall corner with a window whose brick, cavity, insulation and block print as separate layers in a 1:20 plan and wall section at fine detail, with the exterior side that says which way the layers run.",
     topics: ["wall layers", "layer lines", "layer joints", "wall assembly drawing", "wall section", "enlarged plan", "detail level", "fine detail", "cavity wall", "exterior side", "rendering.setLayerSet"],
+  },
+  {
+    name: "duct-under-sloped-ceiling",
+    title: "A duct out through the low end of a sloped ceiling",
+    builds: "An 18 x 10 in. supply duct level under a ceiling that falls 1 1/2 in. per ft. checks.clashReport with types: [\"ceiling\"] measures it over its whole length and width and names the worst place, 10 1/2 in. through at the low end. Moved down under the low end, it is clear. A second one goes out through an opening and is clear where it is.",
+    topics: ["sloped ceiling", "duct through ceiling", "duct above ceiling", "duct under ceiling", "ceiling clearance", "duct-ceiling-clearance", "soffit", "stepped ceiling", "ceiling opening", "vaulted ceiling", "worst place", "clash"],
   },
   {
     name: "wall-stud-space",

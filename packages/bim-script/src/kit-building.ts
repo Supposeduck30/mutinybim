@@ -3664,8 +3664,8 @@ export const building = {
       };
     });
   },
-  /** Assign a registered material id (`building.materials()`) to one or more elements. */
-  setMaterial(ctx: ScriptContext, elementIds: string | readonly string[], materialId: string): void {
+  /** Assign a registered material id (`building.materials()`) to one or more elements, or take it off with null. */
+  setMaterial(ctx: ScriptContext, elementIds: string | readonly string[], materialId: string | null): void {
     const ids = typeof elementIds === "string" ? [elementIds] : [...elementIds];
     editElementValues(ctx, ids, { [MATERIAL_ID_KEY]: materialId });
   },

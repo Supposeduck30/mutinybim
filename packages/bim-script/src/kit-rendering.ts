@@ -645,8 +645,11 @@ export interface RenderingKit {
   removeMaterial(id: string): void;
   /** Deletes a layer set of this model's own. Refused while an element or type names it. */
   removeLayerSet(id: string): void;
-  /** Validates `materialId` against registered materials and assigns `values["material.id"]`. */
-  setMaterial(elementIds: string | readonly string[], materialId: string): void;
+  /**
+   * Validates `materialId` against registered materials and assigns `values["material.id"]`; `null` takes it off. Pipe and
+   * duct pieces take one too. A fitting (elbow, tee, reducer) needs none: it looks like the runs it joins when they agree.
+   */
+  setMaterial(elementIds: string | readonly string[], materialId: string | null): void;
   /** Validates `layerSetId` against registered `kernel.material_layer_set` assemblies and assigns (or clears with `null`) `values["material.layer_set"]`. Fine-detail plans and sections at 1:50 or larger draw the joints between a cut wall's layers. */
   setLayerSet(elementIds: string | readonly string[], layerSetId: string | null): void;
   /** Validates every supplied material id and assigns per-face material keys and/or `material.exterior_side`. */
@@ -1798,10 +1801,10 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     ctx.edit({ type: "delete_catalog_entry", entryType: PROJECT_LAYER_SET_ENTRY_TYPE, name: key } as Command);
   }
 
-  function setMaterial(elementIds: string | readonly string[], materialId: string): void {
+  function setMaterial(elementIds: string | readonly string[], materialId: string | null): void {
     const ids = normalizeElementIds(elementIds, "rendering.setMaterial");
-    const resolved = requireMaterial(ctx, materialId, "rendering.setMaterial");
-    editElementValues(ctx, ids, { [MATERIAL_ID_KEY]: resolved.id });
+    const id = materialId === null ? null : requireMaterial(ctx, materialId, "rendering.setMaterial").id;
+    editElementValues(ctx, ids, { [MATERIAL_ID_KEY]: id });
   }
 
   function setLayerSet(elementIds: string | readonly string[], layerSetId: string | null): void {
@@ -2989,7 +2992,7 @@ export interface RenderingNamespace {
   libraryEntry(ctx: ScriptContext, id: string, opts?: LibraryEntryOptions): Readonly<Record<string, unknown>>;
   removeMaterial(ctx: ScriptContext, id: string): void;
   removeLayerSet(ctx: ScriptContext, id: string): void;
-  setMaterial(ctx: ScriptContext, elementIds: string | readonly string[], materialId: string): void;
+  setMaterial(ctx: ScriptContext, elementIds: string | readonly string[], materialId: string | null): void;
   setLayerSet(ctx: ScriptContext, elementIds: string | readonly string[], layerSetId: string | null): void;
   setFaceMaterials(ctx: ScriptContext, elementIds: string | readonly string[], faces: FaceMaterialsSpec): void;
   attachVisualAsset(ctx: ScriptContext, partTypeId: string, asset: VisualAssetSpec): void;
@@ -3054,7 +3057,7 @@ export const rendering: RenderingNamespace = Object.assign((ctx: ScriptContext) 
   removeLayerSet(ctx: ScriptContext, id: string): void {
     createRenderingKit(ctx).removeLayerSet(id);
   },
-  setMaterial(ctx: ScriptContext, elementIds: string | readonly string[], materialId: string): void {
+  setMaterial(ctx: ScriptContext, elementIds: string | readonly string[], materialId: string | null): void {
     createRenderingKit(ctx).setMaterial(elementIds, materialId);
   },
   setLayerSet(ctx: ScriptContext, elementIds: string | readonly string[], layerSetId: string | null): void {

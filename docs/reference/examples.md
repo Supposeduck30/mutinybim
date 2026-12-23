@@ -6077,6 +6077,75 @@ export default defineScript({
 });
 ```
 
+## Pipe and duct fittings in their runs' finish
+
+Routes an L of 2 in. PVC pipe and an L of 14x10 duct, gives the straights white PVC and galvanized steel with rendering.setMaterial, and leaves the elbows alone: each looks like the runs it joins in 3D, stills and exports. Reports the look of each L from the GLB export (one material when the elbow matches). Set elbow to own to give the pipe elbow copper of its own, or to cleared to take it off again with null.
+
+Run it: `npm run example -- fitting-finish`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/fitting-finish.ts`](../../packages/bim-script/examples/fitting-finish.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * White PVC pipe and galvanized duct that turn the corner in their own finish.
+ *
+ * Paint the straights with `rendering.setMaterial`. An elbow, tee, reducer or
+ * cap with no finish of its own looks like the runs it joins when they agree,
+ * in 3D, in stills and in exports; nothing is stored on it. When the runs
+ * differ, or one has no finish, it keeps its system's color.
+ *
+ * A fitting takes a finish the way a straight does, to make it differ, and
+ * `null` takes it off again. Set `elbow` to see each. A finish is a look only:
+ * sizes, takeoff and pressure loss don't read it.
+ *
+ * Run it: `npm run example -- fitting-finish`, or paste it to an assistant
+ * connected to the MutinyBIM tool server. Showcase sheet M-221 draws the same
+ * two corners beside an elbow of its own finish and one between two that differ.
+ */
+import { building, defineScript, rendering, routes, units } from "@permitzip/bim-script";
+
+// Clear of the building in the Showcase demo, north of the M-221 sheet's own copy.
+const at = (xFt: number, yFt: number) => ({ x: units.mm(420_000 + xFt * 304.8), y: units.mm(320_000 + yFt * 304.8) });
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
+  parameters: {
+    elbow: {
+      type: "choice", label: "Pipe elbow", default: "follows",
+      choices: [
+        { value: "follows", label: "No finish of its own: follows its two straights" },
+        { value: "own", label: "Copper of its own" },
+        { value: "cleared", label: "Copper, taken off again: follows its straights" },
+      ],
+    },
+  },
+  run(ctx, { elbow }) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    routes.along(ctx, {
+      id: "white", level, domain: "pipe", size: routes.pipe(units.in(2), "pvc"), height: units.ft(9),
+      system: { id: ctx.id("finish-condensate"), kind: "condensate", name: "Condensate (finish example)" },
+      points: [at(0, 0), at(6, 0), at(6, 6)],
+    });
+    routes.along(ctx, {
+      id: "galv", level, domain: "duct", size: routes.rect(units.in(14), units.in(10)), height: units.ft(9),
+      system: { id: ctx.id("finish-supply"), kind: "supply_air", name: "Supply air (finish example)" },
+      points: [at(10, 0), at(16, 0), at(16, 6)],
+    });
+
+    rendering.setMaterial(ctx, ["white-s1", "white-s2"], "plumbing_gas.pvc_white");
+    rendering.setMaterial(ctx, ["galv-s1", "galv-s2"], "mechanical.galvanized_duct");
+    if (elbow !== "follows") rendering.setMaterial(ctx, "white-f1", "plumbing_gas.copper_type_l");
+    if (elbow === "cleared") rendering.setMaterial(ctx, "white-f1", null);
+
+    // One material in the export means the elbow looks like its two straights.
+    const looks = (prefix: string) => rendering.exportGlbSummary(ctx, { elementIds: [`${prefix}-s1`, `${prefix}-f1`, `${prefix}-s2`], includeBase64: false }).materialCount;
+    ctx.report("Materials seen on each corner", { pipe: looks("white"), duct: looks("galv") });
+    ctx.note({ publicNote: "Give pipe and duct straights a finish; their elbows follow." });
+    ctx.label("White PVC pipe and galvanized duct, elbows in the same finish");
+  },
+});
+```
+
 ## Short duct leg on a smooth elbow
 
 Routes a 10 in. round outside-air duct that jogs 24 in. north. Two of its system's 5-gore r/D 1.5 elbows don't fit that leg, so the refusal names the gentlest elbow that does: fittings: { elbow_round: { family: "duct.elbow.round_smooth", params: { r_over_w: 1 } } }, which the route then names. Shorter legs step to r/D 0.75; rectangular duct steps from r/W 1 to 0.75, then turning vanes. An unvaned mitred elbow is named only as a last resort, with why, and making one puts a last-resort warning in the preview. The radius parameter is r_over_w (r/D on round duct); r_over_d or any parameter the family lacks is refused in words. Lists the round duct elbows (routes.fittingTypes).
@@ -21725,6 +21794,70 @@ export default defineScript({
     const read = building.layers(ctx, walls[0]!);
     ctx.report("Wall layers", { layers: read?.layers.length ?? 0, exteriorSide: read?.exteriorSide ?? null, fits: read?.fits ?? false });
     ctx.label("Cavity wall layers drawn in an enlarged plan and a section");
+  },
+});
+```
+
+## A duct out through the low end of a sloped ceiling
+
+An 18 x 10 in. supply duct level under a ceiling that falls 1 1/2 in. per ft. checks.clashReport with types: ["ceiling"] measures it over its whole length and width and names the worst place, 10 1/2 in. through at the low end. Moved down under the low end, it is clear. A second one goes out through an opening and is clear where it is.
+
+Run it: `npm run example -- duct-under-sloped-ceiling`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/duct-under-sloped-ceiling.ts`](../../packages/bim-script/examples/duct-under-sloped-ceiling.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A level duct under a sloped ceiling, and what the ceiling check says.
+ *
+ * `checks.clashReport` with `types: ["ceiling"]` measures a duct against each
+ * ceiling, soffit or step over its whole length and width, wherever that
+ * ceiling is over it. It reports each ceiling once, at the worst place, with
+ * how far and the height that clears it. The duct's top keeps 2 in. unless a
+ * firm or project design limit says otherwise.
+ *
+ * Here a ceiling falls 1 1/2 in. per ft. The first duct starts 10 1/2 in.
+ * under it and goes out through its low end by as much. Moved down under the
+ * low end, it is clear. The second one is as high, and the ceiling has an
+ * opening where it goes through. It is clear where it is.
+ *
+ * Run it: `npm run example -- duct-under-sloped-ceiling`.
+ */
+import { building, checks, defineScript, routes, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+/** Far from anything else in the model. */
+const at = (xFt: number, yFt: number) => ({ x: ft(3000 + xFt), y: ft(1600 + yFt) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["ceiling", "run_segment", "run_fitting"] },
+  parameters: {},
+  notes: { publicNote: "Find a duct that goes out through a sloped ceiling, then clear it." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    /** Falls east from 11 ft, over 16 ft, to 9 ft. */
+    const ceiling = (y: number, holes?: ReturnType<typeof rect>[]) => building.ceiling(ctx, {
+      level, form: "sloped", height: ft(11), slope: { directionDeg: 180, pitch: 1.5 / 12 }, outline: rect(0, y - 4, 16, y + 4), ...(holes ? { holes } : {}),
+    });
+    /** 18 x 10 in., its top 10 ft up. */
+    const duct = (y: number) => routes.along(ctx, {
+      level, domain: "duct", size: routes.rect(inch(18), inch(10)), height: inch(115),
+      system: { id: "sample-sloped-ceiling-sa", kind: "supply_air", name: "Supply" }, points: [at(1, y), at(15, y)],
+    }).segment(1);
+    const check = (ids: string[]) => checks.clashReport(ctx, { ids, involving: true, types: ["ceiling"], detail: "full" });
+
+    ceiling(0);
+    const through = duct(0);
+    ctx.report("Out through the low end", check([through]));
+
+    ceiling(12, [rect(6, 10.75, 15.5, 13.25)]);
+    ctx.report("Through an opening", check([duct(12)]));
+
+    // The finding says the top clears at 8'-11 1/2": down 1'-0 1/2" from 10 ft.
+    routes.changeHeight(ctx, { ids: [through], by: inch(-12.5) });
+    ctx.report("Moved down", check([through]));
+    ctx.label("Clear a duct under a sloped ceiling");
   },
 });
 ```
