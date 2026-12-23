@@ -906,6 +906,8 @@ describe("@permitzip/bim-pack-thermal Track B1: offline 8,760-hr EPW catalog, an
     expect(opt.envelopeUaWPerK).toBeLessThan(comparison.baseline.envelopeUaWPerK);
     expect(opt.peakCoolingW).toBeLessThan(comparison.baseline.peakCoolingW);
     expect(opt.annualEnergy.siteEuiKbtuPerFt2Yr).toBeLessThan(comparison.baseline.annualEnergy.siteEuiKbtuPerFt2Yr);
+    expect(opt.annualEnergy.unmetHeatingHours).toBeNull();
+    expect(opt.annualEnergy.unmetCoolingHours).toBeNull();
     expect(opt.annualEnergyCostSavingsUsd).toBeGreaterThan(0);
     expect(opt.incrementalCapexUsd).toBe(25_000);
     expect(opt.simplePaybackYears).not.toBeNull();
