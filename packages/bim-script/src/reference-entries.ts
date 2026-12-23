@@ -3924,6 +3924,13 @@ export default defineScript({
     topics: ["source mount", "relink", "intake", "immutable originals", "alias", "conflicting aliases", "copy", "copying linked files", "link", "collision", "renamed root", "read-only share"],
   },
   {
+    name: "documents.reviewedLayout",
+    summary: "Prepare a draft client layout for ctx.decisions.record. Use model-safe source labels and native space and part type IDs. Optional target points use model millimeters. The client-layout-drift warning compares physical locations, including direct edits. Use ctx.decisions.supersede for replacements.",
+    signature: "reviewedLayout(input: { spaceId: string; decidedBy: string; source: string; label: string; typeIds: readonly string[]; count: number; targets?: readonly { use: string; x: number; y: number; toleranceMm: number; wallId?: string; heightMm?: number }[] }): RecordDecisionInput",
+    example: kitExampleSource("reviewed-layout"),
+    topics: ["client layout", "owner feedback", "reviewed layout", "client review", "receptacle count", "markup", "design intent", "layout drift", "project history"],
+  },
+  {
     name: "documents.projectIntakeBoard",
     summary: "Review supplied document metadata by exact project, requirement and revision pin. The default v1 can reproduce older receipts. Pick v2 to include declared owners, separate counts for received metadata and unresolved slots, and supplement revision totals. An exact review claim does not make an incomplete read or missing signature evidence a confirmed input. The digest covers this board only; it does not verify signatures, read files or grant authorization.",
     signature: "projectIntakeBoard(input: unknown, version?: 'v1'): ProjectIntakeBoardV1;\n  projectIntakeBoard(input: unknown, version: 'v2'): ProjectIntakeBoardV2",

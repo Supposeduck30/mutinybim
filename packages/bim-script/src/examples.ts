@@ -405,6 +405,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["calendar", "dates", "business days", "holidays", "pending event", "estimate", "audience", "consultant", "schedules"],
   },
   {
+    name: "reviewed-layout",
+    title: "Compare a room to the client layout",
+    builds: "A draft review for a synthetic print room, with an optional save on Showcase.",
+    topics: ["owner feedback", "client layout", "quantity", "markup", "project history"],
+  },
+  {
     name: "discipline-brief",
     title: "Source-pinned discipline brief",
     builds: "A synthetic incoming-evidence board and portable brief, with an optional notes sheet showing confirmed and missing inputs.",
