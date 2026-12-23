@@ -78,10 +78,11 @@ import { makeCameraControls, pinOrbitPoint, zoomFloorFor, type PointZoomControls
 import { cameraRouteGuide } from "./camera-route-guide";
 import { releaseWalkOnBlur, WALK_SPEED_SCALE_MAX, WALK_SPEED_SCALE_MIN, WALK_SPEED_WHEEL_LOG_STEP, WalkMotion } from "./walk";
 import { WalkPlay } from "./walk-play";
-import { interactionHit } from "./collider-index";
+import { colliderSource, interactionHit } from "./collider-index";
 import type { WalkCourse } from "@permitzip/bim-kernel";
 import { WalkUse, walkTargets, type ResolveWalkDoor } from "./walk-use";
 import { WalkDoor } from "./walk-door";
+import { fitsOpening, type DoorOpening } from "./walk-fittings";
 import { WalkCourseRun } from "./walk-course";
 import { WalkTogether, type Walker, type WalkPose } from "./walk-together";
 import { walkKeyOf } from "./walk-keys";
@@ -3760,18 +3761,19 @@ export class ModelViewer3D {
     return () => this.walkSpeedListeners.delete(listener);
   }
 
-  startWalkUse(resolve: ResolveWalkDoor, report: (message: string) => void) {
+  startWalkUse(resolve: ResolveWalkDoor, report: (message: string) => void, actorId?: string) {
     if (!this.gameWalkOn) return;
     this.walkUse?.dispose();
     this.resolveWalkDoor = resolve;
-    const use = new WalkUse(this.scene, this.perspective, this.renderer.domElement, t => {
-      const hit = this.gameWalk.reachHit(t.point);
-      return !hit || this.hitElementId(hit) === t.id;
+    const use = new WalkUse(this.scene, this.perspective, this.renderer.domElement, (t, at) => {
+      const hit = this.gameWalk.reachHit(at);
+      const id = hit && this.hitElementId(hit);
+      return !hit || id === t.id || (!!id && !!t.owns?.(this.solidsById.get(id) ?? []));
     }, report, {
       facing: () => this.walkPlay.current(),
       use: () => this.walkPlay.use(this.gameWalk, this.perspective),
       receive: (id, interactionId, state, eye) => this.walkPlay.receive(id, interactionId, state, eye),
-    });
+    }, actorId);
     this.walkUse = use;
     this.refreshWalkTargets();
     return () => {
@@ -3786,10 +3788,10 @@ export class ModelViewer3D {
     this.walkUse.setTargets(walkTargets(this.lastAuthored.view, this.solidsById, this.resolveWalkDoor,
       id => this.nativeEntriesByElement.get(id)?.some(e => e.object.visible) ||
         this.instanceSlotsByElement.get(id)?.some(e => e.object.visible) || false,
-      (id, spec, body) => {
+      (id, spec, body, opening) => {
         const restore = this.hidePartForPreview(id);
         if (!restore.length) return null;
-        const door = new WalkDoor(this.scene, spec, body, s => this.material(s.group, s.tint, s.materialId));
+        const door = new WalkDoor(this.scene, spec, body, s => this.material(s.group, s.tint, s.materialId), this.takeFittings(id, opening, restore));
         // The collider index already skips what is hidden, so a door opens without reading the building again.
         const indexed = this.gameWalk.colliderBuild();
         this.invalidateShadows();
@@ -3801,6 +3803,32 @@ export class ModelViewer3D {
           this.invalidateShadows();
         } };
       }));
+  }
+
+  /** The frame and hardware other parts draw in a door's opening, hidden where they are and handed over to swing with it. */
+  private takeFittings(doorId: ElementId, opening: DoorOpening, restore: (() => void)[]): THREE.Mesh[] {
+    const { foot, width } = opening;
+    const ids = new Set<string>();
+    for (const target of this.gameWalk.collidersNear(foot.x, foot.z, width / 2 + 0.3)) {
+      const { object, instanceId } = colliderSource(target);
+      const id: unknown = instanceId === undefined ? object.userData.elementId : isInstancedMesh(object) ? this.instanceLookup.get(object)?.[instanceId] : null;
+      if (typeof id === "string" && id !== doorId) ids.add(id);
+    }
+    const meshes: THREE.Mesh[] = [];
+    for (const id of ids) {
+      const solids = this.solidsById.get(id) ?? [];
+      if (!fitsOpening(opening, solids)) continue;
+      const shown = this.hidePartForPreview(asElementId(id));
+      if (shown.length === 0) continue;
+      restore.push(...shown);
+      for (const solid of solids) {
+        const mesh = new THREE.Mesh(solidGeometry(solid), this.material(solid.group, solid.tint, solid.materialId));
+        ensureBoxUVs(mesh.geometry);
+        placeSolid(mesh, solid);
+        meshes.push(mesh);
+      }
+    }
+    return meshes;
   }
 
   /** Follow the open view's checkpoints independently of any shared walk. */

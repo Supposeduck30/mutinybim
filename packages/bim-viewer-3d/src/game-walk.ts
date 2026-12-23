@@ -357,7 +357,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 
 function movementKeyFromCode(code: string): WalkKey | null {
   const wk = walkKeyOf(code);
-  if (wk === "forward" || wk === "back" || wk === "left" || wk === "right") return wk;
+  if (wk && wk !== "up") return wk; // E is reserved for interacting with the model.
   switch (code) {
     case "ArrowUp":
       return "forward";
@@ -636,6 +636,7 @@ export class GameWalkController {
     } else if (!toggle) return;
     if (toggle) {
       this.flying = !this.flying;
+      this.heldKeys.delete("down");
       this.onFlight?.(this.flying);
     }
     this.verticalSpeed = toggle ? 0 : JUMP_SPEED_MPS;
@@ -775,7 +776,7 @@ export class GameWalkController {
 
     // In flight, forward follows the camera. Strafing stays level, and the
     // vertical keys can override pitch for precise adjustments beside equipment.
-    const lift = this.flying ? Number(this.spaceHeld) - Number(this.sprinting) : 0;
+    const lift = this.flying ? Number(this.spaceHeld) - Number(this.heldKeys.has("down")) : 0;
     if (this.flying && !lift) this.scratchForward.set(0, 0, -1).applyQuaternion(camera.quaternion);
     else this.scratchForward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     this.scratchRight.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
@@ -786,7 +787,7 @@ export class GameWalkController {
     if (this.heldKeys.has("right")) this.scratchDesiredVel.add(this.scratchRight);
     if (this.heldKeys.has("left")) this.scratchDesiredVel.sub(this.scratchRight);
 
-    const baseSpeed = !this.flying && this.sprinting && !this.crouched ? this.config.sprintSpeedMps : this.config.walkSpeedMps;
+    const baseSpeed = this.sprinting && (this.flying || !this.crouched) ? this.config.sprintSpeedMps : this.config.walkSpeedMps;
     const speed = baseSpeed * this.speedScale;
     if (this.scratchDesiredVel.lengthSq() > 0) {
       this.scratchDesiredVel.normalize().multiplyScalar(speed);
@@ -965,7 +966,7 @@ export class GameWalkController {
           return;
         }
         const dir = movementKeyFromCode(e.code);
-        if (dir) {
+        if (dir && (dir !== "down" || this.flying)) {
           e.preventDefault();
           this.heldKeys.add(dir);
         }

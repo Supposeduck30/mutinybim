@@ -1,10 +1,11 @@
 import * as THREE from "three";
+import { walkerAccent } from "./walk-colors";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 
 type Gesture = "door" | "press";
 const { smoothstep, lerp, clamp } = THREE.MathUtils;
 const DEPTH = 0.18;
-const ink = 0x142235, seam = 0x394f63, fabric = 0x087785, panel = 0x20b2ba;
+const ink = 0x142235, seam = 0x394f63;
 const rubber = 0x263749, silver = 0xc3d6dc, reflective = 0xd8f44a;
 
 function joint(parent: THREE.Object3D, x = 0, y = 0, z = 0) {
@@ -16,7 +17,7 @@ function joint(parent: THREE.Object3D, x = 0, y = 0, z = 0) {
 
 // A small skeletal rig drives instances of one bevelled block. Rig coordinates are
 // in half screen heights, with +Y pointing along an extended finger and +Z toward the eye.
-function glove(side: number, add: (part: THREE.Object3D, tint: number) => void) {
+function glove(side: number, panel: number, fabric: number, add: (part: THREE.Object3D, tint: number) => void) {
   const root = new THREE.Object3D();
   const wrist = joint(root);
   const sleeve = joint(root);
@@ -127,9 +128,12 @@ export class WalkHands {
   private phase = 0;
   private gait = 0;
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, actorId?: string) {
+    const accent = actorId ? walkerAccent(actorId) : undefined;
+    const panel = accent?.getHex() ?? 0x20b2ba;
+    const fabric = accent?.multiplyScalar(.42).getHex() ?? 0x087785;
     const colors: number[] = [];
-    this.hands = [-1, 1].map(side => glove(side, (part, tint) => {
+    this.hands = [-1, 1].map(side => glove(side, panel, fabric, (part, tint) => {
       this.parts.push(part);
       colors.push(tint);
     }));
