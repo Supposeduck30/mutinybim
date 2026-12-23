@@ -47,4 +47,51 @@ describe("annual facility peak electric demand", () => {
       expect(parseAnnualEnergyResults({ summaryJson: { peakDemandKw }, tabularCsv }, 100).peakDemandKw).toBe(0);
     }
   });
+
+  it("reads the facility's coincident electric demand without adding watts to end-use energy", () => {
+    const tabularCsv = [
+      "REPORT:,Annual Building Utility Performance Summary",
+      "FOR:,Entire Facility",
+      "End Uses",
+      ",,Electricity [kWh],Natural Gas [kWh]",
+      ",Interior Equipment,8760,0",
+      ",Total End Uses,8760,0",
+      "REPORT:,Demand End Use Components Summary",
+      "FOR:,Entire Facility",
+      "End Uses",
+      ",,Natural Gas [W],Electricity [W]",
+      ",Time of Peak,01-JAN-00:30,01-JAN-00:30",
+      ",Interior Equipment,0,650",
+      ",Fans,0,350",
+      ",Total End Uses,9000,1000",
+    ].join("\n");
+    const report = parseAnnualEnergyResults({ tabularCsv }, 100);
+    expect(report.peakDemandKw).toBe(1);
+    expect(report.endUses.equipmentKwh).toBe(8760);
+    expect(report.endUses.fansKwh).toBe(0);
+    expect(report.totalSiteKwh).toBe(8760);
+    expect(parseAnnualEnergyResults({ summaryJson: { peakDemandKw: 0 }, tabularCsv }, 100).peakDemandKw).toBe(0);
+  });
+
+  it("requires a facility total in power units and keeps demand-only reports out of energy totals", () => {
+    const csv = [
+      "REPORT:,Demand End Use Components Summary",
+      "FOR:,Entire Facility",
+      "End Uses",
+      ",,Electricity [kW],Natural Gas [kW]",
+      ",Heating,10,90",
+      ",Total End Uses,12.5,90",
+    ].join("\n");
+    expect(parseAnnualEnergyResults(csv, 100)).toMatchObject({ peakDemandKw: 12.5, totalSiteKwh: 0 });
+    for (const invalid of [
+      csv.slice(csv.indexOf("\nEnd Uses")),
+      csv.replace("Entire Facility", "Zone A"),
+      csv.replace("Electricity [kW]", "Electricity [kWh]"),
+      csv.replace("Total End Uses", "Cooling"),
+      csv.replace("12.5", "-1"),
+      csv.replace("12.5", ""),
+    ]) {
+      expect(parseAnnualEnergyResults(invalid, 100)).toMatchObject({ peakDemandKw: null, totalSiteKwh: 0 });
+    }
+  });
 });

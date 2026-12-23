@@ -332,6 +332,8 @@ export function parseAnnualEnergyResults(
     const tabularMonthly = new Array<number>(12).fill(0);
     let hasTabularMonthly = false;
     let monthlyPeakKw: number | null = null;
+    let demandReport = false;
+    let entireFacility = false;
 
     for (const rawLine of tabularCsv.split(/\r?\n/)) {
       const trimmed = rawLine.trim();
@@ -339,6 +341,17 @@ export function parseAnnualEnergyResults(
         continue;
       }
       const upper = trimmed.toUpperCase();
+      if (upper.startsWith("REPORT:")) {
+        demandReport = /^REPORT:,\s*DEMAND END USE COMPONENTS SUMMARY\s*,*$/.test(upper);
+        entireFacility = false;
+        section = "none";
+        headers = [];
+      }
+      if (demandReport && upper.startsWith("FOR:")) {
+        entireFacility = /^FOR:,\s*ENTIRE FACILITY\s*,*$/.test(upper);
+        section = "none";
+        continue;
+      }
       if (upper.includes("SITE AND SOURCE ENERGY")) {
         section = "site_source";
         headers = [];
@@ -393,6 +406,20 @@ export function parseAnnualEnergyResults(
         if (headers.length === 0) continue;
         const rowLabel = (cells[1] || cells[0] || "").toLowerCase();
         if (!rowLabel) continue;
+
+        // EnergyPlus gives both annual consumption and coincident demand the title
+        // "End Uses". Only the facility total in the demand report is a peak.
+        if (demandReport || headers.some((h) => /\[k?w\]$/i.test(h))) {
+          if (rowLabel === "total end uses") {
+            const col = headers.findIndex((h) => /^electricity\s*\[k?w\]$/i.test(h));
+            if (entireFacility && col >= 0) {
+              const power = reportedPower(cells[col]);
+              if (power !== null) peakDemandKw ??= /\[w\]$/i.test(headers[col]!) ? power / 1000 : power;
+            }
+            section = "none";
+          }
+          continue;
+        }
 
         let rowElec = 0;
         let rowFuel = 0;
