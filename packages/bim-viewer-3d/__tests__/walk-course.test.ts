@@ -72,3 +72,25 @@ it("moves the local NPC to the next stop only after its own player reaches the f
   second.dispose();
   expect(scene.children).toHaveLength(0);
 });
+
+it("counts a narrow checkpoint crossed between frames on the right storey only", () => {
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera();
+  const progress = jest.fn();
+  const run = new WalkCourseRun(scene, { ...route, radiusMm: 200 }, progress);
+  try {
+    // 6 m/s for a 100 ms frame. Both samples lie 300 mm from the centre.
+    run.step({ ...lobby, x: 0.9, y: 0 }, camera, .1);
+    run.step({ ...lobby, x: 1.5, y: 0 }, camera, .1);
+    expect(progress.mock.calls).toEqual([[0]]);
+    run.reset();
+    run.step({ ...lobby, x: 0.9 }, camera, .1);
+    expect(progress).toHaveBeenLastCalledWith(0);
+    run.step({ ...lobby, x: 1.5 }, camera, .1);
+    expect(progress).toHaveBeenLastCalledWith(1);
+    // A teleport starts a new run without connecting the two positions.
+    run.reset();
+    run.step({ ...lobby, x: 0.9 }, camera, .1);
+    expect(progress).toHaveBeenLastCalledWith(0);
+  } finally { run.dispose(); }
+});

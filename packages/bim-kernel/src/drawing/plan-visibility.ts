@@ -9,8 +9,8 @@ import { lengthText, unitSystemOf } from "../display-units";
 import { resolveViewElement } from "../documents";
 import { viewLevelNames } from "../levels";
 import { DEFAULT_PARTITION, type BimElement, type ModelState, type ViewElement } from "../types";
-import { organizationDisplay, planCutHeightMm } from "./view-visibility";
-import { planTagAnnotationFilter, planTagDrawn, planToneResolver, planAutoTopDescription, planCutLeavesOut, planElements, planHeightRange, planReachRange, planViewRangeExcludes, leftOutOfDisciplineView, visibleViewLevelElements } from "./views";
+import { organizationDisplay, planCutHeightMm, planHeightRangeExcludes } from "./view-visibility";
+import { planTagAnnotationFilter, planTagDrawn, planToneResolver, planAutoTopDescription, planCutLeavesOut, planElements, planHeightRange, planReachRange, leftOutOfDisciplineView, visibleViewLevelElements } from "./views";
 
 /**
  * Why a plan draws what it draws: a read-only report for a person asking "why is roof bracing, or an MEP tag, on my
@@ -77,7 +77,7 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
   const eligible = new Set<string>(visibleViewLevelElements(model, view).map((e) => e.id));
   const inCrop = cropIsOn(view) ? elementInCrop(model, view) : null;
   const drawn = new Set<string>();
-  const outside = planViewRangeExcludes(model, view);
+  const outside = planHeightRangeExcludes(model, view);
   const aboveCut = planCutLeavesOut(model, view);
   const reach = planReachRange(model, view);
   const candidates = planElements(model, view);
@@ -194,7 +194,8 @@ function markOf(el: BimElement): string | null {
 function hiddenReason(model: ModelState, view: ViewElement, el: BimElement, outside: ((el: BimElement) => boolean) | null, aboveCut: ((el: BimElement) => boolean) | null, fromOtherLevel: boolean): PlanVisibilityReason {
   if (leftOutOfDisciplineView(view, el)) return "another discipline's run, left out of this discipline's plan";
   if (!elementLook(model, view, el).visible) return "its category is hidden in this view";
-  if (aboveCut?.(el)) return "above the cut plane";
+  // Asking for another discipline's framing cannot bring back a member outside the view range.
   if (!fromOtherLevel && outside?.(el)) return "outside the view range";
+  if (aboveCut?.(el)) return "above the cut plane";
   return "hidden by a group, phase or hidden-element setting";
 }

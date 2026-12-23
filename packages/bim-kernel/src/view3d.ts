@@ -118,9 +118,23 @@ export const walkCourseSchema = z.object({
 export type WalkCourse = z.infer<typeof walkCourseSchema>;
 
 /** A large checkpoint can span a room in plan without reaching the storey above or below. */
-export function walkCheckpointReached(checkpoint: WalkCourse["checkpoints"][number], foot: Point3, radiusMm: number): boolean {
-  return Math.abs(foot.z - checkpoint.z) <= Math.min(radiusMm, 500)
-    && Math.hypot(foot.x - checkpoint.x, foot.y - checkpoint.y) <= radiusMm;
+export function walkCheckpointReached(checkpoint: WalkCourse["checkpoints"][number], foot: Point3, radiusMm: number, previous: Point3 = foot): boolean {
+  const height = Math.min(radiusMm, 500);
+  const x = previous.x - checkpoint.x, y = previous.y - checkpoint.y, z = previous.z - checkpoint.z;
+  const dx = foot.x - previous.x, dy = foot.y - previous.y, dz = foot.z - previous.z;
+  // Clip the step to the checkpoint's vertical band, then find the closest plan point in it.
+  let start = 0, end = 1;
+  if (dz === 0) {
+    if (Math.abs(z) > height) return false;
+  } else {
+    const a = (-height - z) / dz, b = (height - z) / dz;
+    start = Math.max(start, Math.min(a, b));
+    end = Math.min(end, Math.max(a, b));
+    if (start > end) return false;
+  }
+  const length2 = dx * dx + dy * dy;
+  const t = length2 === 0 ? start : Math.max(start, Math.min(end, -(x * dx + y * dy) / length2));
+  return Math.hypot(x + t * dx, y + t * dy) <= radiusMm;
 }
 
 /** The saved-3D-view fields a view record carries (restore and undo take them back). */

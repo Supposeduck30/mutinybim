@@ -3,7 +3,7 @@ import { SEQUENCE_GROUP, SEQUENCE_PART_IDS, SEQUENCE_STAGES } from "./showcase-s
 import { REGISTER_DETAIL_GROUP, REGISTER_DETAIL_IDS, showcaseRegisterRuns, showcaseRegisterSheet } from "./showcase-duct-registers";
 import { DRACO_COFFEE_TABLE_URI } from "./showcase-draco-table";
 import { SHOWCASE_SITE_AERIAL_BOUNDS, SHOWCASE_SITE_AERIAL_CREDIT, SHOWCASE_SITE_AERIAL_URI } from "./showcase-site-aerial";
-import { OPENING_SHAPE_KEY, OPENING_SILL_KEY, roundBore } from "@permitzip/bim-kernel";
+import { OPENING_SHAPE_KEY, OPENING_SILL_KEY, reviewPartition, roundBore } from "@permitzip/bim-kernel";
 import { showcaseSiteDem } from "./showcase-site-dem";
 import {
   AUTO_TAG_CATEGORIES,
@@ -15,6 +15,7 @@ import {
   commandSchema,
   compareElementRemovals,
   compareRegisters,
+  repeatingAssemblyTakeoff,
   createTagStyleFromPreset,
   DEFAULT_SETTINGS,
   detailAssemblyById,
@@ -301,6 +302,7 @@ import { showcaseSunkenBasin, showcaseSunkenBasinSheet } from "./showcase-sunken
 import { RISER_TAKEOFF_SYSTEM, showcaseDuctRiserTakeoffRuns, showcaseDuctRiserTakeoffSheet, showcaseRiserDamper } from "./showcase-duct-riser-takeoffs";
 import { RISER_CAP_SYSTEM, showcaseDuctRiserCap, showcaseDuctRiserCapRuns, showcaseDuctRiserCapSheet } from "./showcase-duct-riser-cap";
 import { FLAT_REDUCER_SYSTEM, showcaseFlatReducerRuns, showcaseFlatReducerSheet, showcaseFlatReducerSwaps } from "./showcase-flat-reducers";
+import { FITTING_FINISH_DUCT_SYSTEM, showcaseFittingFinishRuns, showcaseFittingFinishSheet } from "./showcase-fitting-finish";
 import { SHORT_LEG_OA_SYSTEM, SHORT_LEG_SA_SYSTEM, showcaseShortLegRuns, showcaseShortLegSheet } from "./showcase-short-leg-elbows";
 import { SMALL_AIR_TERMINALS_GROUP, SMALL_AIR_TERMINALS_PART_IDS, SMALL_AIR_TERMINALS_SYSTEMS, showcaseSmallAirTerminals, showcaseSmallAirTerminalsSheet, showcaseSmallAirTerminalsTags } from "./showcase-small-air-terminals";
 import { DWV_MATERIAL_SYSTEM, DWV_RULES_SYSTEM, showcaseDwvFittingRuleRuns, showcaseDwvFittingRuleSheet } from "./showcase-dwv-fitting-rules";
@@ -389,6 +391,7 @@ const STANDALONE_AIR_SYSTEMS = [
   ...CURB_DROP_SCHEMATIC_HIDDEN,
   SHORT_LEG_OA_SYSTEM,
   SHORT_LEG_SA_SYSTEM,
+  FITTING_FINISH_DUCT_SYSTEM,
   ...PART_LEVEL_SCHEMATIC_HIDDEN,
   ...REGISTER_DETAIL_IDS,
   ...ROOF_OPENINGS_SYSTEMS,
@@ -436,6 +439,38 @@ function runCmds(model: ModelState, commands: readonly Command[]): ModelState {
     cur = { ...res.model, revision: (cur.revision + 1) as Revision };
   }
   return cur;
+}
+
+/** Keep the G-901 pattern study out of the campus estimate and schedules. */
+function soffitTakeoffStudy(): Command {
+  const study = runCmds({ modelId: "g901-soffit", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS }, [
+    { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+    { type: "create_ceiling", ceilings: [{
+      ceilingId: "soffit", levelId: "L1", form: "soffit", heightMm: 2700,
+      outline: [pt(0, 0), pt(2000, 0), pt(2000, 3000), pt(0, 3000)],
+    }] },
+  ]);
+  const rows = [100, 125].map((pitch) => {
+    const result = repeatingAssemblyTakeoff(study.elements, "soffit", {
+      across: "x", width: measure("length", 60, "mm"), pitch: measure("length", pitch, "mm"),
+      convention: "full_modules", stockLength: measure("length", 3, "m"), allowancePct: 10,
+    });
+    if (result.status === "not_assessed") throw new Error(result.reason);
+    return `${pitch} mm | ${result.faceArea.value} m² | ${result.count} slats | ${result.installedLength.value} m | ${result.allowanceLength.value} m | ${result.requiredLength.value} m | ${result.stockPieces} pieces | ${result.buyLength.value} m`;
+  });
+  return {
+    type: "add_field_block", itemId: "g901-soffit-takeoff", sheetId: "sheet-g901-budget-review",
+    at: { x: 445, y: 268 }, textSize: 3,
+    block: {
+      title: "SLATTED SOFFIT  /  STOCK COMPARISON", graphics: { maxWidthMm: 280 },
+      template: [
+        "Pitch | Face | Slats | Installed | Waste (10%) | Required | Order | Buy length",
+        ...rows,
+        "One 60 mm slat per full module across 2 m. Each run uses one 3 m piece without splices.",
+        "The two pitches are alternatives for the same face. Both are excluded from the campus estimate.",
+      ].join("\n"),
+    },
+  };
 }
 
 /** G-025 runs a small landing study separately so none of its trial parts
@@ -3219,6 +3254,9 @@ function buildShowcase(modelId: string): ModelState {
   // 7. SAVED 2D / 3D VIEWS, SCHEDULES, LIVE DIAGRAMS & ARCH D PERMIT SET
   // =========================================================================
   // The building's fixtures, each in its room: the sheet details (P-001's valve, P-112's cleanouts) have fixtures in no room, and stay off it.
+  // The riser follows the return loop's review trade even though its system is shared across levels.
+  const waterReturn = m.elements[DHWR_SYS.id];
+  if (waterReturn?.kind !== "mep_system") throw new Error("Missing domestic hot water return for the water riser");
   const plumbingScheduleDef = { ...PLUMBING_FIXTURE_SCHEDULE, filters: [{ path: "room", op: "present" as const }] };
   const waterHeaterScheduleDef = {
     ...WATER_HEATER_SCHEDULE,
@@ -5199,7 +5237,7 @@ function buildShowcase(modelId: string): ModelState {
       viewId: "view-plumb-riser-water",
       name: "Domestic Water & DHWR Riser Diagram",
       viewType: "detail",
-      props: { discipline: "plumbing", diagram: { kind: "plumbing_riser", hints: { systemKinds: ["domestic_cold_water", "domestic_hot_water", "domestic_hot_water_return"], showLoads: true, hidden: [SHORT_TAKEOFF_SYSTEM, PARTS_ON_SIDE_SYSTEM] } } },
+      props: { discipline: reviewPartition(waterReturn).discipline, diagram: { kind: "plumbing_riser", hints: { systemKinds: ["domestic_cold_water", "domestic_hot_water", "domestic_hot_water_return"], showLoads: true, hidden: [SHORT_TAKEOFF_SYSTEM, PARTS_ON_SIDE_SYSTEM] } } },
     },
     { type: "create_view", viewId: "view-sched-plumb", name: "Plumbing Fixture Schedule", viewType: "schedule", props: { discipline: "plumbing", scheduleV2: plumbingScheduleDef } },
     { type: "create_view", viewId: "view-sched-wh", name: "Water Heater Schedule", viewType: "schedule", props: { discipline: "plumbing", scheduleV2: waterHeaterScheduleDef } },
@@ -8118,6 +8156,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, [
     ...activityMapShowcaseCommands(m),
     ...showcaseBudgetReview(m),
+    soffitTakeoffStudy(),
     // On both campus plans the lawn wall displaces the automatic utility marks
     // onto the grid and lights. Keep the labels beside their parts with leaders.
     ...["view-campus-overview", "view-5d-campus-key"].flatMap(ownerId => [
@@ -8527,6 +8566,9 @@ function buildShowcase(modelId: string): ModelState {
   // M-209: short duct legs on the gentlest elbow that fits; an unvaned mitred elbow only as a last resort.
   m = runCmds(m, showcaseShortLegRuns());
   m = runCmds(m, showcaseShortLegSheet(m));
+  // M-221: pipe and duct elbows that look like the runs they join, one with a finish of its own, one between two that differ.
+  m = runCmds(m, showcaseFittingFinishRuns());
+  m = runCmds(m, showcaseFittingFinishSheet(m));
   m = runCmds(m, showcaseRegisterRuns());
   m = runCmds(m, showcaseRegisterSheet(m));
   // M-218: rectangular drops routed straight from a unit's bottom opening into the box below take their width from the openings.

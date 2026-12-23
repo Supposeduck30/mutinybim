@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { walkCheckpointReached, type WalkCourse } from "@permitzip/bim-kernel";
+import { walkCheckpointReached, type Point3, type WalkCourse } from "@permitzip/bim-kernel";
 import { kernelToScene, MM, sceneToKernel } from "./coords";
 import { avatar, type WalkPose } from "./walk-together";
 
@@ -14,6 +14,7 @@ export class WalkCourseRun {
   private readonly guidePosition = new THREE.Vector3();
   private readonly direction = new THREE.Vector3();
   private readonly points: THREE.Vector3[];
+  private previous: Point3 | undefined;
   private reached = 0;
   private guideIndex = 0;
 
@@ -44,6 +45,7 @@ export class WalkCourseRun {
   }
 
   reset() {
+    this.previous = undefined;
     this.reached = this.guideIndex = 0;
     const first = this.points[0];
     if (first) {
@@ -57,8 +59,11 @@ export class WalkCourseRun {
 
   step(foot: WalkPose | null, camera: THREE.Camera, dt: number) {
     const checkpoint = this.course.checkpoints[this.reached];
-    if (!foot || !checkpoint) return false;
-    if (walkCheckpointReached(checkpoint, { ...sceneToKernel(foot), z: foot.y / MM }, this.course.radiusMm)) {
+    const previous = this.previous;
+    const current = foot ? { ...sceneToKernel(foot), z: foot.y / MM } : undefined;
+    this.previous = current;
+    if (!current || !checkpoint) return false;
+    if (walkCheckpointReached(checkpoint, current, this.course.radiusMm, previous)) {
       this.report(++this.reached);
       const next = this.points[this.reached];
       if (!next) {

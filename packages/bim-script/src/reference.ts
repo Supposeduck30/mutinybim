@@ -3659,7 +3659,7 @@ export interface Slope { readonly rise: Measure; readonly per: Measure }
 export interface RouteSelectionReview {
   readonly kind: "native_route_review";
   readonly revision: number;
-  readonly system: { readonly id: string; readonly name: string; readonly kind: string; readonly domain: string; readonly discipline: string };
+  readonly system: { readonly id: string; readonly name: string; readonly kind: string; readonly domain: string; readonly discipline: string; readonly reviewDiscipline: string };
   readonly standing: "incomplete" | "continuous_selection";
   readonly members: readonly { readonly id: string; readonly kind: "run_segment" | "run_fitting"; readonly levelId: string; readonly size?: unknown; readonly axisLength?: Measure; readonly fitting?: string; readonly family?: string | null; readonly ports?: readonly unknown[]; readonly turnDegrees?: number | null }[];
   readonly components: readonly (readonly string[])[];
@@ -4643,6 +4643,8 @@ export interface ClashCheckSpec {
   readonly ids?: readonly string[];
   /** With ids: only findings that name one of the ids (the panel and the duct in its space), not every finding near them. */
   readonly involving?: boolean;
+  /** Only findings that name an element whose id starts with this. */
+  readonly idPrefix?: string;
   readonly includeLinked?: boolean;
   readonly tolerance?: Measure;
   readonly softClearance?: Measure;
@@ -4734,8 +4736,17 @@ export interface ClashReport {
   readonly warning?: string;
   readonly scope: "touched" | "level" | "all";
   readonly detail: "summary" | "compact" | "full";
+  /** Every finding that passes the filters, listed or not. */
   readonly total: number;
+  /** The filters total and the counts are held to. Absent: none. */
+  readonly filtered_by?: readonly ("types" | "severity" | "level" | "ids" | "id prefix" | "rules" | "skipped rules")[];
   readonly shown: number;
+  /** Findings skipped before the first one listed. */
+  readonly offset?: number;
+  /** More remain: ask again with this offset. Absent: the list reaches the last one. */
+  readonly next_offset?: number;
+  /** Given with offset or next_offset: the model revision this part was read at. If it changes between parts, start again from the first. */
+  readonly revision?: number;
   readonly include_linked?: boolean;
   readonly linked_models?: number;
   readonly by_severity: { readonly error: number; readonly warning: number; readonly info: number };
@@ -7703,6 +7714,27 @@ export interface CostSourceDef {
   rates(): readonly CostRate[];
 }
 export type ReaderCostSources = readonly CostSourceDef[];
+export interface AssemblyPattern {
+  /** Axis across the repeats. Each member runs along the other axis. */
+  readonly across: "x" | "y";
+  readonly width: Measure;
+  readonly pitch?: Measure;
+  readonly convention?: "full_modules";
+  /** One unspliced piece per run, with no cutting or offcut reuse. */
+  readonly stockLength: Measure;
+  /** Non-negative percent of installed length. Use 10 for 10%, or 0 for no waste. */
+  readonly allowancePct: number;
+}
+
+export type AssemblyTakeoff = {
+  readonly faceId: string;
+  readonly pattern: AssemblyPattern;
+} & (
+  | { readonly status: "not_assessed"; readonly faceArea: Measure | null; readonly reason: string }
+  | { readonly status: "assessed"; readonly faceArea: Measure; readonly count: number; readonly installedLength: Measure;
+      readonly allowanceLength: Measure; readonly requiredLength: Measure; readonly stockPieces: number; readonly buyLength: Measure }
+);
+
 export interface TakeoffOptions {
   readonly system?: string; readonly stageId?: string;
 }

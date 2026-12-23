@@ -304,6 +304,8 @@ describe("a recess in a wall whose top or base isn't level", () => {
   it.each<[string, readonly WallBodyPoint[], number]>([
     ["a sloped top crosses the pocket", slope, 2440],
     ["a step crosses the pocket", step, 960],
+    ["a top valley dips into the pocket", [at(0, 3000), at(950, 3000), at(1000, 540), at(1050, 3000), at(4000, 3000)], 500],
+    ["a base peak rises into the pocket", [at(0, 3000), at(980, 3000), at(1000, 3000, 460), at(1020, 3000), at(4000, 3000)], 500],
     ["a notch between the pocket's sides cuts it", [at(0, 3000), at(990, 3000), at(990, 520), at(1010, 520), at(1010, 3000), at(4000, 3000)], 500],
     ["a sloped base rises into the pocket", [at(0, 3000), at(4000, 3000, 2000)], 500],
   ])("still reports when %s", (_, profile, offsetMm) => {

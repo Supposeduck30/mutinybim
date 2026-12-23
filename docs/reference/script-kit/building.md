@@ -86,7 +86,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.moveWallEnd`](#buildingmovewallend): Stretch or move one end of a wall (`"start" | "end"`) to a plan point, carrying joined corners unless `disjoin: true`.
 - [`building.materials`](#buildingmaterials): List every material registered in the active add-ons (`kernel.material`), with visual poché and building-envelope thermal-mass properties (`thermalConductivityWPerMK`, `densityKgPerM3`, `specificHeatJPerKgK`, `shgc`).
 - [`building.assemblyThermal`](#buildingassemblythermal): Compute steady-state ISO 6946 / ASHRAE R-value and U-value of a layered wall/roof/floor assembly from material conductivities.
-- [`building.setMaterial`](#buildingsetmaterial): Assign a registered material id (`building.materials()`) to one or more elements so both 2D plan poché and 3D textures reflect it.
+- [`building.setMaterial`](#buildingsetmaterial): Assign a registered material id (`building.materials()`) to one or more elements so both 2D plan poché and 3D textures reflect it, or take it off with null.
 - [`building.setType`](#buildingsettype): Give elements a type (a custom type in the model or a starter type an add-on ships), or clear it with null.
 - [`building.lock`](#buildinglock): Pin / lock elements so interactive selection and drags leave them alone.
 - [`building.unlock`](#buildingunlock): Unpin / unlock previously locked elements (building, structure, parts, or MEP runs).
@@ -1065,7 +1065,7 @@ export default defineScript({
 
 ## building.sweep
 
-A profile swept along a plan path (`architecture.sweep` → `IfcCovering` MOLDING): a cornice or band course round a building, a sill, a drip, a ridge cap; returns its id. `section` is one closed outline, `x` out from the path and `y` up from it (`building.trimProfile` makes the usual ones). `side` says where `x` points: `"left"` of travel (default) or `"right"`, or for a closed loop `"outside"` / `"inside"` of it. `base` is the path's height above the level. Every corner is mitred plumb; `closed: true` (or the first point repeated last) runs round with no ends, so a cornice round a building is one sweep. A path takes up to 512 points: a cornice round a ring of 20 to 60 corners, or a band course along a curved facade, stays one sweep with no joints, so never split it. 3D, sections, clash checks (each convex part of the section, leg by leg) and IFC export read the same body; `material` (a registered id) is what it is made of. A section takes up to 128 corners, so a round bead, torus or column cap drawn with 96 to 128 corners is one section (example `column-cap-torus`; a model server older than `elements:create_long_values` takes about 30 to 40 and is refused in words). Schedules read `length`, `section_width` and `section_height`; `bim_query_elements` with `kinds: ["architecture.sweep"]` reads the same, with each sweep's mark and corners, without a script. The path, section and base are read when it is made: draw it again to change them. Refused in words: a section that crosses itself, a turn sharper than 150°, a leg too short for the section to turn its corners.
+A profile swept along a plan path (`architecture.sweep` → `IfcCovering` MOLDING): a cornice or band course round a building, a sill, a drip, a ridge cap; returns its id. `section` is one closed outline, `x` out from the path and `y` up from it (`building.trimProfile` makes the usual ones). `side` says where `x` points: `"left"` of travel (default) or `"right"`, or for a closed loop `"outside"` / `"inside"` of it. `base` is the path's height above the level. Every corner is mitred plumb; `closed: true` (or the first point repeated last) runs round with no ends, so a cornice round a building is one sweep. A path takes up to 512 points: a cornice round a ring of 20 to 60 corners, or a band course along a curved facade, stays one sweep with no joints, so never split it. 3D, sections, clash checks (each convex part of the section, leg by leg) and IFC export read the same body; `material` (a registered id) is what it is made of. A section takes up to 128 corners, so a round bead, torus or column cap drawn with 96 to 128 corners is one section (example `column-cap-torus`; a model server older than `elements:create_long_values` takes about 30 to 40 and is refused in words). Schedules read `length`, `section_width` and `section_height`; `bim_query_elements` with `kinds: ["architecture.sweep"]` reads the same, with each sweep's mark and corners, without a script. The path, section and base are read when it is made: draw it again to change them. Plans leave a sweep out when all of it is above their cut, as they do a roof; a base or chair rail below the cut draws, and a roof level's plan or a higher `cutHeight` shows the rest. Refused in words: a section that crosses itself, a turn sharper than 150°, a leg too short for the section to turn its corners.
 
 ```ts
 sweep(ctx: ScriptContext, spec: { readonly level: string; readonly points: readonly PlanPoint[]; readonly closed?: boolean; readonly section: readonly PlanPoint[]; readonly side?: 'left' | 'right' | 'outside' | 'inside'; readonly base?: Measure; readonly material?: string; readonly mark?: string; readonly id?: string }): string
@@ -3307,10 +3307,10 @@ export default defineScript({
 
 ## building.setMaterial
 
-Assign a registered material id (`building.materials()`) to one or more elements so both 2D plan poché and 3D textures reflect it.
+Assign a registered material id (`building.materials()`) to one or more elements so both 2D plan poché and 3D textures reflect it, or take it off with null.
 
 ```ts
-setMaterial(ctx: ScriptContext, elementIds: string | readonly string[], materialId: string): void
+setMaterial(ctx: ScriptContext, elementIds: string | readonly string[], materialId: string | null): void
 ```
 
 Topics: material, color, texture, poche, wall, architecture

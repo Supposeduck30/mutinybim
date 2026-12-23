@@ -1285,6 +1285,7 @@ describe("createShowcaseDemoModel", () => {
       "M-218",
       "M-219",
       "M-220",
+      "M-221",
       "M-301",
       "M-302",
       "M-303",
@@ -1866,6 +1867,7 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("Liquid cooling supply");
         expect(plainSvg).toContain("Remove chilled-water header");
         expect(plainSvg).toContain("-$4,800.00");
+        for (const text of ["SLATTED SOFFIT", "WASTE (10%)", "20 slats", "60 m", "6 m", "66 m", "22 pieces", "16 slats", "48 m", "4.8 m", "52.8 m", "18 pieces", "54 m"]) expect(plainSvg).toContain(text);
       }
       if (sh.number === "G-902") {
         const plainSvg = svg.replace(/\u00a0/g, " ");

@@ -1,5 +1,7 @@
 'use client'
 
+import { hostLineOf } from '@permitzip/bim-kernel'
+import { doorLeafSweeps, resolveDoorOperation } from '@permitzip/bim-pack-architecture'
 import { ProjectBar, ToolDock, ToolTray } from './ribbon/Studio'
 import { WorkspaceBand, WorkspaceProvider } from './layout/Workspace'
 import { confirmedExportSource } from './export-3d/saved-export-source'
@@ -273,7 +275,6 @@ import type { ProvenanceBlockedEdit } from './checklist/ProvenanceOverrideDialog
 import { proposedSystemName } from './system-name'
 import { runCreateSimilar, useCreateSimilar } from './create-similar'
 import { ToolReadinessNotice } from './ToolReadinessNotice'
-import { ZoomThroughNotice } from './ZoomThroughNotice'
 import { NewVersionNotice, reloadWaitReason } from './page-build/NewVersionNotice'
 import { toolBlocker } from './tool-readiness'
 import { escapeLeavesField, leftFieldHint } from './escape-step'
@@ -1133,7 +1134,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   }, [pendingMergeApprovals.count])
   const reviewRailActive = !!publishedReview || !redlineReview && (reviewDrawer === 'branch_diff' || (reviewDrawer === 'proposals' && proposalQueue.available))
   const canShowRunMeasure = live3dOpen && !scheduleGridOpen
-  const propertiesOpen = reviewRailActive || selection !== null || (!showDrawing && openView !== null) || (canShowRunMeasure && runEndPins !== null)
+  const [gameWalking, setGameWalking] = useState(false)
+  const propertiesOpen = !gameWalking && (reviewRailActive || selection !== null || (!showDrawing && openView !== null) || (canShowRunMeasure && runEndPins !== null))
   const livePlanOpen = !showDrawing && (planOpen || (open.kind === 'model' && open.mode === 'plan'))
   // A saved 3D view keeps its projection; the free model and sections use this tab's choice.
   const viewItemKey = open.kind === 'model' || open.kind === 'hub' ? null : `${open.kind}:${open.id}`
@@ -1358,7 +1360,6 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   }, [viewer, liveStyle])
 
   const [walkDropMode, setWalkDropMode] = useState(false)
-  const [gameWalking, setGameWalking] = useState(false)
   const [flying, setFlying] = useState(false)
   useEffect(() => {
     setFlying(false)
@@ -1380,6 +1381,24 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     })
     return () => { unsub?.() }
   }, [viewer])
+
+  const [walkHint, setWalkHint] = useState('')
+  useEffect(() => {
+    if (!gameWalking || !viewer) return
+    return viewer.startWalkUse((door, elements) => {
+      if (door.kind !== 'opening') return null
+      const host = elements[door.hostId]
+      const wall = host && hostLineOf(host, elements)
+      if (!wall) return null
+      const dx = wall.end.x - wall.start.x
+      const dy = wall.end.y - wall.start.y
+      const length = Math.hypot(dx, dy)
+      const operation = resolveDoorOperation(door, elements)
+      const sweeps = doorLeafSweeps(door, elements) ?? []
+      if (!length || operation.startsWith('SWING_FIXED') || (!sweeps.length && operation !== 'ROLLINGUP')) return null
+      return { operation, sweeps, sectional: door.classId === 'arch.sectional_door', along: { x: dx / length, y: dy / length } }
+    }, setWalkHint)
+  }, [viewer, gameWalking])
 
   const course = live3dOpen && openView?.viewType === 'three_d' ? openView.props?.walkCourse : undefined
   const [reached, setReached] = useState(0)
@@ -5621,6 +5640,18 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               onUseArchitectLevels={() => setLevelRequest('architect')}
             />
           )}
+          {gameWalking && !showDrawing && !planOpen && (
+            <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center">
+              <div className="relative">
+                <div className="size-1.5 rounded-full border border-black/70 bg-white shadow" />
+                {walkHint && (
+                  <div role="status" data-testid="walk-use-hint" className="absolute left-1/2 top-20 flex w-max -translate-x-1/2 items-center gap-2 rounded-lg bg-black/80 px-3 py-2 text-sm font-medium text-white shadow">
+                    <kbd className="rounded bg-white px-1.5 font-bold text-black">E</kbd><span>{walkHint}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
           {gameWalking && course && (
             <div
               className="pointer-events-none absolute left-3 top-3 z-20 flex max-w-[60%] items-center gap-2 rounded-lg border bg-background/95 px-3 py-2 text-sm text-foreground shadow-md"
@@ -5633,7 +5664,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           )}
           {gameWalking && !showDrawing && !planOpen && (
             <div
-              className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex w-max max-w-[95%] -translate-x-1/2 flex-wrap justify-center gap-x-3 gap-y-1 text-center rounded-xl border bg-background/95 px-3.5 py-1.5 text-xs text-foreground shadow-md backdrop-blur-sm"
+              className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex w-max max-w-[62%] -translate-x-1/2 flex-wrap justify-center gap-x-3 gap-y-1 text-center rounded-xl border border-white/20 bg-black/70 px-3.5 py-1.5 text-xs text-white shadow-md backdrop-blur-sm"
               data-testid="walk-controls-hud"
               style={propertiesOpen ? { marginLeft: -(propertiesWidth / 2), maxWidth: `calc(100% - ${propertiesWidth + 24}px)` } : undefined}
             >
@@ -5650,6 +5681,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                   <span><strong>Shift</strong> Sprint</span>
                 </>
               )}
+              <span><strong>E</strong> Use</span>
               <span><strong>C</strong> Crouch</span>
               <span><strong>Esc</strong> Exit</span>
             </div>
@@ -5659,7 +5691,6 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           )}
           {showDrawing && <TrackpadHint />}
           {viewer && !showDrawing && !scheduleGridOpen && <OrbitPointMarker viewer={viewer} enabled={!planOpen && !gameWalking} />}
-          {viewer && !showDrawing && !scheduleGridOpen && !gameWalking && <ZoomThroughNotice viewer={viewer} />}
           {backSheet && !showDrawing && !drawingSection && !scheduleGridOpen && (
             <Button size="sm" variant="secondary" className="absolute left-3 top-3 shadow-sm" onClick={() => openItem({ kind: 'sheet', id: backSheet.id })} data-testid="back-to-sheet">
               <ArrowLeft data-icon="inline-start" />

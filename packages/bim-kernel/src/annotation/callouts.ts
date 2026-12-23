@@ -628,8 +628,10 @@ export function planReferenceViews(model: Pick<ModelState, "elements" | "connect
     // Discipline reference filtering: a vertical view can scope which plan disciplines show its callout,
     // and a plan can scope which vertical view disciplines it displays.
     if (cut.showInDisciplines && cut.showInDisciplines.length > 0 && !disciplineListCovers(cut.showInDisciplines, planDisc)) continue;
-    const viewDisc = v.props?.discipline ?? defaultDisc;
-    if (allowedByPlan && !disciplineListCovers(allowedByPlan, viewDisc)) continue;
+    if (allowedByPlan) {
+      const viewDisc = resolveViewElement(model.elements, v).props?.discipline ?? defaultDisc;
+      if (!disciplineListCovers(allowedByPlan, viewDisc)) continue;
+    }
     if (cropOn) {
       if (v.viewType === "elevation") {
         const mid = { x: (cut.start.x + cut.end.x) / 2, y: (cut.start.y + cut.end.y) / 2 };

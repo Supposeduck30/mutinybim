@@ -1392,6 +1392,47 @@ export default defineScript({
 });
 ```
 
+## Read every clash of a large model
+
+Reads every hard clash 100 at a time with offset, lists the elements named most, then reads only the rows that name S-604's elements by id prefix. It changes nothing.
+
+Run it: `npm run example -- clash-pages --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/clash-pages.ts`](../../packages/bim-script/examples/clash-pages.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Read every hard clash of a model a page at a time, count them by element, then read one group's rows by id prefix. */
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    prefix: { type: "text", label: "Element ids that start with", default: "s604-" },
+  },
+  run(ctx, { prefix }) {
+    const named = new Map<string, number>();
+    let pages = 0;
+    let read = 0;
+    // The order is the same on every call, so each page carries on where the last one stopped.
+    for (let offset: number | undefined = 0; offset !== undefined;) {
+      const page = checks.clashReport(ctx, { types: ["hard"], scope: "all", maxFindings: 100, offset });
+      pages += 1;
+      for (const finding of page.findings ?? []) {
+        read += 1;
+        for (const id of finding.elementIds) named.set(id, (named.get(id) ?? 0) + 1);
+      }
+      offset = page.next_offset;
+    }
+    const most = [...named].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 5);
+    ctx.report("Every hard clash", { read, pages, most: most.map(([id, clashes]) => ({ id, clashes })) });
+
+    // The totals count only the rows that name one of these elements.
+    const group = checks.clashReport(ctx, { types: ["hard"], scope: "all", idPrefix: prefix });
+    ctx.report(`Naming ${prefix}...`, { total: group.total, pairs: group.findings?.map((f) => f.elementIds) });
+  },
+});
+```
+
 ## Check a pipe through a part's opening
 
 On G-909 a pipe runs through the opening cut in block HB-1 and is clear of it. A trial pipe through the block's side is a hard clash. Preview it and discard the trial pipe.
@@ -6142,6 +6183,75 @@ export default defineScript({
 });
 ```
 
+## Pipe and duct fittings in their runs' finish
+
+Routes an L of 2 in. PVC pipe and an L of 14x10 duct, gives the straights white PVC and galvanized steel with rendering.setMaterial, and leaves the elbows alone: each looks like the runs it joins in 3D, stills and exports. Reports the look of each L from the GLB export (one material when the elbow matches). Set elbow to own to give the pipe elbow copper of its own, or to cleared to take it off again with null.
+
+Run it: `npm run example -- fitting-finish`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/fitting-finish.ts`](../../packages/bim-script/examples/fitting-finish.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * White PVC pipe and galvanized duct that turn the corner in their own finish.
+ *
+ * Paint the straights with `rendering.setMaterial`. An elbow, tee, reducer or
+ * cap with no finish of its own looks like the runs it joins when they agree,
+ * in 3D, in stills and in exports; nothing is stored on it. When the runs
+ * differ, or one has no finish, it keeps its system's color.
+ *
+ * A fitting takes a finish the way a straight does, to make it differ, and
+ * `null` takes it off again. Set `elbow` to see each. A finish is a look only:
+ * sizes, takeoff and pressure loss don't read it.
+ *
+ * Run it: `npm run example -- fitting-finish`, or paste it to an assistant
+ * connected to the MutinyBIM tool server. Showcase sheet M-221 draws the same
+ * two corners beside an elbow of its own finish and one between two that differ.
+ */
+import { building, defineScript, rendering, routes, units } from "@permitzip/bim-script";
+
+// Clear of the building in the Showcase demo, north of the M-221 sheet's own copy.
+const at = (xFt: number, yFt: number) => ({ x: units.mm(420_000 + xFt * 304.8), y: units.mm(320_000 + yFt * 304.8) });
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
+  parameters: {
+    elbow: {
+      type: "choice", label: "Pipe elbow", default: "follows",
+      choices: [
+        { value: "follows", label: "No finish of its own: follows its two straights" },
+        { value: "own", label: "Copper of its own" },
+        { value: "cleared", label: "Copper, taken off again: follows its straights" },
+      ],
+    },
+  },
+  run(ctx, { elbow }) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    routes.along(ctx, {
+      id: "white", level, domain: "pipe", size: routes.pipe(units.in(2), "pvc"), height: units.ft(9),
+      system: { id: ctx.id("finish-condensate"), kind: "condensate", name: "Condensate (finish example)" },
+      points: [at(0, 0), at(6, 0), at(6, 6)],
+    });
+    routes.along(ctx, {
+      id: "galv", level, domain: "duct", size: routes.rect(units.in(14), units.in(10)), height: units.ft(9),
+      system: { id: ctx.id("finish-supply"), kind: "supply_air", name: "Supply air (finish example)" },
+      points: [at(10, 0), at(16, 0), at(16, 6)],
+    });
+
+    rendering.setMaterial(ctx, ["white-s1", "white-s2"], "plumbing_gas.pvc_white");
+    rendering.setMaterial(ctx, ["galv-s1", "galv-s2"], "mechanical.galvanized_duct");
+    if (elbow !== "follows") rendering.setMaterial(ctx, "white-f1", "plumbing_gas.copper_type_l");
+    if (elbow === "cleared") rendering.setMaterial(ctx, "white-f1", null);
+
+    // One material in the export means the elbow looks like its two straights.
+    const looks = (prefix: string) => rendering.exportGlbSummary(ctx, { elementIds: [`${prefix}-s1`, `${prefix}-f1`, `${prefix}-s2`], includeBase64: false }).materialCount;
+    ctx.report("Materials seen on each corner", { pipe: looks("white"), duct: looks("galv") });
+    ctx.note({ publicNote: "Give pipe and duct straights a finish; their elbows follow." });
+    ctx.label("White PVC pipe and galvanized duct, elbows in the same finish");
+  },
+});
+```
+
 ## Short duct leg on a smooth elbow
 
 Routes a 10 in. round outside-air duct that jogs 24 in. north. Two of its system's 5-gore r/D 1.5 elbows don't fit that leg, so the refusal names the gentlest elbow that does: fittings: { elbow_round: { family: "duct.elbow.round_smooth", params: { r_over_w: 1 } } }, which the route then names. Shorter legs step to r/D 0.75; rectangular duct steps from r/W 1 to 0.75, then turning vanes. An unvaned mitred elbow is named only as a last resort, with why, and making one puts a last-resort warning in the preview. The radius parameter is r_over_w (r/D on round duct); r_over_d or any parameter the family lacks is refused in words. Lists the round duct elbows (routes.fittingTypes).
@@ -9942,8 +10052,9 @@ export default defineScript({
         system: { id: system, kind: spec.kind, name: spec.name }, height: units.ft(11),
         points: [{ x: units.ft(60), y: units.ft(spec.y) }, { x: units.ft(80), y: units.ft(spec.y) }, { x: units.ft(80), y: units.ft(spec.y + 12) }],
       });
-      ctx.report(spec.name, routes.reviewSelection(ctx, { system, members: [route.segment(1), `${route.prefix}-f1`, route.segment(2)],
-        expectedOpen: [{ elementId: route.segment(1), port: "start" }, { elementId: route.segment(2), port: "end" }] }));
+      const review = routes.reviewSelection(ctx, { system, members: [route.segment(1), `${route.prefix}-f1`, route.segment(2)],
+        expectedOpen: [{ elementId: route.segment(1), port: "start" }, { elementId: route.segment(2), port: "end" }] });
+      ctx.report(`${spec.name} · ${review.system.reviewDiscipline}`, review);
     }
     const sheet = documents.sheet(ctx, { number: "M-151", name: "DATA HALL ROUTING — SYNTHETIC", discipline: "mechanical" });
     ctx.edit({ type: "create_text_note", itemId: ctx.id("route-proof"), ownerId: sheet, at: { x: 41, y: 58 }, width: 650,
@@ -10176,6 +10287,40 @@ export default defineScript({
       { report: budget, digest: cost.reportDigest(budget) });
     ctx.report("Funding scope review", { counts: result.counts, declaredEstimateTotals: result.declaredEstimateTotals,
       exactBudget: result.budgetComparison?.overall, receiptId: result.receiptId });
+  },
+});
+```
+
+## Slatted soffit takeoff
+
+Compares 100 and 125 mm pitches on one 6 m² soffit, adds a 10% allowance and rounds up to whole 3 m pieces. Shows why an incomplete pattern has no buy quantity.
+
+Run it: `npm run example -- repeating-assembly`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/repeating-assembly.ts`](../../packages/bim-script/examples/repeating-assembly.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// npm run example -- repeating-assembly
+import { building, cost, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["ceiling"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const at = (x: number, y: number) => ({ x: units.mm(250000 + x), y: units.mm(260000 + y) });
+    const face = building.ceiling(ctx, {
+      level, form: "soffit", height: units.mm(2700),
+      outline: [at(0, 0), at(2000, 0), at(2000, 3000), at(0, 3000)],
+    });
+    const pattern = { across: "x", width: units.mm(60), stockLength: units.m(3), allowancePct: 10 } as const;
+    const full = { ...pattern, convention: "full_modules" } as const;
+    ctx.report("100 mm pitch", cost.repeatingAssembly(ctx, face, { ...full, pitch: units.mm(100) }));
+    ctx.report("125 mm pitch", cost.repeatingAssembly(ctx, face, { ...full, pitch: units.mm(125) }));
+    ctx.report("Missing pitch", cost.repeatingAssembly(ctx, face, full));
+    ctx.report("Missing convention", cost.repeatingAssembly(ctx, face, { ...pattern, pitch: units.mm(100) }));
+    ctx.label("Compare stock quantities for one synthetic slatted soffit");
+    ctx.note({ publicNote: "One full-length stock piece per slat. The two pitches are alternatives for the same face." });
   },
 });
 ```

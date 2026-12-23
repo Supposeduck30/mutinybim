@@ -204,7 +204,7 @@ function framingLeftOut(props: NonNullable<ViewElement["props"]>): ReadonlySet<s
  * framing's own discipline and its sub-disciplines keep it, as does a plan with no discipline or one that lists the
  * framing's discipline in `showReferenceDisciplines`. Ceiling plans keep it.
  *
- * Covers (`ElementKindItem.hiddenAboveCut`: a roof) are left off every plan. A ceiling plan shows
+ * Covers (`ElementKindItem.hiddenAboveCut`: a roof, a gutter or other trim) are left off every plan. A ceiling plan shows
  * the ceilings under the cover, so there the plane is never higher than an ordinary floor plan's cut: a roof its own
  * 9 ft cut passes through is still overhead. A floor plan of a roof level looks down on every roof filed there, a higher
  * one included. Null when nothing loaded asks, or the plan has no level to cut above.

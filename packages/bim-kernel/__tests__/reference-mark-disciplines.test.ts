@@ -68,6 +68,17 @@ describe("a plan's showReferenceDisciplines", () => {
     expect(sheetDependsOn(model, "s1")("vp-framing", model.elements["vp-framing"])).toBe(true);
   });
 
+  it("filters sections and elevations by the discipline locked by their template", () => {
+    const views: readonly Raw[] = [
+      LEVEL,
+      { type: "create_view_template", viewTemplateId: "t1", name: "Framing", locks: ["discipline"], props: { discipline: "structure" } },
+      cut("section", "section", 4, { viewTemplateId: "t1" }),
+      cut("elevation", "elevation", 8, { viewTemplateId: "t1", discipline: "electrical" }),
+    ];
+    expect(shown({ showReferenceDisciplines: ["structure"] }, views)).toEqual(["elevation", "section"]);
+    expect(shown({ showReferenceDisciplines: ["architecture", "electrical"] }, views)).toEqual([]);
+  });
+
   it("reads the list from the plan's view template", () => {
     const model = run([
       ...MARKED,

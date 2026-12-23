@@ -228,6 +228,16 @@ describe("framing above a floor plan's cut", () => {
     expect(explainPlanVisibility(m, "plan")!.findings.find((f) => f.code === "overhead_framing_left_out")?.message).toMatch(/^1 framing member stands /);
   });
 
+  it("does not offer to restore framing above the plan's top by listing its discipline", () => {
+    const m = run([...LEVELS, ...beam(10), plan({ cutHeightMm: 4 * FT, viewTopMm: 8 * FT })]);
+    const report = explainPlanVisibility(m, "plan");
+    expect(report?.elements.find((e) => e.id === "m")).toMatchObject({ drawn: false, reason: "outside the view range" });
+    expect(report?.findings.map((f) => f.code)).not.toContain("overhead_framing_left_out");
+    const withStructure = run([set({ showReferenceDisciplines: ["electrical", "structure"] })], m);
+    expect(listed(withStructure)).toBe(false);
+    expect(listed(run([set({ viewTopMm: 12 * FT })], withStructure))).toBe(true);
+  });
+
   it("prints no automatic mark for a hidden framing part", () => {
     const marks = (m: ModelState) => prims(m).filter((p) => p.kind === "text" && p.text === "T1").length;
     expect(marks(run([...LEVELS, ...truss(10), plan({ cutHeightMm: 15 * FT })]))).toBe(1);

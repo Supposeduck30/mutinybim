@@ -1360,6 +1360,10 @@ type RunClashesInput =
       readonly min_severity?: (typeof CLASH_SEVERITIES)[number];
       readonly detail?: (typeof CLASH_DETAIL_LEVELS)[number];
       readonly level?: string;
+      readonly ids?: readonly string[];
+      readonly involving?: boolean;
+      readonly id_prefix?: string;
+      readonly offset?: number;
       readonly include_linked?: boolean;
       readonly tolerance_in?: number;
       readonly soft_clearance_in?: number;
@@ -1382,13 +1386,18 @@ function resolveRunClashOptions(raw: RunClashesInput | undefined, defaultLevel?:
   }
   if (raw.enabled === false) return null;
   return {
-    scope: raw.scope ?? "touched",
+    // Named elements are looked for in the whole model, whether or not this script touched them.
+    scope: raw.scope ?? (raw.ids || raw.id_prefix !== undefined ? "all" : "touched"),
     // Named rules are looked for in every rule set unless the caller names one (as checks.clashes does).
     ruleset: raw.ruleset ?? (raw.only_rules ? "issue" : "coordination"),
     ...(raw.types ? { types: raw.types } : {}),
     ...(raw.min_severity ? { minSeverity: raw.min_severity } : {}),
     detail: raw.detail ?? "compact",
     ...(raw.level ?? defaultLevel ? { level: raw.level ?? defaultLevel } : {}),
+    ...(raw.ids ? { ids: raw.ids } : {}),
+    ...(raw.involving !== undefined ? { involving: raw.involving } : {}),
+    ...(raw.id_prefix !== undefined ? { idPrefix: raw.id_prefix } : {}),
+    ...(raw.offset !== undefined ? { offset: raw.offset } : {}),
     ...(raw.include_linked !== undefined ? { includeLinked: raw.include_linked } : {}),
     ...(raw.tolerance_in !== undefined ? { toleranceIn: raw.tolerance_in } : {}),
     ...(raw.soft_clearance_in !== undefined ? { softClearanceIn: raw.soft_clearance_in } : {}),
@@ -3313,11 +3322,15 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       min_severity: z.enum(CLASH_SEVERITIES).optional(),
       detail: z.enum(CLASH_DETAIL_LEVELS).optional(),
       level: z.string().min(1).max(80).optional(),
+      ids: z.array(z.string().min(1).max(200)).min(1).max(200).optional(),
+      involving: z.boolean().optional(),
+      id_prefix: z.string().min(1).max(200).optional(),
+      offset: z.number().int().min(0).optional(),
       include_linked: z.boolean().optional(),
       tolerance_in: z.number().min(0).max(12).optional(),
       soft_clearance_in: z.number().min(0).max(24).optional(),
       structure_clearance_in: z.number().min(0).max(24).optional(),
-      max_findings: z.number().int().min(1).max(100).optional(),
+      max_findings: z.number().int().min(1).max(100, { error: "is at most 100. Read the rest with offset: each report gives the next_offset." }).optional(),
       skip_rules: z.array(z.string().min(1).max(60)).max(40).optional(),
       only_rules: z.array(z.string().min(1).max(60)).min(1).max(40).optional(),
     })
@@ -3326,7 +3339,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
   const clashesArg = z
     .union([z.boolean(), z.record(z.string(), z.unknown())])
     .optional()
-    .describe("For a report, pass true or set options such as scope (touched|level|all), types (hard, self, soft, clearance), min_severity (error|warning|info; \"hard\" is a type, not a severity), detail, level, include_linked, tolerance_in and max_findings.");
+    .describe("For a report, pass true or set options such as scope (touched|level|all), types (hard, self, soft, clearance), min_severity (error|warning|info; \"hard\" is a type, not a severity), detail, level, ids, involving, id_prefix, only_rules, include_linked, tolerance_in and max_findings (up to 100). If a report has next_offset, pass it as offset to read on.");
 
   server.registerTool(
     "bim_run_script",
@@ -3362,7 +3375,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           // A value the check doesn't take is refused with the values it does take and the nearest one meant
           // ("hard" is a clash type, not a severity), the same words checks.clashes gives inside a script.
           const raw = args.clashes;
-          const words = clashOptionsIssue({ scope: raw.scope, minSeverity: raw.min_severity, types: raw.types, detail: raw.detail }, "tool");
+          const words = clashOptionsIssue({ scope: raw.scope, minSeverity: raw.min_severity, types: raw.types, detail: raw.detail, offset: raw.offset, idPrefix: raw.id_prefix }, "tool");
           if (words) return json({ status: "refused", message: `Invalid clashes option: ${words}`, ...(sid ? { script_id: sid } : {}), nothing_changed: true });
           const parsed = clashesObjectSchema.safeParse(args.clashes);
           if (!parsed.success) {
@@ -4983,7 +4996,11 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer,
   let activeBranchStart = verdict.branchStart;
   let activeRevision = verdict.head.revision;
   let effectiveRebasedFrom = activeRevision > args.base_revision ? args.base_revision : undefined;
-  const previewHash = hashApprovalPreview({ kind: "outside-output", provenance: args.provenance, level: args.level ?? null, zone: args.zone ?? null });
+  const previewHash = hashApprovalPreview({
+    kind: "outside-output", provenance: args.provenance, level: args.level ?? null, zone: args.zone ?? null,
+    // Outside clients may omit branch_start. Bind approval to the start read from the server.
+    ...(verdict.branchStart ? { branchStart: verdict.branchStart } : {}),
+  });
   const exports = output.exports ?? [];
   const analyses = output.analyses ?? [];
   const exportIssue = exports.length ? (helpers.exportDestinationIssue?.(exportSourceArgs(args, verdict.head.modelId)) ?? await exportScopeIssue(verdict.head, exports)) : undefined;

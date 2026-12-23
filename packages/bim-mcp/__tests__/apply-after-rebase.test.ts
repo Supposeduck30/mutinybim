@@ -12,6 +12,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { LOCAL_SCHEMAS, createBimToolServer, outputHash, type BimToolHost } from "../src";
+import type { ApprovalProposal } from "../src/approvals";
 import { branchStartOf } from "../src/branches";
 import { LOCAL_RUNS_WHERE, createLocalHost, startInMemoryModelServer, starterModel, type LocalModelServer } from "../src/local";
 
@@ -52,11 +53,13 @@ describe("bim_apply_output after a rebase reuses a branch's revision numbers", (
 
   /** A separate MCP session on the same host: nothing it answers comes from another session's receipts. */
   async function connect() {
+    let evidence: ApprovalProposal["outputEvidence"];
     const counted: BimToolHost = {
       ...host,
       approvals: {
         ...host.approvals,
         decide: async (...asked) => {
+          evidence = asked[1].outputEvidence;
           const during = whileDeciding;
           whileDeciding = undefined;
           await during?.();
@@ -78,7 +81,7 @@ describe("bim_apply_output after a rebase reuses a branch's revision numbers", (
     };
     const preview = (target: Body, source: string) => call("bim_run_script", { ...target, script: { source } });
     return {
-      call, preview,
+      call, preview, approvalEvidence: () => evidence,
       apply: (args: Body) => call("bim_apply_output", args),
       save: async (target: Body, source: string) => {
         const saved = await call("bim_apply_output", argsOf(await preview(target, source)));
@@ -174,10 +177,17 @@ describe("bim_apply_output after a rebase reuses a branch's revision numbers", (
     const at = await branchAtRev1(session);
     const outside = outsideCall(at.branch, 1);
     expect(await session.apply(outside)).toMatchObject({ status: "saved", revision: 2 });
+    const first = session.approvalEvidence();
+    expect(first).toMatchObject({ baseRevision: 1, outputHash: outside.output_hash, previewHash: expect.any(String) });
     await undoAndRebaseToRev1(session, at);
 
     checksAfterSave = 0;
-    expect(await (await connect()).apply(outside)).toMatchObject({ status: "saved", revision: 2, verification: { verdict: "verified" } });
+    const reconnected = await connect();
+    expect(await reconnected.apply(outside)).toMatchObject({ status: "saved", revision: 2, verification: { verdict: "verified" } });
+    // A host retaining approvals must distinguish the two previews on Rev 1.
+    const second = reconnected.approvalEvidence();
+    expect(second).toMatchObject({ baseRevision: 1, outputHash: outside.output_hash, previewHash: expect.any(String) });
+    expect(second?.previewHash).not.toBe(first?.previewHash);
     expect(await levelsRead(at.branch)).toEqual(["from-main", "level-1", "loft"]);
     expect(checksAfterSave).toBe(1);
   }, 180_000);

@@ -209,8 +209,8 @@ export function fitInStudSpace(model: ModelState, el: BimElement, pieces: readon
  */
 export function withinWallHeights(wall: Wall, wallBox: Aabb, length: number, outline: readonly { readonly x: number; readonly y: number }[], slackMm: number): boolean {
   const xs = outline.map((q) => q.x), from = Math.max(0, Math.min(...xs)), to = Math.min(length, Math.max(...xs));
-  // Both edges are straight between these stations, so nothing is missed between them. A step is read from both sides.
-  const steps = (wallBodyProfile(wall) ?? []).flatMap((q) => [q.atMm - 0.5, q.atMm + 0.5]);
+  // Read each slope change exactly, including peaks and valleys, and sample both sides of steps.
+  const steps = (wallBodyProfile(wall) ?? []).flatMap((q) => [q.atMm - 0.5, q.atMm, q.atMm + 0.5]);
   return [...xs, ...steps].every((s) => {
     if (s < from || s > to) return true;
     const own = wallHeightsAt(wall, { box: wallBox }, s);
