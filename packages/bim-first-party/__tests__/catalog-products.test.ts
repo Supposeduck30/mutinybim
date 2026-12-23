@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import {
-  DEFAULT_SETTINGS, PARTS_CONNECTOR_VALUES_FEATURE, SERVICES_REGISTRY_FEATURE, builtinPartTypes, executeCommand, materialOf,
+  DEFAULT_SETTINGS, PARTS_CONNECTOR_VALUES_FEATURE, SERVICES_REGISTRY_FEATURE, builtinPartType, builtinPartTypes, executeCommand, materialOf,
   partTypeDefinitionSchema, partTypeImportReport, partTypeIssues, resolveConnectors,
   resolveGeometry, serviceById, validateModel, withUpgradePolicy, type ModelState,
 } from "@permitzip/bim-kernel";
@@ -21,6 +21,19 @@ test("manufacturer options retain the original library type and use distinct, tr
     expect(v.reference_notes).toBeTruthy();
     expect(materialOf(String(v.material_id))).toBeTruthy();
   }
+});
+
+test.each(["equipment-connection-1p", "equipment-connection-2p", "equipment-connection-3p",
+  "meter-stack-4gang-208", "meter-stack-6gang-208"])("%s offers the current pair and preserves the original product and starter", slug => {
+  const base = "builtin:" + slug;
+  const current = products.find(row => row.definition.typeValues.reference_type === base + "@2")!;
+  expect(current.id).toMatch(/@2$/);
+  const previous = builtinPartType(current.id.replace(/@2$/, "@1"))!;
+  expect(previous.definition.typeValues.reference_type).toBe(base + "@1");
+  expect(previous.definition.geometry).toEqual(current.definition.geometry);
+  expect(previous.definition.connectors).toEqual(current.definition.connectors);
+  expect(builtinPartType(base + "@1")).toBeDefined();
+  expect(entries.some(row => row.id === previous.id || row.id === base + "@1")).toBe(false);
 });
 
 test.each(products)("resolves and places $id with its registered services", ({ id, definition }) => {

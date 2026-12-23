@@ -684,6 +684,11 @@ function displayOf(model: ModelState, view: ViewElement): Display {
   };
 }
 
+/** The detail level a view draws one element at: its category's own, else the view's. */
+function detailFor(model: ModelState, view: ViewElement, el: BimElement, display: Display): DetailLevel {
+  return elementLook(model, view, el).detailLevel ?? display.detail;
+}
+
 /** Dash for hidden edges, paper mm. */
 export const HIDDEN_DASH: readonly number[] = [1.5, 1];
 const hidesEdges = (s: VisualStyle) => s !== "wireframe";
@@ -1615,7 +1620,7 @@ function drawPlan(
   const tones = new Map<string, Tone>();
   const faces: Face[] = [];
   for (const el of bodies) {
-    const solid = elementSolid(model, el, reached.get(el.id) ?? floor, "display", graphicsCtx.standing);
+    const solid = elementSolid(model, el, reached.get(el.id) ?? floor, "display", graphicsCtx.standing, detailFor(model, view, el, display));
     if (!solid) continue;
     const cutAway = solid.role === BUILDING_ROLE;
     const projectedFaces = projectSolidFaces(solid, cutAway ? cutProjector : projector);
@@ -2568,14 +2573,14 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
         continue;
       }
     }
-    const solid = elementSolid(model, el, ownFloor(model, el, floor), "display", standing);
+    const solid = elementSolid(model, el, ownFloor(model, el, floor), "display", standing, detailFor(model, view, el, display));
     if (!solid) continue;
     const proj = projectSolid(solid, projector);
     if (proj.faces.length === 0 && proj.cuts.length === 0 && proj.cutFills.length === 0 && proj.edges.length === 0 && proj.centerline.length === 0) continue;
     display.note(el);
     projected.push(proj);
     if (el.kind === "wall" && proj.cuts.length > 0) {
-      const detail = elementLook(model, view, el).detailLevel ?? display.detail;
+      const detail = detailFor(model, view, el, display);
       layerCuts.set(el.id, layerJointsAcross(model, el, { detail, scale: p.scale, standing }, cut.start, cut.end));
     }
     tones.set(el.id, shown.halftone ? "halftone" : toneFor(model, view, el));
@@ -3066,7 +3071,7 @@ function drawIso(model: ModelState, view: ViewElement, p: Painter, display: Disp
     // A run or an area is in by an end or a corner; anything placed by a point is in by its body.
     if (!planPointsOf(el).some(inCrop) && !("position" in el && reachesPlanBox(model, el, crop))) continue;
     // Floors and ceilings draw whole and hide what is under or over them.
-    const solid = viewSolid3d(model, el, ownFloor(model, el, floor), standing);
+    const solid = viewSolid3d(model, el, ownFloor(model, el, floor), standing, detailFor(model, view, el, display));
     if (!solid) continue;
     projected.push(projectSolid(solid, lowered));
     display.note(el);
@@ -3116,8 +3121,8 @@ function camera3dElements(model: ModelState, view: ViewElement, bottomMm: number
  * partition's name is not a key for the floor. Floor slabs and ceilings are
  * solids here too (`viewSolid3d`), so they draw and hide what is behind them.
  */
-function solidKeptIn3d(model: ModelState, el: BimElement, projector: Projector, planes: ReturnType<typeof boxKeepPlanes>, standing: PhaseStanding): { solid: ElementSolid; proj: ProjectedSolid } | null {
-  const solid = viewSolid3d(model, el, elementFloorMm(model, el), standing);
+function solidKeptIn3d(model: ModelState, el: BimElement, projector: Projector, planes: ReturnType<typeof boxKeepPlanes>, standing: PhaseStanding, detail?: DetailLevel): { solid: ElementSolid; proj: ProjectedSolid } | null {
+  const solid = viewSolid3d(model, el, elementFloorMm(model, el), standing, detail);
   if (!solid) return null;
   const proj = projectSolidInBox(solid, projector, planes);
   return proj.faces.length === 0 && proj.edges.length === 0 && proj.centerline.length === 0 ? null : { solid, proj };
@@ -3183,7 +3188,7 @@ function drawCamera3d(model: ModelState, view: ViewElement, p: Painter, display:
     if (!reachesPlanBox(model, el, reach)) continue;
     const shown = shownAs(el);
     if (!shown.visible) continue;
-    const kept = solidKeptIn3d(model, el, projector, planes, standing);
+    const kept = solidKeptIn3d(model, el, projector, planes, standing, detailFor(model, view, el, display));
     if (!kept) continue;
     const { solid, proj } = kept;
     projected.push(proj);

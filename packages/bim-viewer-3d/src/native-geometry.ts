@@ -65,14 +65,12 @@ import {
   type RunFitting,
   type RunPoint,
   type RunSegment,
-  elementEntries, elementTypeValue, elementsOfKind,
+  elementEntries, elementsOfKind,
   levelOf as kernelLevelOf,
   asCeiling,
   ceilingBody,
-  framedLayoutOf,
   hostSolidBlocks,
   lineJoinsOf,
-  wallBaseAtMm,
   wallBodyProfile,
   hostVoidsOf,
   kindRowOf,
@@ -692,39 +690,6 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
       const dy = el.end.y - el.start.y;
       const len = Math.hypot(dx, dy);
       if (len === 0) return [];
-      // Architectural storefront / curtain wall: 3D dark-bronze mullions, transoms & recessed sky-reflective glazing.
-      const rawWallFn = model ? elementTypeValue(model.elements, el, "architecture.wall_function") : el.values?.["architecture.wall_function"];
-      const wallFn = typeof rawWallFn === "string" ? rawWallFn : undefined;
-      if (wallFn === "CURTAIN") {
-        const ux = dx / len;
-        const uy = dy / len;
-        const nx = -uy;
-        const ny = ux;
-        const pt = (s: number, d: number): Vec2 => ({ x: el.start.x + ux * s + nx * d, y: el.start.y + uy * s + ny * d });
-        const boxBlock = (s0: number, s1: number, d0: number, d1: number, z0: number, z1: number): PrismBlock => ({
-          outline: [pt(s0, d0), pt(s1, d0), pt(s1, d1), pt(s0, d1)],
-          z0,
-          z1,
-        });
-        const halfD = Math.max(el.thickness / 2, 55);
-        const zBot = floor + wallBaseAtMm(el, len / 2);
-        const elements = model?.elements ?? { [el.id]: el };
-        // The bars and panes the plan draws too, stopped at every hosted opening.
-        const layout = framedLayoutOf(elements, el, el.height, standing);
-        if (!layout) return [];
-        // At a corner the frame runs on to the wall's own end, so two storefronts leave no gap between them.
-        const along = (s: number) => (s <= layout.start + 0.5 ? Math.min(0, s) : s >= layout.end - 0.5 ? Math.max(len, s) : s);
-        const frameBlocks = layout.frame.map((p) => boxBlock(along(p.a), along(p.b), -halfD, halfD, zBot + p.lo, zBot + p.hi));
-        const out: Solid[] = [];
-        const rawMulMat = model ? elementTypeValue(model.elements, el, "architecture.mullion_material") : el.values?.["architecture.mullion_material"];
-        const mullionMat = typeof rawMulMat === "string" ? rawMulMat : "architecture.bronze_mullion";
-        const frameSolid = prismsSolid(el.id, el.version, "filler", frameBlocks);
-        if (frameSolid) out.push({ ...frameSolid, materialId: mullionMat });
-        // Recessed glazing inside the bronze mullion grid
-        const glassSolid = prismsSolid(el.id, el.version, "glazing", layout.glass.map((p) => boxBlock(p.a, p.b, -9, 9, zBot + p.lo, zBot + p.hi)));
-        if (glassSolid) out.push(glassSolid);
-        return out;
-      }
       // A wall something joins or is hosted in is the kernel's body, the one sections draw: its ends joined
       // (clean corners, no overlap) and cut round its doors and windows. The viewer batches those per level.
       // A wall nothing joins or cuts stays an instanced box, so a large model draws in few batches.
@@ -1403,29 +1368,33 @@ function groupOfKindShape(shape: KindSolidShape): RenderGroup {
 
 function groupOfClassPart(part: ClassSolidPart): RenderGroup {
   if (part.look === "glazing") return "glazing";
-  if (part.shape.role === "architecture") return part.shape.category === "walls" ? "wall" : "filler";
+  // A part of a wall with its own finish is a frame in it (a storefront's bars), not the wall's face.
+  if (part.shape.role === "architecture") return part.shape.category === "walls" && !part.materialId ? "wall" : "filler";
   return part.shape.role === "equipment" ? "equipment" : "pipe";
 }
 
-/** A class body as solids: its prisms merged into one mesh per look and role (a frame, its leaf, its glass), runs with their section along their own direction, meshes directly. */
+/** A class body as solids: its prisms merged into one mesh per look, role and finish (a frame, its leaf, its glass), runs with their section along their own direction, meshes directly. */
 export function classBodySolids(el: BimElement, parts: readonly ClassSolidPart[]): Solid[] {
-  const blocks = new Map<RenderGroup, PrismBlock[]>();
+  const merged = new Map<string, { readonly group: RenderGroup; readonly materialId?: string; readonly blocks: PrismBlock[] }>();
   const out: Solid[] = [];
   for (const part of parts) {
     const group = groupOfClassPart(part);
+    const finish = part.materialId ? { materialId: part.materialId } : {};
     const shape = part.shape;
     if (shape.form === "run" || shape.form === "mesh") {
-      out.push(...kindShapeSolids(el, shape, group));
+      out.push(...kindShapeSolids(el, shape, group).map((s) => (s.materialId ? s : { ...s, ...finish })));
       continue;
     }
-    const list = blocks.get(group) ?? [];
+    const key = `${group}|${part.materialId ?? ""}`;
+    const into = merged.get(key) ?? { group, ...finish, blocks: [] };
+    merged.set(key, into);
+    const list = into.blocks;
     if (shape.form === "prism") list.push({ outline: shape.outline, z0: shape.z0, z1: shape.z1 });
     else list.push(...shape.blocks);
-    blocks.set(group, list);
   }
-  for (const [group, list] of blocks) {
-    const solid = prismsSolid(el.id, el.version, group, list);
-    if (solid) out.push(solid);
+  for (const { group, materialId, blocks } of merged.values()) {
+    const solid = prismsSolid(el.id, el.version, group, blocks);
+    if (solid) out.push(materialId ? { ...solid, materialId } : solid);
   }
   return out;
 }

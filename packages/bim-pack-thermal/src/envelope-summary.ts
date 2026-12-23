@@ -61,6 +61,7 @@ import {
 } from "./code-limits";
 import { glazedWallFenestration } from "./epjson/glazed-wall";
 import { personSensibleW, type ResolvedRoomGainInputs } from "./gain-inputs";
+import type { RoomUseMatch } from "./internal-loads";
 import { roomGainHours, roomGainSchedulesByKind, type RoomGainHours } from "./gain-schedules";
 
 /**
@@ -313,6 +314,8 @@ export interface SpaceLoadAssumptionRow {
   readonly heatingSetpointF: number;
   /** When its people, lights and equipment run, and whether the room, its unit or nothing says so. One with its own schedule says so in `gains`. */
   readonly gainHours: RoomGainHours;
+  /** The room's use and the built-in use its defaults follow, or why none matched. Absent when the room has no use. */
+  readonly use?: RoomUseMatch;
   /** What its people, lights and equipment give off, how it splits, when they run, and where each input came from. */
   readonly gains: {
     /** `sensibleW`: of one person's heat at the room's cooling setpoint. The rest is latent. */
@@ -1305,6 +1308,7 @@ export function extractThermalEnvelopeAndAssumptions(
         coolingSetpointF: reportValue(cToF(loads.coolingSetpointC ?? defaultCoolingSetpointC), 1),
         heatingSetpointF: reportValue(cToF(loads.heatingSetpointC ?? defaultHeatingSetpointC), 1),
         gainHours: roomGainHours(roomGains.shared, sp.spaceId, coolingDay),
+        ...(loads.use ? { use: loads.use } : {}),
         gains: {
           people: { ...loads.gains.people, sensibleW: roundN(personSensibleW(loads.gains.people.heatW.value, loads.coolingSetpointC ?? defaultCoolingSetpointC, loads.gains.people.sensibleFraction.value), 1), hours: roomGainHours(roomGains.people, sp.spaceId, coolingDay) },
           lighting: { ...loads.gains.lighting, hours: roomGainHours(roomGains.lighting, sp.spaceId, coolingDay) },

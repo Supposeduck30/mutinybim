@@ -352,6 +352,38 @@ export function outsideWallCut(wall: Wall, cutMm: number): Array<{ a: number; b:
   return out;
 }
 
+/** Less wall than this over an opening is none: the opening reaches the wall's top. */
+const HEADER_MIN_MM = 0.5;
+
+/**
+ * The stretches of a plan's `gaps` in a wall (`planGapsOf`, at the same `cutMm`) that have wall over them: what a
+ * ceiling plan, looking up, sees between the jambs. Empty where the opening reaches the wall's top. May touch or overlap.
+ */
+export function wallOverGaps(elements: Elements, wall: Wall, cutMm: number, gaps: ReadonlyArray<{ readonly a: number; readonly b: number }>, standing: PhaseStanding | null = null): Array<{ readonly a: number; readonly b: number }> {
+  if (gaps.length === 0) return [];
+  const min = Math.min(...gaps.map((g) => g.a));
+  const max = Math.max(...gaps.map((g) => g.b));
+  const out: Array<{ a: number; b: number }> = [];
+  // A piece is (height, station): keep what stands over the cut, as the stretch it covers.
+  for (const piece of elevationPieces(wall, hostVoidsOf(elements, wall.id, standing), wall.height, min, max, wallBodyProfile(wall))) {
+    const over = piece.flatMap((p, i) => {
+      const q = piece[(i + 1) % piece.length] ?? p;
+      const at = (p.x < cutMm) !== (q.x < cutMm) ? [{ x: cutMm, y: p.y + (q.y - p.y) * (cutMm - p.x) / (q.x - p.x) }] : [];
+      return p.x < cutMm ? at : [p, ...at];
+    });
+    const heights = over.map((p) => p.x);
+    if (over.length < 3 || Math.max(...heights) - Math.min(...heights) < HEADER_MIN_MM) continue;
+    const from = Math.min(...over.map((p) => p.y));
+    const to = Math.max(...over.map((p) => p.y));
+    for (const g of gaps) {
+      const a = Math.max(from, g.a);
+      const b = Math.min(to, g.b);
+      if (b > a) out.push({ a, b });
+    }
+  }
+  return out;
+}
+
 /** Along-the-host ranges a plan shows as gaps: voids that span the cut height, in the view's phase when `standing` is given. */
 export function planGapsOf(elements: Elements, hostId: string, cutMm: number = PLAN_CUT_HEIGHT_MM, standing: PhaseStanding | null = null): Array<{ readonly a: number; readonly b: number }> {
   const host = elements[hostId];

@@ -1431,6 +1431,8 @@ export interface RunChecks {
   readonly rep: number;
   /** Where the checks came from: a request set file, or "trace" (the request line the run was started with). */
   readonly checks_from: string;
+  /** That set's digest (`sha384:<hex>` of its exact bytes), when the checks came from one (`check --requests`). */
+  readonly checks_from_digest?: string;
   readonly attribution: string;
   readonly verdict: CheckStatus;
   readonly counts: { readonly pass: number; readonly fail: number; readonly unchecked: number };

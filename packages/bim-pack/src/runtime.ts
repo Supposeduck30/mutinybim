@@ -62,6 +62,7 @@ export {
   type ServiceNetworkTotals,
   type NetworkSolveContext,
   type NetworkSolveProblem,
+  SPACES_BUILTIN_USE_FEATURE,
   SPACES_PARAMETER_RATES_FEATURE,
   evaluateParameterRates,
   gravityNetworkOf,
@@ -143,8 +144,8 @@ export { penetration, distance, growAabb, memberFrame, stationRange, frameBox, f
 // Calcs and code editions.
 export { CALC_POINT, CODE_EDITION_POINT, defineCalc, isCalcUnit, type CalcUnit, type CalcValue, type RunRequest, type RunResult, type CalcContext, type CalcOutput, type CalcPlugin, type CodeEdition, type CodeFamilyDef, type CodeRequest, type CodeResolution, type RegisteredCalc } from "@permitzip/bim-calc";
 
-// Library.
-export { SPACE_USE_POINT, SPACE_USE_RATE_POINT, SPACE_USE_RATE_VALUE_POINT, type SpaceUseRateTarget, type SpaceUseRateValue, type SpaceUseRow } from "@permitzip/bim-library";
+// Library. `matchBuiltinUse`: the built-in use a use from any library stands for, for an add-on that keeps defaults by use.
+export { SPACE_USE_POINT, SPACE_USE_RATE_POINT, SPACE_USE_RATE_VALUE_POINT, matchBuiltinUse, type BuiltinUseMatch, type SpaceUseRateTarget, type SpaceUseRateValue, type SpaceUseRow } from "@permitzip/bim-library";
 
 // Points an add-on declares for others (the conformance suite reads them).
 export { declaredPoint, type KnownPoint } from "./known-point";

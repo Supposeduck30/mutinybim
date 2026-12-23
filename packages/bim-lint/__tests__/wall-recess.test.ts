@@ -74,6 +74,33 @@ describe("one-sided device recess", () => {
     },
   );
 
+  it.each(["equipment-connection-1p", "equipment-connection-2p", "equipment-connection-3p",
+    "meter-stack-4gang-208", "meter-stack-6gang-208"])("seats the surface-mounted %s without a recess", name => {
+    const type = builtinPartType(`builtin:${name}@2`)!.definition;
+    const old = builtinPartType(`builtin:${name}@1`)!.definition;
+    expect(type.hosting).toBe("wall_face");
+    expect(wallRecessOf(type)).toBeNull();
+    expect(type.clearances).toEqual(old.clearances);
+    expect(type.connectors).toEqual(old.connectors);
+    for (const side of [1, -1] as const) {
+      const id = side === 1 ? "front" : "back";
+      const fresh = partition();
+      place(fresh, type, side);
+      expect(hard(fresh, id)).toBe(false);
+      const saved = partition();
+      place(saved, old, side);
+      expect(hard(saved, id)).toBe(true);
+    }
+  });
+
+  it("keeps the hard clash for an old flush box and checks its mounting before suggesting a move", () => {
+    const m = partition();
+    const type = builtinPartType("builtin:duplex-receptacle@1")!.definition;
+    place(m, { ...type, typeParams: type.typeParams.filter(p => !p.name.startsWith("wall_recess_")) });
+    const hit = engineFor(m.head).check({ config: config({ ruleset: "issue" }) }).find(f => f.rule === "clash-hard");
+    expect(hit).toMatchObject({ severity: "error", fix: { tool: "bim_run_script", hint: expect.stringContaining("wall recess") } });
+  });
+
   it("checks a mechanical box below the insertion and rejects a misdeclared centre", () => {
     const d = device();
     const fits = (offset: number) => {

@@ -145,7 +145,7 @@ export function showcaseStructuralFrameParts(): readonly Command[] {
       paragraphs: [
         { runs: [{ text: "A FRAME DRAWN AS PARTS IS STRUCTURE", bold: true }] },
         { runs: [{ text: "FC-1 TO FC-4: 8\" x 8\" FRAME COLUMNS STANDING IN WALLS W-1 AND W-2. BP-1 TO BP-4: 14\" x 14\" x 3/4\" BASE PLATES. BR-1, BR-2: 1\" BRACE RODS CROSSING BETWEEN THE COLUMN TOPS. ALL ARE PART TYPES OF CATEGORY GENERIC, AS A SUPPLIER'S FRAME MODEL BRINGS THEM IN." }] },
-        { runs: [{ text: "THE TEN PIECES ARE CLASSED struct.framing_part (equipment.setClass IN A SCRIPT). THEY DRAW UNDER STRUCTURE, AND THE CLASH CHECK READS THEM AS IT READS A COLUMN OR BEAM: SOMETHING SERVICES MUST MISS, THAT STARTS NO CLASH OF ITS OWN." }] },
+        { runs: [{ text: "THE TEN PIECES ARE CLASSED struct.framing_part (equipment.setClass IN A SCRIPT). THEY DRAW UNDER STRUCTURE, AND THE CLASH CHECK READS THEM AS IT READS A COLUMN OR BEAM: SOMETHING SERVICES MUST MISS, THAT STARTS A CLASH OF ITS OWN ONLY WHERE IT RUNS OUT THROUGH A ROOF OR AN EXTERIOR WALL (A-203)." }] },
         { runs: [{ text: "CLASH CHECK (checks.clashes, HARD):", bold: true }] },
         { runs: [{ text: "FC-1 TO FC-4 AND BP-1 TO BP-4 IN WALLS W-1 AND W-2: CLEAR." }] },
         { runs: [{ text: "COLUMN ON PLATE, ROD TO COLUMN, ROD ACROSS ROD: NOT REPORTED." }] },

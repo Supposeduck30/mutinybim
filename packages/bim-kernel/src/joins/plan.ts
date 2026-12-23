@@ -1,6 +1,8 @@
 import { framedLayoutOf } from "../hosting/framed-layout";
-import { outsideWallCut, PLAN_CUT_HEIGHT_MM, planGapsOf } from "../hosting/voids";
+import { outsideWallCut, PLAN_CUT_HEIGHT_MM, planGapsOf, wallOverGaps } from "../hosting/voids";
+import { classFramingOf } from "../kinds/class-solids-point";
 import { resolveElementMaterial } from "../materials";
+import { activeClassRegistry } from "../registry";
 import type { KindPlanGraphicsFace, PlanGraphic } from "../registry/kind-row-faces";
 import type { Vec2 } from "../types";
 import { layerJointPoint, layerJointsOf } from "./layer-joints";
@@ -47,6 +49,8 @@ function greyToHex(grey: number): string {
  * voids and tee/cross meetings, jamb caps at openings, and end caps where free.
  * Fine detail at a large scale adds the joints between its material layers
  * (`layerJointsOf`), broken at hosted voids.
+ * A ceiling plan adds the wall it sees over each opening, as thin lines along
+ * both faces between the jambs.
  */
 export const lineJoinPlanGraphics: KindPlanGraphicsFace = (el, ctx) => {
   const standing = ctx.standing ?? null;
@@ -56,6 +60,8 @@ export const lineJoinPlanGraphics: KindPlanGraphicsFace = (el, ctx) => {
   const gaps = planGapsOf(ctx.elements, el.id, cutMm, standing);
   const at = (d: number, side: 1 | -1): Vec2 => pointOn(j, d, side);
   const out: PlanGraphic[] = [];
+  // Looking up, the wall over each opening's head. One that reaches the wall's top has none, so its gap stays blank.
+  const overGaps = ctx.lookingUp && el.kind === "wall" ? mergeSpans(wallOverGaps(ctx.elements, el, cutMm, gaps, standing)) : [];
 
   // 1. Cut poché fill polygon(s), split cleanly around hosted door/window openings.
   const mat = resolveElementMaterial({ elements: ctx.elements }, el);
@@ -64,7 +70,7 @@ export const lineJoinPlanGraphics: KindPlanGraphicsFace = (el, ctx) => {
     // Storefront / glazed assembly in plan (AIA / ISO 128): backing mask, thin frame rails, double glazing pane and
     // hollow mullions from the layout the 3D view draws, broken at hosted openings.
     // Returns early so opaque solid-wall cut lines never draw over the glazing or create blobs at wall joins.
-    const layout = framedLayoutOf(ctx.elements, el, "height" in el && typeof el.height === "number" ? el.height : 0, standing);
+    const layout = framedLayoutOf(ctx.elements, el, "height" in el && typeof el.height === "number" ? el.height : 0, standing, classFramingOf(el, ctx.elements, activeClassRegistry()));
     if (layout) {
       const frameHalf = Math.min(j.widthMm * 0.42, 48);
       const glassHalf = Math.min(j.widthMm * 0.14, 14);
@@ -91,6 +97,7 @@ export const lineJoinPlanGraphics: KindPlanGraphicsFace = (el, ctx) => {
         for (const off of [frameHalf, -frameHalf, glassHalf, -glassHalf]) out.push({ form: "line", a: panePt(run.a, off), b: panePt(run.b, off), pen: "thin" });
       }
       for (const u of layout.uprights) if (runs.some((r) => u.a >= r.a - 0.5 && u.b <= r.b + 0.5)) out.push(box(u, "thin"));
+      for (const h of overGaps) for (const off of [frameHalf, -frameHalf]) out.push({ form: "line", a: panePt(h.a, off), b: panePt(h.b, off), pen: "thin" });
     }
     return out;
   }
@@ -193,6 +200,9 @@ export const lineJoinPlanGraphics: KindPlanGraphicsFace = (el, ctx) => {
     out.push({ form: "line", a: at(g.a, 1), b: at(g.a, -1), pen: "cut" });
     out.push({ form: "line", a: at(g.b, 1), b: at(g.b, -1), pen: "cut" });
   }
+
+  // 3b. The wall seen over each opening.
+  for (const h of overGaps) for (const side of [1, -1] as const) out.push({ form: "line", a: at(h.a, side), b: at(h.b, side), pen: "thin" });
 
   // 4. End caps: at free ends, outer-extending butt/cross caps, or where a solid wall meets only glazed walls (so solid walls close cleanly against storefront mullions).
   const [start, end] = j.cleanups;

@@ -27,10 +27,14 @@ export function showcaseBeamInventory(originals: readonly Beam[]) {
   expect(stretched.map((beam) => beam.id).sort()).toEqual(["s522-girder", "s522-joist-long", "s522-joist-short"]);
   const moved = level.filter((beam) => beam.id.startsWith("s532-"));
   expect(moved.map((beam) => beam.id).sort()).toEqual(["s532-girder", "s532-girder2"]);
+  // A-203's two rectangular beams under its shed roofs carry no class or
+  // section. Check their size and axes separately, outside the steel count.
+  const shell = level.filter((beam) => beam.groupId === "group-a203-shell");
+  expect(shell.map((beam) => beam.id).sort()).toEqual(["a203-beam-1", "a203-beam-2"]);
   const bay = level.filter((beam) => beam.id.startsWith("pc-"));
   expect(bay.map((beam) => beam.id).sort()).toEqual(["pc-dt-1", "pc-dt-2", "pc-it-1", "pc-it-2"]);
   const timber = level.filter((beam) => beam.id.startsWith("s508-"));
   expect(timber.map((beam) => beam.id).sort()).toEqual(["s508-beam-1", "s508-beam-2", "s508-beam-3", "s508-beam-4"]);
-  expect(level.length - studyBeams.length - moved.length - stretched.length - connectivity.length).toBe(84);
-  return { level, edge, steelCount: 74 + studyBeams.length, stretched, moved, connectivity, bay, timber, statedBay };
+  expect(level.length - studyBeams.length - moved.length - stretched.length - connectivity.length - shell.length).toBe(84);
+  return { level, edge, steelCount: 74 + studyBeams.length, stretched, moved, connectivity, shell, bay, timber, statedBay };
 }

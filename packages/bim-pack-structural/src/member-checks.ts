@@ -1,5 +1,5 @@
-import { clipPolygonToConvex, convexHullCcw, fineLengthText, isAnalyticalStandIn, lengthText, signedPolygonArea, unitSystemOf, type UnitSystem } from "@permitzip/bim-kernel";
-import type { BimElement } from "@permitzip/bim-kernel/types";
+import { clipPolygonToConvex, convexHullCcw, fineLengthText, isAnalyticalStandIn, lengthText, signedPolygonArea, unitSystemOf, wallSpan, type UnitSystem } from "@permitzip/bim-kernel";
+import type { BimElement, Wall } from "@permitzip/bim-kernel/types";
 import { infer, nearly, reaches, reachTo, type AnalyticalSupport, type Reach } from "./analytical";
 import { deepestOverlap, distance, effectiveRuleParams, elementPlacementOf, elementTypeReadIssue, elementTypeValue, engagedInterval, frameBox, framePoint, frameStations, growAabb, memberFrame, penetration, solidInWallOpening, stationRange, type BodyRecord, type Convex, type MemberAxis, type MemberFrame, type MemberRanges, type MissedWallOpening, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
 import type { FrameSupportColumn } from "./frame";
@@ -89,6 +89,8 @@ interface Member {
   readonly frame: MemberFrame | null;
   /** The axes whose ends are joints: along a beam or column; along a wall and up it. */
   readonly endAxes: readonly MemberAxis[];
+  /** The wall itself, whose top can slope or step along it. */
+  readonly wall?: Wall;
 }
 
 const ft = (mm: number) => Math.round((mm / MM_PER_FT) * 10) / 10;
@@ -130,7 +132,7 @@ function memberOf(ctx: RuleContext, id: string): Member | null {
       frame = memberFrame(pieces, { x: el.end.x - el.start.x, y: el.end.y - el.start.y, z: 0 });
       endAxes = [0, 2];
     }
-    if (pieces.length > 0 && (frame || kind === "slab")) member = { id, kind, body, pieces, frame, endAxes };
+    if (pieces.length > 0 && (frame || kind === "slab")) member = { id, kind, body, pieces, frame, endAxes, ...(el.kind === "wall" ? { wall: el } : {}) };
   }
   cache.set(id, member);
   return member;
@@ -148,11 +150,26 @@ function deepest(a: readonly Convex[], b: readonly Convex[]): number {
   return best;
 }
 
+/** A wall's own base and top where `other` meets it, on its frame's height axis: under a sloped roof, or past a step, its top is lower than its highest point. */
+function heightsWhere(f: MemberFrame, wall: Wall, other: Member): readonly [number, number] {
+  const [floor, ceiling] = f.ranges[2];
+  const whole = wallSpan(wall);
+  const [from, to] = stationRange(f, 0, other.pieces);
+  const s0 = Math.max(from, f.ranges[0][0]) + END_INSET_MM, s1 = Math.min(to, f.ranges[0][1]) - END_INSET_MM;
+  let base = floor, top = ceiling;
+  for (const s of [s0, (s0 + s1) / 2, s1]) {
+    const here = wallSpan(wall, framePoint(f, s, 0, 0));
+    base = Math.max(base, floor + here.base - whole.base);
+    top = Math.min(top, floor + here.top - whole.base);
+  }
+  return top > base ? [base, top] : [floor, ceiling];
+}
+
 /** True when the overlap with `other` reaches exactly one end of `m` along one of its end axes: a joint at that end. */
 function jointAtEnd(m: Member, other: Member, endZoneMm: number): boolean {
   if (!m.frame) return false;
   for (const axis of m.endAxes) {
-    const [lo, hi] = m.frame.ranges[axis];
+    const [lo, hi] = axis === 2 && m.wall ? heightsWhere(m.frame, m.wall, other) : m.frame.ranges[axis];
     // The other solid can only reach an end it comes near.
     const [olo, ohi] = stationRange(m.frame, axis, other.pieces);
     if (olo > lo + endZoneMm && ohi < hi - endZoneMm) continue;
@@ -863,7 +880,7 @@ const SUPPORT_OBSTACLES = { ...MEMBER_OBSTACLES, paddingMm: CONNECTION_PADDING_M
 export function memberClashRule(pack: string): RuleDef {
   return {
     id: MEMBER_CLASH_RULE_ID,
-    version: 1,
+    version: 2,
     pack,
     coordinationGroup: "structure",
     hardClash: true,

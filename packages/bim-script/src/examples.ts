@@ -322,8 +322,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Places two synthetic rooftop units, each with a 24\" x 12\" supply opening on its underside, over a plenum box with the same opening on top (the second pair turned 30°), and joins each pair connector to connector with routes.along and points: []. The plumb piece takes its width from the openings it joins, so its section covers both. routes.section reads which way the piece lies as drawn and parts.connectorAt reads the opening's width direction as placed; the script stops if they differ.",
     topics: ["rooftop unit", "rtu", "drop", "riser", "vertical duct", "plumb duct", "rectangular duct", "connector to connector", "unit to fitting", "plenum box", "duct orientation", "section orientation", "width axis", "widthAxis", "quarter turn", "rotated 90 degrees", "turned unit", "routes.section", "parts.connectorAt", "points: []"] },
   { name: "pipe-plan-offset", title: "Pipe plan offset",
-    builds: "Draws a level domestic-water offset with an available 45 degree elbow and an explanatory detail on P-904. Set off_angle to test the refused direct leg first.",
-    topics: ["pipe", "offset", "routing", "elbow", "refusal"] },
+    builds: "Draws a domestic-water offset with a 45 degree elbow and a detail on P-904. Set rise to try offset_run with 100 mm of straight pipe before a 127 mm rise. Set off_angle to test the refused direct leg.",
+    topics: ["pipe", "offset", "routing", "elbow", "refusal", "offset_run", "pipe offset", "short straight pipe"] },
   { name: "ai-summary-check", title: "Check an Ask AI summary", fixture: "showcase",
     builds: "Read level names and the wall count on the same saved revision. Check the browser or CLI answer without a provider, a key or any model edits.",
     topics: ["Ask AI", "AI summary", "agent", "level names", "wall count", "model summary", "check an AI answer", "compare the AI with the model", "verify an AI answer", "saved level names and wall count"] },
@@ -351,6 +351,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "A synthetic shuttle saves its named Rail and Shoe alignment, Home and Transfer poses, and checks a post that blocks only mid-travel.",
     topics: ["workcells", "parts", "slider", "datum", "travel", "clearance"] },
   { name: "storefront-door", title: "Storefront with a door and a window", builds: "A storefront wall with a double door and a window. Its mullions land at each jamb, bars at each head and raised sill, and the bays between are even.", topics: ["storefront", "curtain wall", "mullion", "door", "window", "glazing"] },
+  { name: "storefront-mullions", title: "Storefront mullion settings", builds: "A storefront with exact mullion positions, a 50 mm face width, two transoms and a single glazed door, and one with even bays of 1500 mm or less and no transom.", topics: ["storefront", "curtain wall", "mullion spacing", "mullion positions", "transom", "glazed door"] },
   { name: "sectional-door", title: "High-lift sectional door clearance", builds: "A synthetic 15 in high-lift door with six panels, fixed clearance zones and a duct that clears the modeled track by 70 mm while entering headroom by 200 mm.", topics: ["sectional door", "overhead door", "clearance", "headroom", "duct", "coordination"] },
   { name: "technical-room-fit", title: "Technical room fit",
     builds: "One fixed equipment instance and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit.",
@@ -499,8 +500,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "sheet-layout-edits",
     title: "Move a viewport, edit a table's rows and note the sheet frame",
-    builds: "One sheet with a custom title block strip. A key plan is placed by its centre (paper mm from the sheet's top-left corner, y down), then moved 40 mm right and 60 mm down with documents.moveViewport; a design criteria static table gets one row updated by a cell match, one removed and one added with documents.editStaticTable; a sheet note (drafting.note on the sheet) states the frame; documents.inspectSheet reports the custom title block it prints with.",
-    topics: ["sheets", "sheet layout", "move viewport", "moveViewport", "reposition viewport", "viewport centre", "sheet coordinates", "paper coordinates", "top-left", "y down", "origin", "static table", "edit static table", "editStaticTable", "table rows", "sheet note", "custom title block", "inspectSheet", "name length", "120 characters"],
+    builds: "One sheet with a borderless custom title block strip. A key plan is placed by its centre (paper mm from the sheet's top-left corner, y down), then moved 40 mm right and 60 mm down with documents.moveViewport; a design criteria static table gets one row updated by a cell match, one removed and one added with documents.editStaticTable; a sheet note (drafting.note on the sheet) states the frame; documents.inspectSheet reports the custom title block it prints with.",
+    topics: ["sheets", "sheet layout", "move viewport", "moveViewport", "reposition viewport", "viewport centre", "sheet coordinates", "paper coordinates", "top-left", "y down", "origin", "static table", "edit static table", "editStaticTable", "table rows", "sheet note", "custom title block", "borderless title block", "inspectSheet", "name length", "120 characters"],
   },
   {
     name: "publication-metadata-review",
@@ -537,6 +538,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Preview audience-specific issue blockers",
     builds: "An unissued synthetic sheet with exact blocker locations, without exposing matched text or reading a file.",
     topics: ["sheets", "audience", "issue", "preflight", "workbook", "privacy"],
+  },
+  {
+    name: "typed-detail-lengths",
+    title: "Typed detail lengths",
+    builds: "Two full-scale lines match the 150 mm and 204 mm checks on Showcase G-024.",
+    topics: ["typed length", "150mm", "204mm", "line length", "detail lines", "exact length", "millimetres", "drawing line"],
   },
   {
     name: "external-plot-review",
@@ -901,6 +908,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Electrical room",
     builds: "A one-bedroom unit: walls and rooms, a panel, receptacles placed by NEC 210.52 wall spacing, one circuit per room from a room template, and the panel schedule on a sheet with the code's demand factors.",
     topics: ["electrical", "receptacles", "panel", "panel schedule", "circuits", "nec 210.52", "power plan"],
+  },
+  {
+    name: "wire-corner-radius",
+    title: "Override one wire corner radius",
+    builds: "On Showcase E-102, set the wire between F1-9 and F1-8 to 2 mm on paper or reset it to the plan radius. Adjacent wires keep their settings.",
+    fixture: "showcase",
+    topics: ["individual wire radius", "switch leg", "chamfered wire", "reset wire radius", "documents.setWireChamferRadius"],
   },
   {
     name: "lighting-control-symbols",
@@ -1321,6 +1335,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["internal gains", "heat gain", "people", "metabolic rate", "activity", "children", "lights", "radiant", "convective", "latent", "return air", "vented", "hood", "equipment", "heat balance", "EnergyPlus", "mechanical.setSpaceThermalLoads"],
   },
   {
+    name: "library-use-loads",
+    title: "Load defaults for uses from your own code table",
+    builds: "Draws three sample rooms whose uses come from a firm's code table, reads which built-in use each follows for heat per person, lights and equipment, then links the one nothing matched with builtinUseId. On your own model, set use_name and builtin_use to link every room with that use.",
+    topics: ["space use", "library", "code table", "custom use", "builtinUseId", "use not recognized", "heat per person", "lighting power", "plug load", "load assumptions", "defaults", "gym", "building.editSpace", "mechanical.envelopeSchedule", "M-306"],
+  },
+  {
     name: "keep-saved-loads",
     title: "A quick estimate that keeps EnergyPlus and typed loads",
     fixture: "showcase",
@@ -1394,6 +1414,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Export the model as IFC 4.3",
     builds: "Write the saved model as one IFC 4.3 file, with what it holds and each kind of record it left out, and why, in metadata.skipped.",
     topics: ["ifc", "export ifc", "ifc 4.3", "ifc4x3", "openbim", "revit", "navisworks", "coordination", "skipped", "left out", "download"],
+  },
+  {
+    name: "plumbing-plan-tags",
+    title: "Fixtures from plumbing plan tags",
+    builds: "A synthetic 1:50 vector PDF plumbing plan linked onto a level. Its four fixture tags are read with their marks, counts and model positions, and a fixture is placed at each using a second linked schedule. A model schedule checks the resulting marks. A tag prefix not asked for is reported, not counted.",
+    topics: ["plumbing", "fixtures", "tags", "marks", "fixture count", "underlay", "pdf", "plan read", "import"],
   },
   {
     name: "export-3d-object",
@@ -1625,6 +1651,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Wall head below a named slab",
     builds: "Lowers a slab until the wall top cannot follow, checks the 120 mm difference from its intended height, then restores the slab with the designed 20 mm clearance.",
     topics: ["wall", "wall top", "structure above", "slab underside", "junctions", "clearance", "offset"],
+  },
+  {
+    name: "shell-crossings",
+    title: "Ceilings and framing that come out of the building",
+    builds: "Draws a 24 x 16 ft room under a shed roof with three mistakes: a flat ceiling that comes out of the low side of the roof, a truss drawn as a part that runs 1'-8\" out past the brick, and a tray through the high end of a wall whose top follows the roof. The hard clash check reports all three (ceiling-through-roof and clash-hard); ending the ceiling at the slope, moving the truss inside the brick and sliding the tray over the wall's low end clears them.",
+    topics: ["ceiling through roof", "ceiling above roof", "ceiling pokes out", "ceiling-through-roof", "truss through roof", "truss through wall", "truss through brick", "rafter", "framing through cladding", "building envelope", "shell", "sloped wall top", "stepped wall", "part over a low wall", "struct.framing_part", "hard clash", "clash", "clashes", "checks.clashes", "sloped roof"],
   },
   {
     name: "wall-top-structure-gap",
