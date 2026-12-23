@@ -711,6 +711,13 @@ function hardOrSelf(ctx: RuleContext, el: BimElement, wantSelf: boolean): void {
       continue;
     }
     const message = wantSelf ? `${a} crosses its own system's ${b}, ${depth} deep` : `${a} passes ${depth} into ${b}`;
+    // Moving a mounted part off its own wall can break its installation.
+    // Keep the error until the body and any declared pocket actually fit.
+    if (wall && wallMountStation(el, wall) !== undefined) {
+      emitPair(ctx, rule, "error", el, p, message,
+        "Check the host face, saved part geometry and wall recess in section before changing the mounting", "bim_run_script");
+      continue;
+    }
     const hint = p.other.kind === "roof" ? `if it is meant to pass, cut a roof opening there (building.roofOpening); else move it at least ${by}` : wall?.kind === "wall" && el.kind === "run_segment" ? `if it is meant to pass, add a wall opening there (building.wallOpening); else move it at least ${by}` : `move or reroute ${a} by at least ${by}`;
     emitPair(ctx, rule, "error", el, p, message, hint, moveTool(el));
   }

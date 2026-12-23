@@ -2475,10 +2475,10 @@ export default defineScript({
   },
   {
     name: "building.editSpace",
-    summary: "With reads.all, `{ retrace: true }` repairs an unsplit room from its saved seed and current walls. Keeps the same space id and wall-following behavior. Refuses open rooms, unchanged boundaries and simultaneous redraw or level changes. Also edits an existing space's `number`, `name`, `level`, `outline`, `use` (catalog id such as `\"art_classroom\"` from `building.spaceUses`, `PinnedSpaceUse`, or `null` to clear), `occupants` (integer override or `null` to revert to the use's default density), `ceilingHeight`, `slabToSlab`, or `note`.",
+    summary: "With reads.all, `{ retrace: true }` repairs an unsplit room from its saved seed and current walls. Keeps the same space id and wall-following behavior. Refuses open rooms, unchanged boundaries and simultaneous redraw or level changes. Also edits an existing space's `number`, `name`, `level`, `outline`, `use` (catalog id such as `\"art_classroom\"` from `building.spaceUses`, `PinnedSpaceUse`, or `null` to clear; on a use from your own library, `builtinUseId` names the built-in use whose people, lights and equipment heat it takes), `occupants` (integer override or `null` to revert to the use's default density), `ceilingHeight`, `slabToSlab`, or `note`.",
     signature: "editSpace(ctx: ScriptContext, spaceId: string, changes: SpaceEditSpec): void",
     example: layout(`    const conf = building.space(ctx, { level: "L1", number: "101", name: "Conference", outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(18), y: units.ft(0) }, { x: units.ft(18), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }] });\n    building.editSpace(ctx, conf, { use: "conference_meeting", occupants: 16 });`),
-    topics: ["retrace room", "repair space boundary", "refresh room from walls", "edit space", "space", "occupants", "occupancy", "space use", "room", "change use", "change the use of a room", "assign a space use", "set room use"],
+    topics: ["retrace room", "repair space boundary", "refresh room from walls", "edit space", "space", "occupants", "occupancy", "space use", "room", "change use", "change the use of a room", "builtinUseId", "link a use", "own space use library", "assign a space use", "set room use"],
   },
   {
     name: "ctx.calcs",
@@ -5325,7 +5325,7 @@ export default defineScript({
 
   {
     name: "mechanical.envelopeSchedule",
-    summary: "Extracts the EnergyPlus 26.1-synced ASHRAE 90.1 / 183 building envelope schedule (walls, roofs, slabs, windows, doors, U-factors, effective R-values, SHGC, EnergyPlus construction names, cardinal WWR, Climate Zone prescriptive checks) and per-space HVAC load assumptions (LPD, plug load density, occupancy, infiltration ACH, OA, setpoints, compiled epJSON digest).",
+    summary: "Extracts the EnergyPlus 26.1-synced ASHRAE 90.1 / 183 building envelope schedule (walls, roofs, slabs, windows, doors, U-factors, effective R-values, SHGC, EnergyPlus construction names, cardinal WWR, Climate Zone prescriptive checks) and per-space HVAC load assumptions (LPD, plug load density, occupancy, infiltration ACH, OA, setpoints, compiled epJSON digest). `spaceAssumptions[].use` names the built-in use a room's defaults follow, or in `problem` why none matched; see `library-use-loads`.",
     signature: "envelopeSchedule(ctx: ScriptContext, spec?: BuildingEnvelopeScheduleSpec): BuildingEnvelopeScheduleResult",
     example: route(`    const env = mechanical.envelopeSchedule(ctx);\n    ctx.report("Envelope & EnergyPlus basis", { wwrPct: env.overallWwrPct, uaBtuhF: env.totalUaBtuhPerF, assemblies: env.assemblies.length });`, '{ levels: true, kinds: ["space", "zone", "wall", "opening", "slab", "architecture.roof", "load_point"], calc: ["mech.building_envelope_summary"] }'),
     topics: ["mechanical", "hvac", "envelope", "ashrae 90.1", "ashrae 183", "wwr", "u-factor", "r-value", "shgc", "energyplus", "load assumptions", "infiltration", "lpd", "epd", "plug load"],

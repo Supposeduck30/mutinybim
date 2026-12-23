@@ -4221,13 +4221,13 @@ export default defineScript({
 
 ## building.editSpace
 
-With reads.all, `{ retrace: true }` repairs an unsplit room from its saved seed and current walls. Keeps the same space id and wall-following behavior. Refuses open rooms, unchanged boundaries and simultaneous redraw or level changes. Also edits an existing space's `number`, `name`, `level`, `outline`, `use` (catalog id such as `"art_classroom"` from `building.spaceUses`, `PinnedSpaceUse`, or `null` to clear), `occupants` (integer override or `null` to revert to the use's default density), `ceilingHeight`, `slabToSlab`, or `note`.
+With reads.all, `{ retrace: true }` repairs an unsplit room from its saved seed and current walls. Keeps the same space id and wall-following behavior. Refuses open rooms, unchanged boundaries and simultaneous redraw or level changes. Also edits an existing space's `number`, `name`, `level`, `outline`, `use` (catalog id such as `"art_classroom"` from `building.spaceUses`, `PinnedSpaceUse`, or `null` to clear; on a use from your own library, `builtinUseId` names the built-in use whose people, lights and equipment heat it takes), `occupants` (integer override or `null` to revert to the use's default density), `ceilingHeight`, `slabToSlab`, or `note`.
 
 ```ts
 editSpace(ctx: ScriptContext, spaceId: string, changes: SpaceEditSpec): void
 ```
 
-Topics: retrace room, repair space boundary, refresh room from walls, edit space, space, occupants, occupancy, space use, room, change use, change the use of a room, assign a space use, set room use
+Topics: retrace room, repair space boundary, refresh room from walls, edit space, space, occupants, occupancy, space use, room, change use, change the use of a room, builtinUseId, link a use, own space use library, assign a space use, set room use
 
 <details><summary>Example script</summary>
 

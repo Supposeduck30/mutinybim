@@ -161,6 +161,7 @@ export function gearProducts(bases: readonly LibraryEntry[]): LibraryEntry[] {
     const base = bases.find(b => b.id.startsWith("builtin:" + slug + "@"));
     if (!base) return;
     const option = productOption(base, { ...product,
+      version: slug.startsWith("meter-stack-") && base.id.endsWith("@2") ? 2 : product.version,
       retainBase: ["generator-150kw-480", "tap-box-1200-480", "ct-cabinet-meter-800-480", "panelboard-225-480", "panelboard-125-208-1ph", "panelboard-225-480-mcb"].includes(slug),
       reference: product.reference + " Hardware and field entry locations are schematic.",
       access: product.access ?? ["left", Number(base.definition.typeValues.voltage) >= 480 ? 1067 : 915],

@@ -308,6 +308,9 @@ export function buildLoadCalculationReport(model: ModelState, options: LoadRepor
   assumed("people", (r) => r.occupantSource, "No occupancy is given, so a general office density is assumed.");
   assumed("lighting", (r) => r.lightingSource, "No lighting power is given, so a general office value is assumed.");
   assumed("plug_loads", (r) => r.equipmentSource, "No plug load is given, so a general office value is assumed.");
+  const unrecognized = new Map<string, string[]>();
+  for (const r of env.spaceAssumptions) if (r.use && "problem" in r.use) unrecognized.set(r.use.problem, [...(unrecognized.get(r.use.problem) ?? []), labelOf(r.spaceId)]);
+  for (const [problem, where] of unrecognized) add("rooms", `${problem} General defaults stand in for the people, lights and equipment heat the room doesn't state. Link the use to a built-in one, or state the room's own values.`, where);
   const typical = env.spaceAssumptions.filter((r) => r.equipmentSource === "space_use").map((r) => labelOf(r.spaceId));
   if (typical.length > 0) add("plug_loads", "Equipment heat is the typical value for the room's use. Heat from equipment placed in the room, such as server racks or kitchen equipment, isn't counted. Add it to the room.", typical);
   assumed("outdoor_air", (r) => r.oaSource, `No outdoor air rate is given, so ${metric ? "2.4 L/s per person plus 0.3 L/s per m²" : "5 cfm per person plus 0.06 cfm per ft²"} is assumed.`);

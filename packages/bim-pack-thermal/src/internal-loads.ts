@@ -15,8 +15,10 @@ import {
 } from "@permitzip/bim-kernel";
 import {
   activePackSet,
+  matchBuiltinUse,
   SPACE_USE_POINT,
   SPACE_USE_RATE_VALUE_POINT,
+  type BuiltinUseMatch,
   type PackParameterSet,
   type SpaceUseRateTarget,
   type SpaceUseRateValue,
@@ -522,6 +524,12 @@ export const DEFAULT_INFILTRATION_ACH = 0.35; // ASHRAE 183 / 90.1 commercial pe
 
 export type LoadAssumptionSource = "authored" | "space_use" | "load_point" | "ashrae_default" | "run_override";
 
+/** The built-in use whose people, lights and equipment defaults a room takes, or why the general ones stand in. */
+export type RoomUseMatch = BuiltinUseMatch & {
+  /** The use as the room names it. */
+  readonly name: string;
+};
+
 export interface ResolvedSpaceInternalLoads {
   readonly occupants: number;
   readonly lightingW: number;
@@ -537,6 +545,8 @@ export interface ResolvedSpaceInternalLoads {
   readonly infiltrationAch: number;
   /** What people, lights and equipment give off and how it splits, each with its source. */
   readonly gains: ResolvedRoomGainInputs;
+  /** The room's use and the built-in use its defaults follow. Absent when the room has no use. */
+  readonly use?: RoomUseMatch;
   /** Optional per-space cooling setpoint override (°C). */
   readonly coolingSetpointC?: number;
   /** Optional per-space heating setpoint override (°C). */
@@ -575,7 +585,8 @@ function firstFiniteNumber(vals: Readonly<Record<string, unknown>> | undefined, 
  *
  *  1. Authored space values (`mechanical.*` canonical pack parameters; `thermal.*` legacy aliases supported)
  *  2. Pinned `space.use.parameterRates` (`mechanical.lighting_power_density`, `mechanical.plug_load_density`)
- *     or live pack-set lookup (`SPACE_USE_POINT` / `SPACE_USE_RATE_VALUE_POINT` — ASHRAE 90.1-2019 Table 9.6.1 + plug load)
+ *     or live pack-set lookup (`SPACE_USE_POINT` / `SPACE_USE_RATE_VALUE_POINT` — ASHRAE 90.1-2019 Table 9.6.1 + plug load),
+ *     by the use's own id, then by the built-in use it stands for (`matchBuiltinUse`)
  *  3. Explicit non-calc equipment `load_point`s anchored on the space (plug/equipment fallback when not authored)
  *  4. ASHRAE 90.1 / 62.1 / 183 baseline defaults (never splitting NEC 220.12 VA service loads)
  *
@@ -671,7 +682,9 @@ export function resolveSpaceInternalLoads(
   ]);
   if (authoredHtg !== undefined) heatingSetpointC = roundN(authoredHtg, 2);
 
-  const gains = resolveRoomGainInputs(vals, space.use?.useId);
+  const use: RoomUseMatch | undefined = space.use && { name: space.use.name ?? space.use.useId, ...matchBuiltinUse(space.use) };
+  const builtinUseId = use && "builtinUseId" in use ? use.builtinUseId : undefined;
+  const gains = resolveRoomGainInputs(vals, builtinUseId);
 
   if (isPlenum) {
     lightingW ??= 0;
@@ -698,7 +711,11 @@ export function resolveSpaceInternalLoads(
 
   // Pinned thermal parameterRates on space.use take priority over live catalog lookup
   // (model preserves what was pinned when the use was assigned).
-  const liveUseRates = space.use?.useId ? thermalSpaceUseRates(space.use.useId) : null;
+  // A use's own rates come first, then those of the built-in use it stands for.
+  const matchedRates = builtinUseId ? thermalSpaceUseRates(builtinUseId) : null;
+  const ownRates = space.use?.useId ? thermalSpaceUseRates(space.use.useId) : null;
+  const lpdRates = ownRates?.lpdWPerM2 !== undefined ? ownRates : matchedRates;
+  const plugRates = ownRates?.plugLoadWPerM2 !== undefined ? ownRates : matchedRates;
   const pinnedParamRates = pinned?.parameterRates ?? [];
 
   if (lightingW === null) {
@@ -706,11 +723,11 @@ export function resolveSpaceInternalLoads(
     if (pinnedLpd !== undefined && Number.isFinite(pinnedLpd.value) && pinnedLpd.value >= 0) {
       lightingW = pinnedLpd.value * safeArea;
       lightingSource = "space_use";
-      lightingCite = liveUseRates?.lpdCite;
-    } else if (liveUseRates?.lpdWPerM2 !== undefined) {
-      lightingW = liveUseRates.lpdWPerM2 * safeArea;
+      lightingCite = ownRates?.lpdCite;
+    } else if (lpdRates?.lpdWPerM2 !== undefined) {
+      lightingW = lpdRates.lpdWPerM2 * safeArea;
       lightingSource = "space_use";
-      lightingCite = liveUseRates.lpdCite;
+      lightingCite = lpdRates.lpdCite;
     }
   }
 
@@ -744,11 +761,11 @@ export function resolveSpaceInternalLoads(
       if (pinnedPlug !== undefined && Number.isFinite(pinnedPlug.value) && pinnedPlug.value >= 0) {
         equipmentW = pinnedPlug.value * safeArea;
         equipmentSource = "space_use";
-        equipmentCite = liveUseRates?.plugLoadCite;
-      } else if (liveUseRates?.plugLoadWPerM2 !== undefined) {
-        equipmentW = liveUseRates.plugLoadWPerM2 * safeArea;
+        equipmentCite = ownRates?.plugLoadCite;
+      } else if (plugRates?.plugLoadWPerM2 !== undefined) {
+        equipmentW = plugRates.plugLoadWPerM2 * safeArea;
         equipmentSource = "space_use";
-        equipmentCite = liveUseRates.plugLoadCite;
+        equipmentCite = plugRates.plugLoadCite;
       }
     }
   }
@@ -788,6 +805,7 @@ export function resolveSpaceInternalLoads(
     oaPerAreaM3PerSM2: roundN(oaPerAreaM3PerSM2, 6),
     totalOutdoorAirM3PerS: roundN(totalOutdoorAirM3PerS, 6),
     gains,
+    ...(use ? { use } : {}),
     infiltrationAch: infiltrationSource === "run_override" ? finalInfiltrationAch : roundN(finalInfiltrationAch, 3),
     ...(coolingSetpointC !== undefined ? { coolingSetpointC } : {}),
     ...(heatingSetpointC !== undefined ? { heatingSetpointC } : {}),

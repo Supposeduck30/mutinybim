@@ -1,4 +1,4 @@
-# MutinyBIM pack contract, version 1.20.0
+# MutinyBIM pack contract, version 1.21.0
 
 **Internal, versioned, enforced. Not a public promise** until MutinyBIM is
 open-sourced (product decision, Oct 29 2026). Pack authors import `@permitzip/bim-pack`
@@ -1192,6 +1192,11 @@ own words. Every name is trade-neutral.
   material (a storefront's bars beside its glass) in 3D, stills and GLB files.
   `KindSolidContext.detail` is the detail level a printed view shows the record at, so a body can
   stay simple at coarse detail. Both optional; without them nothing changes. No model record changes.
+- 1.21.0 (Dec 23 2026), additive: `matchBuiltinUse(use)` gives the built-in space use that a use
+  from any library stands for: its stated `builtinUseId`, its own id, or the exact name of a code
+  table row (`SpaceUseRow.tableRows`). A space's pinned use stores `builtinUseId` (written only to
+  peers advertising `spaces:builtin_use`). Mechanical takes its people, lights and equipment
+  defaults by it.
 
 ## Version plan
 
@@ -1207,6 +1212,7 @@ own words. Every name is trade-neutral.
 - 1.18.0: joints and IFC pieces of an assembled part.
 - 1.20.0: a material for each part of a class body, and the view's detail level.
 - 1.19.0: a check on what a saved load may replace.
+- 1.21.0: the built-in use a library use stands for.
 - 1.17.0: code provision sets.
 - 1.16.0: section detail parameters and profiles supplied by members.
 - 1.15.0: travel evidence and supplemental geometry (this file).

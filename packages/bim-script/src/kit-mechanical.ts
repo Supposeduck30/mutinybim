@@ -1131,6 +1131,11 @@ export interface SpaceLoadAssumption extends Readonly<Record<string, unknown>> {
    */
   readonly gainHours: { readonly scheduleKey: string | null; readonly scheduleName: string | null; readonly source: "room" | "unit" | "none"; readonly inheritedFromSpaceId?: string; readonly fallback?: "unusable_schedule" | "no_cooling_rule"; readonly coolingDay: string };
   /**
+   * The room's use and the built-in use its defaults follow: `builtinUseId`, `builtinName` and `matchedBy` ("id", "name" or a stated "link").
+   * `problem` says why nothing matched, which leaves the general defaults. Absent when the room has no use.
+   */
+  readonly use?: SpaceLoadAssumptionRow["use"];
+  /**
    * The heat people, lights and equipment give off, how it splits and when each runs. Shares run from 0 to 1.
    * An input's `source` is "authored", "space_use" or "default"; `basis` names the document; `unverified` marks a default to confirm.
    */
