@@ -267,6 +267,11 @@ function inDrawnHole(el: BimElement, point: Vec2): boolean {
   return !!inspectPlanRings(el)?.holes.some((hole) => pointInOutline(point, hole));
 }
 
+/** Whether one of our roofs has an opening over a plan point. One point then says nothing of the roof over the room around it. */
+export function underRoofOpening(model: Pick<ModelState, "elements">, point: Vec2): boolean {
+  return nativeFaceGrid(model).at(point).some((f) => f.row.role === "roof" && inDrawnHole(f.el, point));
+}
+
 /** Our faced elements over a plan point with their faces there, leaving out a slab or a roof where the point is in one of its drawn holes. */
 function* nativeFacesAt(model: Pick<ModelState, "elements">, point: Vec2): Generator<{ readonly f: NativeFace; readonly face: FacePair }> {
   for (const f of nativeFaceGrid(model).at(point)) {

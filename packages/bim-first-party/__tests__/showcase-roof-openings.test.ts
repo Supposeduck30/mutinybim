@@ -5,7 +5,7 @@
  * skylight across its ridge. Each duct and curb comes up through its opening,
  * so the clash check is quiet; close the openings and it names all four.
  */
-import { asElementId, buildViewScene, executeCommand, measureElement, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, buildViewScene, executeCommand, measureElement, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, elementShape, LintEngine } from "@permitzip/bim-lint";
 import { createShowcaseDemoModel } from "../src/seed";
 import { installFirstPartyAddOns } from "../src";
@@ -51,6 +51,22 @@ describe("Showcase A-1109: openings through a pitched roof", () => {
     expect(clashes(closeOpenings(m, "roof-dh-flat"), "roof-dh-flat", ids)).toEqual(["ba201-exhaust-s1", "ba201-main-s1"]);
   });
 
+  it("takes its thickness from its type, and keeps its openings when the type changes", () => {
+    const before = m.elements[roof];
+    expect(before).toMatchObject({ typeId: ROOF_OPENINGS_IDS.type, thicknessMm: 254, holes: { length: 4 } });
+    expect(before).not.toHaveProperty("size");
+    const changed = withUpgradePolicy(() => true, () => [
+      { type: "create_element_type", typeId: "R-2", name: "R-2", forKinds: ["architecture.roof"], size: { thicknessMm: 300 } },
+      { type: "set_element_type", elementIds: [roof], typeId: "R-2" },
+    ].reduce((model, command) => {
+      const result = executeCommand(model, command as unknown as Command);
+      if (!result.ok) throw new Error(result.error.message);
+      return result.model;
+    }, m));
+    expect(changed.elements[roof]).toEqual({ ...before, typeId: "R-2", thicknessMm: 300, version: expect.any(Number), authoredRev: expect.anything() });
+    expect(clashes(changed)).toEqual([]);
+  });
+
   it("measures the roof less its openings, on its slopes too", () => {
     const FT2 = 0.3048 ** 2;
     const openings = Object.values(ROOF_OPENINGS).reduce((sum, o) => sum + (o.widthIn * o.depthIn) / 144, 0);
@@ -67,7 +83,9 @@ describe("Showcase A-1109: openings through a pitched roof", () => {
     const at = new Map<string, number>();
     for (const l of lines) at.set(l.a.y.toFixed(2), (at.get(l.a.y.toFixed(2)) ?? 0) + 1);
     expect([...at.values()].sort()).toEqual([1, 1, 2]);
-    expect(JSON.stringify(buildViewScene(m, ROOF_OPENINGS_VIEWS.area).scene)).toContain("930 ft²");
+    const schedule = JSON.stringify(buildViewScene(m, ROOF_OPENINGS_VIEWS.area).scene);
+    expect(schedule).toContain("930 ft²");
+    expect(schedule).toContain("R-1");
     const near = Object.values(m.elements).filter((el) => {
       const points = elementShape(m.elements, el, () => 0)?.pieces().flatMap((piece) => piece.points) ?? [];
       return points.some((p) => p.x > 620_000 && p.x < 672_000 && p.y > -320_000 && p.y < -272_000);

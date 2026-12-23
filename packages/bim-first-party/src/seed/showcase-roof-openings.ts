@@ -7,8 +7,9 @@ import type { Command, PartTypeDefinition, ScheduleDefinitionV2 } from "@permitz
  * duct's, a hatch's, and a skylight's that crosses the ridge. Each duct and
  * each curb comes up through its opening from below the roof with 1 in clear,
  * so the clash check is quiet; close an opening and it reports what stood in
- * it. The roof area schedule is net of the openings. Synthetic, far outside
- * the campus.
+ * it. The roof takes its thickness from its roof type, and the roof schedule
+ * gives the type and the areas less the openings. Synthetic, far outside the
+ * campus.
  */
 const FT = 304.8;
 const IN = 25.4;
@@ -27,7 +28,7 @@ export const ROOF_OPENINGS_VIEWS = {
   body: "view-a1109-3d",
   area: "view-a1109-roof-area",
 } as const;
-export const ROOF_OPENINGS_IDS = { roof: "a1109-roof", hatch: "a1109-hatch-curb", skylight: "a1109-skylight-curb" } as const;
+export const ROOF_OPENINGS_IDS = { type: "a1109-roof-type", roof: "a1109-roof", hatch: "a1109-hatch-curb", skylight: "a1109-skylight-curb" } as const;
 export const ROOF_OPENINGS_DUCTS = { rect: "a1109-supply", round: "a1109-exhaust" } as const;
 const GROUP = "group-a1109-roof-openings";
 const SYSTEMS = { rect: "sys-a1109-supply", round: "sys-a1109-exhaust" } as const;
@@ -53,6 +54,7 @@ const ROOF_AREA_SCHEDULE: ScheduleDefinitionV2 = {
   name: "ROOF AREA LESS OPENINGS",
   source: { kind: "classes", classes: ["arch.roof"], includeSubclasses: true },
   columns: [
+    { id: "type", kind: "field", path: "type", heading: "ROOF TYPE" },
     { id: "name", kind: "field", path: "architecture.roof_form", heading: "ROOF FORM" },
     { id: "qto.area", kind: "field", path: "qto.area", heading: "PLAN AREA" },
     { id: "qto.area_surface", kind: "field", path: "qto.area_surface", heading: "SURFACE AREA" },
@@ -101,11 +103,11 @@ export function showcaseRoofOpenings(): readonly Command[] {
   });
   return [
     { type: "create_group", groupId: GROUP, name: "A-1109 Roof Openings", description: "A gable roof with openings for ducts, a hatch and a skylight; shown only on A-1109.", defaultVisibility: "hide" },
+    { type: "create_element_type", typeId: ROOF_OPENINGS_IDS.type, name: "R-1", forKinds: ["architecture.roof"], size: { thicknessMm: Math.round(10 * IN) }, values: { "architecture.assembly_name": "A-1109 roof (gable)" } },
     {
-      type: "create_element", kind: "architecture.roof", elementId: ROOF_OPENINGS_IDS.roof, levelId: "ROOF",
+      type: "create_element", kind: "architecture.roof", elementId: ROOF_OPENINGS_IDS.roof, levelId: "ROOF", typeId: ROOF_OPENINGS_IDS.type,
       placement: { kind: "area", outline: rect(0, 0, W, D), holes: Object.values(ROOF_OPENINGS).map((o) => around(o.x, o.y, o.widthIn, o.depthIn)) },
-      size: { thicknessMm: Math.round(10 * IN) },
-      values: { "architecture.assembly_name": "A-1109 roof (gable)", "architecture.roof_form": "gable", "architecture.slope_rise": RISE, "architecture.slope_direction_deg": 90 },
+      values: { "architecture.roof_form": "gable", "architecture.slope_rise": RISE, "architecture.slope_direction_deg": 90 },
     },
     // Rectangular duct sides run with the plan axes: 20 in along x, 14 in along y.
     riser(ROOF_OPENINGS_DUCTS.rect, { id: SYSTEMS.rect, kind: "supply_air", name: "A-1109 supply" }, { shape: "rect", width: Math.round(14 * IN), height: Math.round(20 * IN) }, supply),
@@ -158,8 +160,8 @@ export function showcaseRoofOpeningsSheet(ids: readonly string[]): readonly Comm
         { runs: [{ text: "READ IT ON THE SHEET", bold: true }] },
         { runs: [{ text: "1. Plan: four openings. The ridge line stops at the skylight and carries on past it." }] },
         { runs: [{ text: "2. Sections: each duct and curb comes up through its opening with 1 in clear, so the clash check has no finding for it." }] },
-        { runs: [{ text: "3. Schedule: the roof's plan and surface areas are less its openings." }] },
-        { runs: [{ text: "Run it: building.roofOpening(ctx, { roof, center, width, depth }) cuts a roof already drawn. The roof-openings example checks a duct and a curb before and after their openings are cut." }] },
+        { runs: [{ text: "3. Schedule: the roof's plan and surface areas are less its openings. Its type, R-1, gives it its 10 in thickness." }] },
+        { runs: [{ text: "Run it: building.roofOpening(ctx, { roof, center, width, depth }) cuts a roof already drawn. The roof-openings example checks a duct and a curb before and after their openings are cut. building.roofType makes a type and building.setType changes a roof to it: the openings stay." }] },
       ],
     },
   ];
