@@ -29,6 +29,33 @@ function makeModel(): ModelState {
 }
 
 describe("bim-script markups kit & ctx.render", () => {
+  it.each(["resolved", "all"] as const)("prints and frames resolved notes when rendering %s markups", async (status) => {
+    const model = runCmd(makeModel(), { type: "update_sheet_markup", itemId: "mk-1", status: "resolved" });
+    const script = defineScript({
+      kind: "layout",
+      reads: { kinds: ["sheet", "drawing_item"] },
+      parameters: {},
+      run(ctx) {
+        markups.renderAllMarkedSheets(ctx, { status, padMm: 5 });
+        markups.renderSheet(ctx, "M-101", { focusStatus: status, padMm: 5 });
+        markups.renderSheet(ctx, "M-101", { focusStatus: status, includeResolvedMarkups: false, padMm: 5 });
+        markups.renderSheet(ctx, "M-101");
+      },
+    });
+    const output = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], FEATURES), values: {}, scriptHash: "resolved-review" });
+    if (output.kind !== "edits") throw new Error("Expected rendered sheets");
+    const renders = output.renders ?? [];
+    expect(renders).toHaveLength(5);
+    const printed = renders.map(({ includeMarkups, includeResolvedMarkups }) =>
+      buildSheetSceneFor(model, "sheet-m101", { projectName: "Test", includeMarkups, includeResolvedMarkups })
+        .primitives.some(p => p.kind === "stroke" && p.markupLabel?.markupIds?.includes("mk-1")),
+    );
+    expect(printed).toEqual([true, true, true, false, false]);
+    expect(renders[0]?.regionMm).toBeUndefined();
+    expect(renders[1]?.regionMm).toEqual(renders[2]?.regionMm);
+    expect(renders[1]?.regionMm?.max.x).toBeGreaterThan(renders[3]!.regionMm!.max.x);
+  });
+
   it("lists marked sheets, reads markups, and queues renders in a read-only script", async () => {
     const model = makeModel();
     const script = defineScript({

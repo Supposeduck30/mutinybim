@@ -3679,14 +3679,14 @@ export default defineScript({
   },
   {
     name: "markups.renderSheet",
-    summary: "Queues a sheet PNG image with human review markups drawn in vivid colour over crisp monochrome linework, each with its note printed beside it in black, optionally auto-cropped around specific markup ids or open markups (the crop takes in their notes).",
+    summary: "Queues a sheet PNG image with human review markups drawn in vivid colour over crisp monochrome linework, each with its note printed beside it in black, optionally auto-cropped around specific markup ids or a status. Focusing on resolved or all markups includes resolved notes in the crop and image unless includeResolvedMarkups is false.",
     signature: "renderSheet(ctx: ScriptContext, sheetRef: string, opts?: RenderSheetMarkupOptions): ScriptRenderRequest",
     example: layout(`    const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });\n    markups.add(ctx, sh, { points: [{ x: 150, y: 140 }, { x: 300, y: 140 }] });\n    markups.renderSheet(ctx, "M-101", { focusStatus: "open" });`),
     topics: ["markups", "redlines", "render sheet", "sheet image", "png", "vision", "inspect markups"],
   },
   {
     name: "markups.renderAllMarkedSheets",
-    summary: "Finds every sheet with open review markups and queues full-sheet + zoomed-crop PNG images in one call (up to 6 images), returning the sheet summary.",
+    summary: "Finds sheets with matching review markups (open by default) and queues full-sheet and close-up PNG images within the six-image limit. Set status to resolved or all to show resolved notes too.",
     signature: "renderAllMarkedSheets(ctx: ScriptContext, opts?: RenderAllMarkedSheetsOptions): { readonly sheets: readonly MarkedSheetSummary[]; readonly queuedRenders: readonly ScriptRenderRequest[] }",
     example: layout(`    const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });\n    markups.add(ctx, sh, { points: [{ x: 140, y: 150 }, { x: 280, y: 150 }] });\n    const res = markups.renderAllMarkedSheets(ctx);\n    ctx.report("Marked sheets", res.sheets);`),
     topics: ["markups", "redlines", "all marked sheets", "grab markups", "render images", "revision"],

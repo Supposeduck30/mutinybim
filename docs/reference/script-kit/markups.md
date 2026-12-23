@@ -9,8 +9,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`markups.orphaned`](#markupsorphaned): Preflight orphaned review markups before printing a check set or after branch rebase.
 - [`markups.sheetsWithMarkups`](#markupssheetswithmarkups): Lists every sheet in the drawing set that carries review markups matching status (default "open"), with counts, paper bounds, and overlapped viewports.
 - [`markups.list`](#markupslist): Lists review markups on one sheet (by id or sheet number), including paper bounds and exact model coordinates (ft) for every viewport each stroke sits over.
-- [`markups.renderSheet`](#markupsrendersheet): Queues a sheet PNG image with human review markups drawn in vivid colour over crisp monochrome linework, each with its note printed beside it in black, optionally auto-cropped around specific markup ids or open markups (the crop takes in their notes).
-- [`markups.renderAllMarkedSheets`](#markupsrenderallmarkedsheets): Finds every sheet with open review markups and queues full-sheet + zoomed-crop PNG images in one call (up to 6 images), returning the sheet summary.
+- [`markups.renderSheet`](#markupsrendersheet): Queues a sheet PNG image with human review markups drawn in vivid colour over crisp monochrome linework, each with its note printed beside it in black, optionally auto-cropped around specific markup ids or a status.
+- [`markups.renderAllMarkedSheets`](#markupsrenderallmarkedsheets): Finds sheets with matching review markups (open by default) and queues full-sheet and close-up PNG images within the six-image limit.
 - [`markups.add`](#markupsadd): Adds a felt-tip marker or highlighter review markup stroke onto a sheet in paper coordinates (mm or units.*).
 - [`markups.callout`](#markupscallout): Adds a review callout leader pointing at a sheet paper coordinate with a short review note and optional executable revision spec.
 - [`markups.arrow`](#markupsarrow): Adds a directional review arrow with a geometric arrowhead between two paper coordinates on a sheet.
@@ -110,7 +110,7 @@ export default defineScript({
 
 ## markups.renderSheet
 
-Queues a sheet PNG image with human review markups drawn in vivid colour over crisp monochrome linework, each with its note printed beside it in black, optionally auto-cropped around specific markup ids or open markups (the crop takes in their notes).
+Queues a sheet PNG image with human review markups drawn in vivid colour over crisp monochrome linework, each with its note printed beside it in black, optionally auto-cropped around specific markup ids or a status. Focusing on resolved or all markups includes resolved notes in the crop and image unless includeResolvedMarkups is false.
 
 ```ts
 renderSheet(ctx: ScriptContext, sheetRef: string, opts?: RenderSheetMarkupOptions): ScriptRenderRequest
@@ -138,7 +138,7 @@ export default defineScript({
 
 ## markups.renderAllMarkedSheets
 
-Finds every sheet with open review markups and queues full-sheet + zoomed-crop PNG images in one call (up to 6 images), returning the sheet summary.
+Finds sheets with matching review markups (open by default) and queues full-sheet and close-up PNG images within the six-image limit. Set status to resolved or all to show resolved notes too.
 
 ```ts
 renderAllMarkedSheets(ctx: ScriptContext, opts?: RenderAllMarkedSheetsOptions): { readonly sheets: readonly MarkedSheetSummary[]; readonly queuedRenders: readonly ScriptRenderRequest[] }
