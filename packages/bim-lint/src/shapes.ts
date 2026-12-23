@@ -23,6 +23,7 @@ import {
   ringBoxRadius,
   runOuterSize,
   segmentWidthAxis,
+  straightPiece,
   tradeSizeEnvelope,
   mountedGeometry,
   mountedPositions,
@@ -729,7 +730,17 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
         pieces: () => {
           // A riser with flat sides is tested the way it is drawn (the kernel's width axis), not always square to plan.
           const across = outer.shape === "rect" || outer.shape === "oval" ? segmentWidthAxis(elements, el) : undefined;
-          return [loftConvex(ring(a, along, outer, across), ring(b, along, outer, across))];
+          // Keep the full box for the broad phase. The bend owns the arc between
+          // tangent points. Other fitting shapes can still rely on their pipe legs.
+          const start = el.links.start && elements[el.links.start.elementId];
+          const end = el.links.end && elements[el.links.end.elementId];
+          const trimStart = start?.kind === "run_fitting" && isSweptElbow(start);
+          const trimEnd = end?.kind === "run_fitting" && isSweptElbow(end);
+          const piece = trimStart || trimEnd ? straightPiece(elements, el) : null;
+          if (piece && (trimStart ? piece.cutStart : 0) + (trimEnd ? piece.cutEnd : 0) >= len3(along) - 1e-6) return [];
+          const from = trimStart && piece ? p3(piece.start.x, piece.start.y, piece.start.z + z) : a;
+          const to = trimEnd && piece ? p3(piece.end.x, piece.end.y, piece.end.z + z) : b;
+          return [loftConvex(ring(from, along, outer, across), ring(to, along, outer, across))];
         },
       };
     }
