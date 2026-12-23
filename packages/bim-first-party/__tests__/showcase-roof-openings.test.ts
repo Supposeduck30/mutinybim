@@ -14,14 +14,22 @@ import { ROOF_OPENINGS, ROOF_OPENINGS_DUCTS, ROOF_OPENINGS_IDS, ROOF_OPENINGS_SH
 const { roof, hatch, skylight } = ROOF_OPENINGS_IDS;
 const THROUGH = [`${ROOF_OPENINGS_DUCTS.rect}-s1`, `${ROOF_OPENINGS_DUCTS.round}-s1`, hatch, skylight];
 
-function clashes(m: ModelState): string[] {
+function clashes(m: ModelState, host: string = roof, ids: readonly string[] = [roof, ...THROUGH]): string[] {
   const engine = new LintEngine();
   engine.build(m);
   return engine
-    .check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "coordination" }, onlyRules: ["clash-hard", "clash-soft"], ids: [roof, ...THROUGH] })
-    .filter((f) => f.elementIds.includes(roof))
-    .flatMap((f) => f.elementIds.filter((id) => id !== roof))
+    .check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "coordination" }, onlyRules: ["clash-hard", "clash-soft"], ids })
+    .filter((f) => f.elementIds.includes(host))
+    .flatMap((f) => f.elementIds.filter((id) => id !== host))
     .sort();
+}
+
+/** The same roof with no openings. */
+function closeOpenings(m: ModelState, id: string): ModelState {
+  const el = m.elements[id] as unknown as { readonly outline: readonly { readonly x: number; readonly y: number }[]; readonly levelId: string; readonly baseOffsetMm?: number };
+  const closed = executeCommand(m, { type: "set_element_placement", elementId: id, placement: { kind: "area", levelId: el.levelId, vertical: "bottom", offsetMm: el.baseOffsetMm ?? 0, outline: el.outline, holes: [] } } as unknown as Command);
+  if (!closed.ok) throw new Error(closed.error.message);
+  return closed.model;
 }
 
 describe("Showcase A-1104: openings through a pitched roof", () => {
@@ -34,10 +42,13 @@ describe("Showcase A-1104: openings through a pitched roof", () => {
   it("passes everything through its opening, and reports all four with the openings closed", () => {
     expect(THROUGH.filter((id) => !m.elements[id])).toEqual([]);
     expect(clashes(m)).toEqual([]);
-    const el = m.elements[roof] as unknown as { readonly outline: readonly { readonly x: number; readonly y: number }[]; readonly levelId: string };
-    const closed = executeCommand(m, { type: "set_element_placement", elementId: roof, placement: { kind: "area", levelId: el.levelId, vertical: "bottom", offsetMm: 0, outline: el.outline, holes: [] } } as unknown as Command);
-    if (!closed.ok) throw new Error(closed.error.message);
-    expect(clashes(closed.model)).toEqual([...THROUGH].sort());
+    expect(clashes(closeOpenings(m, roof))).toEqual([...THROUGH].sort());
+  });
+
+  it("clears the ducts of Building B's rooftop unit and fan through the flat roofing, and reports them with it closed", () => {
+    const ids = ["roof-dh-flat"];
+    expect(clashes(m, "roof-dh-flat", ids)).toEqual([]);
+    expect(clashes(closeOpenings(m, "roof-dh-flat"), "roof-dh-flat", ids)).toEqual(["ba201-exhaust-s1", "ba201-main-s1"]);
   });
 
   it("measures the roof less its openings, on its slopes too", () => {
