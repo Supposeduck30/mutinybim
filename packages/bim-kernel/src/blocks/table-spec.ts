@@ -154,13 +154,22 @@ export const GAS_TABLE_ZONE_REFUSAL = "A gas schedule lists the whole model or o
 const id = z.string().min(1).max(ELEMENT_ID_MAX_LENGTH);
 const scope = z.discriminatedUnion("kind", [z.object({ kind: z.literal("model") }).strict(), z.object({ kind: z.literal("level"), levelId: id }).strict(), z.object({ kind: z.literal("zone"), zoneId: id }).strict()]);
 
+/** One row, whether supplied in a full table or edited by key. */
+export const keynoteEntrySchema = z
+  .object({
+    key: z.string().trim().min(1).max(24),
+    text: z.string().trim().min(1).max(1000),
+    group: z.string().trim().min(1).max(120).optional(),
+  })
+  .strict();
+
 /** A table as commands take it and undo restores it (ids as plain strings). */
 const keynoteTable = z
   .object({
     id: z.string().trim().min(1).max(200),
     revision: z.number().int().min(1),
     name: z.string().trim().min(1).max(200),
-    keynotes: z.array(z.object({ key: z.string().trim().min(1).max(24), text: z.string().trim().min(1).max(1000), group: z.string().trim().min(1).max(120).optional() }).strict()).max(5000),
+    keynotes: z.array(keynoteEntrySchema).max(5000),
   })
   .strict();
 
