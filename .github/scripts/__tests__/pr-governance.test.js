@@ -282,7 +282,7 @@ describe("pr-governance config and rules", () => {
 
       // 3 existing ready + 1 new ready = 4 ready (> 3)
       const readyOverflow = gov.evaluateWipLimits({
-        author: "phtephanx",
+        author: "contributor",
         isDraft: false,
         currentPrNumber: 620,
         openPrsByAuthor: [
