@@ -612,7 +612,7 @@ function triangulateCcwIndices(pts: readonly Vec2[]): Array<readonly [number, nu
 }
 
 /** Area-weighted centroid of a simple polygon, falling back to an interior ear centroid for concave shapes. */
-/** `interiorPointOfOutline`, moved off a duct or skylight opening in the roof there: one opening doesn't unroof the whole room. */
+/** `interiorPointOfOutline`, moved off an opening in the roof there: one opening doesn't unroof the whole room. */
 function roofedPointOfOutline(model: ModelState, outline: readonly Vec2[]): Vec2 {
   const middle = interiorPointOfOutline(outline);
   if (!underRoofOpening(model, middle)) return middle;
