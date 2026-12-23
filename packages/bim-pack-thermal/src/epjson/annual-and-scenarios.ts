@@ -333,7 +333,7 @@ export function parseAnnualEnergyResults(
     let hasTabularMonthly = false;
     let monthlyPeakKw: number | null = null;
     let demandReport = false;
-    let entireFacility = false;
+    let entireFacility: boolean | undefined;
 
     for (const rawLine of tabularCsv.split(/\r?\n/)) {
       const trimmed = rawLine.trim();
@@ -343,13 +343,20 @@ export function parseAnnualEnergyResults(
       const upper = trimmed.toUpperCase();
       if (upper.startsWith("REPORT:")) {
         demandReport = /^REPORT:,\s*DEMAND END USE COMPONENTS SUMMARY\s*,*$/.test(upper);
-        entireFacility = false;
+        entireFacility = undefined;
         section = "none";
         headers = [];
       }
-      if (demandReport && upper.startsWith("FOR:")) {
+      if (upper.startsWith("FOR:")) {
         entireFacility = /^FOR:,\s*ENTIRE FACILITY\s*,*$/.test(upper);
-        section = "none";
+        if (section === "monthly") {
+          // A single report can repeat its header for several scopes.
+          headers = [];
+          skipDuplicateMonthlyTable = false;
+          seenMonthsInTable = new Set<number>();
+        } else {
+          section = "none";
+        }
         continue;
       }
       if (upper.includes("SITE AND SOURCE ENERGY")) {
@@ -468,6 +475,9 @@ export function parseAnnualEnergyResults(
           if (unmetCoolingHours === 0) unmetCoolingHours = val;
         }
       } else if (section === "monthly") {
+        // Bare monthly exports have no scope. Explicit zone rows must not
+        // displace a facility table with the same headers in the deduplication set.
+        if (entireFacility === false) continue;
         if (
           headers.length === 0 &&
           cells.some((c) => /electricity|natural\s*gas|gas|fuel|district|facility|total|heating|cooling|lighting|peak|demand/i.test(c))

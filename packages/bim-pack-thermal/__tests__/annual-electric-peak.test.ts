@@ -40,6 +40,20 @@ describe("annual facility peak electric demand", () => {
     expect(parseAnnualEnergyResults({ tabularCsv: gas }, 100).peakDemandKw).toBeNull();
   });
 
+  it("excludes zone demand before deduplicating identical monthly facility headers", () => {
+    const table = (scope: string, kW: number) => [
+      "REPORT:,Monthly Electricity",
+      `FOR:,${scope}`,
+      ",Month,Peak Demand [kW]",
+      `,January,${kW}`,
+    ].join("\n");
+    const zone = table("Zone A", 99);
+    const facility = table("Entire Facility", 12);
+    expect(parseAnnualEnergyResults(zone, 100).peakDemandKw).toBeNull();
+    expect(parseAnnualEnergyResults([zone, facility].join("\n"), 100).peakDemandKw).toBe(12);
+    expect(parseAnnualEnergyResults(facility, 100).peakDemandKw).toBe(12);
+  });
+
   it("skips damaged peak values and accepts a valid tabular zero", () => {
     const tabularCsv = "Monthly Electricity\n,Month,Peak Demand [kW]\n,January,invalid\n,February,0";
     for (const peakDemandKw of ["", -1, "invalid", Number.POSITIVE_INFINITY]) {
