@@ -17,6 +17,18 @@ it("a member through the narrow web between two holes goes through the plate, no
   expect(depth(box(250, 350, -50, 50, -500, 500))).toBeGreaterThan(300);
 });
 
+it.each(["intersection", "separation"] as const)("only a crossed web uses the filled plate in %s mode", (mode) => {
+  // The member is 8 mm wide on Y. A 10 mm move along X clears the left edge
+  // and puts it exactly in the slot. Filling the plate would give 290 mm.
+  const narrow = box(90, 290, -4, 4, -500, 500);
+  const through = box(250, 350, -50, 50, -500, 500);
+  for (const [member, depthMm] of [[narrow, 10], [{ ...narrow, uncut: narrow }, 10], [through, 350]] as const) {
+    const expected = { kind: "overlap", depthMm: expect.closeTo(depthMm, 6) };
+    expect(measurePair(plate, [member], Infinity, mode)).toEqual(expected);
+    expect(measurePair([member], plate, Infinity, mode)).toEqual(expected);
+  }
+});
+
 it("a member set in a hole 1 mm tight is 1 mm deep", () => {
   expect(depth(box(99, 299, -50, 50, -500, 500))).toBeCloseTo(1);
 });

@@ -508,19 +508,41 @@ export function distance(a: Convex, b: Convex): number {
 
 export type PairMeasure = { readonly kind: "overlap"; readonly depthMm: number } | { readonly kind: "gap"; readonly gapMm: number };
 
+function projectedWidth(piece: Convex, axis: P3): number {
+  let lo = Infinity, hi = -Infinity;
+  for (const point of piece.points) {
+    const d = dot(point, axis);
+    if (d < lo) lo = d;
+    if (d > hi) hi = d;
+  }
+  return hi - lo;
+}
+
 /**
- * How deep two overlapping pieces are. Cutting a hole splits a block into
- * cells, and what crosses a narrow one is only as deep as the cell is wide,
- * though it goes right through the part. So when either piece is crossed from
- * side to side, the depth is the move that clears the blocks they were cut
- * from. What only reaches in from one side (a beam set in a notch, 1 mm
- * tight) keeps the depth of that reach.
+ * Along each face normal it takes at least the separating distance to
+ * clear the other piece, in either direction. If the cell is thinner than
+ * that, the other piece spans it. Only fill a cut that narrowed this cell
+ * on that axis. A thin member in a slot can itself be spanned by the
+ * plate without crossing the plate's web.
  */
+function crossedBlock(cell: Convex, separation: number): Convex {
+  if (!cell.uncut) return cell;
+  for (const axis of cell.normals) {
+    const width = projectedWidth(cell, axis);
+    if (width + 1e-6 < separation && width + 1e-6 < projectedWidth(cell.uncut, axis)) return cell.uncut;
+  }
+  return cell;
+}
+
+/** Use the reach into a cut cell unless a narrow web is crossed from side to side. */
 function overlapDepth(a: Convex, b: Convex, shared: number, mode: DepthMode): number {
   if (!a.uncut && !b.uncut) return shared;
-  const other = penetration(a, b, mode === "separation" ? "intersection" : "separation");
-  if (Math.abs(other - shared) < 1e-6) return shared;
-  return Math.max(shared, penetration(a.uncut ?? a, b.uncut ?? b, "separation"));
+  const separation = mode === "separation" ? shared : penetration(a, b, "separation");
+  if (mode === "intersection" && separation - shared < 1e-6) return shared;
+  const first = crossedBlock(a, separation);
+  const second = crossedBlock(b, separation);
+  if (first === a && second === b) return separation;
+  return Math.max(separation, penetration(first, second, "separation"));
 }
 
 /** Up to this many pairs of pieces, measuring them is as quick as boxing them first. */
