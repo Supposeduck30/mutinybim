@@ -560,6 +560,13 @@ export function layoutMarkupLabels(
           at(near.x0, near.y0 + d), at(near.x0, near.y0 - d)].find(clear);
         if (candidate) return candidate;
       }
+      // A row and a column can block both axes while leaving open corners.
+      // Preserve existing placements by trying diagonals only after the axes fail.
+      for (let d = step; d <= Math.min(paper.x, paper.y); d += step) {
+        const candidate = [at(near.x0 + d, near.y0 + d), at(near.x0 - d, near.y0 + d),
+          at(near.x0 + d, near.y0 - d), at(near.x0 - d, near.y0 - d)].find(clear);
+        if (candidate) return candidate;
+      }
       return undefined;
     };
     const local = spots.find(clear);
