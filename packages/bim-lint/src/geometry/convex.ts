@@ -31,6 +31,11 @@ export interface Convex {
   readonly edges: readonly P3[];
   /** For sectioning: two matching rings, or the original triangle indices. */
   readonly topology?: "loft" | ArrayLike<number>;
+  /**
+   * The block this was cut from, holes and notches filled (itself when
+   * nothing was cut): what an overlap that crosses this piece is measured on.
+   */
+  readonly uncut?: Convex;
 }
 
 export interface Aabb {
@@ -504,6 +509,37 @@ export function distance(a: Convex, b: Convex): number {
 export type PairMeasure = { readonly kind: "overlap"; readonly depthMm: number } | { readonly kind: "gap"; readonly gapMm: number };
 
 /**
+ * How deep two overlapping pieces are. Cutting a hole splits a block into
+ * cells, and what crosses a narrow one is only as deep as the cell is wide,
+ * though it goes right through the part. So when either piece is crossed from
+ * side to side, the depth is the move that clears the blocks they were cut
+ * from. What only reaches in from one side (a beam set in a notch, 1 mm
+ * tight) keeps the depth of that reach.
+ */
+function overlapDepth(a: Convex, b: Convex, shared: number, mode: DepthMode): number {
+  if (!a.uncut && !b.uncut) return shared;
+  const other = penetration(a, b, mode === "separation" ? "intersection" : "separation");
+  if (Math.abs(other - shared) < 1e-6) return shared;
+  return Math.max(shared, penetration(a.uncut ?? a, b.uncut ?? b, "separation"));
+}
+
+/** Up to this many pairs of pieces, measuring them is as quick as boxing them first. */
+const FEW_PAIRS = 8;
+
+/** The pieces' boxes, kept for the next body this one is measured against. A body's pieces are never changed in place. */
+const boxesByPieces = new WeakMap<readonly Convex[], readonly Aabb[]>();
+function boxesOf(pieces: readonly Convex[]): readonly Aabb[] {
+  let boxes = boxesByPieces.get(pieces);
+  if (!boxes) boxesByPieces.set(pieces, boxes = pieces.map((piece) => aabbOfPoints(piece.points)));
+  return boxes;
+}
+
+/** The widest of the gaps between two boxes along the axes (negative: they overlap): never more than the gap between what they hold. */
+function widestGap(a: Aabb, b: Aabb): number {
+  return Math.max(a.min.x - b.max.x, b.min.x - a.max.x, a.min.y - b.max.y, b.min.y - a.max.y, a.min.z - b.max.z, b.min.z - a.max.z);
+}
+
+/**
  * The closest two bodies (each a union of convex pieces) come: the deepest
  * overlap of any two pieces, else the smallest gap. Gaps wider than
  * `farMm` are not measured exactly (only "farther than that").
@@ -511,11 +547,23 @@ export type PairMeasure = { readonly kind: "overlap"; readonly depthMm: number }
 export function measurePair(a: readonly Convex[], b: readonly Convex[], farMm: number, mode: DepthMode = "intersection"): PairMeasure {
   let deepest = 0;
   let nearest = Infinity;
+  // A part cut full of holes has hundreds of pieces, few of them near the other body. Their boxes rule out the rest.
+  const boxed = a.length * b.length > FEW_PAIRS;
+  const boxesA = boxed ? boxesOf(a) : [], boxesB = boxed ? boxesOf(b) : [];
+  let i = 0;
   for (const pa of a) {
+    const boxA = boxesA[i++];
+    let j = 0;
     for (const pb of b) {
+      const boxB = boxesB[j++];
+      if (boxA && boxB) {
+        const apart = widestGap(boxA, boxB);
+        if (apart > 0 && (deepest > 0 || apart >= farMm || apart >= nearest)) continue;
+      }
       const s = penetration(pa, pb, mode);
       if (s > 0) {
-        if (s > deepest) deepest = s;
+        const depth = overlapDepth(pa, pb, s, mode);
+        if (depth > deepest) deepest = depth;
         continue;
       }
       if (deepest > 0 || -s >= farMm || -s >= nearest) continue;

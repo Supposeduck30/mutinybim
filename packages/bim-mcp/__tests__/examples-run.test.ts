@@ -408,7 +408,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
     const clashes = preview?.clashes as ClashReport;
     expect(clashes.findings?.filter((f) => f.elementIds.includes("g909-hollow"))).toEqual([
-      expect.objectContaining({ elementIds: ["g909-hollow", trial], message: expect.stringContaining("Approximate (mesh hulls)") }),
+      expect.objectContaining({ elementIds: ["g909-hollow", trial], message: expect.not.stringMatching(/Approximate|outline box/) }),
     ]);
   }, 120_000);
 

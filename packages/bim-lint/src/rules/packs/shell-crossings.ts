@@ -8,7 +8,7 @@ import {
 import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { aabbOfPoints, aabbOverlap, loftConvex, p3, penetration, pointsInBand, type Aabb, type Convex, type P3 } from "../../geometry/convex";
 import type { BodyRecord, Surface } from "../../index-state";
-import { convexHull2, partApproximation, roofRegions, wallHeightsAt } from "../../shapes";
+import { convexHull2, measuredFinding, roofRegions, wallHeightsAt } from "../../shapes";
 import { clip, feet } from "../format";
 import type { LintElementKind, RuleContext, RuleDef } from "../registry";
 import type { solidInWallOpening } from "./coordination";
@@ -270,11 +270,11 @@ interface Piece {
 }
 
 function emitFraming(ctx: RuleContext, el: BimElement, body: BodyRecord, otherId: string, at: P3, message: string, hint: string): void {
-  const basis = partApproximation(body.pieces());
+  const found = measuredFinding("error", message, [body.pieces()]);
   ctx.emit({
-    rule: "clash-hard", severity: "error", elementIds: [el.id, otherId],
+    rule: "clash-hard", severity: found.severity, elementIds: [el.id, otherId],
     at: { level: ctx.levelNameOf(el), x_ft: feet(at.x), y_ft: feet(at.y), z_ft: feet(at.z) },
-    message: clip(basis ? `Approximate (${basis}): ${message}` : message),
+    message: clip(found.message),
     fix: { tool: "bim_move_elements", hint: clip(hint, 120) },
   });
 }

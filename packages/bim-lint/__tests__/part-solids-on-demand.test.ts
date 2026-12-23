@@ -24,9 +24,17 @@ afterAll(() => setPartMeshProvider(null));
 
 const small = { shape: "rect", width: 6 * IN, height: 4 * IN } as const;
 
-/** Two units of different types on a floor, the first with a duct `heightFt` above it. */
-function onFloor(heightFt: number, partType: PartTypeDefinition = exampleRooftopUnit()): Model {
+/** The rooftop unit trimmed to its footprint by an intersection: a shape only the solid engine can give. */
+function trimmedUnit(): PartTypeDefinition {
   const unit = exampleRooftopUnit();
+  const { model } = unit;
+  if (!model || "schema" in model) throw new Error("expected the sketch example");
+  return { ...unit, model: { ...model, features: [...model.features, { kind: "extrude", id: "trim", name: "Trim", operation: "intersect", sketch: "footprint", start: 0, end: 5000 }] } };
+}
+
+/** Two units of different types on a floor, the first with a duct `heightFt` above it. */
+function onFloor(heightFt: number, partType: PartTypeDefinition = trimmedUnit()): Model {
+  const unit = trimmedUnit();
   // A model of its own: parts of one model and size share a solid.
   const other = { ...unit, typeName: "Other unit", ...(unit.model ? { model: { ...unit.model, id: "other" } } : {}) } as PartTypeDefinition;
   return withUpgradePolicy(() => true, () => {
@@ -55,6 +63,11 @@ it("only the part a duct reaches is built", () => {
   expect(built).toBe(1);
 });
 
+it("a part that splits into exact pieces needs no solid at all", () => {
+  expect(hard(onFloor((34 * IN) / FT, exampleRooftopUnit()))).toEqual([expect.stringMatching(/^near (?!.*(?:Approximate|outline box))/)]);
+  expect(built).toBe(0);
+});
+
 it("a part with an imported body that isn't loaded here is read as its boxes, and says so", () => {
   const box = [[-300, -300], [300, -300], [300, 300], [-300, 300]] as const;
   const points = box.map(([u, v], i) => ({ id: `p${i}`, u, v }));
@@ -71,5 +84,5 @@ it("a part with an imported body that isn't loaded here is read as its boxes, an
       ],
     },
   };
-  expect(hard(onFloor((34 * IN) / FT, mixed))).toEqual([expect.stringMatching(/^near .*Approximate \(feature boxes\)/)]);
+  expect(hard(onFloor((34 * IN) / FT, mixed))).toEqual([expect.stringMatching(/^near .*Measured on an outline box \(feature boxes\)/)]);
 });

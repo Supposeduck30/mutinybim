@@ -6,7 +6,7 @@ import { intersectsSlabVoid, measureSlabPair } from "../../geometry/slab-overlap
 import { middleBase, voidBase, voidBox } from "../../geometry/wall-cuts";
 import { boxGap, measureBodyPair } from "../../measure-bodies";
 import type { BodyRecord } from "../../index-state";
-import { clashSize, boreEntries, convexHull2, isHollowBody, isHollowPart, partApproximation, levelElevation, wallHeightsAt } from "../../shapes";
+import { clashSize, boreEntries, convexHull2, isHollowBody, isHollowPart, measuredFinding, levelElevation, wallHeightsAt } from "../../shapes";
 import { FIT_SLACK_MM, fitInStudSpace, studOverrunWords, withinWallHeights, type StudOverrun } from "../../stud-space";
 import { clip, feet } from "../format";
 import type { RuleContext, RuleDef } from "../registry";
@@ -629,20 +629,17 @@ function emitPair(ctx: RuleContext, rule: string, severity: "error" | "warning" 
   const body = ctx.body(el.id);
   if (!body) return;
   const c = contact ?? sharedCentre(body.box, p.other.box);
-  // A mesh host and a script without a mesh provider can use different
-  // approximations for general solids. State which one produced the finding.
   const other = p.other.elementId ? ctx.model.elements[p.other.elementId] : undefined;
-  const partBasis = (el.kind === "part" && partApproximation(body.pieces())) ||
-    (other?.kind === "part" && partApproximation(p.other.pieces()));
-  const nominal = usesNominalDiameter(el) || usesNominalDiameter(other);
-  const basis = nominal ? (partBasis ? `${partBasis}, nominal pipe diameter` : "nominal pipe diameter") : partBasis;
+  const parts = [...(el.kind === "part" ? [body.pieces()] : []), ...(other?.kind === "part" ? [p.other.pieces()] : [])];
+  const nominal = usesNominalDiameter(el) || usesNominalDiameter(other) ? "nominal pipe diameter" : undefined;
+  const found = measuredFinding(severity, message, parts, nominal);
   ctx.emit({
     rule,
-    severity,
+    severity: found.severity,
     elementIds: p.other.elementId ? [el.id, p.other.elementId] : [el.id],
     ...(p.other.linked ? { linked: [p.other.linked] } : {}),
     at: { level: ctx.levelNameOf(el), x_ft: feet(c.x), y_ft: feet(c.y), z_ft: feet(c.z) },
-    message: clip(basis ? `Approximate (${basis}): ${message}` : message),
+    message: clip(found.message),
     fix: { tool: fixTool, hint: clip(fixHint, 120) },
   });
 }
@@ -954,7 +951,7 @@ export const coordinationRules: readonly RuleDef[] = [
   },
   {
     id: "clash-hard",
-    version: 6,
+    version: 7,
     pack: "coordination",
     pairsOnly: true,
     severity: "error",
@@ -1000,7 +997,7 @@ export const coordinationRules: readonly RuleDef[] = [
   },
   {
     id: "clash-self",
-    version: 1,
+    version: 2,
     pack: "coordination",
     pairsOnly: true,
     severity: "error",
@@ -1011,7 +1008,7 @@ export const coordinationRules: readonly RuleDef[] = [
   },
   {
     id: "clash-soft",
-    version: 5,
+    version: 6,
     pack: "coordination",
     pairsOnly: true,
     severity: "warning",

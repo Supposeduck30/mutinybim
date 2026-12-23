@@ -15,6 +15,7 @@ import {
 } from "@permitzip/bim-sync";
 import { canAct, rightsOn } from "@permitzip/bim-sync/lineages";
 import { proposalView, toApprovalRecord, type MergeApprovalRowForView } from "../../../packages/bim-editor/src/contracts/bim/merge/model";
+import { partGeometryForChecks } from "../../../packages/bim-editor/src/contracts/bim/part-geometry";
 import { decideSchema, forkProposalSchema, landedSchema, proposeSchema } from "../../../packages/bim-editor/src/contracts/bim/responsibilities/requests";
 import type { Db } from "./db";
 import { errorSummary, MergeRefusal, stale, unavailable, verifiedAgent, type AgentMergeLogin } from "./hosted-pull-access";
@@ -471,6 +472,7 @@ export class HostedMerges {
 
   private async checksOf(preview: Preview, removedOpeningHostIds?: readonly string[]) {
     const head = await this.sourceHead(preview);
+    await partGeometryForChecks(head);
     const checks = await mergeProposalChecksAsync(this.sharedHead(head), preview.parts.flatMap(p => p.elementIds), { comparison: preview, removedOpeningHostIds, reuse: this.checkReuse });
     keepIndexOf(this.checkReuse);
     return checks;

@@ -23,6 +23,9 @@ import { referenceSurfaceContacts, type Command, type ModelState, type PartTypeD
  * - HB-1: a block on a plinth with an opening cut through it and a pipe running through
  *   the opening, clear all round. The clash checks read the block's solid, so
  *   none is reported; read as its box, the opening would count as solid.
+ * - RP-1: a sloped roof panel, 900 x 1600 x 50 mm, rising 400 mm, with a
+ *   230 mm round hole cut plumb through it for the pipe RP-2. The pipe is
+ *   inside the panel's box and clear of the panel, so no clash is reported.
  *
  * Sheet G-909 holds a plan, a section across the L and the sleepers looking
  * along them (each shows its own cross-section) and a section along their
@@ -160,6 +163,55 @@ function hollowBlock(): PartTypeDefinition {
   };
 }
 
+export const PARTS_ON_SIDE_PANEL = "g909-panel";
+/** RP-1's hole: 230 mm round, in the middle of the panel. The pipe in it is 150 mm. */
+export const PARTS_ON_SIDE_HOLE_MM = 230;
+
+const fixedCircle = (id: string, radius: number): Sketch => ({
+  id, name: id, plane: "base",
+  points: [{ id: "center", u: 0, v: 0 }],
+  entities: [{ id: "rim", kind: "circle", center: "center", radius }],
+  constraints: [{ kind: "fix", point: "center", u: 0, v: 0 }],
+});
+
+/** A sloped panel with a hole for a pipe: a loft along y, cut plumb by a circle, as the kit's `loft` and `cut` write it. */
+export function cutSlopedPanel(): PartTypeDefinition {
+  const end = (id: string, plane: string, up: number): Sketch => {
+    const corners: [number, number][] = [[-450, up], [450, up], [450, up + 50], [-450, up + 50]];
+    return {
+      id, name: id, plane,
+      points: corners.map(([u, v], i) => ({ id: `p${i + 1}`, u, v })),
+      entities: corners.map((_, i) => ({ kind: "line", id: `e${i + 1}`, a: `p${i + 1}`, b: `p${((i + 1) % 4) + 1}` })),
+      constraints: corners.map(([u, v], i) => ({ kind: "fix", point: `p${i + 1}`, u, v })),
+    };
+  };
+  return {
+    familyName: "Sloped roof panel", typeName: "900 x 1600, 230 mm hole", category: "generic",
+    typeParams: [], typeValues: {}, instanceParams: [], connectors: [],
+    geometry: [], symbol: [], tagFields: ["mark"], source: { kind: "script", key: "showcase-g909" },
+    model: {
+      schema: 2, id: "cut-sloped-panel", planDisplay: "model", symbols: [], types: [],
+      referencePlanes: [{ id: "low", name: "Low end", axis: "y", offset: -800 }, { id: "high", name: "High end", axis: "y", offset: 800 }],
+      sketches: [end("a", "low", 0), end("b", "high", 400), fixedCircle("hole", PARTS_ON_SIDE_HOLE_MM / 2)],
+      profiles: [...["a", "b"].map((id) => ({ id, name: id, sketch: id, outer: { edges: ["e1", "e2", "e3", "e4"] } })), { id: "hole", name: "Hole", sketch: "hole", outer: { edges: ["rim"] } }],
+      features: [
+        { kind: "loft", id: "panel", name: "Panel", operation: "join", profiles: ["a", "b"] },
+        { kind: "extrude", id: "cut", name: "Pipe hole", operation: "cut", profile: "hole", start: -50, end: 500 },
+      ],
+    },
+  };
+}
+
+/** The 150 mm pipe that stands in RP-1's hole. */
+function pipeInHole(): PartTypeDefinition {
+  return {
+    familyName: "Vent pipe", typeName: "150 mm", category: "generic",
+    typeParams: [], typeValues: {}, instanceParams: [], connectors: [],
+    geometry: [{ kind: "cylinder", center: [0, 0, 400], axis: "z", radius: 75, height: 800 }], symbol: [{ kind: "circle", center: [0, 0], radius: 75 }],
+    tagFields: ["mark"], source: { kind: "script", key: "showcase-g909" },
+  };
+}
+
 /** A demonstration length of pipe along x, both ends capped so it has no open end to report. */
 function cappedPipe(idPrefix: string, elevationMm: number, from: Vec2, to: Vec2): Command[] {
   return [
@@ -172,7 +224,7 @@ function cappedPipe(idPrefix: string, elevationMm: number, from: Vec2, to: Vec2)
   ];
 }
 
-/** The L unit, the two sleepers, the pipe in the L's open corner, the sloping bar, the transition and the block with a pipe through it. */
+/** The L unit, the two sleepers, the pipe in the L's open corner, the sloping bar, the transition, the block with a pipe through it and the cut panel with its pipe. */
 export function showcasePartsOnSide(): readonly Command[] {
   return [
     { type: "place_part", partId: "g909-bar", typeId: "g909-bar-type", partType: slopingBar(), levelId: "L1", position: at(500, 600), offsetMm: 160, mark: "B-1" },
@@ -186,6 +238,9 @@ export function showcasePartsOnSide(): readonly Command[] {
     { type: "place_part", partId: PARTS_ON_SIDE_HOLLOW, typeId: "g909-hollow-type", partType: hollowBlock(), levelId: "L1", position: at(4300, 2400), mark: "HB-1" },
     // Through the middle of the block's opening. Past the end of the section along the parts, which would cut the block's top off.
     ...cappedPipe("g909-hollow-pipe", 450, at(3800, 2400), at(4800, 2400)),
+    // South of the block and past the end of the long section too: the panel's box is x 3850 to 4750, y -300 to 1300.
+    { type: "place_part", partId: PARTS_ON_SIDE_PANEL, typeId: "g909-panel-type", partType: cutSlopedPanel(), levelId: "L1", position: at(4300, 500), offsetMm: 200, mark: "RP-1" },
+    { type: "place_part", partId: "g909-panel-pipe", typeId: "g909-panel-pipe-type", partType: pipeInHole(), levelId: "L1", position: at(4300, 500), mark: "RP-2" },
   ];
 }
 
@@ -267,7 +322,8 @@ export function showcasePartsOnSideSheet(model: ModelState): readonly Command[] 
         { runs: [{ text: innerFaceCheck() }] },
         { runs: [{ text: "6. TR-1 TAPERS FROM 800 x 100 TO 350 x 250 MM, 150 MM TO ONE SIDE. A LOFT OF TWO RECTANGLES IS JOINED CORNER TO CORNER: EACH OF ITS FOUR SIDES IS ONE FLAT FACE." }] },
         { runs: [{ text: "7. HB-1: THE PIPE RUNS THROUGH THE OPENING CUT IN THE BLOCK, CLEAR OF IT, SO NO CLASH IS REPORTED. SCRIPTS AND THE CLASH REPORT READ THE SAME SOLID." }] },
-        { runs: [{ text: "8. SYNTHETIC DEMONSTRATION PARTS, NOT FOR CONSTRUCTION." }] },
+        { runs: [{ text: "8. RP-1 SLOPES AND HAS A 230 MM HOLE. THE 150 MM PIPE RP-2 STANDS IN THE HOLE, INSIDE THE PANEL'S BOX, SO NO CLASH IS REPORTED. THE SAVED MODEL IS CHECKED AS THE SAME SHAPE AS A PREVIEW." }] },
+        { runs: [{ text: "9. SYNTHETIC DEMONSTRATION PARTS, NOT FOR CONSTRUCTION." }] },
       ],
     },
   ];

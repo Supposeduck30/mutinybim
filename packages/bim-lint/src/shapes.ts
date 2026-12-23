@@ -35,6 +35,7 @@ import {
   partHollowPrisms,
   PartModelError,
   partGeometryReady,
+  partClashCells,
   partClashGeometry,
   partThroughRings,
   partLabelOf,
@@ -49,7 +50,9 @@ import {
   type BimElement,
   type Vec2,
   type ClassSolidPart,
+  type ConvexCell,
   type ConvexLoft,
+  type CutBlock,
   type ModelState,
   type PartInstance,
   type PartTypeElement,
@@ -283,14 +286,61 @@ function modeledPartPieces(type: PartTypeElement, el: PartInstance, z: number): 
   return out;
 }
 
+/** A type + size's cells with their face and edge directions, in the part's own frame. The kernel keeps one list per type + size. */
+const cellHulls = new WeakMap<readonly CutBlock[], readonly { readonly whole: Convex; readonly cells: readonly Convex[] }[]>();
+
+function hullsOf(blocks: readonly CutBlock[]) {
+  let hulls = cellHulls.get(blocks);
+  if (!hulls) {
+    const solid = ({ points, faces }: ConvexCell) => hullConvex(points.map(([x, y, z]) => p3(x, y, z)), faces.flatMap(([first = 0, ...rest]) => rest.slice(1).flatMap((id, i) => [first, rest[i] ?? first, id])));
+    hulls = blocks.filter(({ cells }) => cells.length > 0).map(({ whole, cells }) => {
+      const uncut = solid(whole);
+      return { whole: uncut, cells: cells.map((cell) => (cell === whole ? uncut : solid(cell))) };
+    });
+    cellHulls.set(blocks, hulls);
+  }
+  return hulls;
+}
+
+/** A part with holes, notches, bends or turned shapes as its exact convex cells, placed. */
+function placedCells(blocks: readonly CutBlock[], part: PartInstance, baseMm: number): Convex[] {
+  const at = prismPlacement(part, baseMm);
+  // A placement turns and moves, so directions only turn. Turned about the origin, they keep their precision far out on a site.
+  const turned = prismPlacement({ ...part, position: { x: 0, y: 0 } }, 0);
+  const place = (hull: Convex, uncut?: Convex): Convex => ({
+    points: hull.points.map(({ x, y, z }) => at([x, y, z])),
+    normals: hull.normals.map(({ x, y, z }) => turned([x, y, z])),
+    edges: hull.edges.map(({ x, y, z }) => turned([x, y, z])),
+    topology: hull.topology,
+    uncut,
+  });
+  return hullsOf(blocks).flatMap(({ whole, cells }) => {
+    const uncut = place(whole);
+    return cells.map((cell) => place(cell, uncut));
+  });
+}
+
 /** Mark only a fallback actually used by the narrow phase, for reporting. */
 const approximations = new WeakMap<readonly Convex[], "mesh" | "features" | "loft envelopes">();
 export function usesMeshHulls(pieces: readonly Convex[]): boolean {
   return approximations.get(pieces) === "mesh";
 }
-export function partApproximation(pieces: readonly Convex[]): string | undefined {
+function partApproximation(pieces: readonly Convex[]): string | undefined {
   const source = approximations.get(pieces);
   return source === "mesh" ? "mesh hulls" : source === "features" ? "feature boxes" : source;
+}
+
+/**
+ * A clash finding as far as the measured shapes bear it out. Without the solid
+ * engine, a part whose shape can't be split exactly is measured on boxes round
+ * its features, holes filled. An overlap with those is a place to look: it
+ * says so, and is a warning at most.
+ */
+export function measuredFinding<S extends "error" | "warning" | "info">(severity: S, message: string, bodies: readonly (readonly Convex[])[], nominal?: string): { readonly severity: S | "warning"; readonly message: string } {
+  const outline = bodies.map((pieces) => approximations.get(pieces)).find((source) => source === "features" || source === "loft envelopes");
+  const basis = [bodies.map(partApproximation).find((words) => words), nominal].filter(Boolean).join(", ");
+  if (outline) return { severity: severity === "error" ? "warning" : severity, message: `Measured on an outline box (${basis}): ${message}` };
+  return { severity, message: basis ? `Approximate (${basis}): ${message}` : message };
 }
 
 /** Narrow phase metadata shares the lifetime of the spatial index's cached pieces.
@@ -829,6 +879,8 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       return { role, box, pieces: () => {
         if (type.definition.model) {
           const geometry = partClashGeometry(type.definition, el.values);
+          const cells = geometry?.kind === "prisms" ? null : partClashCells(type.definition, el.values);
+          if (cells) return [...placedCells(cells, el, z), ...partPieces(el, extras, z)];
           if (geometry) {
             const prisms = geometry.pieces;
             const pieces = placePrisms(prisms, el, z);

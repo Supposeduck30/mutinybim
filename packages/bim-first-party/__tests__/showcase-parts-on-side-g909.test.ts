@@ -50,13 +50,13 @@ it("reports no clash for the pipe in the L's open corner", () => withSolids(() =
   expect(findings).toEqual([]);
 }), 60_000);
 
-it("reports no clash for the pipe through HB-1's opening when the solid is read, and one marked approximate when only its box is", async () => {
+it("reports no clash for the pipe through HB-1's opening, whether or not the solid engine is loaded", async () => {
   const found = () => {
     const engine = new LintEngine();
     engine.build(model, []);
     return engine.check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue" } }).filter((f) => f.rule.startsWith("clash") && f.elementIds.includes(PARTS_ON_SIDE_HOLLOW)).map((f) => f.message);
   };
-  expect(found()).toEqual([expect.stringContaining("Approximate (feature boxes)")]);
+  expect(found()).toEqual([]);
   await withSolids(() => expect(found()).toEqual([]));
 }, 60_000);
 
