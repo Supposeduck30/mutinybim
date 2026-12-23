@@ -160,7 +160,7 @@ const UPDATED_ENTRY_OVERRIDES: ReadonlyMap<string, KitEntry> = new Map<string, K
     "mechanical.envelopeSchedule",
     {
       name: "mechanical.envelopeSchedule",
-      summary: "Extracts the EnergyPlus 26.1-synced ASHRAE 90.1 / 183 building envelope schedule (`assemblies` with U-factor, R-eff, SHGC, `thermalMassMode`, `heatCapacityJPerM2K`, EnergyPlus construction names, `byOrientation` and per-surface `surfaces` separating `planNorthLabel` from `trueAzimuthDeg` / `trueCardinal`, Climate Zone prescriptive checks) and per-space HVAC load assumptions (LPD, EPD, occupancy, infiltration ACH, OA, setpoints, compiled epJSON digest). `spaceAssumptions[].gainHours` gives the hours each room's people, lights and equipment run on a cooling design day and whether the room, its unit or nothing set them; see the `load-assumptions` example. Pass `codeBasis: \"iecc_2021\"` with `occupancy: \"group_r\"` to check against IECC 2021 Tables C402.1.4 and C402.4 (mass walls found from the assembly, glass walls counted as fenestration, WWR 30 %); `simulationBasis.codeLimits` names the tables and `simulationBasis.climateZoneSource` says whether the zone was authored, overridden, taken from a weather station, estimated from the nearest reference station, or assumed (with a warning).",
+      summary: "Extracts the EnergyPlus 26.1-synced ASHRAE 90.1 / 183 building envelope schedule (`assemblies` with U-factor, R-eff, SHGC, `thermalMassMode`, `heatCapacityJPerM2K`, EnergyPlus construction names, `byOrientation` and per-surface `surfaces` separating `planNorthLabel` from `trueAzimuthDeg` / `trueCardinal`, Climate Zone prescriptive checks) and per-space HVAC load assumptions (LPD, EPD, occupancy, infiltration ACH, OA, setpoints, compiled epJSON digest). `spaceAssumptions[].gainHours` gives the hours each room's people, lights and equipment run on a cooling design day and whether the room, its unit or nothing set them; see the `load-assumptions` example. `spaceAssumptions[].use` names the built-in use a room's defaults follow, or in `problem` why none matched; see `library-use-loads`. Pass `codeBasis: \"iecc_2021\"` with `occupancy: \"group_r\"` to check against IECC 2021 Tables C402.1.4 and C402.4 (mass walls found from the assembly, glass walls counted as fenestration, WWR 30 %); `simulationBasis.codeLimits` names the tables and `simulationBasis.climateZoneSource` says whether the zone was authored, overridden, taken from a weather station, estimated from the nearest reference station, or assumed (with a warning).",
       signature: "envelopeSchedule(ctx: ScriptContext, spec?: BuildingEnvelopeScheduleSpec): BuildingEnvelopeScheduleResult",
       example: `import { defineScript, mechanical } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { levels: true, kinds: ["space", "zone", "wall", "opening", "slab", "architecture.roof", "load_point"], calc: ["mech.building_envelope_summary"] },\n  parameters: {},\n  run(ctx) {\n    const env = mechanical.envelopeSchedule(ctx);\n    ctx.report("Envelope & EnergyPlus basis", { wwrPct: env.overallWwrPct, uaBtuhF: env.totalUaBtuhPerF, assemblies: env.assemblies.length });\n  },\n});\n`,
       topics: ["mechanical", "hvac", "envelope", "iecc", "iecc 2021", "c402", "code basis", "climate zone", "group r", "multifamily", "curtain wall", "ashrae 90.1", "ashrae 183", "wwr", "u-factor", "r-value", "shgc", "thermal mass", "thermalMassMode", "heatCapacityJPerM2K", "plan north", "true north", "trueAzimuthDeg", "surfaces", "energyplus", "load assumptions", "infiltration", "lpd", "epd", "plug load", "occupancy hours", "gain hours"],
@@ -194,7 +194,7 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.roomGainSchedule",
-    summary: "Sets when rooms' people, lights and equipment run on a cooling design day and in a weather-file run, for the load calculation and the EnergyPlus export alike. Rooms without a setting follow the operating schedule of the unit their thermal zone names. Pass `\"always_on\"` for a room that runs all night, such as a server room, an operating schedule's key for other hours, or null to follow the unit again. In the editor it is the room's `Hours of people, lights and equipment`.",
+    summary: "Sets when rooms' people, lights and equipment run on a cooling design day and in a weather-file run, for the load calculation and the EnergyPlus export alike. Rooms without a setting follow the operating schedule of the unit their thermal zone names. Pass `\"always_on\"` for a room that runs all night, such as a server room, an operating schedule's key for other hours, or null to follow the unit again. Add `only` to set the hours of the people, the lights or the equipment alone. In the editor these are the room's `Hours of people, lights and equipment`, `Hours of people`, `Hours of lights` and `Hours of equipment`.",
     topics: ["thermal", "energyplus", "internal gains", "occupancy", "schedule", "server room", "24 hours", "always on", "people", "lights", "equipment", "design day", "peak load"],
     searchPhrases: ["keep a room's gains on all day", "server room runs all night", "occupancy hours for a cooling load", "room schedule different from the unit"],
     signature: "roomGainSchedule(ctx: ScriptContext, spec: RoomGainScheduleSpec): void",
@@ -2255,6 +2255,72 @@ export interface BeamAnnotationSpec {
 export interface ColumnAnnotationSpec {
   readonly footing?: string | null; readonly basePlate?: string | null; readonly basePlateSize?: string | null; readonly note?: string | null; readonly gradeNote?: string | null;
 }
+export type WoodTrussLumber = string | { readonly size: string; readonly grade?: string; readonly depth?: Measure; readonly thickness?: Measure; readonly flat?: boolean };
+export interface WoodTrussPoint { readonly x: Measure; readonly z: Measure }
+export interface WoodTrussChordSpec {
+  readonly id: string; readonly kind: "top" | "bottom"; readonly from: string; readonly to: string; readonly lumber?: WoodTrussLumber;
+  readonly startCut?: "plumb" | "square"; readonly endCut?: "plumb" | "square";
+}
+export interface WoodTrussWebSpec {
+  readonly id: string; readonly from: string; readonly to: string; readonly lumber?: WoodTrussLumber; readonly line?: "center" | "left" | "right";
+}
+export interface WoodTrussPlateSpec {
+  readonly at: string | WoodTrussPoint; readonly length: Measure; readonly width: Measure; readonly angleDeg?: number;
+  readonly offset?: { readonly x?: Measure; readonly z?: Measure }; readonly face?: "both" | "front" | "back"; readonly type?: string; readonly thickness?: Measure;
+}
+export interface WoodTrussBearingSpec {
+  readonly id?: string; readonly from: Measure; readonly width: Measure; readonly elevation?: Measure; readonly support?: string;
+  readonly down?: Measure; readonly uplift?: Measure; readonly horizontal?: Measure;
+}
+export interface WoodTrussDesignLoads {
+  readonly topLive?: Measure; readonly topSnow?: Measure; readonly topDead?: Measure; readonly bottomLive?: Measure; readonly bottomDead?: Measure;
+  readonly wind?: Measure; readonly notes?: string;
+}
+export interface WoodTrussSpec {
+  readonly mark: string;
+  readonly span: Measure;
+  readonly configuration?: "king_post" | "fink" | "howe" | "mono" | "scissor" | "attic" | "parallel_chord";
+  readonly pitch?: number | Measure;
+  readonly heel?: Measure;
+  readonly overhang?: Measure | { readonly left?: Measure; readonly right?: Measure };
+  readonly panels?: number;
+  readonly bottomPitch?: number | Measure;
+  readonly depth?: Measure;
+  readonly room?: { readonly width: Measure; readonly height: Measure };
+  readonly points?: Readonly<Record<string, WoodTrussPoint>>;
+  readonly chords?: readonly WoodTrussChordSpec[];
+  readonly webs?: readonly WoodTrussWebSpec[];
+  readonly lumber: { readonly topChord: WoodTrussLumber; readonly bottomChord: WoodTrussLumber; readonly webs?: WoodTrussLumber };
+  readonly members?: Readonly<Record<string, WoodTrussLumber>>;
+  readonly plies?: number;
+  readonly plates?: readonly WoodTrussPlateSpec[];
+  readonly bearings: readonly WoodTrussBearingSpec[];
+  readonly designLoads?: WoodTrussDesignLoads;
+  readonly supplier?: { readonly name?: string; readonly job?: string; readonly drawing?: string };
+  readonly source?: string;
+  readonly quantity?: number;
+  readonly spacing?: Measure;
+  readonly id?: string;
+}
+export interface WoodTrussMemberInfo { readonly id: string; readonly role: "top_chord" | "bottom_chord" | "web"; readonly size: string; readonly grade?: string; readonly length: Measure }
+export interface WoodTrussInfo { readonly type: string; readonly mark: string; readonly members: readonly WoodTrussMemberInfo[]; readonly warnings: readonly string[] }
+/** A wood truss as stored: millimetres, newtons and pascals. */
+export interface WoodTrussData {
+  schema: 1; mark: string; configuration: string; plies: number; plyThicknessMm: number; spanMm: number; pitch?: string; slope?: number; heelMm?: number;
+  points: Record<string, [number, number]>;
+  chords: { id: string; from: string; to: string; size: string; depthMm: number; grade?: string; kind: "top" | "bottom"; startCut?: "plumb" | "square"; endCut?: "plumb" | "square" }[];
+  webs: { id: string; from: string; to: string; size: string; depthMm: number; grade?: string; line?: "center" | "left" | "right" }[];
+  plates: { xMm: number; zMm: number; lengthMm: number; widthMm: number; angleDeg: number; face: "both" | "front" | "back"; thicknessMm: number; at?: string; type?: string }[];
+  bearings: { id: string; fromMm: number; widthMm: number; elevationMm: number; support?: string; downN?: number; upliftN?: number; horizontalN?: number }[];
+  designLoads?: { topLivePa?: number; topSnowPa?: number; topDeadPa?: number; bottomLivePa?: number; bottomDeadPa?: number; windMps?: number; notes?: string };
+  supplier?: { name?: string; job?: string; drawing?: string };
+  source?: string; quantity?: number; spacingMm?: number;
+}
+export interface WoodTrussRecord extends WoodTrussInfo { readonly data: WoodTrussData }
+export interface PlaceWoodTrussesSpec {
+  readonly truss: string; readonly level: string; readonly at: PlanPoint; readonly rotationDeg?: number; readonly height: Measure;
+  readonly count?: number; readonly spacing?: Measure; readonly side?: "left" | "right"; readonly id?: string;
+}
 export interface StemWallSpec {
   readonly footing: string;
   readonly thickness: Measure;
@@ -2304,6 +2370,10 @@ export interface GridHeadsSpec {
   readonly auto?: boolean;
   readonly place?: readonly { readonly grid: string; readonly end: "start" | "end"; readonly offset: Measure }[];
   readonly clear?: readonly string[] | "all";
+}
+export interface ComponentFootprintsSpec {
+  readonly furniture?: boolean;
+  readonly casework?: boolean;
 }
 export interface FoundationTypeSpec {
   readonly family: "pad" | "continuous" | "pedestal" | "pier"; readonly mark?: string;
@@ -4504,7 +4574,7 @@ export interface ClashCheckSpec {
   readonly structureClearance?: Measure;
   readonly maxFindings?: number;
   readonly skipRules?: readonly string[];
-  /** Run these rules and no others (ids from checks.rules). With no ruleset given, every rule set is searched. Use ["parallel-supply-flow"] to check shared supply headers. */
+  /** Run these rules and no others (ids from checks.rules). With no ruleset given, every rule set is searched. Use ["parallel-supply-flow"] to check shared supply headers or ["no-host"] for ceiling air terminals. */
   readonly onlyRules?: readonly string[];
   /** Parameters for this check only, by rule id (checks.rules lists them), e.g. { "architecture.door_clearance": { code_basis: "IBC 1010.1.5" } }. Unknown rules, parameters or bad values are refused. */
   readonly ruleParams?: Readonly<Record<string, Readonly<Record<string, number | string | boolean | readonly string[]>>>>;
@@ -6711,7 +6781,17 @@ export interface DesignDayLoadsSpec {
   readonly heatingSupplyDeltaTF?: number;
   readonly infiltrationAch?: number;
   readonly includeUnconditioned?: boolean;
+  /** Save the loads on the rooms. A room with an EnergyPlus or typed load keeps it. */
   readonly apply?: boolean;
+  /** With \`apply\`, also replace EnergyPlus and typed room loads. Default false. */
+  readonly replaceSavedLoads?: boolean;
+}
+/** A room whose saved load \`apply\` left as it was. */
+export interface KeptRoomLoadRow {
+  readonly spaceId: string;
+  /** An EnergyPlus result, another solver's result, or a load someone typed. */
+  readonly keptLoad: "energyplus" | "calculated" | "typed";
+  readonly reason: string;
 }
 /** One unit's cooling load at its own peak hour: its rooms at the same hour, its outdoor air after energy recovery and its fan's heat. */
 export interface UnitPeakLoad {
@@ -6774,6 +6854,8 @@ export interface DesignDayLoadsResult {
   readonly heatingSupplyDeltaTF: number;
   readonly ft2PerTon: number | null;
   readonly appliedLoadPoints: number;
+  /** Rooms that kept an EnergyPlus or typed load, and why. Empty without \`apply\`. */
+  readonly keptLoads: readonly KeptRoomLoadRow[];
   readonly spaces: readonly Record<string, unknown>[];
   /** Preliminary estimates at each unit's peak hour. */
   readonly units: readonly UnitPeakLoad[];
@@ -6799,7 +6881,7 @@ export interface LoadCalculationReportSpec {
   readonly heatingSupplyDeltaTF?: number;
 }
 
-/** Room-only peaks exclude ventilation and fan heat. The separate design-day reference includes untreated outdoor air. */
+/** Room-only peaks exclude ventilation and fan heat. A quick estimate: EnergyPlus is the heat balance calculation. */
 export interface LoadReportRoom {
   readonly spaceId: string;
   readonly label: string;
@@ -6809,7 +6891,7 @@ export interface LoadReportRoom {
   /** Room load at its own peak hour, before outdoor air and fan heat. */
   readonly roomCoolingPeak: IncompleteUnitLoad["roomPeak"];
   readonly roomHeatingBtuh: number;
-  /** Design-day reference values with untreated outdoor air, for comparison with saved loads. */
+  /** Quick estimate with untreated outdoor air, for comparison with saved loads. */
   readonly coolingSensibleBtuh: number;
   readonly coolingLatentBtuh: number;
   readonly coolingTotalBtuh: number;
@@ -6952,7 +7034,20 @@ export interface SpaceLoadAssumption extends Readonly<Record<string, unknown>> {
    * A fallback indicates an unusable schedule or a missing cooling day rule. Both use full gains all day.
    */
   readonly gainHours: { readonly scheduleKey: string | null; readonly scheduleName: string | null; readonly source: "room" | "unit" | "none"; readonly inheritedFromSpaceId?: string; readonly fallback?: "unusable_schedule" | "no_cooling_rule"; readonly coolingDay: string };
+  /**
+   * The heat people, lights and equipment give off, how it splits and when each runs. Shares run from 0 to 1.
+   * An input's \`source\` is "authored", "space_use" or "default"; \`basis\` names the document; \`unverified\` marks a default to confirm.
+   */
+  readonly gains: {
+    /** \`heatW\`: total heat of one person, W. \`sensibleW\`: the sensible part at the cooling setpoint. A null \`sensibleFraction\` lets EnergyPlus work it out from the room's temperature. */
+    readonly people: { readonly activity: PeopleActivity | null; readonly heatW: GainInput; readonly sensibleFraction: GainInput<number | null>; readonly radiantFraction: GainInput; readonly sensibleW: number; readonly hours: SpaceLoadAssumption["gainHours"] };
+    readonly lighting: { readonly mounting: LightMounting | null; readonly returnFraction: GainInput; readonly radiantFraction: GainInput; readonly visibleFraction: GainInput; readonly convectiveFraction: number; readonly hours: SpaceLoadAssumption["gainHours"] };
+    readonly equipment: { readonly radiantFraction: GainInput; readonly latentFraction: GainInput; readonly ventedFraction: GainInput; readonly convectiveFraction: number; readonly hours: SpaceLoadAssumption["gainHours"] };
+  };
 }
+export interface GainInput<T = number> { readonly value: T; readonly source: "authored" | "space_use" | "default"; readonly basis: string; readonly unverified: boolean }
+export type PeopleActivity = "seated_quiet" | "light_work" | "standing" | "walking" | "cooking" | "lifting" | "dancing" | "exercise" | "competitive_sport";
+export type LightMounting = "recessed_lens" | "recessed_louver" | "recessed_direct_indirect" | "surface" | "pendant" | "pendant_indirect";
 export interface BuildingEnvelopeScheduleResult {
   readonly ok: boolean;
   readonly grossExtWallFt2: number;
@@ -6982,10 +7077,16 @@ export interface SpaceThermalLoadsSpec {
   readonly infiltration?: Measure | number | null;
   readonly coolingSetpoint?: Measure | null;
   readonly heatingSetpoint?: Measure | null;
+  /** Heat each person gives off, for adults by activity. State \`heatPerPerson\` (thermal_power) for children or a mixed group. Percents run from 0 to 100; null clears. */
+  readonly people?: { readonly activity?: PeopleActivity | null; readonly heatPerPerson?: Measure | null; readonly sensiblePct?: number | null; readonly radiantPct?: number | null };
+  /** Where the lights' heat goes. The rest is convective. */
+  readonly lights?: { readonly mounting?: LightMounting | null; readonly toReturnPct?: number | null; readonly radiantPct?: number | null; readonly visiblePct?: number | null };
+  /** Where the equipment's heat goes. \`ventedPct\` leaves by a hood and never reaches the room. The rest is convective. */
+  readonly equipment?: { readonly radiantPct?: number | null; readonly latentPct?: number | null; readonly ventedPct?: number | null };
 }
 export interface SpaceThermalLoadsResult {
   readonly spaceIds: readonly string[];
-  readonly updated: Readonly<Record<string, number | null>>;
+  readonly updated: Readonly<Record<string, number | string | null>>;
 }
 export interface ProfileViewInputSpec {
   readonly id?: string; readonly name: string; readonly discipline?: string;
@@ -7797,6 +7898,8 @@ export interface RoomGainScheduleSpec {
   readonly rooms: readonly string[];
   /** An operating schedule's key, "always_on" for rooms that run all night, or null to follow the unit that serves them. */
   readonly schedule: string | null;
+  /** Only the people, the lights or the equipment. With null they follow the room's shared hours again. */
+  readonly only?: "people" | "lighting" | "equipment";
 }
 /** A ceiling return plenum over rooms on one level (\`thermal.returnPlenum\`). */
 export interface ReturnPlenumSpec {

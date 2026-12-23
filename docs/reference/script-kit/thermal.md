@@ -161,7 +161,7 @@ export default defineScript({
 
 ## thermal.roomGainSchedule
 
-Sets when rooms' people, lights and equipment run on a cooling design day and in a weather-file run, for the load calculation and the EnergyPlus export alike. Rooms without a setting follow the operating schedule of the unit their thermal zone names. Pass `"always_on"` for a room that runs all night, such as a server room, an operating schedule's key for other hours, or null to follow the unit again. In the editor it is the room's `Hours of people, lights and equipment`.
+Sets when rooms' people, lights and equipment run on a cooling design day and in a weather-file run, for the load calculation and the EnergyPlus export alike. Rooms without a setting follow the operating schedule of the unit their thermal zone names. Pass `"always_on"` for a room that runs all night, such as a server room, an operating schedule's key for other hours, or null to follow the unit again. Add `only` to set the hours of the people, the lights or the equipment alone. In the editor these are the room's `Hours of people, lights and equipment`, `Hours of people`, `Hours of lights` and `Hours of equipment`.
 
 ```ts
 roomGainSchedule(ctx: ScriptContext, spec: RoomGainScheduleSpec): void

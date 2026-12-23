@@ -48,6 +48,7 @@ import {
   defineScript,
   kitDeclarations,
   mechanical,
+  units,
   runScript,
   searchReference,
   sliceModel,
@@ -460,6 +461,32 @@ describe("Wave 3 Track C unified @permitzip/bim-script thermal & mechanical API"
     const after = applyCommands(model, out.batches);
     const hours = (id: string) => { const el = after.elements[asElementId(id)]; return el?.kind === "space" ? el.values?.["mechanical.gain_schedule"] : "not a room"; };
     expect([hours("sp-104"), hours("sp-218")]).toEqual(["always_on", undefined]);
+  });
+
+  it("sets, clears and refuses the heat of a room's people, lights and equipment", async () => {
+    const model = createShowcaseDemoModel();
+    const script = defineScript({
+      kind: "layout",
+      reads: { all: true },
+      parameters: {},
+      run(ctx) {
+        ctx.label("Room heat");
+        ctx.note({ publicNote: "Heat of people, lights and equipment." });
+        expect(() => mechanical.setSpaceThermalLoads(ctx, { spaceId: "sp-104", equipment: { latentPct: 70, ventedPct: 50 } })).toThrow("add up to more than 100%.");
+        expect(() => mechanical.setSpaceThermalLoads(ctx, { spaceId: "sp-104", people: { heatPerPerson: units.of("thermal_power", 0, "W") } })).toThrow("Heat per person must be more than 0 and up to 1,000 W.");
+        mechanical.setSpaceThermalLoads(ctx, { spaceId: "sp-104", people: { heatPerPerson: units.of("thermal_power", 95, "W") }, equipment: { ventedPct: 20 } });
+        mechanical.setSpaceThermalLoads(ctx, { spaceId: "sp-201", people: { activity: null }, lights: { mounting: null } });
+        thermal.roomGainSchedule(ctx, { rooms: ["sp-104"], schedule: "always_on", only: "equipment" });
+      },
+    });
+    const out = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], WAVE3_SCRIPT_FEATURES), values: {}, scriptHash: "room-heat-gains" });
+    expect(out.kind).toBe("edits");
+    if (out.kind !== "edits") return;
+    const after = applyCommands(model, out.batches);
+    const values = (id: string) => { const el = after.elements[asElementId(id)]; return el?.kind === "space" ? el.values : undefined; };
+    expect(values("sp-104")).toMatchObject({ "mechanical.people_heat_w": 95, "mechanical.equipment_vented_pct": 20, "mechanical.equipment_schedule": "always_on" });
+    expect(values("sp-104")).not.toHaveProperty("mechanical.gain_schedule");
+    expect(Object.keys(values("sp-201")!).filter((k) => /people_activity|light_mounting/.test(k))).toEqual([]);
   });
 
   it("compares pure-model ScenarioOverlay alternatives synchronously and applies the winner undoably via ctx.edit", async () => {

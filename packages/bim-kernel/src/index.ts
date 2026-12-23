@@ -4,6 +4,7 @@ export * from "./geometry";
 export * from "./display-units";
 export { lengthLabelText, type LengthLabel } from "./length-label";
 export * from "./model";
+export { readModelSnapshot } from "./model-snapshot";
 export type { StoryRead } from "./story-reads";
 export * from "./topology";
 export * from "./derived";
@@ -295,6 +296,7 @@ export { wallEndAttachmentContact, lineJoinsOf, joinsChangeNothing, joinLinesNea
 export { WALL_JOIN_ROW, JOIN_PRIORITY_KEY } from "./joins/rows";
 export { lineJoinPlanGraphics } from "./joins/plan";
 export { openingBottomOffsetMm, hostVoidsOf, planHostHoles, voidAreaM2, hostSolidBlocks, rectangularHostCutter, planGapsOf, PLAN_CUT_HEIGHT_MM, type HostBlock } from "./hosting/voids";
+export { framedBlocksOf, framedLayoutOf, type FramedBlocks, type FramedLayout, type FramedPiece, type FramedSpan } from "./hosting/framed-layout";
 export { OPENING_CUT_KEYS, OPENING_VOID_ROW, OPENING_SHAPE_KEY, OPENING_SILL_KEY, hostLineOf, openingCutOf, openingCutValuesProblem, openingHoleProblem, openingHoleSpan, openingSillMm, openingSillProblem, type OpeningCut, type OpeningCutSide } from "./hosting/rows";
 export { type KindCreateFace, type KindCreateInput, type KindCreateValueDef, KIND_CREATE_PLACEMENTS, kindCreateValueMax } from "./registry/kind-row-faces";
 export { hostedIds, hostIdOf } from "./qto/hosted";
@@ -401,7 +403,7 @@ export {
   OUTLINE_MIN_VERTICES as PLAN_OUTLINE_MIN_VERTICES, OUTLINE_MAX_VERTICES as PLAN_OUTLINE_MAX_VERTICES,
   MIN_AREA_MM2 as PLAN_OUTLINE_MIN_AREA_MM2, type UnionResult as PlanUnionResult, type RegionResult as PlanRegionResult,
 } from "./placement/outline-union";
-export { areaConvexPieces, convexIntersectionArea, isConvexRing, signedPolygonArea, subtractPlanPrisms, type PlanPrism, type PlanPoint } from "./placement/area-pieces";
+export { areaConvexPieces, clipConvexHalfPlane, convexIntersectionArea, isConvexRing, signedPolygonArea, subtractPlanPrisms, type PlanPrism, type PlanPoint } from "./placement/area-pieces";
 export { areaRingsProblem, roundBore } from "./placement/area-holes";
 export { planAreaCoverage, type PlanAreaCoverage } from "./placement/plan-coverage";
 // Saved 3D view lighting, solar time, HDRI, exposure, and site-context atmosphere state.

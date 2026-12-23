@@ -12,8 +12,10 @@ import { kindRowOf, storedField } from "../kinds";
 import { elementKindTable } from "../registry/element-kind-point";
 import { isBuildingStoryLevel, isRoofDatumLevel } from "../routing/levels-across";
 import { elementLook } from "../categories/element";
+import { componentBaseMm, componentHeightMm, keepsOwnHeight } from "../elements/component-box";
 import { elementSolid, kindHasBody } from "./solids";
 import { columnVerticalSpan } from "../placement/top-tie";
+import { viewDrawsBox } from "../layout/view-graphics-point";
 
 /** The view's group and phase display for each element. */
 export function organizationDisplay(model: ModelState, view: ViewElement): DisplayResolver {
@@ -139,7 +141,7 @@ export function levelElements(model: ModelState, view: ViewElement, selected?: B
 }
 
 /** Floor elevation a view draws from (the live canvas cuts from the same one); zero when nothing says. */
-export function viewFloor(model: ModelState, view: ViewElement): number {
+export function viewFloor(model: ModelState, view: Pick<ViewElement, "props">): number {
   return viewFloorMm(model, view.props?.level, view.props?.levelElevationMm) ?? 0;
 }
 
@@ -182,14 +184,16 @@ export function planHeightRange(
  * A plan's view range as one test, shared by the printed plan and the live
  * model so the two always agree: true when an element with a body lies wholly
  * below the view's bottom (less its depth) or wholly above its top. Null when
- * the view sets no range (every element on its levels shows).
+ * the view sets no range (every element on its levels shows). A standing piece is clipped by its box only where the
+ * view's own settings draw it: a plan stored before it could draw such pieces keeps the tags it always printed.
  */
 export function planViewRangeExcludes(model: ModelState, view: Pick<ViewElement, "viewType" | "props">): ((el: BimElement) => boolean) | null {
   const floor = viewFloorMm(model, view.props?.level, view.props?.levelElevationMm) ?? 0;
   const range = planHeightRange(view, floor, model);
   if (range.lowMm === null && range.highMm === null) return null;
+  const drawsBox = viewDrawsBox(view.props);
   return (el) => {
-    const z = cachedHeightRange(model, el, floor) ?? cachedMemberHeightRange(model, el);
+    const z = cachedHeightRange(model, el, floor) ?? cachedMemberHeightRange(model, el) ?? (drawsBox(el) ? standingBoxRange(model, el) : null);
     return z !== null && ((range.lowMm !== null && z[1] < range.lowMm) || (range.highMm !== null && z[0] > range.highMm));
   };
 }
@@ -299,6 +303,15 @@ function memberHeightRange(model: ModelState, el: BimElement): [number, number] 
   for (const piece of solid.pieces) for (const q of [...piece.r0, ...piece.r1]) take(q.z);
   if (solid.mesh) for (let i = 2; i < solid.mesh.positions.length; i += 3) take(solid.mesh.positions[i] ?? 0);
   return Number.isFinite(lo) ? [lo, hi] : null;
+}
+
+/** A standing component's heights from the box it is drawn as in 3D, from its own level's floor; null for any other element. */
+function standingBoxRange(model: ModelState, el: BimElement): readonly [number, number] | null {
+  if (el.kind !== "component" || !keepsOwnHeight(el.category)) return null;
+  const height = componentHeightMm(el);
+  if (height === null) return null;
+  const base = ownFloor(model, el, 0) + componentBaseMm(el);
+  return [base, base + height];
 }
 
 const MEMBER_HEIGHTS = new WeakMap<BimElement, { readonly floorMm: number | undefined; readonly type: BimElement | undefined; readonly z: readonly [number, number] | null }>();

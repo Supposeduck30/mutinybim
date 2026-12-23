@@ -36,6 +36,10 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.beam`](#buildingbeam): A structural beam from `from` to `to` (top aligned to `level` + optional `baseOffset`) with rectangular `width`/`depth`, an AISC wide-flange `section` (`W8X10`, `W16X26`), or a precast concrete `section`: double tees `10DT24` `10DT26` `12DT30` `12DT34` `15DT34` (pretopped, 4 in. flange) and their field-topped forms `12DT34+3` / `+2` (a 2 in. flange for a 3 in. or 2 in. site topping, drawn as its own floor); a double tee's `width` is its flange width, cut down or cast wider with the stems where they are (refused when it would miss its stems or overhang more than the space between them); inverted tees `IT24/20`…`IT42/24` and L-beams `L24/20`…`L42/24` (depth/web, 6 × 12 in. ledges; an L-beam's ledge is on its left looking from `from`), rectangular beams `RB24/16`…`RB36/24` and spandrels `SP60/8`…`SP84/8`.
 - [`building.annotateBeam`](#buildingannotatebeam): Enters what a steel beam's compact framing-plan key prints, as values on the beam: `reactionStart` / `reactionEnd` in kips (at the physical start and end of the beam; entered, never calculated), `studs` (a count, printed `24 ST`), `gradeNote` (typed, e.g. `65 KSI`), `startConnection` / `endConnection` (`"moment"` draws a filled triangle at that end only; `"shear"` none), `reactionSource` (kept, not printed) and `tosReference` (the id of a reference top of steel to measure from). `null` clears a value.
 - [`building.annotateColumn`](#buildingannotatecolumn): Enters what a steel column's compact annotation prints: `basePlate` (a mark such as `BP1`), `basePlateSize` (typed, e.g. `PL 14"X14"X1"`), `note` (a foundation note under the top of footing), `gradeNote` (typed, printed after the section) and `footing` (the id of the footing it stands on, needed only when the column is over none or two).
+- [`building.woodTruss`](#buildingwoodtruss): A prefabricated wood truss (metal connector plates) from its shop drawing, one part type per mark.
+- [`building.placeWoodTrusses`](#buildingplacewoodtrusses): Places a run of one wood truss: `at` is the first truss's left end on the middle of its thickness, `rotationDeg` the way its span runs, `height` its seat (the top of the plate) over the level. `count` trusses stand at `spacing` (default the truss's own), to the `left` or `right` of the first looking along the span.
+- [`building.woodTrussData`](#buildingwoodtrussdata): What is stored for a wood truss, by its type or a placed truss: `data` (points, chords, webs, plates, bearings, reactions, loads, supplier; millimetres, newtons, pascals), cut `members`, and `warnings`, which name any figure changed by hand on the type. `data` is a copy: change it and pass it to `building.setWoodTrussData`.
+- [`building.setWoodTrussData`](#buildingsetwoodtrussdata): Saves changed truss data to its type: every placed truss of that mark is cut again, checked as `building.woodTruss` checks it.
 - [`building.stemWall`](#buildingstemwall): A concrete stem wall along one continuous footing; returns its id.
 - [`building.stemWallRun`](#buildingstemwallrun): Stem walls around several continuous footings in order, one wall per footing; returns their ids.
 - [`building.structuralWall`](#buildingstructuralwall): A structural concrete wall (class `struct.wall`; `kind: "stem"` makes it a stem wall) not tied to a footing.
@@ -70,7 +74,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.compareMaterialFlowAlternatives`](#buildingcomparematerialflowalternatives): Compare two ordered native plan paths from the same declared origin to the same destination.
 - [`building.materialFlow`](#buildingmaterialflow): Review named production stages, routes, equipment footprints and native service connections on a saved model, without routing or process design.
 - [`building.pathOfTravel`](#buildingpathoftravel): Routes a person can take across one level, for a body `width` wide (36 in. for a wheelchair's route), from each `from` (a plan point, or a space by id or number, started from its most open spot) to the nearest `to` it can reach (a door by id or mark, reached in its doorway, or a plan point).
-- [`building.curtainWall`](#buildingcurtainwall): A glazed architectural storefront / curtain wall from `from` to `to` with automatic 3D/plan mullions and optional `mullionMaterial`; returns its id.
+- [`building.curtainWall`](#buildingcurtainwall): A glazed architectural storefront / curtain wall from `from` to `to` with its own mullions and glass in plan, elevation, section, 3D and stills, and optional `mullionMaterial`; returns its id.
 - [`building.moveWall`](#buildingmovewall): Move a wall by a plan delta, carrying joined walls and collinear slab/ceiling/roof edges unless `disjoin: true`.
 - [`building.storeyWallFacePartCopy`](#buildingstoreywallfacepartcopy): Review one type-default native wall-face part, optionally with its dedicated single-device electrical branch, on a selected wall on another storey.
 - [`building.compareWallAlternatives`](#buildingcomparewallalternatives): Read-only comparison of selected wall centreline lengths after two proposed native edits (move_line_end, move_wall, create_elements or delete_elements).
@@ -123,7 +127,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.spaceInWalls`](#buildingspaceinwalls): A room found from the walls around a point: the kernel traces the enclosure and refuses an open room in words; returns the space's id.
 - [`building.wallGapRepairPreview`](#buildingwallgaprepairpreview): Finds one short straight wall-end extension that closes the room around the picked point, or explains why it cannot suggest one.
 - [`building.reviewHostedFinish`](#buildingreviewhostedfinish): Review a strictly interior flat rectangular cloud finish in an exact saved native space, under one uncut native rectangular slab on the next story.
-- [`building.ceiling`](#buildingceiling): A ceiling on a level at a height above it (`form`: flat ACT grid, soffit with vertical fascia skirt, cloud, sloped, or open_to_structure for a dashed plan boundary with no board in 3D or IFC) with optional real-scale ACT `grid` (`preset: "2x4" | "2x2"` or custom `spacingX`/`spacingY`, `origin`, `rotationDeg`), `material`, and `holes`; returns its id. `height` is its underside; `thickness` (absent: its type's, else 20 mm) grows up from there.
+- [`building.ceiling`](#buildingceiling): A ceiling on a level at a height above it (`form`: flat ACT grid, soffit with vertical fascia skirt, cloud, sloped, or open_to_structure for a dashed plan boundary with no board in 3D, sections or IFC) with optional real-scale ACT `grid` (`preset: "2x4" | "2x2"` or custom `spacingX`/`spacingY`, `origin`, `rotationDeg`), `material`, and `holes`; returns its id. `height` is its underside; `thickness` (absent: its type's, else 20 mm) grows up from there.
 - [`building.setCeilingThickness`](#buildingsetceilingthickness): Set an existing ceiling's own thickness, up from its underside: its height (the underside a room reads) stays where it is. `null` takes its own thickness away, so it is drawn 20 mm thick as before.
 - [`building.layers`](#buildinglayers): A wall's, slab's or roof's material layers, exterior (or top) layer first: each layer's material, its `color` and `opacity` (an IFC import keeps the file's), thickness and function, the face a wall's first layer is on (`exteriorSide`), and `fits`: the layers add up to its thickness within 10 mm, or 2 % of a thicker element (the check an IFC import makes before keeping a file's layers, and an IFC export before saying where they lie).
 - [`building.ceilingTileCenter`](#buildingceilingtilecenter): Snaps a plan point to the exact center of the nearest real-scale ACT ceiling tile cell (full cell for 2'×4' LED troffers, or pass `{ deviceWidth: units.in(24), deviceDepth: units.in(24) }` for 2'×2' HVAC diffusers/grilles seated squarely inside half of a 2'×4' bay).
@@ -1503,6 +1507,136 @@ export default defineScript({
 
 </details>
 
+## building.woodTruss
+
+A prefabricated wood truss (metal connector plates) from its shop drawing, one part type per mark. Name a `configuration` (`king_post`, `fink`, `howe`, `mono`, `scissor`, `attic`, `parallel_chord`) with `span`, `pitch` (6 is 6/12) and `heel`, or give the drawing's own `points`, `chords` and `webs`: a chord's points are on its outside edge, x from the left end, z up from the underside of the bottom chord. `lumber` takes nominal sizes (`"2x6"`, or with a `grade`); `plies`, `plates` on both faces, `bearings`. Each member is cut where it meets the next. Reactions, uplift and `designLoads` are the supplier's, stored with their `source`: nothing is calculated or designed. They are values with units on the type (`truss_top_dead`, `truss_reaction_1`, `truss_uplift_1`, `truss_bearing_1_width`, `truss_heel`, `truss_slope`…), so a script or schedule can compare them with the engineer's criteria. Refuses, in words, a web that touches no chord, a bearing off the span and a profile that crosses itself. Returns the type, each member's cut length, and `warnings` to check. Named shapes: chords `TC1`, `BC1`, webs `W1`…, points `HL`, `HR`, `PK`, `B1`…, `T1`….
+
+```ts
+woodTruss(ctx: ScriptContext, spec: WoodTrussSpec): WoodTrussInfo
+```
+
+Topics: wood truss, roof truss, floor truss, truss, prefabricated truss, metal plate connected, truss shop drawing, connector plate, gusset plate, girder truss, plies, fink, howe, king post, scissor, attic truss, mono truss, parallel chord, heel height, truss reaction, uplift, struct.wood_truss, IfcElementAssembly, structure
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type"] },
+  parameters: {},
+  run(ctx) {
+    const t = building.woodTruss(ctx, {
+      mark: "T1", configuration: "fink", span: units.ft(28), pitch: 6, heel: units.in(9), overhang: units.in(16), spacing: units.in(24),
+      lumber: { topChord: { size: "2x6", grade: "SP No.2" }, bottomChord: "2x4", webs: "2x4" },
+      bearings: [{ from: units.in(0), width: units.in(3.5), down: units.of("force", 1240, "lbf") }, { from: units.in(332.5), width: units.in(3.5), down: units.of("force", 1240, "lbf") }],
+      source: "Truss drawing T1",
+    });
+    building.placeWoodTrusses(ctx, { truss: t.type, level: "L1", at: { x: units.ft(0), y: units.ft(0) }, height: units.ft(9), count: 8 });
+  },
+});
+```
+
+</details>
+
+## building.placeWoodTrusses
+
+Places a run of one wood truss: `at` is the first truss's left end on the middle of its thickness, `rotationDeg` the way its span runs, `height` its seat (the top of the plate) over the level. `count` trusses stand at `spacing` (default the truss's own), to the `left` or `right` of the first looking along the span. Returns the ids; each is an ordinary part to move, copy or delete. Plans draw a line with a tick at each bearing; list them with the schedule template `struct:schedule_template:wood_truss_schedule`.
+
+```ts
+placeWoodTrusses(ctx: ScriptContext, spec: PlaceWoodTrussesSpec): readonly string[]
+```
+
+Topics: place trusses, truss layout, truss framing plan, truss spacing, wood truss, roof framing, truss schedule, wood_truss_schedule, structure
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type"] },
+  parameters: {},
+  run(ctx) {
+    const t = building.woodTruss(ctx, {
+      mark: "T1", configuration: "fink", span: units.ft(28), pitch: 6, heel: units.in(9), overhang: units.in(16), spacing: units.in(24),
+      lumber: { topChord: { size: "2x6", grade: "SP No.2" }, bottomChord: "2x4", webs: "2x4" },
+      bearings: [{ from: units.in(0), width: units.in(3.5), down: units.of("force", 1240, "lbf") }, { from: units.in(332.5), width: units.in(3.5), down: units.of("force", 1240, "lbf") }],
+      source: "Truss drawing T1",
+    });
+    building.placeWoodTrusses(ctx, { truss: t.type, level: "L1", at: { x: units.ft(28), y: units.ft(0) }, rotationDeg: 180, side: "right", height: units.ft(9), count: 8 });
+    documents.schedule(ctx, { template: "struct:schedule_template:wood_truss_schedule", name: "Wood truss schedule" });
+  },
+});
+```
+
+</details>
+
+## building.woodTrussData
+
+What is stored for a wood truss, by its type or a placed truss: `data` (points, chords, webs, plates, bearings, reactions, loads, supplier; millimetres, newtons, pascals), cut `members`, and `warnings`, which name any figure changed by hand on the type. `data` is a copy: change it and pass it to `building.setWoodTrussData`.
+
+```ts
+woodTrussData(ctx: ScriptContext, id: string): WoodTrussRecord
+```
+
+Topics: read a truss, wood truss, truss members, cut length, truss reaction, structure
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type"] },
+  parameters: {},
+  run(ctx) {
+    const t = building.woodTruss(ctx, {
+      mark: "T1", configuration: "fink", span: units.ft(28), pitch: 6, heel: units.in(9), overhang: units.in(16), spacing: units.in(24),
+      lumber: { topChord: { size: "2x6", grade: "SP No.2" }, bottomChord: "2x4", webs: "2x4" },
+      bearings: [{ from: units.in(0), width: units.in(3.5), down: units.of("force", 1240, "lbf") }, { from: units.in(332.5), width: units.in(3.5), down: units.of("force", 1240, "lbf") }],
+      source: "Truss drawing T1",
+    });
+    ctx.report("Bearings", building.woodTrussData(ctx, t.type).data.bearings);
+  },
+});
+```
+
+</details>
+
+## building.setWoodTrussData
+
+Saves changed truss data to its type: every placed truss of that mark is cut again, checked as `building.woodTruss` checks it.
+
+```ts
+setWoodTrussData(ctx: ScriptContext, id: string, data: WoodTrussData): WoodTrussInfo
+```
+
+Topics: change a truss, edit truss, truss revision, wood truss, structure
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type"] },
+  parameters: {},
+  run(ctx) {
+    const t = building.woodTruss(ctx, {
+      mark: "T1", configuration: "fink", span: units.ft(28), pitch: 6, heel: units.in(9), overhang: units.in(16), spacing: units.in(24),
+      lumber: { topChord: { size: "2x6", grade: "SP No.2" }, bottomChord: "2x4", webs: "2x4" },
+      bearings: [{ from: units.in(0), width: units.in(3.5), down: units.of("force", 1240, "lbf") }, { from: units.in(332.5), width: units.in(3.5), down: units.of("force", 1240, "lbf") }],
+      source: "Truss drawing T1",
+    });
+    const { data } = building.woodTrussData(ctx, t.type);
+    building.setWoodTrussData(ctx, t.type, { ...data, webs: data.webs.map((w) => (w.id === "W2" ? { ...w, size: "2x6", depthMm: 139.7 } : w)) });
+  },
+});
+```
+
+</details>
+
 ## building.stemWall
 
 A concrete stem wall along one continuous footing; returns its id. The base sits at the footing's top and follows it (`associative: false` fixes it where it is, with the footing recorded). `thickness` is yours and may be narrower than the footing, never wider. `height`, or `topElevation`, is required: nothing is assumed. `align` is `center` (default), `left` or `right` (that face flush with the footing's edge, looking along the wall); `offset` instead places the centerline any distance from the footing's centerline (positive to the left of the footing's direction, negative to the right, e.g. units.in(2)) as long as the whole wall stays over the footing. `from`/`to` cover part of the footing. `mark`, `fc` (a stress such as units.of("stress", 4000, "psi")) and `reinforcementNotes` are the engineer's, stored as given; none is invented. The footing is read, never moved or resized. A footing that is not a clear straight rectangle is refused in words.
@@ -2542,7 +2676,7 @@ export default defineScript({
 
 ## building.furniture
 
-A piece of furniture or casework (`category`): a `width` by `depth` box centred at `at` on `level`, `height` tall from `baseOffset` above the floor (an upper cabinet starts above it); returns its id. It is drawn in 3D and exported to IFC at that height. Without `height` it is drawn at its category's usual height (furniture 760 mm, casework 900 mm). Furniture and casework brought in from an IFC file keep the file's height and base.
+A piece of furniture or casework (`category`): a `width` by `depth` box centred at `at` on `level`, `height` tall from `baseOffset` above the floor (an upper cabinet starts above it); returns its id. It is drawn in 3D and exported to IFC at that height. Without `height` it is drawn at its category's usual height (furniture 760 mm, casework 900 mm). Furniture and casework brought in from an IFC file keep the file's height and base. New building plans draw its outline; `documents.componentFootprints` turns that on or off in any floor plan.
 
 ```ts
 furniture(ctx: ScriptContext, spec: { readonly level: string; readonly at: PlanPoint; readonly width: Measure; readonly depth?: Measure; readonly height?: Measure; readonly baseOffset?: Measure; readonly category?: "furniture" | "casework"; readonly rotationDeg?: number; readonly label?: string; readonly typeId?: string; readonly values?: Readonly<Record<string, number | string | boolean>>; readonly id?: string }): string
@@ -2815,13 +2949,13 @@ export default defineScript({
 
 ## building.curtainWall
 
-A glazed architectural storefront / curtain wall from `from` to `to` with automatic 3D/plan mullions and optional `mullionMaterial`; returns its id.
+A glazed architectural storefront / curtain wall from `from` to `to` with its own mullions and glass in plan, elevation, section, 3D and stills, and optional `mullionMaterial`; returns its id. A view at coarse detail draws the wall as one block. Host doors and windows in it: mullions land at each jamb, a bar at each head and raised sill, and no mullion, track or glass crosses them.
 
 ```ts
 curtainWall(ctx: ScriptContext, spec: WallSpec & { readonly mullionMaterial?: string }): string
 ```
 
-Topics: curtain wall, storefront, glazing, facade, mullion, architecture
+Topics: curtain wall, storefront, storefront door, glazing, facade, mullion, architecture
 
 <details><summary>Example script</summary>
 
@@ -4052,13 +4186,13 @@ export default defineScript({
 
 ## building.editSpace
 
-With reads.all, `{ retrace: true }` repairs an unsplit room from its saved seed and current walls. Keeps the same space id and wall-following behavior. Refuses open rooms, unchanged boundaries and simultaneous redraw or level changes. Also edits an existing space's `number`, `name`, `level`, `outline`, `use` (catalog id such as `"art_classroom"` from `building.spaceUses`, `PinnedSpaceUse`, or `null` to clear), `occupants` (integer override or `null` to revert to the use's default density), `ceilingHeight`, `slabToSlab`, or `note`.
+With reads.all, `{ retrace: true }` repairs an unsplit room from its saved seed and current walls. Keeps the same space id and wall-following behavior. Refuses open rooms, unchanged boundaries and simultaneous redraw or level changes. Also edits an existing space's `number`, `name`, `level`, `outline`, `use` (catalog id such as `"art_classroom"` from `building.spaceUses`, `PinnedSpaceUse`, or `null` to clear; on a use from your own library, `builtinUseId` names the built-in use whose people, lights and equipment heat it takes), `occupants` (integer override or `null` to revert to the use's default density), `ceilingHeight`, `slabToSlab`, or `note`.
 
 ```ts
 editSpace(ctx: ScriptContext, spaceId: string, changes: SpaceEditSpec): void
 ```
 
-Topics: retrace room, repair space boundary, refresh room from walls, edit space, space, occupants, occupancy, space use, room, change use, change the use of a room, assign a space use, set room use
+Topics: retrace room, repair space boundary, refresh room from walls, edit space, space, occupants, occupancy, space use, room, change use, change the use of a room, builtinUseId, link a use, own space use library, assign a space use, set room use
 
 <details><summary>Example script</summary>
 
@@ -4732,7 +4866,7 @@ export default defineScript({
 
 ## building.ceiling
 
-A ceiling on a level at a height above it (`form`: flat ACT grid, soffit with vertical fascia skirt, cloud, sloped, or open_to_structure for a dashed plan boundary with no board in 3D or IFC) with optional real-scale ACT `grid` (`preset: "2x4" | "2x2"` or custom `spacingX`/`spacingY`, `origin`, `rotationDeg`), `material`, and `holes`; returns its id. `height` is its underside; `thickness` (absent: its type's, else 20 mm) grows up from there. Ceilings brought in from an IFC file keep the file's thickness.
+A ceiling on a level at a height above it (`form`: flat ACT grid, soffit with vertical fascia skirt, cloud, sloped, or open_to_structure for a dashed plan boundary with no board in 3D, sections or IFC) with optional real-scale ACT `grid` (`preset: "2x4" | "2x2"` or custom `spacingX`/`spacingY`, `origin`, `rotationDeg`), `material`, and `holes`; returns its id. `height` is its underside; `thickness` (absent: its type's, else 20 mm) grows up from there. Sections and elevations cut it at that thickness, along its slope and broken at its holes, with a soffit's skirt up to the structure over it, and show it beyond the cut; a flat four-corner room cloud with no thickness draws as one line where cut. Ceilings brought in from an IFC file keep the file's thickness.
 
 ```ts
 ceiling(ctx: ScriptContext, spec: { level: string; outline: readonly PlanPoint[]; height: Measure; thickness?: Measure; space?: string; form?: "flat" | "sloped" | "cloud" | "soffit" | "open_to_structure"; grid?: CeilingGridSpec; holes?: readonly (readonly PlanPoint[])[]; slope?: { directionDeg: number; pitch: number }; reference?: PlanPoint; typeId?: string; material?: string; id?: string }): string

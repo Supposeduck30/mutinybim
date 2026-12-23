@@ -16,6 +16,7 @@ import {
   siteBarometricPressurePa,
   siteOf,
   utf8Bytes,
+  spaceLabel,
   type AnalyticalBoundaryOptions,
   type AnalyticalSubSurface,
   type AnalyticalSurface,
@@ -38,11 +39,12 @@ import {
   DEFAULT_OCCUPANTS_PER_M2,
   resolveSpaceDesignOutdoorAir,
   resolveSpaceInternalLoads,
+  type GainKind,
   type LoadAssumptionSource,
   type ResolvedSpaceInternalLoads,
   type SpaceDesignOutdoorAir,
 } from "../internal-loads";
-import { gainScheduleData, roomGainSchedules } from "../gain-schedules";
+import { gainScheduleData, roomGainSchedulesByKind } from "../gain-schedules";
 import {
   DEFAULT_CEILING_R_SI,
   DEFAULT_EXTERIOR_WALL_R_SI,
@@ -931,14 +933,14 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
   const hvacZoneInputs: HvacTopologyZoneInput[] = [];
   const returnPlenums: ReturnPlenumInput[] = [];
   const thermostatObj: Record<string, Record<string, unknown>> = {};
-  // People, lights and equipment follow the hours of the unit that serves the room.
-  const roomGains = roomGainSchedules(model);
+  // People, lights and equipment follow the room's hours, else the unit that serves it.
+  const roomGains = roomGainSchedulesByKind(model);
   warnings.push(...roomGains.warnings);
   const gainSchedulesObj: Record<string, Record<string, unknown>> = {};
   const gainScheduleNames = new Map<string, string>();
   const usedGainNames = new Set<string>(["InternalGains_DesignDay".toUpperCase()]);
-  const gainScheduleName = (spaceId: ElementId): string => {
-    const room = roomGains.bySpace.get(spaceId);
+  const gainScheduleName = (kind: GainKind, spaceId: ElementId): string => {
+    const room = roomGains[kind].bySpace.get(spaceId);
     if (!room) return "InternalGains_DesignDay";
     let name = gainScheduleNames.get(room.key);
     if (!name) {
@@ -1038,39 +1040,42 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     if (spaceEl?.kind === "space") {
       const hasExteriorExposure = sp.surfaces.some((s) => s.adjacency.kind === "outside");
       const loads = resolveSpaceInternalLoads(model, spaceEl, sp.floorAreaM2, { hasExteriorExposure, infiltrationAch });
-      const gains = gainScheduleName(sp.spaceId);
+      const { people, lighting, equipment, problems } = loads.gains;
+      warnings.push(...problems.map((p) => `${spaceLabel(spaceEl)}: ${p}`));
       if (loads.occupants > 0) {
+        const activityName = `Activity_${people.heatW.value}W`;
+        extraSchedulesObj[activityName] = { schedule_type_limits_name: "ActivityLevel", hourly_value: people.heatW.value };
         peopleObj[`People_${zoneName}`] = {
           zone_or_zonelist_or_space_or_spacelist_name: zoneName,
-          number_of_people_schedule_name: gains,
+          number_of_people_schedule_name: gainScheduleName("people", sp.spaceId),
           number_of_people_calculation_method: "People",
           number_of_people: loads.occupants,
-          fraction_radiant: 0.3,
-          sensible_heat_fraction: "Autocalculate",
-          activity_level_schedule_name: "Activity_Office",
+          fraction_radiant: people.radiantFraction.value,
+          sensible_heat_fraction: people.sensibleFraction.value ?? "Autocalculate",
+          activity_level_schedule_name: activityName,
         };
       }
       if (loads.lightingW > 0) {
         lightsObj[`Lights_${zoneName}`] = {
           zone_or_zonelist_or_space_or_spacelist_name: zoneName,
-          schedule_name: gains,
+          schedule_name: gainScheduleName("lighting", sp.spaceId),
           design_level_calculation_method: "LightingLevel",
           lighting_level: loads.lightingW,
-          return_air_fraction: loads.lightingToReturnFraction,
-          fraction_radiant: roundN(0.42 * (1 - loads.lightingToReturnFraction), 4),
-          fraction_visible: roundN(0.18 * (1 - loads.lightingToReturnFraction), 4),
+          return_air_fraction: lighting.returnFraction.value,
+          fraction_radiant: lighting.radiantFraction.value,
+          fraction_visible: lighting.visibleFraction.value,
           fraction_replaceable: 1.0,
         };
       }
       if (loads.equipmentW > 0) {
         equipObj[`Equip_${zoneName}`] = {
           zone_or_zonelist_or_space_or_spacelist_name: zoneName,
-          schedule_name: gains,
+          schedule_name: gainScheduleName("equipment", sp.spaceId),
           design_level_calculation_method: "EquipmentLevel",
           design_level: loads.equipmentW,
-          fraction_latent: 0.0,
-          fraction_radiant: 0.3,
-          fraction_lost: 0.0,
+          fraction_latent: equipment.latentFraction.value,
+          fraction_radiant: equipment.radiantFraction.value,
+          fraction_lost: equipment.ventedFraction.value,
         };
       }
       if (loads.infiltrationAch > 0) {
@@ -1600,7 +1605,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     warnings.push(...hvacCompiled.warnings);
     for (const unit of hvacCompiled.summary.airLoops) {
       if (unit.scheduleName === "AlwaysOn") continue;
-      const full = unit.servedZoneNames.filter((z) => { const id = zoneNameToSpaceId.get(z); return id !== undefined && !roomGains.bySpace.has(id) && !roomGains.stated.has(id); });
+      const full = unit.servedZoneNames.filter((z) => { const id = zoneNameToSpaceId.get(z); return id !== undefined && [roomGains.people, roomGains.lighting, roomGains.equipment].some((g) => !g.bySpace.has(id) && !g.stated.has(id)); });
       if (full.length > 0) warnings.push(`${unit.equipmentMark} follows an operating schedule, but people, lights and equipment stay at full all day in ${full.length} of its rooms on the cooling design day, because no thermal zone names it as their unit: ${full.slice(0, 5).join(", ")}. Set the zone's unit, or the rooms' own hours.`);
     }
     if ((opts.runWeatherFilePeriod || opts.annual) && hvacCompiled.summary.equipment.some((e) => e.coolingTable?.dehumidification?.simulated)) {
@@ -1701,7 +1706,6 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     },
     "Schedule:Constant": {
       AlwaysOn: { schedule_type_limits_name: "Fraction", hourly_value: 1.0 },
-      Activity_Office: { schedule_type_limits_name: "ActivityLevel", hourly_value: 120.0 },
       HeatingSetpoint: { schedule_type_limits_name: "Temperature", hourly_value: heatingSetpointC },
       CoolingSetpoint: { schedule_type_limits_name: "Temperature", hourly_value: coolingSetpointC },
       ThermostatControlType: { schedule_type_limits_name: "ControlType", hourly_value: 4 },

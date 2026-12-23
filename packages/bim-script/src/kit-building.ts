@@ -7,6 +7,8 @@ import { isReadonlyArray, componentBaseMm, outlineCcw, readSlabEdgeThickenings, 
 import { storeyWallFacePartCopy } from "./storey-wall-face-part-copy";
 import { buttFooting as buttFootingImpl, unbuttFooting as unbuttFootingImpl, type ButtFootingResult, type ButtFootingSpec, type UnbuttFootingResult, type UnbuttFootingSpec } from "./kit-footing-butt";
 import { assignFoundationType as assignFoundationTypeImpl, duplicateFoundationType as duplicateFoundationTypeImpl, foundationType as foundationTypeImpl, previewFoundationTypes as previewFoundationTypesImpl, renameFoundationType as renameFoundationTypeImpl, type FoundationTypeSpec } from "./kit-foundation-types";
+import { placeWoodTrusses as placeWoodTrussesImpl, setWoodTrussData as setWoodTrussDataImpl, woodTruss as woodTrussImpl, woodTrussData as woodTrussDataImpl, type PlaceWoodTrussesSpec, type WoodTrussInfo, type WoodTrussRecord, type WoodTrussSpec } from "./kit-wood-truss";
+import type { WoodTrussData } from "@permitzip/bim-pack-structural";
 import { alignWall as alignWallImpl, type AlignWallSpec, stemWall as stemWallImpl, stemWallRun as stemWallRunImpl, setWallSupport as setWallSupportImpl, wallSupport as wallSupportImpl, type SetWallSupportSpec, type StemWallRunSpec, type StemWallSpec } from "./kit-stem-walls";
 import { joinFootings as joinFootingsImpl, type JoinFootingsResult, type JoinFootingsSpec } from "./kit-footing-join";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -1983,6 +1985,27 @@ export const building = {
     return building.wall(ctx, { ...rest, material: material ?? WALL_MATERIAL_ID, classId: kind === "stem" ? STRUCT_STEM_WALL_CLASS : STRUCT_WALL_CLASS, values: { ...(values ?? {}), ...structural } });
   },
   /**
+   * A prefabricated wood truss (metal connector plates) from its shop drawing, as one part type per mark; returns the type,
+   * its cut members and what to check. Give a `configuration` (king_post, fink, howe, mono, scissor, attic, parallel_chord)
+   * with span, pitch and heel, or the drawing's own `points`, `chords` and `webs`. Plates, reactions, uplift and loads are
+   * stored as the supplier gives them, never calculated. Place it with `building.placeWoodTrusses`.
+   */
+  woodTruss(ctx: ScriptContext, spec: WoodTrussSpec): WoodTrussInfo {
+    return woodTrussImpl(ctx, spec);
+  },
+  /** Places a run of one wood truss at a spacing, its seat `height` over the level. Returns the ids in order; each truss is an ordinary part to move, copy or delete. */
+  placeWoodTrusses(ctx: ScriptContext, spec: PlaceWoodTrussesSpec): readonly string[] {
+    return placeWoodTrussesImpl(ctx, spec);
+  },
+  /** Everything stored for a wood truss, by its type or a placed truss. */
+  woodTrussData(ctx: ScriptContext, id: string): WoodTrussRecord {
+    return woodTrussDataImpl(ctx, id);
+  },
+  /** Saves a changed copy of `woodTrussData(…).data`: the type and every placed truss are cut again. */
+  setWoodTrussData(ctx: ScriptContext, id: string, data: WoodTrussData): WoodTrussInfo {
+    return setWoodTrussDataImpl(ctx, id, data);
+  },
+  /**
    * A concrete stem wall over a continuous footing: it runs along the footing, its base at the footing's top, `thickness`
    * and `height` (or `topElevation`) as you give them, `align` center, left or right across the footing. Associative by
    * default (the base follows the footing's top); `associative: false` keeps the wall's own elevation and records the
@@ -3248,7 +3271,7 @@ export const building = {
       ctx.edit({ type: "set_element_placement", elementId: id, placement: withLineBase(line, next) });
     }
   },
-  /** A glazed architectural storefront / curtain wall from `from` to `to`; returns its id. */
+  /** A glazed architectural storefront / curtain wall from `from` to `to`; returns its id. It frames the doors and windows hosted in it: mullions at each jamb, a bar at each head and raised sill. */
   curtainWall(ctx: ScriptContext, spec: WallSpec & { readonly mullionMaterial?: string }): string {
     const { from, to, values, material, mullionMaterial, ...rest } = spec;
     return chain(ctx, "wall", {
@@ -5017,7 +5040,8 @@ export const equipment = {
    * drawn as a part) makes the part building structure everywhere at once: it
    * draws under Structure, lists under that class, and `checks.clashes` reads
    * it as an obstacle like a column or beam (a duct through it is still a hard
-   * clash; standing in a wall or bolting to the next frame piece is not).
+   * clash; standing in a wall or bolting to the next frame piece is not; running out
+   * through a roof or an exterior wall is).
    * Include "part" and "part_type" in reads.kinds to class every part of a type.
    * Returns the ids of the parts it classed.
    */

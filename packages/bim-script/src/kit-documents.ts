@@ -1,3 +1,4 @@
+import { componentFootprintsOf } from "@permitzip/bim-pack-architecture";
 import { projectIntake } from "./kit-project-intake";
 import { projectTemplates } from "./kit-project-template";
 import { isReadonlyArray, explainPlanVisibility, type PlanVisibilityReport } from "@permitzip/bim-kernel";
@@ -276,6 +277,7 @@ import {
   scheduleProfile,
   scheduleV1ToV2,
   ScheduleDefinitionError,
+  storedScheduleFields,
   type ActivityStageMap,
   type ColumnValues,
   type NativeStageDateRebaseReview,
@@ -1523,7 +1525,7 @@ export interface PlanViewSpec {
   readonly viewBottom?: Measure;
   /** Plans: view depth below `viewBottom`. */
   readonly viewDepth?: Measure;
-  /** Coarse: all runs single-line schematic. Medium: duct double-line, pipe/conduit single-line schematic. Fine: all double-line. */
+  /** Coarse: all runs single-line schematic. Medium: duct double-line, pipe/conduit single-line schematic. Fine: all double-line, and at 1:50 or larger the joints between a cut wall's material layers. */
   readonly detailLevel?: DetailLevel;
   /** Visual style: wireframe, hidden_line, shaded, shaded_edges. */
   readonly visualStyle?: VisualStyle;
@@ -2397,12 +2399,18 @@ function storedDefinition(view: ViewElement): ScheduleDefinitionV2 {
   throw new ScriptRunError(`Schedule view "${view.name}" has no definition yet.`);
 }
 
-function openRows(model: ModelState, def: ScheduleDefinitionV2, viewId: string, slice?: ModelSlice) {
+/** True when the script read only part of the model, so a value elements already store can be missing from it. */
+const readsPart = (slice: ModelSlice | undefined): boolean => slice !== undefined && !slice.complete && !slice.reads.all;
+
+function openRows(model: ModelState, def: ScheduleDefinitionV2, viewId: string, slice?: ModelSlice, partial = readsPart(slice)) {
   let session: ReturnType<typeof openScheduleWithFallback>;
   try {
     session = openScheduleWithFallback(model, def, { viewId, revision: model.revision });
   } catch (err) {
-    if (err instanceof ScheduleDefinitionError) throw new ScriptRunError(`This schedule can't be built: ${err.problems.map((p) => p.message).join(" ")}`);
+    if (err instanceof ScheduleDefinitionError) {
+      const unread = partial && err.problems.some((p) => p.code === "unknown_field") ? " This script reads only part of the model: if elements already store that value, add their kind to reads." : "";
+      throw new ScriptRunError(`This schedule can't be built: ${err.problems.map((p) => p.message).join(" ")}${unread}`);
+    }
     throw err;
   }
   const issue = slice ? scheduleReadIssue(slice, def.name, session.reads?.()) : null;
@@ -2865,6 +2873,12 @@ export interface GridHeadsSpec {
   readonly clear?: readonly string[] | "all";
 }
 
+/** Which furniture and casework outlines a floor plan draws, as `documents.componentFootprints` takes it. A switch left out keeps what the plan has. */
+export interface ComponentFootprintsSpec {
+  readonly furniture?: boolean;
+  readonly casework?: boolean;
+}
+
 /** A framing plan's structural annotation, as `documents.structuralAnnotation` takes it. */
 export interface StructuralAnnotationSpec {
   readonly notation?: "compact" | "legacy";
@@ -3215,6 +3229,19 @@ export const documents = {
     }
     const auto = spec.auto ?? current?.auto ?? false;
     ctx.edit({ type: "set_view_properties", viewId, props: { gridHeads: gridHeadSettings(auto, manual) } });
+  },
+  /**
+   * Which furniture and casework outlines a floor plan draws (`view.props.componentFootprints`). A new plan with no
+   * discipline, or for architecture, starts with both; a plan made earlier, or for another discipline, draws none until
+   * asked. A piece wholly above the cut plane (an upper cabinet) draws dashed.
+   */
+  componentFootprints(ctx: ScriptContext, viewId: string, spec: ComponentFootprintsSpec): void {
+    const view = onWorking(ctx, "documents.componentFootprints", (model) => model.elements[viewId]);
+    if (!view || view.kind !== "view" || view.deleted) throw new ScriptRunError(`documents.componentFootprints: ${viewId} isn't a view the script reads. Give its id and include views in reads.kinds.`);
+    if (view.viewType !== "floor_plan") throw new ScriptRunError("documents.componentFootprints: choose a floor plan.");
+    if (spec.furniture === undefined && spec.casework === undefined) throw new ScriptRunError("documents.componentFootprints: say whether to draw furniture, casework or both.");
+    const current = componentFootprintsOf(view.props);
+    ctx.edit({ type: "set_view_properties", viewId, props: { componentFootprints: { furniture: spec.furniture ?? current.furniture, casework: spec.casework ?? current.casework } } });
   },
   /** A floor plan of one level; returns the view's id. */
   planView(ctx: ScriptContext, spec: PlanViewSpec): string {
@@ -4033,7 +4060,7 @@ export const documents = {
               ...(spec.footerNotes && spec.footerNotes.length > 0 ? { footerNotes: [...spec.footerNotes] } : {}),
             };
           })();
-    if ("classes" in spec || "template" in spec) onWorking(ctx, "documents.schedule", (model) => openRows(model, definition, viewId));
+    if ("classes" in spec || "template" in spec) onWorking(ctx, "documents.schedule", (model) => openRows(model, definition, viewId, undefined, readsPart(sliceOf(ctx))));
     ctx.edit({ type: "create_view", viewId, name: spec.name, viewType: "schedule", props: { scheduleV2: definition } });
     return viewId;
   },
@@ -4622,10 +4649,11 @@ export const documents = {
       });
     });
   },
-  /** What a schedule can list and show: every class (no argument), or one/more named classes, always including each class's fields and relationships. */
+  /** What a schedule can list and show: every class (no argument), or one/more named classes, always including each class's fields and relationships, and the values this script can read on its elements that no field declares (`values: { "demo.source": "A" }`). */
   scheduleFields(ctx: ScriptContext, classes?: string | readonly string[]): readonly ScheduleClassFields[] {
-    return onWorking(ctx, "documents.scheduleFields", () => {
+    return onWorking(ctx, "documents.scheduleFields", (model) => {
       const registry = fieldProviderRegistry();
+      const stored = storedScheduleFields(model, registry);
       const requested = typeof classes === "string" ? [classes] : classes;
       const ids = requested && requested.length > 0 ? requested : registry.listClasses().map((c) => c.id);
       return ids.map((id) => {
@@ -4634,7 +4662,10 @@ export const documents = {
         return {
           id,
           label: cls.label,
-          fields: registry.fieldsFor(id).map((f) => ({ path: f.path, label: f.label, valueType: String(f.valueType), ...(f.kind ? { kind: String(f.kind) } : {}), ...(f.unit ? { unit: String(f.unit) } : {}), ...(f.aggregation && f.aggregation !== "none" ? { totals: String(f.aggregation) } : {}) })),
+          fields: [
+            ...registry.fieldsFor(id).map((f) => ({ path: f.path, label: f.label, valueType: String(f.valueType), ...(f.kind ? { kind: String(f.kind) } : {}), ...(f.unit ? { unit: String(f.unit) } : {}), ...(f.aggregation && f.aggregation !== "none" ? { totals: String(f.aggregation) } : {}) })),
+            ...stored([id]).map(({ path, label, valueType, kind, unit }) => ({ path, label, valueType, ...(kind ? { kind } : {}), ...(unit ? { unit } : {}) })),
+          ],
           relationships: registry.relationshipsFor(id).map((r) => ({ id: r.id, label: r.label, to: String(r.to) })),
         };
       });

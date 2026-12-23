@@ -271,6 +271,9 @@ export const VIEW_SITE_IMAGERY_FEATURE = "views:site_imagery";
 /** Peers that store and draw a plan's grid head settings (`ViewProps.gridHeads`: automatic jogs and hand-placed heads). */
 export const VIEW_GRID_HEADS_FEATURE = "views:grid_heads";
 
+/** Peers whose plans store and draw furniture and casework footprints (`ViewProps.componentFootprints`, an add-on's record). */
+export const VIEW_COMPONENT_FOOTPRINTS_FEATURE = "views:component_footprints";
+
 /**
  * Peers that store a locked saved 3D view (`ViewProps.locked`) and the notes,
  * tags and dimensions it owns, whose anchors are model points
@@ -635,7 +638,7 @@ export interface ViewProps extends ViewGraphicsHints {
   readonly levelLeftExtMm?: number;
   /** Sections/elevations: annotative extension of level datum lines past the right crop edge (paper mm, default 8 mm). */
   readonly levelRightExtMm?: number;
-  /** Coarse: all runs single-line with schematic fitting & rise/drop symbols. Medium: air runs double-line with fittings; other runs single-line schematic with fitting & rise/drop symbols. Fine: all runs double-line with fitting bodies and turning vanes. Absent: medium. */
+  /** Coarse: all runs single-line with schematic fitting & rise/drop symbols. Medium: air runs double-line with fittings; other runs single-line schematic with fitting & rise/drop symbols. Fine: all runs double-line with fitting bodies and turning vanes, and at 1:50 or larger the joints between a cut wall's material layers. Absent: medium. */
   readonly detailLevel?: DetailLevel;
   /** Plans: print repeating inline service codes (CW, SAN, G…) inside single-line runs when the service or system defines one. Absent: on. */
   readonly showLineCodes?: boolean;
@@ -973,6 +976,8 @@ export function sheetTitleBlock(sheet: { readonly props?: Pick<SheetProps, "titl
 export const DEFAULT_PLAN_SCALE = 48;
 export const DEFAULT_DETAIL_SCALE = 8;
 export const DEFAULT_CUT_HEIGHT_MM = 1219.2;
+/** The default RCP projection looks up at the ceiling, with standard plan openings for context. */
+export const DEFAULT_RCP_CUT_HEIGHT_MM = 2743.2;
 
 /**
  * Common architectural scales offered in pickers, as model units per paper unit,

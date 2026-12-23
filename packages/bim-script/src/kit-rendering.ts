@@ -630,7 +630,7 @@ export interface RenderingKit {
   removeLayerSet(id: string): void;
   /** Validates `materialId` against registered materials and assigns `values["material.id"]`. */
   setMaterial(elementIds: string | readonly string[], materialId: string): void;
-  /** Validates `layerSetId` against registered `kernel.material_layer_set` assemblies and assigns (or clears with `null`) `values["material.layer_set"]`. */
+  /** Validates `layerSetId` against registered `kernel.material_layer_set` assemblies and assigns (or clears with `null`) `values["material.layer_set"]`. Fine-detail plans and sections at 1:50 or larger draw the joints between a cut wall's layers. */
   setLayerSet(elementIds: string | readonly string[], layerSetId: string | null): void;
   /** Validates every supplied material id and assigns per-face material keys and/or `material.exterior_side`. */
   setFaceMaterials(elementIds: string | readonly string[], faces: FaceMaterialsSpec): void;

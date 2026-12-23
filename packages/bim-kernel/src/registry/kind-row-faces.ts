@@ -1,6 +1,6 @@
 import type { StoryRead } from "../story-reads";
 import type { UnitSystem } from "../display-units";
-import type { ViewCategory } from "../documents";
+import type { DetailLevel, ViewCategory } from "../documents";
 import type { ViewGraphicsHints } from "../layout/view-graphics-point";
 import type { PhaseStanding } from "../organization/standing";
 import type { SolidRole } from "../drawing/solids";
@@ -107,6 +107,8 @@ export interface PlanGraphicsContext {
   readonly drawing: "view" | "sheet";
   /** A ceiling plan: looking up at the ceiling, so what runs below it is seen beyond. */
   readonly lookingUp: boolean;
+  /** Height of the view cut above the element's own level, mm. Absent for a host’s standard symbolic plan cut. */
+  readonly cutHeightMmOf?: (el: BimElement) => number;
   /** The view's discipline id when set. */
   readonly discipline?: string;
   /**
@@ -263,6 +265,8 @@ export interface KindSolidContext {
   readonly whole?: boolean;
   /** What stands in the view's phase, as in `PlanGraphicsContext.standing`. */
   readonly standing?: PhaseStanding;
+  /** Contract 1.20.0. A printed view's detail level for this record. Absent: the full body. */
+  readonly detail?: DetailLevel;
 }
 
 /** A record's body, or null when this one has none (a zero-length run). */

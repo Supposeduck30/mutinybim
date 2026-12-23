@@ -54,6 +54,7 @@ export interface ThermalSpaceLoadComponents {
   readonly peopleSensibleW: number;
   readonly peopleLatentW: number;
   readonly lightingW: number;
+  /** Sensible and latent, without the vented share. */
   readonly equipmentW: number;
   readonly ventilationSensibleW: number;
   readonly ventilationLatentW: number;

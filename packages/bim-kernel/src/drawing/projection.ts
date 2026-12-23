@@ -530,7 +530,7 @@ export function projectSolid(solid: ElementSolid, proj: Projector): ProjectedSol
     if (c) centerline.push({ a: c[0], b: c[1], owner: solid.owner, piece: -1 });
     if (Number.isFinite(hi) && (pa.near - hi) * (pb.near - hi) <= 0 && pa.near !== pb.near) centerCuts.push(lerp(pa, pb, (hi - pa.near) / (pb.near - pa.near)));
   }
-  const cleanedEdges = solid.role !== "mep" && solid.pieces.length > 1 ? removeCoplanarPieceSeams(edges) : edges;
+  const cleanedEdges = solid.role !== "mep" && !solid.joints && solid.pieces.length > 1 ? removeCoplanarPieceSeams(edges) : edges;
   return { solid, faces, edges: cleanedEdges, cuts, cutFills, cutOutlines, centerline, centerCuts, nearest, farthest };
 }
 

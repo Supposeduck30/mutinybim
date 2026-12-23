@@ -1,4 +1,4 @@
-# MutinyBIM pack contract, version 1.17.0
+# MutinyBIM pack contract, version 1.21.0
 
 **Internal, versioned, enforced. Not a public promise** until MutinyBIM is
 open-sourced (product decision, Oct 29 2026). Pack authors import `@permitzip/bim-pack`
@@ -110,6 +110,7 @@ are gone: what they installed is a contribution read per model.
 | `kernel.pipe_run_check` | `PIPE_RUN_CHECK_POINT` | `PipeRunCheckDef` (`id`, `segment?`, `fitting?` → `RunIssue[]`) | A trade's checks on pipe runs (drainage slope and flow direction). Run with the shared pipe checks: segment issues before hosted-item spacing, fitting issues after the accessory check and before joints. |
 | `kernel.serves_rule` | `SERVES_RULE_POINT` | `ServesRuleDef` (`id`, `rank`, `served`, `systemKinds?`, `sources?`, `servers?`, `sourceOf?`) | A trade's own `serves` / `source` walk (gas zones). `rank` below 50 lists before the shared piped walk; the piped walk skips the row's `systemKinds`. |
 | `kernel.connection_quantity_check` | `CONNECTION_QUANTITY_CHECK_POINT` | `ConnectionQuantityCheckDef` (`id`, `trade`, `systemKinds`, `warning(name, bag)`) | A value almost certainly in the wrong unit (a gas minimum inlet pressure in psi no outlet takes). Run when a connection type of `trade` is saved (`connectionTypeQuantityWarnings`) and when a load point is placed on a pipe of `systemKinds` (`loadPointSystemFit`). |
+| `kernel.load_save_check` | `LOAD_SAVE_CHECK_POINT` | `LoadSaveCheckDef` (`id`, `refusal({ elements, load, roomLoads })` → words or null) | 1.19.0. What a saved load may replace. Runs in `create_load`, and in an `edit_load_point` that sets `source` or `basis`. Words refuse the command. `edit_load_point` with `replaceSavedLoads: true` skips the check. Mechanical keeps a room's EnergyPlus or typed load when a quick estimate would replace it. |
 | `kernel.starter_connection_type` | `STARTER_CONNECTION_TYPE_POINT` | `ConnectionTypeEntry` | By catalog key of the designator (no `idOf`: designators aren't registry ids; the first row wins). Added to a project's catalog the first time a load point names one (`starterConnectionType`). |
 | `kernel.part_type` | `PART_TYPE_POINT` | `BuiltinPartTypeRow` (`entry: LibraryEntry`, `superseded?`) | Built-in part types an add-on ships. No `idOf`: stored type ids (`builtin:panelboard-225@1`) aren't registry ids; the first row with an id wins, so a pack never replaces a built-in. `builtinPartTypes()` offers the kernel's rows, then the first-party add-ons' in first-party order, then the model's packs; `superseded` rows stay readable through `builtinPartType(id)` and are never offered. |
 | `calc.provision_set` | `PROVISION_SET_POINT` | `ProvisionSetRow` (`vocabulary`, `set`) | A code's provisions as data, or a place's amendments to one (`base` and `changes`, each with a `reason`): parameters, tables, exceptions and formulas with units, and no code of its own. `vocabulary` names what its formulas may read (`mechanical.cooling_unit`, the Mechanical add-on's). The trade's check picks the set for the project's code of record. A name or unit a formula can't use is refused in words when the set is loaded. |
@@ -1178,6 +1179,24 @@ own words. Every name is trade-neutral.
   use this path. No stored model shape or protocol change.
 - 1.17.0 (Dec 22 2026), additive: `calc.provision_set` (code provisions as data; see the point's row).
   A pack using it declares `kernel: "^1.17.0"`. No model record or protocol feature changes.
+- 1.18.0 (Dec 22 2026), additive: parts made of separate pieces. A class's `drawsJoints`
+  keeps the lines where a part's own solids meet flush, which drawings otherwise merge
+  into one body; a subclass inherits it. `IfcSyntheticObject.ownerSolids` lists the
+  solids of a part type's `geometry` an aggregated IFC piece is made of: when a row's
+  pieces share out every solid once, each is written with its own body and the part with
+  none. Both optional; without them nothing changes. No model record changes.
+- 1.19.0 (Dec 22 2026), additive: `kernel.load_save_check` (`LOAD_SAVE_CHECK_POINT`).
+  An add-on can refuse a load that would silently replace a saved one.
+  `edit_load_point` gains the optional `replaceSavedLoads`. No model record changes.
+- 1.20.0 (Dec 23 2026), additive: `ClassSolidPart.materialId` gives one part of a class body its own
+  material (a storefront's bars beside its glass) in 3D, stills and GLB files.
+  `KindSolidContext.detail` is the detail level a printed view shows the record at, so a body can
+  stay simple at coarse detail. Both optional; without them nothing changes. No model record changes.
+- 1.21.0 (Dec 23 2026), additive: `matchBuiltinUse(use)` gives the built-in space use that a use
+  from any library stands for: its stated `builtinUseId`, its own id, or the exact name of a code
+  table row (`SpaceUseRow.tableRows`). A space's pinned use stores `builtinUseId` (written only to
+  peers advertising `spaces:builtin_use`). Mechanical takes its people, lights and equipment
+  defaults by it.
 
 ## Version plan
 
@@ -1190,6 +1209,10 @@ own words. Every name is trade-neutral.
 - 1.12.0: round 14.
 - 1.13.0: round 15.
 - 1.14.0: IFC occurrence subtypes and synthetic-object placement.
+- 1.18.0: joints and IFC pieces of an assembled part.
+- 1.20.0: a material for each part of a class body, and the view's detail level.
+- 1.19.0: a check on what a saved load may replace.
+- 1.21.0: the built-in use a library use stands for.
 - 1.17.0: code provision sets.
 - 1.16.0: section detail parameters and profiles supplied by members.
 - 1.15.0: travel evidence and supplemental geometry (this file).

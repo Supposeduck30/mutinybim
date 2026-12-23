@@ -21,6 +21,9 @@
  * ] });
  * This keeps the parent's first element and this branch's second element.
  *
+ * A merge considers the whole branch. There is no `onlyIds` filter. The kit
+ * refuses unknown merge options. Review all changes before approving.
+ *
  * Step "onto-main" is for a branch whose parent already merged into Main
  * (re-parent on merge): it rebases the current branch onto Main with
  * `branches.rebase(ctx, { onto: "main" })`. The merge base is where the branch

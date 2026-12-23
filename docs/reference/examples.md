@@ -505,6 +505,125 @@ export default defineScript({
 });
 ```
 
+## Prefabricated wood trusses from their shop drawings
+
+Enters two synthetic truss shop drawings: a 28 ft fink as a named configuration and a two-ply flat girder point by point. Members are cut where they meet on every ply, connector plates sit on both faces, and the supplier's reactions, uplift and loads are stored with their source. Places nine fink trusses at 24 in. on two walls, changes one web with setWoodTrussData so all nine follow, and lists both marks in the Wood Truss Schedule.
+
+Run it: `npm run example -- wood-trusses`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wood-trusses.ts`](../../packages/bim-script/examples/wood-trusses.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Prefabricated wood trusses from their shop drawings.
+ *
+ * Truss suppliers send one drawing per mark: panel points, member sizes and
+ * grades, plates, bearings, reactions and design loads. This enters two:
+ *
+ * - T1, a 28 ft fink at 6/12 with a 9 in. heel, as a named configuration
+ *   (`building.woodTruss({ configuration: "fink", ... })`), nine at 24 in.;
+ * - T2, a two-ply flat girder entered point by point, as any drawing can be:
+ *   its panel points, chords and webs with their own sizes.
+ *
+ * Every member is cut where it meets the next, on each ply, with the plates
+ * on both faces. The reactions, uplift and loads are the supplier's, kept
+ * with the drawing they came from: nothing here is calculated. T1 is then
+ * read back, one web is made a 2x6, and all nine placed trusses follow.
+ *
+ * All values are invented. Run it: paste it to an assistant connected to the
+ * MutinyBIM tool server ("run this script"), or
+ * `npm run example -- wood-trusses`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+const lbf = (n: number) => units.of("force", n, "lbf");
+const psf = (n: number) => units.of("area_load", n, "psf");
+// Far outside the Showcase campus and the other examples.
+const X0 = 2600;
+const Y0 = 2300;
+const at = (xFt: number, yFt: number) => ({ x: ft(X0 + xFt), y: ft(Y0 + yFt) });
+const SPAN = 28;
+const PLATE_HEIGHT = 9;
+const JOB = "EX-2001";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "part", "part_type"] },
+  parameters: {},
+  notes: { publicNote: "Enter two synthetic wood truss shop drawings, place them, and list them in a schedule." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    // The two bearing walls: 2x4 plates, their outside faces at the ends of the span.
+    for (const x of [1.75 / 12, SPAN - 1.75 / 12]) building.wall(ctx, { level, from: at(x, -1), to: at(x, 19), thickness: inch(3.5), height: ft(PLATE_HEIGHT) });
+
+    const plate = (point: string, lengthIn: number, widthIn: number, angleDeg = 0) => ({ at: point, length: inch(lengthIn), width: inch(widthIn), angleDeg, type: "20 ga" });
+    const roofLoads = { topLive: psf(20), topDead: psf(10), bottomDead: psf(10), wind: units.of("velocity", 115, "mph") };
+    const t1 = building.woodTruss(ctx, {
+      mark: "T1", configuration: "fink", span: ft(SPAN), pitch: 6, heel: inch(9), overhang: inch(16), spacing: inch(24), quantity: 9,
+      lumber: { topChord: { size: "2x6", grade: "SP No.2" }, bottomChord: { size: "2x4", grade: "SP No.2" }, webs: { size: "2x4", grade: "SP No.3" } },
+      plates: [
+        // The heel plate laps both chords.
+        { ...plate("HL", 8, 5), offset: { x: inch(7), z: inch(1.5) } }, { ...plate("HR", 8, 5), offset: { x: inch(-7), z: inch(1.5) } },
+        plate("PK", 8, 7), plate("B1", 7, 5), plate("B2", 7, 5),
+        // Down from the middle of the top chord, so it laps the web too.
+        { ...plate("T1", 5, 4, 26.57), offset: { x: inch(1), z: inch(-2.25) } }, { ...plate("T2", 5, 4, -26.57), offset: { x: inch(-1), z: inch(-2.25) } },
+      ],
+      bearings: [
+        { from: inch(0), width: inch(3.5), support: "2x4 wall", down: lbf(1240), uplift: lbf(310) },
+        { from: ft(SPAN - 3.5 / 12), width: inch(3.5), support: "2x4 wall", down: lbf(1240), uplift: lbf(310) },
+      ],
+      designLoads: roofLoads,
+      supplier: { name: "Example Truss Co.", job: JOB, drawing: "T1" },
+      source: "Example Truss Co. drawing T1",
+    });
+    const trusses = building.placeWoodTrusses(ctx, { truss: t1.type, level, at: at(0, 1), height: ft(PLATE_HEIGHT), count: 9 });
+
+    // T2 point by point: x from the left end, z up from the underside of the bottom chord.
+    const p = (xFt: number, zIn: number) => ({ x: ft(xFt), z: inch(zIn) });
+    const t2 = building.woodTruss(ctx, {
+      mark: "T2", span: ft(SPAN), plies: 2, quantity: 1,
+      points: { BL: p(0, 0), B1: p(7, 0), B2: p(14, 0), B3: p(21, 0), BR: p(SPAN, 0), TL: p(0, 30), T1: p(7, 30), T2: p(14, 30), T3: p(21, 30), TR: p(SPAN, 30) },
+      chords: [{ id: "TC1", kind: "top", from: "TL", to: "TR" }, { id: "BC1", kind: "bottom", from: "BL", to: "BR", lumber: { size: "2x8", grade: "SP No.1" } }],
+      webs: [
+        { id: "V1", from: "BL", to: "TL", line: "left", lumber: { size: "2x6", grade: "SP No.2" } }, { id: "D1", from: "TL", to: "B1" }, { id: "V2", from: "B1", to: "T1" },
+        { id: "D2", from: "T1", to: "B2" }, { id: "V3", from: "B2", to: "T2" }, { id: "D3", from: "B2", to: "T3" }, { id: "V4", from: "B3", to: "T3" }, { id: "D4", from: "B3", to: "TR" },
+        { id: "V5", from: "BR", to: "TR", line: "right", lumber: { size: "2x6", grade: "SP No.2" } },
+      ],
+      lumber: { topChord: { size: "2x6", grade: "SP No.2" }, bottomChord: "2x8", webs: { size: "2x4", grade: "SP No.3" } },
+      bearings: [{ from: inch(0), width: inch(3.5), down: lbf(4850) }, { from: ft(SPAN - 3.5 / 12), width: inch(3.5), down: lbf(4850) }],
+      supplier: { name: "Example Truss Co.", job: JOB, drawing: "T2" },
+      source: "Example Truss Co. drawing T2",
+    });
+    const girder = building.placeWoodTrusses(ctx, { truss: t2.type, level, at: at(0, 18.5), height: ft(PLATE_HEIGHT) });
+
+    // The drawing's next revision has a bigger W2. Change it once: every T1 is cut again.
+    const { data } = building.woodTrussData(ctx, trusses[0] ?? t1.type);
+    const revised = building.setWoodTrussData(ctx, t1.type, {
+      ...data, webs: data.webs.map((w) => (w.id === "W2" ? { ...w, size: "2x6", depthMm: units.in_(inch(5.5), "mm") } : w)),
+    });
+
+    // The supplier's loads are values with units, so a script can hold them against the engineer of record's criteria.
+    const criteria = { topLive: 20, topDead: 15, bottomDead: 10 };
+    const stated = { topLive: data.designLoads?.topLivePa, topDead: data.designLoads?.topDeadPa, bottomDead: data.designLoads?.bottomDeadPa };
+    const psfOf = (pa: number | undefined) => (pa === undefined ? null : Math.round(units.in_(units.of("area_load", pa, "Pa"), "psf") * 10) / 10);
+    ctx.report("T1 loads against the engineer's criteria (psf)", (["topLive", "topDead", "bottomDead"] as const).map((k) => ({
+      load: k, criterion: criteria[k], supplier: psfOf(stated[k]), short: (psfOf(stated[k]) ?? 0) < criteria[k],
+    })));
+
+    // Only this job's trusses, whatever else is in the model.
+    const schedule = documents.schedule(ctx, {
+      template: "struct:schedule_template:wood_truss_schedule", name: "Example truss schedule", filters: [{ path: "param.truss_job", op: "equals", value: JOB }],
+    });
+    const lengths = (members: typeof t1.members) => Object.fromEntries(members.map((m) => [m.id, `${m.size}, ${Math.round(units.in_(m.length, "in") * 10) / 10} in.`]));
+    ctx.report("T1", { placed: trusses.length, members: lengths(revised.members), check: revised.warnings });
+    ctx.report("T2", { placed: girder.length, plies: 2, members: lengths(t2.members), check: t2.warnings });
+    ctx.report("Schedule", { view: schedule });
+    ctx.label(`${trusses.length} trusses T1 and one two-ply girder T2 from their shop drawings`);
+  },
+});
+```
+
 ## Concrete stem walls on continuous footings
 
 Draws four synthetic continuous footings in a rectangle and stands a concrete stem wall on each with building.stemWallRun: base at the footing top, narrower than the footing, joined at shared corners so corner concrete is counted once. One wall is then fixed with setWallSupport and its status read with wallSupport. The script enters no f'c and no reinforcement.
@@ -578,6 +697,47 @@ export default defineScript({
     documents.gridHeads(ctx, plan, { place: [{ grid: "K", end: "start", offset: units.mm(-18) }] });
     ctx.report("Grid heads", { note: "I.3, I.4, J and K are 18 inches apart. The plan jogs their bubbles apart; K is placed by hand. The grid positions, names and dimensions are unchanged. Use documents.gridHeads with clear: 'all' to return every head to automatic jogging." });
     ctx.label("Draw close grids, jog their heads and place one by hand");
+  },
+});
+```
+
+## Furniture and casework in floor plans
+
+Places a turned table, base cabinets and an upper cabinet in a small room. The architect's plan draws all of them, the upper cabinet dashed above the cut plane. A plumbing plan of the same room is asked for casework only with documents.componentFootprints and prints it halftone. Both plans go on one sheet.
+
+Run it: `npm run example -- furniture-in-plans`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/furniture-in-plans.ts`](../../packages/bim-script/examples/furniture-in-plans.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Furniture and casework in floor plans. A new plan for the architect draws the outline of every table and cabinet,
+// with an upper cabinet dashed because it is above the cut plane. A plan for another trade draws none until asked:
+// here the plumbing plan asks for casework only, and prints it halftone. The room is synthetic.
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "component", "view", "sheet", "viewport"] },
+  parameters: {},
+  notes: { publicNote: "Draw a small room with a table, base cabinets and an upper cabinet, then print it on an architectural and a plumbing plan." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Furniture example", elevation: units.ft(0) });
+    const p = (x: number, y: number) => ({ x: units.ft(800 + x), y: units.ft(800 + y) });
+    const corners = [p(0, 0), p(16, 0), p(16, 12), p(0, 12)] as const;
+    corners.forEach((from, i) => building.wall(ctx, { level, from, to: corners[(i + 1) % 4] ?? corners[0], thickness: units.in(5), height: units.ft(9) }));
+
+    building.furniture(ctx, { level, at: p(5, 5), width: units.ft(5), depth: units.in(30), height: units.in(29), rotationDeg: 30, label: "Table" });
+    building.furniture(ctx, { level, category: "casework", at: p(12, 10.8), width: units.ft(6), depth: units.in(24), height: units.in(36), label: "Base cabinets" });
+    building.furniture(ctx, { level, category: "casework", at: p(12, 11.3), width: units.ft(6), depth: units.in(12), height: units.in(30), baseOffset: units.in(54), label: "Upper cabinets" });
+
+    const crop = { from: p(-2, -2), to: p(18, 14) };
+    const furniturePlan = documents.planView(ctx, { level, name: "Example furniture plan", discipline: "architecture", scale: 48, crop });
+    const plumbingPlan = documents.planView(ctx, { level, name: "Example plumbing plan", discipline: "plumbing", scale: 48, crop });
+    documents.componentFootprints(ctx, plumbingPlan, { casework: true });
+
+    const sheet = documents.sheet(ctx, { number: "A-901", name: "Furniture and casework" });
+    documents.place(ctx, sheet, furniturePlan, { x: units.mm(230), y: units.mm(250) });
+    documents.place(ctx, sheet, plumbingPlan, { x: units.mm(480), y: units.mm(250) });
+    ctx.label("Show furniture and casework in floor plans");
   },
 });
 ```
@@ -1218,6 +1378,47 @@ export default defineScript({
       sourceFileDigest: "sha256:" + "b".repeat(64), format: "dxf", vectors: vectors(4800),
     });
     ctx.report("Linked drawing", documents.underlays(ctx).find(u => u.id === id));
+  },
+});
+```
+
+## Check a tapered loft inside its bounding box
+
+On G-909 the tapered transition TR-1 intersects only one of two probes inside its feature box. Preview the hard clashes and discard the probes.
+
+Run it: `npm run example -- tapered-loft-clash --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/tapered-loft-clash.ts`](../../packages/bim-script/examples/tapered-loft-clash.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Preview two probes in the bounding box of the tapered transition on G-909. */
+import { checks, defineScript, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout", reads: { all: true }, parameters: {},
+  run(ctx) {
+    const transition = ctx.model.find("g909-transition");
+    if (transition?.kind !== "part") {
+      ctx.report("Open Showcase", "Use the G-909 transition TR-1 for this check.");
+      return;
+    }
+    ctx.note({ publicNote: "Check two trial probes against the tapered transition on G-909." });
+    const size = units.mm(40);
+    const typeId = ctx.id("probe-type");
+    const definition = parts.part("Trial probe", { type: "40 mm", category: "electrical_equipment" })
+      .box({ length: size, width: size, height: size }).build();
+    ctx.edit({ type: "save_part_types", label: "Trial probe", types: [{ typeId, definition }] });
+    // At 225 mm along X, TR-1 spans roughly -72 to +334 mm in Y.
+    // Both probes are inside its overall width. Only the first touches material.
+    const ids = [transition.id];
+    for (const [mark, across] of [["Inside TR-1", 150], ["Beside TR-1", -250]] as const) {
+      const partId = ctx.id(mark === "Inside TR-1" ? "inside" : "beside");
+      const position = { x: transition.position.x + 225, y: transition.position.y + across };
+      ctx.edit({ type: "place_part", partId, typeId, levelId: transition.levelId, position, offsetMm: transition.offsetMm + 105, mark });
+      ids.push(partId);
+    }
+    const report = checks.clashReport(ctx, { types: ["hard"], scope: "all", ids, detail: "full" });
+    ctx.report("G-909 TR-1 and two probes", { ids, pairs: report.findings?.map(f => f.elementIds), count: report.total });
+    ctx.label("Discard these trial probes after checking the tapered transition");
   },
 });
 ```
@@ -4680,6 +4881,34 @@ export default defineScript({
 });
 ```
 
+## Check diffusers against modeled ceilings
+
+Compares four M-101 supply diffusers with the A-104 ceiling plan. The studio cloud covers two. Check the other two for missing ceiling coverage.
+
+Run it: `npm run example -- native-ceiling-hosts --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/native-ceiling-hosts.ts`](../../packages/bim-script/examples/native-ceiling-hosts.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Compare the four supply diffusers on Showcase M-101 with the ceilings on A-104. */
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "report", reads: { all: true }, parameters: {},
+  run(ctx) {
+    const ids = ["sd-1", "sd-2", "sd-3", "sd-4"];
+    if (!ctx.model.find("clg-l1-studio") || !ids.every(id => ctx.model.find(id))) {
+      ctx.report("Open Showcase", "Use the Level 1 diffusers on M-101 and the ceiling plan on A-104.");
+      return;
+    }
+    // The studio cloud covers the first two diffusers. A room height alone cannot host the other two.
+    const report = checks.clashReport(ctx, {
+      onlyRules: ["no-host"], scope: "all", ids, involving: true, includeLinked: false, detail: "full",
+    });
+    ctx.report("M-101 diffusers without a modeled ceiling", report);
+  },
+});
+```
+
 ## Check a duct crossing a native roof
 
 Preview two trial ducts at the wing roof on M-212. Only the duct crossing the roof material should clash. Discard the preview.
@@ -6557,6 +6786,70 @@ export default defineScript({
 });
 ```
 
+## Schedule of stored values
+
+Three beams, each with a source, a lead time and a release flag stored in `values` under the script's own names, and a schedule that shows, filters and sorts by them. Changing a stored value on a beam changes its row.
+
+Run it: `npm run example -- schedule-stored-values`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/schedule-stored-values.ts`](../../packages/bim-script/examples/schedule-stored-values.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A schedule of values a script stored on its own elements.
+ *
+ * Give an element `values` under a name of your own (`<your word>.<name>`) and
+ * name it in a schedule's `columns`, `filters`, `sort`, `groups` or a formula.
+ * The schedule reads the elements, so it follows them when a value changes;
+ * a typed table (`documents.staticTable`) doesn't.
+ *
+ * - Text, numbers and true/false keep their type: numbers sort and compare as
+ *   numbers. A number has no unit on record, so put the unit in the heading.
+ * - A name no listed element stores is refused, so a misspelling is caught.
+ * - A name of your own is one no class or add-on uses: `struct.` and `mep.`
+ *   are taken. A cell under your own name can be typed over in the grid.
+ * - `documents.scheduleFields(ctx, "struct.beam")` lists the names in use.
+ * - Walls, openings, slabs, beams and columns take such values. A placed part
+ *   takes its own through its type: declare one with `b.instanceParam`.
+ *
+ * Adds three beams, 12 ft up, and a schedule of them.
+ * Run it: `npm run example -- schedule-stored-values`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const BEAMS = [
+  { mark: "SB-1", values: { "demo.source": "Shop", "demo.lead_weeks": 10, "demo.released": true } },
+  { mark: "SB-2", values: { "demo.source": "Field", "demo.lead_weeks": 2.5, "demo.released": false } },
+  { mark: "SB-3", values: { "demo.source": "Shop", "demo.lead_weeks": 8, "demo.released": false } },
+];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Add three beams with a source, a lead time and a release flag, and a schedule that reads them." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const ids = BEAMS.map((b, i) =>
+      building.beam(ctx, { level, from: { x: units.ft(-40), y: units.ft(-20 - 5 * i) }, to: { x: units.ft(-20), y: units.ft(-20 - 5 * i) }, width: units.in(6), depth: units.in(12), baseOffset: units.ft(12), values: { mark: b.mark, ...b.values } }),
+    );
+    const schedule = documents.schedule(ctx, {
+      id: "sched-stored-values",
+      name: "Beam Release Schedule",
+      classes: ["struct.beam"],
+      columns: ["mark", "demo.source", { id: "lead", kind: "field", path: "demo.lead_weeks", heading: "LEAD (WEEKS)" }, "demo.released"],
+      filters: [{ path: "demo.source", op: "present" }],
+      sort: [{ path: "demo.lead_weeks", direction: "desc" }],
+    });
+    const read = () => documents.scheduleRows(ctx, schedule).rows.map((r) => Object.values(r.cells));
+    ctx.report("As stored", read());
+    // Change the element, not the schedule: the row follows.
+    ctx.edit({ type: "set_element_values", elementIds: [ids[1]!], values: { "demo.lead_weeks": 12, "demo.released": true } });
+    ctx.report("After SB-2 changed", read());
+    ctx.label("Beams with stored values and a schedule of them");
+  },
+});
+```
+
 ## Pipe square to a turned unit
 
 Places a synthetic fan coil unit on a 7 ft stand, turned 6° off the model's axes, reads its condensate connector with parts.connectorAt (plan x and y, z above the level, elevation, facing and heading, size and the unit's base height) and routes the drain out along the facing and 90° square to the unit with points from ahead(), every leg on the unit's own frame.
@@ -7254,6 +7547,41 @@ export default defineScript({
     ctx.report("Travel of the saved slider", { placement: r.status.state,
       check: a && { answer: { state: a.state, firstContactMm: a.firstContactMm,
         contacts: a.contacts.slice(0, 8), contactCount: a.contacts.length, unresolvedCount: a.unresolved.length } } });
+  },
+});
+```
+
+## Storefront with a door and a window
+
+A storefront wall with a double door and a window. Its mullions land at each jamb, bars at each head and raised sill, and the bays between are even.
+
+Run it: `npm run example -- storefront-door`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/storefront-door.ts`](../../packages/bim-script/examples/storefront-door.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A storefront with a double door and a window in it. The wall places its own frame round them: a mullion at each
+ * jamb, a bar at each head and raised sill, and even bays of 1200 mm or less between.
+ *
+ * Run it with `npm run example -- storefront-door`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "element_type"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    // Clear of the Showcase's own storefront (A-1111), so a preview there adds a second one beside it.
+    const at = (x: number) => ({ x: units.mm(250_000 + x), y: units.mm(300_000) });
+    const storefront = building.curtainWall(ctx, { level, from: at(0), to: at(9000), height: units.mm(3300), thickness: units.mm(127) });
+    // `along` is the middle of the opening. Move or resize either one and the frame follows.
+    const door = building.door(ctx, { wall: storefront, along: units.mm(3300), width: units.mm(1830), height: units.mm(2134), mark: "SF-1", operation: "double" });
+    const window = building.window(ctx, { wall: storefront, along: units.mm(6900), width: units.mm(1500), height: units.mm(1200), sill: units.mm(900) });
+    ctx.report("Storefront", { storefront, door, window });
+    ctx.note({ publicNote: "A storefront with a double door and a window framed into it." });
+    ctx.label("Storefront with a door and a window");
   },
 });
 ```
@@ -10880,6 +11208,9 @@ Run it: `npm run example -- branch-merge-into`, or paste it to an assistant conn
  * ] });
  * This keeps the parent's first element and this branch's second element.
  *
+ * A merge considers the whole branch. There is no `onlyIds` filter. The kit
+ * refuses unknown merge options. Review all changes before approving.
+ *
  * Step "onto-main" is for a branch whose parent already merged into Main
  * (re-parent on merge): it rebases the current branch onto Main with
  * `branches.rebase(ctx, { onto: "main" })`. The merge base is where the branch
@@ -12107,6 +12438,33 @@ export default defineScript({
 });
 ```
 
+## Insert a local disconnect on a 120/208 V panel
+
+Feeds a three-phase connection through a 30 A switch and reports the selected starter type.
+
+Run it: `npm run example -- insert-disconnect`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/insert-disconnect.ts`](../../packages/bim-script/examples/insert-disconnect.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Run with npm run example -- insert-disconnect. Check ratings against the actual equipment before use. */
+import { building, defineScript, electrical, equipment, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "service_link"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Demonstrate a local disconnect for a three-phase load on a 120/208 V panel." });
+    const level = building.level(ctx, { name: "Equipment room", elevation: units.ft(0) });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-225-mcb@3", at: { x: units.ft(2), y: units.ft(2) }, mark: "LP" });
+    const load = equipment.place(ctx, { level, type: "builtin:equipment-connection-3p@1", at: { x: units.ft(15), y: units.ft(2) }, mark: "M1" });
+    const result = electrical.insertDisconnect(ctx, load, { sourceId: panel.id, ratingA: 30 });
+    ctx.report("Switch type", result.typeId);
+    ctx.label("Feed M1 through a local disconnect on a 120/208 V panel");
+  },
+});
+```
+
 ## Service disconnect with an enclosed breaker
 
 Feeds a panel from a 300 A disconnect with a 225 A breaker and reads the protective device from electrical.loads.
@@ -13141,7 +13499,8 @@ Run it: `npm run example -- structural-load-path`, or paste it to an assistant c
  * between the beams. Then it reads the Structural add-on's gravity load path
  * with ctx.read("struct.load_path") and reports each beam's end reactions
  * and deflection and each footing's load, the same numbers the beam, column
- * and footing fields show. One service-level case (dead + live + equipment,
+ * and footing fields show. A member with no counted load reports null, not a
+ * zero nobody calculated. One service-level case (dead + live + equipment,
  * unfactored): a licensed engineer checks it before anyone relies on it.
  *
  * Set `showcase` to true to read the Showcase frame instead (sheet S-301's
@@ -13157,8 +13516,9 @@ const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
 
 interface Loads { readonly total: number }
 interface LoadPath {
-  readonly beams: readonly { readonly id: string; readonly label: string; readonly startReaction: Loads; readonly endReaction: Loads; readonly maxDeflection?: number }[];
-  readonly footings: readonly { readonly id: string; readonly label: string; readonly load: Loads | null }[];
+  readonly beams: readonly { readonly id: string; readonly label: string; readonly loadCounted: boolean; readonly startReaction: Loads; readonly endReaction: Loads; readonly maxDeflection?: number }[];
+  /** `load` is null when no column bears on the footing, or none that does carries a counted load. */
+  readonly footings: readonly { readonly id: string; readonly label: string; readonly columnIds: readonly string[]; readonly load: Loads | null }[];
   readonly unsupportedBeamEnds: readonly unknown[];
   readonly problems: readonly string[];
   readonly basis: string;
@@ -13178,11 +13538,21 @@ export default defineScript({
 
     // The gravity load path of the working model: the Showcase as saved, or the bay the script just built.
     const lp = ctx.read<LoadPath>("struct.load_path");
-    ctx.report("Beam reactions (kips)", lp.beams.map((b) => ({ beam: b.label, id: b.id, start: kips(b.startReaction.total), end: kips(b.endReaction.total), maxDeflectionIn: b.maxDeflection === undefined ? null : Math.round((b.maxDeflection / 0.0254) * 1000) / 1000 })));
-    ctx.report("Footing loads (kips)", lp.footings.map((f) => f.load === null
-      ? { footing: f.label, id: f.id, total: null, reason: "No bearing column" }
-      : { footing: f.label, id: f.id, total: kips(f.load.total) }));
-    ctx.report("Load path notes", { unsupportedBeamEnds: lp.unsupportedBeamEnds.length, problems: lp.problems, basis: lp.basis });
+    ctx.report("Beam reactions (kips)", lp.beams.map((b) => ({
+      beam: b.label,
+      id: b.id,
+      start: b.loadCounted ? kips(b.startReaction.total) : null,
+      end: b.loadCounted ? kips(b.endReaction.total) : null,
+      ...(b.maxDeflection === undefined ? {} : { maxDeflectionIn: Math.round((b.maxDeflection / 0.0254) * 1000) / 1000 }),
+    })));
+    ctx.report("Footing loads (kips)", lp.footings.flatMap((f) => f.load === null ? [] : [{ footing: f.label, id: f.id, total: kips(f.load.total) }]));
+    // One run's reports share 16 KB and those past it are left out, so list these once by id and show only the first problems.
+    const unloaded = lp.footings.filter((f) => f.load === null);
+    ctx.report("Footings with no load to report", {
+      "No bearing column": unloaded.filter((f) => f.columnIds.length === 0).map((f) => f.id),
+      "Its column carries no counted load": unloaded.filter((f) => f.columnIds.length > 0).map((f) => f.id),
+    });
+    ctx.report("Load path notes", { unsupportedBeamEnds: lp.unsupportedBeamEnds.length, problemCount: lp.problems.length, firstProblems: lp.problems.slice(0, 10), basis: lp.basis });
     if (showcase) return;
 
     const reactions = lp.beams.map((b) => kips(b.startReaction.total + b.endReaction.total));
@@ -15667,6 +16037,88 @@ export default defineScript({
 });
 ```
 
+## Wood header size check (NDS 2018)
+
+Tries a two-ply wood header at four depths with struct.wood_beam (bending with beam stability, shear, bearing, live and total deflection by allowable stress design), reports what governs each, draws the shallowest one within its limits and places its live calculation on a new sheet. The loads and design values are sample numbers: replace them with the values for your species and grade. A licensed engineer must review the result.
+
+Run it: `npm run example -- wood-header-check`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wood-header-check.ts`](../../packages/bim-script/examples/wood-header-check.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Sizes a two-ply wood header with struct.wood_beam (allowable stress design,
+ * 2018 NDS): tries each depth from the shallowest, reports every check, draws
+ * the first one within its limits and puts its live calculation on a sheet.
+ *
+ * The loads and design values below are round SAMPLE numbers. Replace Fb, Fv,
+ * Fc-perp, E, Emin and CF with the values for your species and grade, and say
+ * where they come from: the calc has no built-in table and refuses if one is
+ * missing. A licensed engineer must review any result before it is used.
+ *
+ * Run it: `npm run example -- wood-header-check`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const PLIES = 2;
+const PLY_IN = 1.5;
+/** Top of the header above the floor. */
+const TOP_FT = 8;
+/** Actual (dressed) depths, each with the size factor CF from the same table as Fb. Sample factors. */
+const DEPTHS = [{ depth_in: 5.5, size_factor: 1 }, { depth_in: 7.25, size_factor: 1 }, { depth_in: 9.25, size_factor: 1 }, { depth_in: 11.25, size_factor: 1 }];
+const HEADER = {
+  mark: "H-1",
+  material: "sawn_lumber",
+  plies: PLIES,
+  dead_plf: 180, // includes the header's own weight
+  live_plf: 320,
+  fb_psi: 1000,
+  fv_psi: 150,
+  fc_perp_psi: 500,
+  e_psi: 1_500_000,
+  emin_psi: 550_000,
+  design_value_source: "SAMPLE NUMBERS, not a real species or grade",
+  compression_edge: "unbraced", // over its whole span
+  bearing_length_in: 3,
+  live_deflection_limit: 360,
+  total_deflection_limit: 240,
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  notes: { publicNote: "Header H-1 sized with a wood beam check on sample loads and design values. A licensed engineer must review it." },
+  parameters: { span_ft: { type: "number", label: "Header design span, ft", default: 6 } },
+  run(ctx, { span_ft }) {
+    const tried = DEPTHS.map((size) => {
+      const answer = ctx.calc({ calc: "struct.wood_beam", inputs: { ...HEADER, ...size, thickness_in: PLY_IN, span_ft } });
+      if (!answer.ok) throw new Error(answer.reason);
+      const value = (key: string) => answer.run.values.find((v) => v.key === key)?.value ?? null;
+      return {
+        ...size,
+        within: value("passes") === true,
+        governing: value("governing"),
+        demandOverLimit: value("max_utilisation"),
+        over: answer.run.issues.filter((i) => i.severity === "error").map((i) => i.message),
+        notices: answer.run.issues.filter((i) => i.severity !== "error").map((i) => i.message),
+      };
+    });
+    const pick = tried.find((t) => t.within);
+    ctx.report("H-1 wood header sizes tried", { tried: tried.map(({ notices: _, ...t }) => t), notices: tried[0]?.notices });
+    if (!pick) {
+      ctx.label(`No depth tried is within its limits at ${span_ft} ft`);
+      return;
+    }
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const header = building.beam(ctx, { level, from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(span_ft), y: units.ft(0) }, width: units.in(PLIES * PLY_IN), depth: units.in(pick.depth_in), baseOffset: units.ft(TOP_FT), mark: HEADER.mark });
+    // The live block reads the span, size and mark from the header. The other inputs are its options.
+    const { mark: _mark, ...options } = HEADER;
+    const sheet = documents.sheet(ctx, { number: "S-CALC-H1", name: "WOOD HEADER CALCULATION" });
+    documents.placeCalcBlock(ctx, sheet, "struct.wood_beam", { x: units.mm(40), y: units.mm(40) }, { subjectId: header, title: "H-1 WOOD HEADER CHECK", options: { ...options, size_factor: pick.size_factor } });
+    ctx.label(`H-1: ${PLIES} plies x ${pick.depth_in} in. is the shallowest within its limits. Engineer to confirm`);
+  },
+});
+```
+
 ## Civil site grading, CRS & storm profile
 
 Sets projected NAD83/NAVD88 CRS (US survey feet), imports existing and proposed LandXML 1.2 TIN surfaces onto a Site level, samples terrain elevation, computes prismoidal cut/fill earthwork, and lays out a Site Grading Plan (C-101, 1" = 20') and 10x vertically exaggerated Storm Sewer Profile (C-301, 1" = 50' H, 1" = 5' V).
@@ -17442,8 +17894,7 @@ Run it: `npm run example -- load-calculation-report --showcase`, or paste it to 
  * They follow the model until the sheet is issued. A list longer than 40 rows
  * goes on in the next page, so the script places as many as the report needs.
  *
- * The loads are a design-day reference calculation, not an EnergyPlus run.
- * Confirm them with EnergyPlus before the final equipment selection.
+ * The loads are a quick estimate, not a heat balance. Confirm them with EnergyPlus before the final equipment selection.
  * Showcase has this report on sheet M-310.
  * Run it: `npm run example -- load-calculation-report --showcase`.
  */
@@ -18344,9 +18795,214 @@ export default defineScript({
 });
 ```
 
+## Heat of a room's people, lights and equipment
+
+On Showcase, states the heat per person and the light mounting of the conference room, vents a share of the print room's equipment heat and keeps that equipment on all day (mechanical.setSpaceThermalLoads, thermal.roomGainSchedule with only), then reads the EnergyPlus objects back.
+
+Run it: `npm run example -- room-heat-gains --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-heat-gains.ts`](../../packages/bim-script/examples/room-heat-gains.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Set what a room's people, lights and equipment give off, and when.
+ *
+ * EnergyPlus works out the room's cooling load from these inputs hour by hour:
+ * the radiant share warms the floor and furniture first and reaches the air
+ * later. The built-in quick estimate reads the same inputs, and counts them in
+ * the hour they occur.
+ *
+ * Defaults come from the room's use and are for adults. For children or a mixed
+ * group, state the heat per person: no child factor is built in, and the value
+ * below is a sample. On Showcase this sets the conference room and vents the
+ * print room's copier, then reads the EnergyPlus objects back.
+ * Run it: `npm run example -- room-heat-gains`.
+ */
+import { defineScript, mechanical, thermal, units } from "@permitzip/bim-script";
+
+const CONFERENCE = "sp-201";
+const PRINT_ROOM = "sp-105";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Set the heat of people, lights and equipment in the conference and print rooms." },
+  reads: { all: true },
+  parameters: {
+    watts_per_person: { type: "number", label: "Heat of one person (W)", default: 95 },
+  },
+  run(ctx, { watts_per_person }) {
+    ctx.label("Set the heat gains of two rooms");
+    const rooms = new Set(thermal.compileEpJson(ctx, { includeEpJson: false }).summary.designOutdoorAir.map((z) => z.spaceId));
+    if (![CONFERENCE, PRINT_ROOM].every((id) => rooms.has(id))) {
+      ctx.report("Not the Showcase", { note: "Name your own rooms at the top of this script, then run it again." });
+      return;
+    }
+    mechanical.setSpaceThermalLoads(ctx, {
+      spaceId: CONFERENCE,
+      people: { activity: "seated_quiet", heatPerPerson: units.of("thermal_power", watts_per_person, "W") },
+      lights: { mounting: "pendant" },
+    });
+    mechanical.setSpaceThermalLoads(ctx, { spaceId: PRINT_ROOM, equipment: { ventedPct: 20 } });
+    // The copier stays on. The room's people and lights keep the unit's hours.
+    thermal.roomGainSchedule(ctx, { rooms: [PRINT_ROOM], schedule: "always_on", only: "equipment" });
+
+    const { epJson } = thermal.compileEpJson(ctx, {});
+    const read = (type: string, room: string) =>
+      Object.entries((epJson?.[type] ?? {}) as Record<string, Record<string, unknown>>).find(([name]) => name.endsWith(`_${room}`))?.[1];
+    const people = read("People", CONFERENCE);
+    const equipment = read("ElectricEquipment", PRINT_ROOM);
+    ctx.report("In the EnergyPlus model", { people, lights: read("Lights", CONFERENCE), equipment });
+    if (people?.activity_level_schedule_name !== `Activity_${watts_per_person}W` || equipment?.fraction_lost !== 0.2) throw new Error("The EnergyPlus model doesn't hold the stated heat.");
+  },
+});
+```
+
+## Load defaults for uses from your own code table
+
+Draws three sample rooms whose uses come from a firm's code table, reads which built-in use each follows for heat per person, lights and equipment, then links the one nothing matched with builtinUseId. On your own model, set use_name and builtin_use to link every room with that use.
+
+Run it: `npm run example -- library-use-loads`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/library-use-loads.ts`](../../packages/bim-script/examples/library-use-loads.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Load defaults for rooms whose use comes from your own code table.
+ *
+ * A room's use can carry your library's id and rates. The heat per person,
+ * lighting power and equipment heat are kept by built-in use, so the use has to
+ * be matched to one. In order: a link you state (`builtinUseId`), the same id,
+ * or the exact name of the code table's row ("Gym, stadium, arena (play area)").
+ * Nothing is guessed from a similar name. A use that matches nothing keeps the
+ * general defaults, and the assumptions report names it. Values stated on the
+ * room, and rates your library gives, come first.
+ *
+ * This draws three sample rooms when no room has the use to link, reads what
+ * each one takes, then links that use. Showcase sheet M-306 prints the same.
+ * On your own model, set `use_name` and `builtin_use`.
+ */
+import { building, defineScript, mechanical, units } from "@permitzip/bim-script";
+
+const LIBRARY = "example-code-table";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Linked a use from a firm's code table to a built-in use, so its rooms take that use's people, lights and equipment heat." },
+  reads: { all: true, levels: true, calc: ["mech.building_envelope_summary"] },
+  parameters: {
+    use_name: { type: "text", label: "Name of the use to link", default: "Seminar room" },
+    builtin_use: { type: "text", label: "Built-in use it stands for (an id from building.spaceUses)", default: "classroom_9_plus" },
+  },
+  run(ctx, { use_name, builtin_use }) {
+    const known = building.spaceUses(ctx).map((u) => u.id);
+    if (!known.includes(builtin_use)) throw new Error(`"${builtin_use}" isn't a built-in use. Choose one of: ${known.join(", ")}.`);
+    const toLink = () => ctx.model.ofKind("space").filter((s) => s.use?.name === use_name);
+
+    if (toLink().length === 0) {
+      const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+      // Beside a building that is already there, not on top of it.
+      const x0 = ctx.model.ofKind("space").length > 0 ? 600_000 : 0;
+      const at = (xFt: number, yFt: number) => ({ x: units.mm(x0 + Math.round(xFt * 304.8)), y: units.mm(Math.round(yFt * 304.8)) });
+      const room = (number: string, x: number, useId: string, name: string, peoplePerM2: number) =>
+        building.space(ctx, { level, number, name: name.toUpperCase(), ceilingHeight: units.ft(10), outline: [at(x, 0), at(x + 40, 0), at(x + 40, 25), at(x, 25)], use: { libraryId: LIBRARY, useId, name, occupantsPerM2: peoplePerM2, rates: [] } });
+      room("U101", 0, "example.gym", "Gym, stadium, arena (play area)", 0.075);
+      room("U102", 50, "example.office", "Office spaces", 0.054);
+      room("U103", 100, "example.seminar", use_name, 0.377);
+    }
+
+    const read = (label: string) => {
+      const { ok, issues, spaceAssumptions } = mechanical.envelopeSchedule(ctx);
+      if (!ok) throw new Error(issues[0]?.message ?? "The load assumptions can't be read.");
+      ctx.report(
+        label,
+        spaceAssumptions.filter((r) => r.use && !("matchedBy" in r.use && r.use.matchedBy === "id")).map(({ spaceNumber, use, gains, lpdWPerFt2, lightingSource, epdWPerFt2, equipmentSource }) => ({
+          room: spaceNumber,
+          use: use?.name,
+          follows: use && "builtinUseId" in use ? `${use.builtinName} (${use.matchedBy})` : null,
+          problem: use && "problem" in use ? use.problem : null,
+          wattsPerPerson: gains.people.heatW.value,
+          lightsWPerFt2: lpdWPerFt2,
+          lightsFrom: lightingSource,
+          equipmentWPerFt2: epdWPerFt2,
+          equipmentFrom: equipmentSource,
+        })),
+      );
+    };
+
+    read("Before the link");
+    for (const space of toLink()) {
+      if (space.use && space.use.builtinUseId !== builtin_use) building.editSpace(ctx, space.id, { use: { ...space.use, name: use_name, builtinUseId: builtin_use } });
+    }
+    read("With the link");
+  },
+});
+```
+
+## A quick estimate that keeps EnergyPlus and typed loads
+
+On Showcase, types a sample cooling load for the operations center, then saves a quick estimate for it and the rooms RTU-1 serves (mechanical.designDayLoads with apply). The typed load stays and keptLoads says why. With replace_saved on, the estimate takes its place (replaceSavedLoads).
+
+Run it: `npm run example -- keep-saved-loads --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/keep-saved-loads.ts`](../../packages/bim-script/examples/keep-saved-loads.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Save a quick estimate without losing an EnergyPlus or typed room load.
+ *
+ * `designDayLoads({ apply: true })` updates its own earlier estimates and
+ * leaves a room with an EnergyPlus or typed load as it is. `keptLoads` lists
+ * each of those rooms and why. Pass `replaceSavedLoads: true` only when the
+ * person has said to replace them.
+ *
+ * On Showcase this types a sample cooling load for the operations center, then
+ * estimates it with the rooms RTU-1 serves. The typed load stays. Run it
+ * again with `replace_saved` on and the estimate takes its place.
+ * Run it: `npm run example -- keep-saved-loads --showcase`.
+ */
+import { defineScript, mechanical } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Saved a quick estimate of room loads. Rooms with an EnergyPlus or typed load keep it unless replacing them was asked for." },
+  reads: { all: true, calc: ["mech.thermal_design_day_loads"] },
+  parameters: {
+    typed_room: { type: "text", label: "Number of a room to type a load for", default: "218" },
+    typed_btuh: { type: "number", label: "Its cooling load, Btu/h (a sample)", default: 24_000 },
+    replace_saved: { type: "boolean", label: "Replace EnergyPlus and typed loads", default: false },
+  },
+  run(ctx, { typed_room, typed_btuh, replace_saved }) {
+    ctx.label("Save a quick estimate and keep other loads");
+    const room = ctx.model.ofKind("space").find((s) => s.number === typed_room);
+    if (!room) {
+      ctx.report("No such room", { note: `There is no room ${typed_room}. Name one of this model's rooms and run it again.` });
+      return;
+    }
+    const hasLoad = ctx.model.ofKind("load_point").some((l) => l.anchor?.kind === "space" && l.anchor.id === room.id);
+    if (!hasLoad) {
+      ctx.edit({
+        type: "create_load",
+        loads: [{
+          id: ctx.id("typed-load"),
+          anchor: { kind: "space", id: room.id },
+          mark: `TYPED-${typed_room}`,
+          source: { kind: "engineer", ref: "Sample load" },
+          values: { custom: [{ name: "hvac.cooling_total", value: typed_btuh, unit: "Btu/h", add: "sum" }] },
+        }],
+      });
+    }
+
+    const served = ctx.model.ofKind("zone").filter((z) => z.servedBy === "rtu-1").flatMap((z) => z.spaceIds ?? []);
+    const loads = mechanical.designDayLoads(ctx, { spaceIds: [...new Set([...served, room.id])], apply: true, replaceSavedLoads: replace_saved });
+    if (!loads.ok) {
+      ctx.report("No load could be worked", loads.issues);
+      return;
+    }
+    ctx.report("Quick estimate", { roomsSaved: loads.appliedLoadPoints, roomsKept: loads.keptLoads });
+  },
+});
+```
+
 ## Load assumptions, room by room
 
-Read-only. Lists each room's lighting, equipment and people for the load calculation, the hours they run on a cooling design day, and where each came from: the room, its suite or the serving unit. Flags unusable schedules and missing cooling day rules that default to full gains all day (mechanical.envelopeSchedule, spaceAssumptions.gainHours). Showcase sheet M-303 prints the same rows.
+Read-only. Lists each room's lighting, equipment and people for the load calculation, the hours they run on a cooling design day, and where each came from: the room, its suite or the serving unit. Flags unusable schedules and missing cooling day rules that default to full gains all day (mechanical.envelopeSchedule, spaceAssumptions.gainHours). Also gives the watts per person, the splits of the heat and the defaults to confirm (spaceAssumptions.gains). Showcase sheet M-303 prints the same rows.
 
 Run it: `npm run example -- load-assumptions --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/load-assumptions.ts`](../../packages/bim-script/examples/load-assumptions.ts).
 
@@ -18359,6 +19015,9 @@ Run it: `npm run example -- load-assumptions --showcase`, or paste it to an assi
  * so do the hours they run on a cooling design day: `room` when the room or
  * its suite sets the hours, `unit` when it follows the schedule of the unit that serves it,
  * and `none` when nothing says, which leaves them at full all day.
+ *
+ * `gains` holds the heat each gives off and how it splits. An input marked
+ * `unverified` is a default to confirm for the room.
  *
  * It changes nothing. Showcase sheet M-303 prints the same rows.
  * Run it: `npm run example -- load-assumptions --showcase`.
@@ -18374,7 +19033,7 @@ export default defineScript({
     const { ok, issues, spaceAssumptions } = mechanical.envelopeSchedule(ctx);
     if (!ok) throw new Error(issues[0]?.message ?? "The load assumptions can't be read.");
     ctx.report("Load assumptions", {
-      rooms: spaceAssumptions.map(({ spaceNumber, lpdWPerFt2, lightingSource, epdWPerFt2, equipmentSource, occupants, gainHours }) => ({
+      rooms: spaceAssumptions.map(({ spaceNumber, lpdWPerFt2, lightingSource, epdWPerFt2, equipmentSource, occupants, gainHours, gains }) => ({
         room: spaceNumber,
         lightsWPerFt2: lpdWPerFt2,
         lightsFrom: lightingSource,
@@ -18386,6 +19045,20 @@ export default defineScript({
         inheritedFromSpaceId: gainHours.inheritedFromSpaceId ?? null,
         fallback: gainHours.fallback ?? null,
         schedule: gainHours.scheduleName,
+        // Each of the three can have its own hours.
+        peopleHours: gains.people.hours.coolingDay,
+        lightsHours: gains.lighting.hours.coolingDay,
+        equipmentHours: gains.equipment.hours.coolingDay,
+        wattsPerPerson: gains.people.heatW.value,
+        ofThatSensibleW: gains.people.sensibleW,
+        lightsToReturn: gains.lighting.returnFraction.value,
+        equipmentLatent: gains.equipment.latentFraction.value,
+        equipmentVented: gains.equipment.ventedFraction.value,
+        toConfirm: [
+          ...(gains.people.heatW.unverified ? ["heat per person"] : []),
+          ...(gains.lighting.radiantFraction.unverified ? ["split of the lights' heat"] : []),
+          ...(gains.equipment.radiantFraction.unverified ? ["split of the equipment's heat"] : []),
+        ],
       })),
       // Give these a unit schedule or their own hours, unless they really run all day.
       fullAllDayUnstated: spaceAssumptions.filter((r) => r.gainHours.source === "none" && !r.gainHours.fallback).map((r) => r.spaceNumber),
@@ -20139,6 +20812,87 @@ export default defineScript({
 });
 ```
 
+## Wall layers in an enlarged plan and section
+
+A cavity wall corner with a window whose brick, cavity, insulation and block print as separate layers in a 1:20 plan and wall section at fine detail, with the exterior side that says which way the layers run.
+
+Run it: `npm run example -- wall-layer-joints`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-layer-joints.ts`](../../packages/bim-script/examples/wall-layer-joints.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Draw the layers of a cavity wall in an enlarged plan and a wall section.
+ *
+ * A wall that names a layer set draws a thin line at each joint between its
+ * layers wherever it is cut, in a view that asks for it: fine detail at 1:50
+ * or larger, including 1/4" = 1'-0" (1:48). The view's own `detailLevel` asks, or the walls
+ * category's alone (`categoryOverrides: { walls: { detailLevel: "fine" } }`),
+ * which leaves pipes and ducts as they were; `"medium"` there turns the
+ * layers off in a fine view.
+ *
+ * The drawing never guesses which way the layers run. `exteriorSide` says
+ * which face the first layer is on, seen from the wall's start to its end;
+ * without it only a wall whose layers read the same both ways draws them.
+ * Layers that don't add up to the wall's thickness aren't drawn
+ * (`building.layers` says so with `fits: false`), and lines that would print
+ * closer than 0.5 mm draw as one.
+ *
+ * Run it: `npm run example -- wall-layer-joints`.
+ */
+import { building, defineScript, documents, rendering, units } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+/** Far from anything else in the model. */
+const at = (x: number, y: number) => ({ x: m(-120 + x), y: m(-60 + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  notes: { publicNote: "A cavity wall corner with a window, its layers drawn in an enlarged plan and a wall section." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: m(0) });
+
+    // The assembly, exterior layer first: 300 mm in all.
+    const brick = rendering.defineMaterial(ctx, { id: "project.sample_brick", name: "Sample facing brick", category: "masonry", color: "#a4553a" });
+    const cavity = rendering.defineMaterial(ctx, { id: "project.sample_cavity", name: "Sample cavity", category: "insulation", color: "#d9d9d9" });
+    const wool = rendering.defineMaterial(ctx, { id: "project.sample_wool", name: "Sample mineral wool", category: "insulation", color: "#e8d27a" });
+    const block = rendering.defineMaterial(ctx, { id: "project.sample_block", name: "Sample concrete block", category: "masonry", color: "#8f9499" });
+    const set = rendering.defineLayerSet(ctx, {
+      id: "project.sample_cavity_wall", name: "Sample cavity wall 300",
+      layers: [
+        { material: brick, thickness: mm(90), function: "finish" },
+        { material: cavity, thickness: mm(40), function: "air_gap" },
+        { material: wool, thickness: mm(70), function: "insulation" },
+        { material: block, thickness: mm(100), function: "structure" },
+      ],
+    });
+
+    // Two walls drawn clockwise round the outside, so the outside is on their left. Their layers turn the corner on its miter.
+    const corners = [at(0, 0), at(0, 4), at(6, 4)];
+    const walls = [0, 1].map((i) => building.wall(ctx, { level, from: corners[i]!, to: corners[i + 1]!, height: m(3), thickness: mm(300) }));
+    rendering.setLayerSet(ctx, walls, set);
+    rendering.setFaceMaterials(ctx, walls, { exteriorSide: "left" });
+    building.window(ctx, { wall: walls[1]!, along: m(3), width: m(1.2), height: m(1.2), sill: m(0.9) });
+
+    const plan = documents.planView(ctx, { level, name: "Cavity wall corner", scale: 20, detailLevel: "fine", crop: { from: at(-0.5, 1.5), to: at(6.2, 4.5) } });
+    // Across the north wall through the window, from inside to outside: the layers stop at its sill and head.
+    const section = documents.sectionView(ctx, {
+      name: "Cavity wall section", from: at(3, 3), to: at(3, 5), direction: 1, depth: m(0.5), scale: 20,
+      crop: { from: { x: m(0), y: m(-0.3) }, to: { x: m(2), y: m(3.3) } },
+    });
+    documents.setView(ctx, section, { detailLevel: "fine" });
+    const sheet = documents.sheet(ctx, { number: "A-951", name: "Cavity wall layers" });
+    documents.place(ctx, sheet, plan, { x: mm(300), y: mm(300) });
+    documents.place(ctx, sheet, section, { x: mm(600), y: mm(300) });
+
+    const read = building.layers(ctx, walls[0]!);
+    ctx.report("Wall layers", { layers: read?.layers.length ?? 0, exteriorSide: read?.exteriorSide ?? null, fits: read?.fits ?? false });
+    ctx.label("Cavity wall layers drawn in an enlarged plan and a section");
+  },
+});
+```
+
 ## Raise existing walls to the slab above
 
 Draws four partitions 10 in under Level 2 under an 8 in slab (a 2 in gap), picks them by their top, raises three to 8 in under Level 2 and runs one to the structure above with building.setWallTop, then stands that one on the topping slab below with building.setWallBase; each keeps its ends, door and material.
@@ -21249,6 +22003,86 @@ export default defineScript({
 });
 ```
 
+## Ceilings and framing that come out of the building
+
+Draws a 24 x 16 ft room under a shed roof with two mistakes: a flat ceiling that comes out of the low side of the roof, and a truss drawn as a part that runs 1'-8" out past the brick. The hard clash check reports both (ceiling-through-roof and clash-hard); ending the ceiling at the slope and moving the truss inside the brick clears them.
+
+Run it: `npm run example -- shell-crossings`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/shell-crossings.ts`](../../packages/bim-script/examples/shell-crossings.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Ceilings and framing that come out of the building, found by the hard clash
+ * check and fixed.
+ *
+ * One 24 x 16 ft room on Level 1 under a shed roof rising 6 in 12 to the
+ * north, brick outside the south wall line, and two mistakes:
+ *
+ * - The ceiling is flat at 12 ft over the whole room. The roof's underside is
+ *   only 10 ft high at the south side, so the ceiling comes out of the roof
+ *   there (rule `ceiling-through-roof`).
+ * - Truss T-1 is a part classed as structure (`equipment.setClass`). It runs
+ *   1'-8" out past the brick (`clash-hard`).
+ *
+ * The fixes: end the ceiling where it meets the slope, 4 ft in, and move the
+ * truss 2 ft in. The same check then reports nothing. Touching,
+ * bearing on a wall and passing through a modeled wall opening are not clashes.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- shell-crossings`.
+ */
+import { building, checks, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+/** Far from anything else in the model, in feet. */
+const X0 = 3000;
+const Y0 = 1400;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+const EAVE_FT = 10;
+const CEILING_FT = 12;
+/** Where a 6 in 12 slope from the eave reaches the ceiling's height. */
+const MEETS_FT = (CEILING_FT - EAVE_FT) / 0.5;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "slab", "ceiling", "architecture.roof", "part", "part_type"] },
+  parameters: {},
+  notes: { publicNote: "Find a ceiling and a truss that come out of the building, then end both inside it." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // 1. The shell: a floor, brick 4 in. thick outside its south edge, and a shed roof.
+    const floor = building.floor(ctx, { level, points: rect(0, 0, 24, 16), thickness: inch(6), mark: "S-1" });
+    const brick = building.wall(ctx, { level, from: at(0, -2 / 12), to: at(24, -2 / 12), thickness: inch(4), height: ft(EAVE_FT), values: { mark: "BRICK" } });
+    const roof = building.roof(ctx, {
+      level, points: rect(0, 0, 24, 16), thickness: inch(8), baseOffset: ft(EAVE_FT), form: "shed",
+      values: { mark: "R-1", "architecture.slope_rise": 0.5, "architecture.slope_direction_deg": 90 },
+    });
+
+    // 2. The two mistakes: a flat ceiling over the whole room, and a truss with its tail outside the brick.
+    const ceiling = building.ceiling(ctx, { id: "shell-ceiling", level, outline: rect(0.5, 0.5, 23.5, 15.5), height: ft(CEILING_FT) });
+    const chords = parts.part("Example truss", { type: "16 ft", category: "generic", hosting: "free" });
+    chords.box({ length: inch(1.5), width: ft(16), height: inch(3.5) });
+    chords.box({ length: inch(1.5), width: ft(16), height: inch(3.5) }, { base: inch(12) });
+    ctx.edit({ type: "save_part_types", label: "Example truss", types: [{ typeId: "example.shell-truss", definition: chords.build() }] });
+    const truss = equipment.place(ctx, { level, type: "example.shell-truss", at: at(12, 6), height: ft(8), mark: "T-1" });
+    equipment.setClass(ctx, { parts: truss, classId: "struct.framing_part" });
+
+    const ids = [floor, brick, roof, ceiling, truss.id];
+    const check = () => checks.clashReport(ctx, { ids, involving: true, types: ["hard"], detail: "full" });
+    ctx.report("As drawn", check());
+
+    // 3. End the ceiling at the slope, and move the truss north until its end meets the brick's inside face.
+    const planMm = (p: ReturnType<typeof at>) => ({ x: units.in_(p.x, "mm"), y: units.in_(p.y, "mm") });
+    ctx.edit({ type: "edit_ceiling", ceilingId: ceiling, outline: rect(0.5, MEETS_FT, 23.5, 15.5).map(planMm) });
+    ctx.edit({ type: "move_elements", ids: [truss.id], delta: { x: 0, y: units.in_(ft(2), "mm") } });
+    ctx.report("Ended inside the shell", check());
+    ctx.label("End a ceiling at the roof's slope and a truss inside its brick");
+  },
+});
+```
+
 ## Walls whose top stops short of the slab or roof over them
 
 Ties three partitions to Level 2, 10 in. under it: reports the 2 in. slot under an 8 in. slab and the 10 in. slot under a flat roof, leaves the wall under a double tee alone, then attaches both tops to the structure above.
@@ -22244,8 +23078,11 @@ export default defineScript({
     // the insertion point, so at 450 mm the box and connector sit at 510 mm.
     const duplex = equipment.place(ctx, { type: "builtin:duplex-receptacle@1", level, onWall: { wall, along: mm(2000), side: 1 }, height: mm(450), mark: "R2" });
     const gfci = equipment.place(ctx, { type: "builtin:gfci-receptacle@1", level, onWall: { wall, along: mm(3000), side: -1 }, height: mm(450), mark: "G1" });
+    // This 208 V connection mounts on the surface. Its back touches the
+    // wall and needs no pocket. Earlier @1 instances keep their saved shape.
+    const box = equipment.place(ctx, { type: "builtin:equipment-connection-2p@2", level, onWall: { wall, along: mm(3500), side: 1 }, height: mm(450), mark: "J1" });
     // Reducing the custom box's declared depth to 40 mm leaves a hard clash.
-    ctx.report("Hard clashes", checks.clashes(ctx, { ids: [outlet.id, duplex.id, gfci.id], involving: true, types: ["hard"] }));
+    ctx.report("Hard clashes", checks.clashes(ctx, { ids: [outlet.id, duplex.id, gfci.id, box.id], involving: true, types: ["hard"] }));
     ctx.label("Check recessed outlet fit");
   },
 });
@@ -23426,7 +24263,9 @@ Run it: `npm run example -- structural-frame-parts`, or paste it to an assistant
  * part type). One answer, used everywhere: they draw under Structure, list
  * under that class, and the clash check reads them as an obstacle, as it
  * reads a column or beam. A frame piece in a wall or against another frame
- * piece is then no clash, and a duct through a brace rod still is.
+ * piece is then no clash, and a duct through a brace rod still is. A piece
+ * that runs out through a roof or an exterior wall is one too
+ * (`shell-crossings`).
  *
  * One 20 x 16 ft bay: four frame columns standing in two side walls, a base
  * plate under each, and two roof-plane brace rods crossing between the column

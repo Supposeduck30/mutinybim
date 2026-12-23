@@ -244,7 +244,12 @@ it("cuts the storefront at each door's own base on a rising host", () => {
   // The heads stand at 2.25 and 2.55 m. Neither stands at the midpoint's 2.4 m.
   expect(blocked(1.2, 2.30)).toBe(true);
   expect(blocked(3.6, 2.50)).toBe(false);
-  expect(blocked(3.6, 0.40)).toBe(true);
+  // The track follows the 1:8 slope. At x=3.6 the wall starts at 0.45 m,
+  // while at x=3.2 there is still wall between the base and the door sill.
+  expect(blocked(3.6, 0.40)).toBe(false);
+  expect(blocked(3.2, 0.42)).toBe(true);
+  expect(blocked(3.6, 0.60)).toBe(false);
+  expect(blocked(4.4, 0.60)).toBe(true);
 });
 
 it("leaves the existing storefront solid at a future door, including on return to that phase", () => {

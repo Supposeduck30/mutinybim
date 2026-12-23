@@ -17,7 +17,9 @@ import { promisify } from "node:util";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import { danglingReferences, entityCounts, exportIfc, importIfc, readStep, type StepToken } from "@permitzip/bim-ifc";
 import { buildSheetSceneFor, buildViewScene, builtinPartType, dimensionLabels, elementsAabb, executeCommand, fieldText, landImport, lengthText, measureElement, partConnector, ringPoint, runNeighbours, sceneToSvg, segmentRings, sheetDrawingArea, withUpgradePolicy, type BimElement, type DrawingItem, type ModelState } from "@permitzip/bim-kernel";
+import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { renderLoadReportTable } from "@permitzip/bim-pack-mechanical";
+import { structuralLoadPath } from "../../bim-pack-structural/src/load-path";
 import { evaluateClashReport, KIT_EXAMPLES, KIT_EXAMPLE_SOURCES, referenceTopic, searchReference, sliceModel, units, type ClashReport } from "@permitzip/bim-script";
 import { OPT_IN_EXAMPLE_SOURCES } from "../../bim-script/src/examples.generated";
 import { runExample as runExampleWith, runScriptThroughCoreTools as runScriptWith, type ExampleRun } from "../src/examples";
@@ -201,6 +203,30 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.report).toEqual([{ label: "Opening operations", value: expect.arrayContaining([
       { mark: "CO201", operation: "No leaf" }, { mark: "D201", operation: "Pocket, sliding to right" },
     ]) }]);
+  }, 120_000);
+
+  it("room-heat-gains with showcase states the heat of two rooms, and load-assumptions reads it back", async () => {
+    const example = (name: string, start: ModelState) => runExample(KIT_EXAMPLE_SOURCES[name] ?? "", { repoRoot: REPO_ROOT, start });
+    const set = await example("room-heat-gains", freshShowcase());
+    expect(set.report).toMatchObject([{ label: "In the EnergyPlus model", value: {
+      people: { activity_level_schedule_name: "Activity_95W" },
+      lights: { fraction_radiant: 0.32 },
+      equipment: { fraction_lost: 0.2, schedule_name: "InternalGains_DesignDay" },
+    } }]);
+    const read = await example("load-assumptions", set.model);
+    const { rooms } = (read.report as unknown as [{ value: { rooms: Record<string, unknown>[] } }])[0].value;
+    expect(rooms.find((r) => r.room === "201")).toMatchObject({ wattsPerPerson: 95, toConfirm: [] });
+    expect(rooms.find((r) => r.room === "105")).toMatchObject({ equipmentVented: 0.2, equipmentHours: "All day", lightsHours: "06:00–21:00 (20–100%)", toConfirm: ["split of the lights' heat"] });
+  }, 120_000);
+
+  it("keep-saved-loads with showcase leaves a typed room load as it was and saves the rooms RTU-1 serves", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["keep-saved-loads"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.report).toMatchObject([
+      { label: "Rooms that kept a saved load (1)" },
+      { label: "Quick estimate", value: { roomsSaved: 7, roomsKept: [{ spaceId: "sp-218", keptLoad: "typed", reason: "218 NOC / OPERATIONS CENTER keeps its typed load." }] } },
+    ]);
+    const loads = Object.values(result.model.elements).filter((e) => e.kind === "load_point" && e.anchor?.kind === "space" && e.anchor.id === "sp-218");
+    expect(loads).toMatchObject([{ mark: "TYPED-218", source: { kind: "engineer" }, values: { custom: [{ value: 24_000, unit: "Btu/h" }] } }]);
   }, 120_000);
 
   it("runs the saved-criteria simple-beam calculation on Showcase through the core script tools without edits", async () => {
@@ -690,6 +716,36 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("wood-header-check draws the shallowest header within its limits and places its live calculation", async () => {
+    const result = await run("wood-header-check");
+    // By hand, M = 500 x 6² / 8 = 2,250 lb-ft: 5.5 and 7.25 in. fail in bending, 9.25 in. is at 0.738 (fb 631, CL 0.855).
+    expect(result.report).toEqual([{
+      label: "H-1 wood header sizes tried",
+      value: {
+        tried: [
+          expect.objectContaining({ depth_in: 5.5, within: false, governing: "Bending", demandOverLimit: 1.866 }),
+          expect.objectContaining({ depth_in: 7.25, within: false, governing: "Bending", demandOverLimit: 1.114, over: [expect.stringContaining("H-1: Bending is over its limit")] }),
+          expect.objectContaining({ depth_in: 9.25, within: true, governing: "Bending", demandOverLimit: 0.738, over: [] }),
+          expect.objectContaining({ depth_in: 11.25, within: true, demandOverLimit: 0.558 }),
+        ],
+        notices: expect.arrayContaining([expect.stringContaining("design aid for a licensed engineer"), expect.stringContaining("Not checked")]),
+      },
+    }]);
+    expect(ofKind(result.model, "beam")).toHaveLength(1);
+    const block = Object.values(result.model.elements).find((el) => el.kind === "drawing_item" && el.block?.calc?.template === "struct.wood_beam");
+    expect(block).toMatchObject({ block: { subjectId: ofKind(result.model, "beam")[0]?.id } });
+  }, 120_000);
+
+  it("wood-header-check runs on the Showcase: it says why it changed the model and its sheet number is free", async () => {
+    const start = freshShowcase();
+    const result = await runExample(KIT_EXAMPLE_SOURCES["wood-header-check"] ?? "", { repoRoot: REPO_ROOT, start });
+    const added = Object.values(result.model.elements).filter((el) => !start.elements[el.id]);
+    const header = added.find((el) => el.kind === "beam");
+    expect(header?.values?.mark).toBe("H-1");
+    expect(added.find((el) => el.kind === "sheet")).toMatchObject({ number: "S-CALC-H1" });
+    expect(added.find((el) => el.kind === "drawing_item" && el.block?.calc?.template === "struct.wood_beam")).toMatchObject({ block: { subjectId: header?.id } });
+  }, 180_000);
+
   it("concrete-foundation-design refuses a pile cap at F2B even with the same mark and dimensions", async () => {
     const model = freshShowcase("cap-at-f2b");
     const pad = model.elements["ftg-2b"];
@@ -731,7 +787,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(run.preview?.status).toBe("reported");
     expect(run.model.revision).toBe(start.revision);
     const report = run.preview?.report as { label: string; value: unknown }[];
-    const beams = report.find((r) => r.label === "Beam reactions (kips)")?.value as { beam: string; id: string; start: number; maxDeflectionIn: number | null }[];
+    const beams = report.find((r) => r.label === "Beam reactions (kips)")?.value as { beam: string; id: string; start: number | null; maxDeflectionIn?: number }[];
     // S-501 and S-601 both use IT-1. A reaction must identify the member even when the mark repeats.
     expect(beams.filter((b) => b.beam === "IT-1").map((b) => b.id).sort()).toEqual(["pc-it-1", "s501-it1"]);
     const g2b4 = beams.find((b) => b.beam === "G2-B4");
@@ -741,6 +797,13 @@ describe("examples: every showcase script runs through the core tools", () => {
     const footings = report.find((r) => r.label === "Footing loads (kips)")?.value as { id: string }[];
     expect(footings.length).toBeGreaterThan(0);
     for (const footing of footings) expect(start.elements[footing.id]?.kind).toBe("component");
+    // Every report fits the run's size limit, and every footing is named once: with its load, or with why it has none.
+    expect(report.map((r) => r.label)).toEqual(["Beam reactions (kips)", "Footing loads (kips)", "Footings with no load to report", "Load path notes"]);
+    const unloaded = report.find((r) => r.label === "Footings with no load to report")?.value as Record<string, string[]>;
+    expect(unloaded["Its column carries no counted load"]).toContain("s508-ftg-1");
+    expect([...footings.map((f) => f.id), ...Object.values(unloaded).flat()].sort()).toEqual(structuralLoadPath(start).footings.map((f) => f.id).sort());
+    // A beam whose load was never counted gives no reaction, not zero.
+    expect(beams.find((b) => b.id === "s508-beam-1")?.start).toBeNull();
   }, 120_000);
 
   it("service-runs distinguishes an assigned span from an unassigned feeder without claiming coverage", async () => {
@@ -875,8 +938,9 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(direct?.value.residualW).toBeLessThan(direct!.value.roomW!);
     expect(mixed?.value.residualW).toBe(mixed?.value.roomW);
     expect(direct?.value.netW).toBeCloseTo(mixed!.value.netW!, 5);
-    // Sheet M-311 prints this room and unit.
-    expect(Math.abs((coilLoadBtuh ?? 0) - 56_957)).toBeLessThanOrEqual(5);
+    // Sheet M-311 prints this room and unit. By hand: 2,400 ft² at 5 per 1,000 ft² is 12 people. A person gives off 120 W,
+    // not the earlier 73 + 59 = 132 W, so 144 W = 491 Btu/h less than the earlier 56,957.
+    expect(Math.abs((coilLoadBtuh ?? 0) - 56_466)).toBeLessThanOrEqual(5);
     expect(Math.min(roomsBtuh ?? 0, outdoorAirBtuh ?? 0, fanHeatBtuh ?? 0)).toBeGreaterThan(0);
     expect(Math.abs((coilLoadBtuh ?? 0) - (roomsBtuh ?? 0) - (outdoorAirBtuh ?? 0) - (fanHeatBtuh ?? 0))).toBeLessThanOrEqual(2);
   }, 120_000);
@@ -885,8 +949,8 @@ describe("examples: every showcase script runs through the core tools", () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["unit-components-once"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     const [load, set, open] = result.report as readonly { label: string; value: unknown }[];
     expect(load?.value).toMatchObject({ supplyCfm: 2000, outdoorAirCfm: 400, returnAirCfm: 1700, reliefAirCfm: 100, recirculatedCfm: 1600 });
-    // The room, airflow and mixed air of sheet M-311, so the same coil load. Relief leaves before the air mixes.
-    expect(Math.abs((load?.value as { coilLoadBtuh: number }).coilLoadBtuh - 56_957)).toBeLessThanOrEqual(5);
+    // The room, airflow and mixed air of sheet M-311, so the same coil load as plenum-return-coil-load, worked there. Relief leaves before the air mixes.
+    expect(Math.abs((load?.value as { coilLoadBtuh: number }).coilLoadBtuh - 56_466)).toBeLessThanOrEqual(5);
     expect((set?.value as { number: string }[]).map((s) => s.number)).toEqual(["BA-301", "BA-302", "BA-303", "BA-304", "BA-305"]);
     expect(open?.value).toEqual(expect.arrayContaining(["Connect exactly one DDC to the unit controls port."]));
   }, 120_000);
@@ -943,6 +1007,21 @@ describe("examples: every showcase script runs through the core tools", () => {
     // Beside the campus, not on it: every point of the art room lies far east of the Showcase.
     const art = result.model.elements["sp-m306-art"] as unknown as { bounds: { outline: readonly { x: number; y: number }[] } };
     expect(Math.min(...art.bounds.outline.map((p) => p.x))).toBeGreaterThan(500_000);
+  }, 120_000);
+
+  it("library-use-loads matches a code table's uses by row name and links the one nothing matched", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["library-use-loads"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const [before, after] = result.report as readonly { label: string; value: unknown }[];
+    const matched = [
+      { room: "U101", follows: "Gym, stadium and arena play areas (name)", wattsPerPerson: 369 },
+      { room: "U102", follows: "Office space (name)", lightsFrom: "space_use", equipmentFrom: "space_use" },
+    ];
+    expect(before?.value).toMatchObject([...matched, { room: "U103", follows: null, problem: `The use "Seminar room" doesn't match a built-in use.`, lightsFrom: "ashrae_default" }]);
+    expect(after?.value).toMatchObject([...matched, { room: "U103", follows: "Classrooms (age 9 and over) (link)", problem: null, lightsWPerFt2: 0.71, equipmentWPerFt2: 0.6, lightsFrom: "space_use" }]);
+    // Run again on the result, it finds the linked rooms and draws nothing.
+    const again = await runExample(KIT_EXAMPLE_SOURCES["library-use-loads"] ?? "", { repoRoot: REPO_ROOT, start: result.model });
+    expect(Object.values(again.model.elements).filter((el) => el.kind === "space")).toHaveLength(Object.values(result.model.elements).filter((el) => el.kind === "space").length);
+    expect((again.report as readonly { value: unknown }[])[1]?.value).toMatchObject([...matched, { room: "U103", follows: "Classrooms (age 9 and over) (link)" }]);
   }, 120_000);
 
   it("check-door-travel finds the Showcase stop without saving", async () => {
@@ -1643,6 +1722,17 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(searchReference(query, 5).map(hit => hit.name)).toContain("checks.clashes");
   });
 
+  it("shell-crossings reports the ceiling through the roof and the truss through the brick, and nothing once both end inside", async () => {
+    const { report } = await run("shell-crossings");
+    expect(report).toEqual([
+      { label: "As drawn", value: expect.objectContaining({ total: 2, by_rule: { "ceiling-through-roof": 1, "clash-hard": 1 } }) },
+      { label: "Ended inside the shell", value: expect.objectContaining({ total: 0 }) },
+    ]);
+    const messages = ((report?.[0]?.value as ClashReport).findings ?? []).map((f) => f.message).join("\n");
+    expect(messages).toContain("Ceiling shell-ceiling comes out through roof R-1");
+    expect(messages).toContain(`T-1 runs through exterior wall BRICK, ${lengthText(20 * 25.4, "imperial")} past its outside face`);
+  }, 120_000);
+
   it("structural-frame-parts: a frame of generic parts reports 22 hard clashes, and one once equipment.setClass classes it as structure", async () => {
     const { report, model } = await run("structural-frame-parts");
     expect(report?.[0]).toEqual({ label: "Frame as generic parts", value: { hardClashes: 22, againstWalls: 12 } });
@@ -1657,6 +1747,24 @@ describe("examples: every showcase script runs through the core tools", () => {
       },
     });
     expect(ofKind(model, "part").map((p) => field<string>(p, "classId"))).toEqual(Array(10).fill("struct.framing_part"));
+  }, 120_000);
+
+  it("wood-trusses: nine trusses and a two-ply girder from their drawings, and every truss follows a revised web", async () => {
+    const { report, model } = await run("wood-trusses");
+    expect(report?.find((r) => r.label === "T1")?.value).toMatchObject({ placed: 9, check: [], members: { W2: expect.stringMatching(/^2x6/) } });
+    expect(ofKind(model, "part").map((p) => field<string>(p, "classId"))).toEqual(Array(10).fill("struct.wood_truss"));
+  }, 120_000);
+
+  it("wood-trusses runs on the Showcase as shipped, and its trusses stay out of the S-606 schedule", async () => {
+    const { model } = await runExample(KIT_EXAMPLE_SOURCES["wood-trusses"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const trusses = (name: string) => {
+      const view = ofKind(model, "view").find((v) => field<string>(v, "name") === name);
+      if (view?.kind !== "view" || !view.props?.scheduleV2) throw new Error(`No schedule named ${name}`);
+      const rows = openScheduleWithFallback(model, view.props.scheduleV2, { viewId: view.id, revision: model.revision }).rows();
+      return rows.rowElementIds?.map((ids) => ids.length);
+    };
+    expect(trusses("Wood Truss Schedule")).toEqual([9, 1]);
+    expect(trusses("Example truss schedule")).toEqual([9, 1]);
   }, 120_000);
 
   it.each(["steel frame parts clash with the wall they stand in", "mark a part as structure"])("%s finds equipment.setClass or its example", (query) => {
@@ -2243,6 +2351,14 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     const saved = r.model.elements["sched-picked-stacks"];
     expect(saved?.kind === "view" && saved.props?.scheduleV2?.showAutoCount).toBe(false);
     expect(saved?.kind === "view" ? saved.props?.scheduleV2?.filters : null).toEqual([{ path: "stack.number", op: "in", value: ["1", "3"] }]);
+  }, 120_000);
+
+  it("schedule-stored-values: a schedule reads the values a script stored on its beams, and follows a change", async () => {
+    const r = await run("schedule-stored-values");
+    const rows = (label: string) => r.report?.find((x) => x.label === label)?.value;
+    expect(rows("As stored")).toEqual([["SB-1", "Shop", 10, true], ["SB-3", "Shop", 8, false], ["SB-2", "Field", 2.5, false]]);
+    expect(rows("After SB-2 changed")).toEqual([["SB-2", "Field", 12, true], ["SB-1", "Shop", 10, true], ["SB-3", "Shop", 8, false]]);
+    expect(r.model.elements["sched-stored-values"]).toMatchObject({ kind: "view", viewType: "schedule" });
   }, 120_000);
 
   it("riser-trap-arm: a side branch off a vertical riser with no height takes the waste's height and falls to its tee (#1243)", async () => {

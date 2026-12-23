@@ -2,7 +2,7 @@ import type { Changeset } from "../changeset";
 import type { BimElement, ElementId, ModelSettings, ModelState } from "../types";
 import { resolveMergeConflicts, sameMergeContent, threeWayMerge, threeWayMergeSettings } from "./merge";
 import { mergeTargetLocks } from "./merge-locks";
-import { mergeElementName, requiredMergeIds, resolvedJointConflicts } from "./merge-refs";
+import { danglingReferenceConflicts, mergeElementName, requiredMergeIds, resolvedJointConflicts } from "./merge-refs";
 import { identifyMergeConflicts } from "./merge-conflict-summary";
 import { boundedConflict, hasMergeResolutionValue, MODEL_SETTINGS_MERGE_ID, type ConnectionChanges, type ElementAt, type MergeConflict, type MergeResolution, type MergeResolutionOutcome, type MergeSideNames, type MergeWrite } from "./merge-types";
 import type { Connection } from "../types";
@@ -211,6 +211,16 @@ export function planBranchMergeInto(input: BranchMergeIntoInput): BranchMergeInt
           dependentIds: uses,
         });
       }
+    }
+    // A target record kept by "ours" can still need a host the source
+    // moved it off or deleted with it. The original plan checked the
+    // incoming record. A blocked move also retains its target copy, so
+    // check those records alongside the explicit keeps.
+    const removals = writes.filter(w => !isLive(w.record));
+    if (removals.length) {
+      const refs = danglingReferenceConflicts({ base: input.base, ours: input.target, changedOnOurs: [...kept, ...stranded], writes: removals, sides });
+      conflicts.push(...refs.conflicts);
+      for (const id of refs.blocked) stranded.add(id);
     }
     if (stranded.size > 0) {
       writes = writes.filter((w) => !stranded.has(w.elementId));

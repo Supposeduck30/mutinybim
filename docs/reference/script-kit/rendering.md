@@ -151,13 +151,15 @@ export default defineScript({
 
 ## rendering.setLayerSet
 
-Validates a layer set id (an add-on's `kernel.material_layer_set` or the model's own `project.…`) and assigns (or clears with null) `values["material.layer_set"]` on any number of elements (sent 500 ids per edit), driving automatic exterior/interior/top/bottom 3D face finishes and thermal calcs.
+Validates a layer set id (an add-on's `kernel.material_layer_set` or the model's own `project.…`) and assigns (or clears with null) `values["material.layer_set"]` on any number of elements (sent 500 ids per edit), driving automatic exterior/interior/top/bottom 3D face finishes and thermal calcs. A cut wall also draws the joints between its layers, in plans and sections at 1:50 or larger with fine detail (the view's `detailLevel`, or `categoryOverrides: { walls: { detailLevel: "fine" } }`); say which face the first layer is on with `rendering.setFaceMaterials(ctx, ids, { exteriorSide })`. See the wall-layer-joints example.
 
 ```ts
 setLayerSet(ctx: ScriptContext, elementIds: string | readonly string[], layerSetId: string | null): void
 ```
 
-Topics: rendering, assembly, layer set, multi-face, thermal, r-value, wall, slab, roof
+Topics: rendering, assembly, layer set, multi-face, thermal, r-value, wall, slab, roof, wall layers, layer lines, layer joints, wall section
+
+Search phrases: show wall layers in plan, draw wall layers in a section
 
 <details><summary>Example script</summary>
 

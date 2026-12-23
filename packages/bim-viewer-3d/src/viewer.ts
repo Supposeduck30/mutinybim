@@ -44,6 +44,7 @@ import { renderBackendFactory, type RenderBackend, type RenderBackendProgress } 
 import type { RenderStyleDef } from "./render-style-point";
 import type { VisualAssetDecoderConfig, VisualAssetManager } from "./visual-assets";
 import type { PhysicalSkyController, SunCsmController } from "./realistic-pipeline";
+import { tieOffset, tieStepPx } from "./depth-ties";
 import { updateDeviceGpuProfile, type DeviceResourceBudgets } from "./device-profile";
 import { PlanFootprintGrid } from "./plan-near-miss";
 import { kernelToScene, MM, sceneToKernel, type Mat4Rows, type Vec3Tuple } from "./coords";
@@ -53,7 +54,7 @@ import { solidsTopMm } from "./live-view";
 import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
 import { DrawMeshes } from "./draw-meshes";
 import { batchMeshSolids, batchOwnerAt, type MeshBatch } from "./mesh-batches";
-import { applyCeilingGridUVs, applyMaterialUvTransform, buildStudioEnvironment, cleanEdgesGeometry, disposeEnvironmentTexture, ensureBoxUVs, inflateAlongNormals } from "./procedural-textures";
+import { applyCeilingGridUVs, applyMaterialUvTransform, buildStudioEnvironment, cleanEdgesGeometry, disposeEnvironmentTexture, ensureBoxUVs, inflateAlongNormals, proceduralPatternsOverLimit } from "./procedural-textures";
 import { isProjectAssetRef, materialFingerprint, materialIn, parseHexColor } from "@permitzip/bim-kernel";
 import { readAuthoringTool, readReferenceItem, type ReferenceItemProperties } from "./item-properties";
 import { nearestTurn, type Orientation, type PlanRectMm } from "./orientation";
@@ -404,6 +405,7 @@ export class ModelViewer3D {
   private shadowsEnabled = true;
   private renderQuality: "draft" | "standard" | "high" = "standard";
   private readonly deviceBudgets: DeviceResourceBudgets;
+  private readonly tieStep: number;
   private studioEnv: THREE.Texture | null = null;
   /** Lazily loaded physical sky + post-process / progressive studio render backends (`realistic` style). */
   private realisticStyle: RenderStyleDef | null = null;
@@ -565,7 +567,9 @@ export class ModelViewer3D {
   private readonly instanceLookup = new Map<THREE.InstancedMesh, ElementId[]>();
   /** Instance matrices for one id, so private previews never walk unrelated slots. */
   private readonly instanceSlotsByElement = new Map<ElementId, NativeInstanceSlot[]>();
-  private readonly materials = new Map<string, { group: RenderGroup; tint?: number; material: THREE.MeshStandardMaterial }>();
+  /** `drawnIn` is the authored draw that last used the material (`authoredDraw`). */
+  private readonly materials = new Map<string, { group: RenderGroup; tint?: number; material: THREE.MeshStandardMaterial; drawnIn: number }>();
+  private authoredDraw = 0;
   private readonly hiddenGroups = new Set<RenderGroup>();
   /** Phase, phase filter and group settings of what is open (null: everything shows). */
   private displayContext: DisplayContext | null = null;
@@ -674,6 +678,7 @@ export class ModelViewer3D {
     }
     const gpu = probeWebGLGpu(this.renderer);
     const softwareGpu = gpu.isSoftwareGpu;
+    this.tieStep = tieStepPx(gpu.renderer);
     this.deviceBudgets = updateDeviceGpuProfile(gpu);
     if (softwareGpu) {
       this.renderQuality = "draft";
@@ -1418,6 +1423,7 @@ export class ModelViewer3D {
     this.clearPositionPreview(false);
     this.gameWalk?.releaseDoorMeshes();
     this.lastAuthored = { accepted, view };
+    this.authoredDraw++;
     const disposed = new Set<THREE.BufferGeometry>();
     for (const entry of this.nativeEntries) {
       this.nativeRoot.remove(entry.object);
@@ -1543,6 +1549,7 @@ export class ModelViewer3D {
     this.drawCadUnderlays();
     this.applyTerrainVisibility();
     this.syncCropCaps();
+    this.releaseUndrawnMaterials();
     if (this.planarReflectionController) {
       this.planarReflectionController.syncFromRoot(this.nativeRoot);
     }
@@ -2109,6 +2116,7 @@ export class ModelViewer3D {
       const roughness = matDef?.roughness ?? style.roughness;
       const metalness = matDef?.metalness ?? style.metalness;
       const opacity = matDef?.opacity ?? style.opacity;
+      const tie = tieOffset(group, this.tieStep);
       const mat = buildPbrMaterial({
         group,
         color,
@@ -2120,21 +2128,31 @@ export class ModelViewer3D {
         physical,
         ...(depthM !== undefined ? { depthM } : {}),
         doubleSide: group === "duct" || group === "duct_fitting" || group === "pipe" || group === "insulation",
-        // Push coplanar slab edges and roof/column faces subtly behind exterior wall cladding so flush wall-to-slab/parapet joints never z-fight.
-        ...(group === "slab"
-          ? { polygonOffset: { factor: 2, units: 2 } }
-          : group === "structure"
-            ? { polygonOffset: { factor: 1, units: 1 } }
-            : {}),
+        ...(tie ? { polygonOffset: tie } : {}),
         onTextureLoaded: () => {
           this.renderDirty = true;
         },
       });
-      entry = { group, material: mat, ...(tint !== undefined ? { tint } : matDef ? { tint: color } : {}) };
+      entry = { group, material: mat, drawnIn: this.authoredDraw, ...(tint !== undefined ? { tint } : matDef ? { tint: color } : {}) };
       this.styleMaterial(entry);
       this.materials.set(key, entry);
     }
+    entry.drawnIn = this.authoredDraw;
     return entry.material;
+  }
+
+  /**
+   * Dispose the materials the last authored draw did not use (an old color,
+   * the other visual style), so their patterns can be released. Below the
+   * pattern limit they stay, ready to draw again.
+   */
+  private releaseUndrawnMaterials() {
+    if (!proceduralPatternsOverLimit()) return;
+    for (const [key, { material, drawnIn }] of this.materials) {
+      if (drawnIn === this.authoredDraw) continue;
+      this.materials.delete(key);
+      material.dispose();
+    }
   }
 
   /**

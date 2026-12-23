@@ -11,6 +11,7 @@ import type { RuleContext, RuleDef } from "../registry";
 import { linkedDrawingRules } from "./linked-drawings";
 import { bearsOnThisWall } from "./footprint";
 import { bearingContact } from "./bearing-contact";
+import { framingThroughShell } from "./shell-crossings";
 
 /**
  * Clashes between solids: ours against ours, ours against linked models.
@@ -44,8 +45,11 @@ import { bearingContact } from "./bearing-contact";
  * column, a base plate, a brace rod drawn as parts and classed as structure:
  * `partBodyRole`, the kernel's `elementViewCategory`). Such a part is an
  * obstacle like a native column or beam: a duct through it is clash-hard, it
- * is held to the structure clearance, and it starts nothing itself, so
- * standing in a wall or bolting to the next frame piece is not a clash here.
+ * is held to the structure clearance, and it starts no pair here, so
+ * standing in a wall or bolting to the next frame piece is not a clash.
+ * It starts one thing: running out through a roof or an exterior wall
+ * (`framingThroughShell`), which is clash-hard too. So is a native beam that
+ * runs into a roof.
  * Structure against structure belongs to the structural add-on
  * (`struct.member_clash`), which reads members with an axis and ends.
  *
@@ -681,6 +685,13 @@ function hardOrSelf(ctx: RuleContext, el: BimElement, wantSelf: boolean): void {
       continue;
     }
     const message = wantSelf ? `${a} crosses its own system's ${b}, ${depth} deep` : `${a} passes ${depth} into ${b}`;
+    // Moving a mounted part off its own wall can break its installation.
+    // Keep the error until the body and any declared pocket actually fit.
+    if (wall && wallMountStation(el, wall) !== undefined) {
+      emitPair(ctx, rule, "error", el, p, message,
+        "Check the host face, saved part geometry and wall recess in section before changing the mounting", "bim_run_script");
+      continue;
+    }
     const hint = wall?.kind === "wall" && el.kind === "run_segment" ? `if it is meant to pass, add a wall opening there (building.wallOpening); else move it at least ${by}` : `move or reroute ${a} by at least ${by}`;
     emitPair(ctx, rule, "error", el, p, message, hint, moveTool(el));
   }
@@ -885,15 +896,18 @@ export const coordinationRules: readonly RuleDef[] = [
   },
   {
     id: "clash-hard",
-    version: 2,
+    version: 3,
     pack: "coordination",
     pairsOnly: true,
     severity: "error",
     title: "Solids overlap by more than the tolerance (ours against ours, or a linked model)",
     scope: "element",
-    kinds: ["run_segment", "run_fitting", "part", "duct_segment", "equipment", "slab", "component"],
-    pairObstacles: { kinds: ["slab", "component"] },
-    run: (ctx, el) => hardOrSelf(ctx, el, false),
+    kinds: ["run_segment", "run_fitting", "part", "duct_segment", "equipment", "slab", "component", "beam"],
+    pairObstacles: { kinds: ["slab", "component", "beam"] },
+    run: (ctx, el) => {
+      hardOrSelf(ctx, el, false);
+      framingThroughShell(ctx, el, solidInWallOpening);
+    },
   },
   {
     id: "penetration",

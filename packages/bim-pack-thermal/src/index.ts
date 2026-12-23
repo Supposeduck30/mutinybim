@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 export * from "./internal-loads";
+export * from "./gain-inputs";
 export * from "./gain-schedules";
 export * from "./epjson/compiler";
 export * from "./epjson/curves-and-schedules";
@@ -31,6 +32,7 @@ export * from "./solver/analytical-design-day";
 export * from "./solver/room-airflow";
 export * from "./solver/unit-peak";
 export * from "./load-record";
+export * from "./saved-loads";
 export * from "./writeback";
 export * from "./unit-air-record";
 export * from "./pack";

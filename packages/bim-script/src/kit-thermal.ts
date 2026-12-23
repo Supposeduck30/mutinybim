@@ -22,6 +22,7 @@ import {
 import {
   BUILT_IN_WEATHER_STATIONS,
   EPJSON_VERSION,
+  GAIN_KIND_SCHEDULE_PARAM,
   GAIN_SCHEDULE_PARAM,
   GAINS_ALWAYS_ON,
   RETURN_AIR_PATH_PARAM,
@@ -242,6 +243,8 @@ export interface RoomGainScheduleSpec {
   readonly rooms: readonly string[];
   /** An operating schedule's key, `"always_on"` for rooms that run all night, or null to follow the unit that serves them. */
   readonly schedule: string | null;
+  /** Only the people, the lights or the equipment. With null they follow the room's shared hours again. Left out: the shared hours of all three. */
+  readonly only?: "people" | "lighting" | "equipment";
 }
 
 /** A ceiling return plenum over rooms on one level (`thermal.returnPlenum`). */
@@ -553,8 +556,8 @@ export const thermal = {
   /**
    * Sets when rooms' people, lights and equipment run on a cooling design day
    * and in a weather-file run. Rooms without a setting follow the operating schedule of the unit their
-   * zone names. Use `"always_on"` for a server room. Make a schedule with
-   * `thermal.upsertSchedule`.
+   * zone names. Use `"always_on"` for a server room, and `only` for the hours of
+   * one of the three. Make a schedule with `thermal.upsertSchedule`.
    */
   roomGainSchedule(ctx: ScriptContext, spec: RoomGainScheduleSpec): void {
     const what = "thermal.roomGainSchedule";
@@ -567,7 +570,7 @@ export const thermal = {
       const type = organizationOf(model).operatingScheduleByKey.get(key)?.entry.schedule.valueType;
       if (type !== "fraction" && type !== "on_off") throw new ScriptRunError(`${what}: "${key}" isn't an operating schedule of shares from 0 to 1 in this model. Make one with thermal.upsertSchedule, and read it.`);
     });
-    ctx.edit({ type: "set_element_values", elementIds: spec.rooms.map(asElementId), values: { [GAIN_SCHEDULE_PARAM]: key ?? null } });
+    ctx.edit({ type: "set_element_values", elementIds: spec.rooms.map(asElementId), values: { [spec.only ? GAIN_KIND_SCHEDULE_PARAM[spec.only] : GAIN_SCHEDULE_PARAM]: key ?? null } });
   },
   /**
    * Pure synchronous in-script EnergyPlus 26.1 epJSON compilation on the script's

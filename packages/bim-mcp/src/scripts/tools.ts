@@ -2346,7 +2346,8 @@ async function staleIdsSince(session: AgentSession, proposal: ApprovalProposal, 
  * and an answer to an outdated preview decides nothing. It says
  * `stale_preview` with both revisions, so the agent previews again instead
  * of telling the person they declined. A disjoint move stays approvable on
- * the page, so a "no" then is the person's decline.
+ * the page, so a "no" then is the person's decline. A host that stops waiting
+ * because its request went stale (`outdated`) gets the same answer.
  */
 async function gate(helpers: ScriptToolHost, server: McpServer, extra: unknown, proposal: ApprovalProposal, deniedBody = {}, fresh?: GateFreshness, approved?: { by?: string }): Promise<ToolResult | null> {
   const approvals = gateFor(helpers.approvals, { exportsFiles: Boolean(proposal.exportDetails?.length), changesBranchApprovals: Boolean(proposal.changesBranchApprovals) });
@@ -2357,7 +2358,7 @@ async function gate(helpers: ScriptToolHost, server: McpServer, extra: unknown, 
     if (approved) approved.by = decision.by;
     return null;
   }
-  if (fresh && decision.declined && !decision.reviewFeedback) {
+  if (fresh && (decision.declined || decision.outdated) && !decision.reviewFeedback) {
     const { base, target } = fresh;
     try {
       const { now, hit } = await helpers.withModel(extra, target, async (session) => {
@@ -2384,7 +2385,7 @@ async function gate(helpers: ScriptToolHost, server: McpServer, extra: unknown, 
       // Access may have ended. Keep the original decision and reveal no information about the model.
     }
   }
-  return json({ status: decision.reviewFeedback ? "revision_requested" : "not_approved", message: decision.message, nothing_changed: true, ...(decision.reviewFeedback ? { review_feedback: decision.reviewFeedback } : {}), ...deniedBody });
+  return json({ status: decision.reviewFeedback ? "revision_requested" : decision.outdated ? "stale_preview" : "not_approved", message: decision.message, nothing_changed: true, ...(decision.reviewFeedback ? { review_feedback: decision.reviewFeedback } : {}), ...deniedBody });
 }
 
 const NO_ANALYSIS_RUNNER_WORDS = "This host does not configure external simulation workers (`runAnalyses` is unavailable).";

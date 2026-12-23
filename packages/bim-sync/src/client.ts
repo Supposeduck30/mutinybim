@@ -84,14 +84,14 @@ let sessionIdCounter = 0;
 
 function randomSessionId(): string {
   const cryptoObj: unknown = Reflect.get(globalThis, "crypto");
-  const uuid = typeof cryptoObj === "object" && cryptoObj !== null ? Reflect.get(cryptoObj, "randomUUID") : undefined;
+  const uuid: unknown = typeof cryptoObj === "object" && cryptoObj !== null ? Reflect.get(cryptoObj, "randomUUID") : undefined;
   if (typeof uuid === "function") {
     const value: unknown = Reflect.apply(uuid, cryptoObj, []);
     if (typeof value === "string") return `s-${value}`;
   }
   // Secure fallback for runtimes without randomUUID — session ids must not
   // be guessable, so derive from getRandomValues (never Math.random()).
-  const getRandomValues =
+  const getRandomValues: unknown =
     typeof cryptoObj === "object" && cryptoObj !== null ? Reflect.get(cryptoObj, "getRandomValues") : undefined;
   if (typeof getRandomValues === "function") {
     const bytes = new Uint8Array(16);
@@ -271,7 +271,7 @@ function newKey(actorId: string): string {
   // Operation keys must not be guessable: prefer Web Crypto entropy over
   // Math.random(). Uniqueness is already guaranteed by the counter.
   const cryptoObj: unknown = Reflect.get(globalThis, "crypto");
-  const getRandomValues =
+  const getRandomValues: unknown =
     typeof cryptoObj === "object" && cryptoObj !== null ? Reflect.get(cryptoObj, "getRandomValues") : undefined;
   let rand: string;
   if (typeof getRandomValues === "function") {
