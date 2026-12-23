@@ -2,6 +2,7 @@
 import { takeoffScheduleDefinition } from "@permitzip/bim-kernel";
 import { WOOD_TRUSS_GROUP } from "./showcase-wood-trusses";
 import { EXCLUDE_PAD_STUDIES } from "./showcase-pad-footing";
+import { FURNITURE_PLANS_GROUP } from "./showcase-furniture-plans";
 import { STEM_WALLS_GROUP } from "./showcase-stem-walls";
 import { EXCLUDE_RISER_DATUM } from "./showcase-riser-datum";
 import { EXCLUDE_FOOTING_BODIES } from "./showcase-footing-bodies";
@@ -31,6 +32,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
   op: "not_in",
   value: [
     WALL_DEVICE_TRIAL_GROUP,
+    FURNITURE_PLANS_GROUP,
     ...EXCLUDE_PAD_STUDIES.map((filter) => filter.value),
     STEM_WALLS_GROUP,
     EXCLUDE_RISER_DATUM.value,

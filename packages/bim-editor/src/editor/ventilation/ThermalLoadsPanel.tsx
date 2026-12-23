@@ -57,13 +57,18 @@ import {
   savedAirflowIsOutOfDate,
   thermalLoadBag,
   isCalculatedRoomLoad,
+  keptLoadCounts,
+  roomLoadIsSaved,
+  roomName,
   thermalLoadTargets,
   THERMAL_WRITEBACK_CHANNELS,
+  type KeptLoadKind,
   type ThermalAirflowBasis,
 } from '@permitzip/bim-pack-thermal'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
+import { ConfirmAction } from '../../ui/confirm-action'
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '../../ui/empty'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
@@ -1064,11 +1069,22 @@ function buildThermalBag(loads: SpaceThermalLoads): QuantityBag {
   })
 }
 
+/** What applying the previewed loads would do, room by room. */
+export interface ThermalLoadSavePlan {
+  readonly commands: readonly Command[]
+  /** Rooms the commands save a load for. */
+  readonly savedRooms: number
+  /** Rooms that keep an EnergyPlus or typed load, which a quick estimate doesn't replace unless asked. */
+  readonly kept: readonly { readonly spaceId: ElementId; readonly keptLoad: KeptLoadKind; readonly reason: string }[]
+  /** EnergyPlus and typed loads the commands replace. Empty unless `replaceSavedLoads` is set. */
+  readonly replaced: readonly { readonly spaceId: ElementId; readonly keptLoad: KeptLoadKind }[]
+}
+
 /**
- * Builds valid kernel `create_load` / `edit_load_point` commands to persist
- * computed `basis: "calc"` thermal loads for every space in `snapshot`.
+ * Plans valid kernel `create_load` / `edit_load_point` commands to persist
+ * computed `basis: "calc"` thermal loads for the spaces in `snapshot`.
  */
-export function buildThermalLoadCommands(model: ModelState, snapshot: ThermalPanelSnapshot): readonly Command[] {
+export function planThermalLoadCommands(model: ModelState, snapshot: ThermalPanelSnapshot, opts: { readonly replaceSavedLoads?: boolean } = {}): ThermalLoadSavePlan {
   const conditionId = snapshot.site.selectedConditionId ?? 'default-design-day'
   const conditionLabel = snapshot.site.selectedPsychrometrics?.condition.label ?? 'ASHRAE default design day'
   const sourceOf = (loads: SpaceThermalLoads) => ({
@@ -1088,13 +1104,22 @@ export function buildThermalLoadCommands(model: ModelState, snapshot: ThermalPan
     readonly note: string
   }> = []
 
-  const targetFor = thermalLoadTargets(model)
+  const kept: { spaceId: ElementId; keptLoad: KeptLoadKind; reason: string }[] = []
+  const replaced: { spaceId: ElementId; keptLoad: KeptLoadKind }[] = []
+  const targetFor = thermalLoadTargets(model, opts)
   for (const row of snapshot.spaces) {
-    const target = targetFor(row.spaceId)
-    if ('reason' in target) throw new Error(target.reason)
-    const values = buildThermalBag(row.preview)
     const source = sourceOf(row.preview)
+    const target = targetFor(row.spaceId, source)
+    if ('reason' in target) {
+      if (!target.keptLoad) throw new Error(target.reason)
+      kept.push({ spaceId: row.spaceId, keptLoad: target.keptLoad, reason: target.reason })
+      continue
+    }
+    const values = buildThermalBag(row.preview)
+    if (target.replaces) replaced.push({ spaceId: row.spaceId, keptLoad: target.replaces })
     if (target.existing) {
+      // Already holds this load: an edit that changes nothing is refused and would stop the other rooms.
+      if (roomLoadIsSaved(target.existing, { values, source, note, service: 'heat_gain' })) continue
       commands.push({
         type: 'edit_load_point',
         loadId: target.id,
@@ -1103,6 +1128,7 @@ export function buildThermalLoadCommands(model: ModelState, snapshot: ThermalPan
         values,
         source,
         note,
+        ...(target.replaces ? { replaceSavedLoads: true } : {}),
       })
     } else {
       newLoads.push({
@@ -1124,7 +1150,27 @@ export function buildThermalLoadCommands(model: ModelState, snapshot: ThermalPan
     })
   }
 
-  return commands
+  return { commands, savedRooms: snapshot.spaces.length - kept.length, kept, replaced }
+}
+
+const LISTED_ROOMS = 6
+
+/** The first rooms, then how many more: a whole building's list doesn't fit the panel. */
+function firstFew(items: readonly string[], separator: string): string {
+  const rest = items.length - LISTED_ROOMS
+  return rest > 0 ? `${items.slice(0, LISTED_ROOMS).join(separator)}${separator}and ${rest} more` : items.join(separator)
+}
+
+/** "101 Office keeps its EnergyPlus load. 102 Lab keeps its typed load." */
+function keptRoomsText(kept: ThermalLoadSavePlan['kept']): string {
+  const rest = kept.length - LISTED_ROOMS
+  const text = kept.slice(0, LISTED_ROOMS).map((k) => k.reason).join(' ')
+  return rest > 0 ? `${text} So ${rest === 1 ? 'does' : 'do'} ${rest} more.` : text
+}
+
+/** The commands of `planThermalLoadCommands`: rooms that keep their saved load get none. */
+export function buildThermalLoadCommands(model: ModelState, snapshot: ThermalPanelSnapshot): readonly Command[] {
+  return planThermalLoadCommands(model, snapshot).commands
 }
 
 /**
@@ -1396,14 +1442,28 @@ export function ThermalLoadsPanel({
 
   const canApply = !!currentRun && !currentRun.failure && !running && !applying &&
     !!snapshot?.spaces.some(row => !solverOverride || solverOverride.bySpaceId.has(row.spaceId))
-  const handleApplyToModel = async () => {
-    if (!model || !snapshot || !canEdit || !onCommand || !canApply) return
+  const applySnapshot = useMemo(
+    () => (canApply && snapshot ? { ...snapshot, spaces: snapshot.spaces.filter((row) => !solverOverride || solverOverride.bySpaceId.has(row.spaceId)) } : null),
+    [canApply, snapshot, solverOverride],
+  )
+  // What Apply would leave alone, and what replacing it on purpose would do. A conflict is said when the person applies.
+  const keepPlan = useMemo(() => {
+    if (!model || !applySnapshot) return null
+    try {
+      const plan = planThermalLoadCommands(model, applySnapshot)
+      if (plan.kept.length === 0) return null
+      return { ...plan, replaced: planThermalLoadCommands(model, applySnapshot, { replaceSavedLoads: true }).replaced }
+    } catch {
+      return null
+    }
+  }, [model, applySnapshot])
+  const handleApplyToModel = async (replaceSavedLoads = false) => {
+    if (!model || !applySnapshot || !canEdit || !onCommand) return
     setActionError(null)
     setActionStatus(null)
     setApplying(true)
     try {
-      const spaces = solverOverride ? snapshot.spaces.filter((row) => solverOverride.bySpaceId.has(row.spaceId)) : snapshot.spaces
-      const cmds = buildThermalLoadCommands(model, { ...snapshot, spaces })
+      const { commands: cmds, savedRooms, kept } = planThermalLoadCommands(model, applySnapshot, { replaceSavedLoads })
       for (const cmd of cmds) {
         const label =
           cmd.type === 'create_load'
@@ -1416,7 +1476,7 @@ export function ThermalLoadsPanel({
         }
       }
       setActionStatus(
-        `Applied design-day loads to ${spaces.length} space${spaces.length === 1 ? '' : 's'}.`,
+        `Applied design-day loads to ${savedRooms} space${savedRooms === 1 ? '' : 's'}.${kept.length > 0 ? ` ${keptRoomsText(kept)}` : ''}`,
       )
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err))
@@ -1874,7 +1934,7 @@ export function ThermalLoadsPanel({
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={!canApply}
+                    disabled={!canApply || keepPlan?.savedRooms === 0}
                     onClick={() => void handleApplyToModel()}
                     data-testid="thermal-apply-loads-btn"
                   >
@@ -1894,6 +1954,31 @@ export function ThermalLoadsPanel({
                   </Button>
                 ) : null}
               </div>
+
+              {canEdit && onCommand && keepPlan ? (
+                <Alert data-testid="thermal-kept-loads">
+                  <CircleAlert />
+                  <AlertTitle>
+                    {keepPlan.kept.length === 1 ? '1 room keeps its saved load' : `${keepPlan.kept.length} rooms keep their saved loads`}
+                  </AlertTitle>
+                  <AlertDescription className="flex flex-col items-start gap-2">
+                    <span>{keptRoomsText(keepPlan.kept)} A quick estimate doesn’t replace {keepPlan.kept.length === 1 ? 'it' : 'them'} unless you choose to.</span>
+                    {keepPlan.replaced.length > 0 ? (
+                      <ConfirmAction
+                        title={`Replace ${keptLoadCounts(keepPlan.replaced.map((r) => r.keptLoad))}?`}
+                        description={`The quick estimate takes ${keepPlan.replaced.length === 1 ? 'its' : 'their'} place in ${firstFew(keepPlan.replaced.map((r) => roomName(model.elements, r.spaceId)), ', ')}.${keepPlan.savedRooms > 0 ? ' The other rooms are saved too.' : ''}`}
+                        confirmLabel={keepPlan.replaced.length === 1 ? 'Replace load' : `Replace ${keepPlan.replaced.length} loads`}
+                        destructive
+                        onConfirm={() => handleApplyToModel(true)}
+                      >
+                        <Button size="sm" variant="outline" data-testid="thermal-replace-loads-btn">
+                          Replace…
+                        </Button>
+                      </ConfirmAction>
+                    ) : null}
+                  </AlertDescription>
+                </Alert>
+              ) : null}
 
               {outOfDateAirflows > 0 ? (
                 <Alert data-testid="thermal-airflow-out-of-date">

@@ -60,6 +60,7 @@ import {
   designHumidity,
   selectionBasisParam,
   thermalLoadBag,
+  roomLoadIsSaved,
   thermalLoadTargets,
   type LightMounting,
   type PeopleActivity,
@@ -908,6 +909,16 @@ export interface DesignDayLoadsSpec {
   readonly includeUnconditioned?: boolean;
   /** When true, writes/updates deterministic `basis: "calc"` thermal `load_point` elements for every solved space. */
   readonly apply?: boolean;
+  /** With `apply`, also replace EnergyPlus and typed room loads. Default false: those rooms keep theirs and are listed in `keptLoads`. */
+  readonly replaceSavedLoads?: boolean;
+}
+
+/** A room whose saved load `designDayLoads({ apply: true })` left as it was. */
+export interface KeptRoomLoadRow {
+  readonly spaceId: string;
+  /** What the room keeps: an EnergyPlus result, another solver's result, or a load someone typed. */
+  readonly keptLoad: "energyplus" | "calculated" | "typed";
+  readonly reason: string;
 }
 
 /** One unit's cooling load at its own peak hour, from `designDayLoads().units`. */
@@ -973,6 +984,8 @@ export interface DesignDayLoadsResult {
   readonly heatingSupplyDeltaTF: number;
   readonly ft2PerTon: number | null;
   readonly appliedLoadPoints: number;
+  /** Rooms that kept an EnergyPlus or typed load, and why. Empty without `apply`. */
+  readonly keptLoads: readonly KeptRoomLoadRow[];
   readonly spaces: readonly Record<string, unknown>[];
   /** Preliminary coil loads for units with verified intake paths. Check equipment data at design conditions. */
   readonly units: readonly UnitPeakLoad[];
@@ -2530,6 +2543,7 @@ export const mechanical = {
    * Computes design-day HVAC heating & cooling loads across all authored site design days
    * (RTU dry-bulb, DOAS peak enthalpy, winter 99.6%) from #304 3D space boundaries.
    * Pass `{ apply: true }` to persist calculated `load_point` records (`basis: "calc"`) onto each space.
+   * A room with an EnergyPlus or typed load keeps it unless `replaceSavedLoads` is set.
    */
   designDayLoads(ctx: ScriptContext, spec: DesignDayLoadsSpec = {}): DesignDayLoadsResult {
     const inputs: Record<string, unknown> = {
@@ -2557,6 +2571,7 @@ export const mechanical = {
         heatingSupplyDeltaTF: 0,
         ft2PerTon: null,
         appliedLoadPoints: 0,
+        keptLoads: [],
         spaces: [],
         units: [],
         incompleteUnits: [],
@@ -2577,8 +2592,9 @@ export const mechanical = {
     // A completed calculator run can still reject the requested load scope.
     const ok = spaceRows.length > 0 && !res.run.issues.some((i) => i.severity === "error");
     let appliedLoadPoints = 0;
+    const keptLoads: KeptRoomLoadRow[] = [];
     if (spec.apply && ok) {
-      const targetFor = onCompleteWorking(ctx, "mechanical.designDayLoads:apply", (m) => thermalLoadTargets(m));
+      const targetFor = onCompleteWorking(ctx, "mechanical.designDayLoads:apply", (m) => thermalLoadTargets(m, { replaceSavedLoads: spec.replaceSavedLoads === true }));
       const toCreate: Array<{
         readonly id: string;
         readonly anchor: { readonly kind: "space"; readonly id: string };
@@ -2612,10 +2628,16 @@ export const mechanical = {
         });
         const source = { kind: "calc" as const, ref: "thermal:ashrae_design_day_reference:script" };
         const note = `Design-day HVAC loads (${String(row.peakCoolingConditionId ?? "summer")}): ${Math.round(coolT)} Btu/h cool / ${Math.round(heatT)} Btu/h heat`.slice(0, 200);
-        const target = targetFor(asElementId(spaceId));
-        if ("reason" in target) throw new ScriptRunError(target.reason);
+        const target = targetFor(asElementId(spaceId), source);
+        if ("reason" in target) {
+          if (!target.keptLoad) throw new ScriptRunError(target.reason);
+          keptLoads.push({ spaceId, keptLoad: target.keptLoad, reason: target.reason });
+          continue;
+        }
         if (target.existing) {
-          ctx.edit({ type: "edit_load_point", loadId: target.id, basis: "calc", source, values, note } as never);
+          // Already holds this estimate: nothing to write, and the other rooms still save.
+          if (roomLoadIsSaved(target.existing, { values, source, note })) continue;
+          ctx.edit({ type: "edit_load_point", loadId: target.id, basis: "calc", source, values, note, ...(target.replaces ? { replaceSavedLoads: true } : {}) } as never);
           appliedLoadPoints += 1;
         } else {
           toCreate.push({
@@ -2634,6 +2656,8 @@ export const mechanical = {
         ctx.edit({ type: "create_load", loads: toCreate } as never);
         appliedLoadPoints += toCreate.length;
       }
+      // In the preview even when the script never reads the result.
+      if (keptLoads.length > 0) ctx.report(`Rooms that kept a saved load (${keptLoads.length})`, keptLoads.map((k) => k.reason));
     }
 
     const ft2 = res.run.values.find((row) => row.key === "ft2_per_ton")?.value;
@@ -2649,6 +2673,7 @@ export const mechanical = {
       heatingSupplyDeltaTF: val("heating_supply_delta_t_f"),
       ft2PerTon: typeof ft2 === "number" ? ft2 : null,
       appliedLoadPoints,
+      keptLoads,
       spaces: spaceRows,
       units,
       incompleteUnits,

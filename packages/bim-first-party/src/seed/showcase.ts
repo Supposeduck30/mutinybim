@@ -276,6 +276,7 @@ import { showcaseSlabTypes } from "./showcase-slab-types";
 import { FOUNDATION_TYPES_GROUP, showcaseFoundationTypes } from "./showcase-foundation-types";
 import { showcaseStemWalls, STEM_WALLS_GROUP } from "./showcase-stem-walls";
 import { showcaseGridHeads } from "./showcase-grid-heads";
+import { showcaseFurniturePlans } from "./showcase-furniture-plans";
 import { showcasePlanSymbolSlab, showcasePlanSymbols } from "./showcase-plan-symbols";
 import { showcaseOwnSectionMembers, showcaseOwnSectionSheet } from "./showcase-own-sections";
 import { showcaseColumnResection, showcaseColumnResectionMembers, showcaseColumnResectionSheet } from "./showcase-column-resection";
@@ -8433,6 +8434,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcasePlanSymbolSlab());
   // S-530: grid head jogging, automatic and hand-placed, on the same synthetic grids.
   m = runCmds(m, showcaseGridHeads());
+  // A-1104: furniture and casework footprints on an architectural and a plumbing plan of one synthetic room.
+  m = runCmds(m, showcaseFurniturePlans());
   m = runCmds(m, showcasePlanSymbols(m));
   // S-528 and S-529: a pad footing, base plate and anchor rods designed by struct.pad_footing_assembly under a W and under a rectangular HSS column, applied in place, with stored calc records and calc sheets.
   m = runCmds(m, showcasePadFootingMembers());
@@ -8537,7 +8540,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseAnnotated3dView(m));
   m = runCmds(m, showcaseAnnotated3dViewSheet(m));
   m = runCmds(m, showcaseAnnotated3dViewTags(m));
-  // A-1104: a gable roof hosts openings for ducts, a hatch and a skylight across its ridge.
+  // A-1105: a gable roof hosts openings for ducts, a hatch and a skylight across its ridge.
   {
     const before = m.elements;
     m = runCmds(m, showcaseRoofOpenings());

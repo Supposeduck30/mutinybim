@@ -786,7 +786,7 @@ describe("createShowcaseDemoModel", () => {
     expect(count("grid")).toBe(30); // 17, plus S-520's five anchored-footing grid lines and S-530's eight grid-head demonstration lines
     // Three building roofs plus the P-001 vent detail, M-212 wing, A-202 partition,
     // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof
-    // and the A-1104 gable roof with openings.
+    // and the A-1105 gable roof with openings.
     expect(count("architecture.roof")).toBe(11);
     expect(count("architecture.stair")).toBe(1);
     expect(count("part")).toBeGreaterThanOrEqual(70);
@@ -1167,6 +1167,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1102",
       "A-1103",
       "A-1104",
+      "A-1105",
       "A-1110",
       "A-151",
       "A-201",

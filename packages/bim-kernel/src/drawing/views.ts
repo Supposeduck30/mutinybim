@@ -62,7 +62,7 @@ import { dashOf, fillHexToGrey, graphicSegments, penOf, planGraphicsContext, pla
 import { resolveElementFaceMaterials, resolveElementMaterial } from "../materials";
 import { kindRowOf, storedField } from "../kinds";
 import { isKernelElementKind } from "../registry/element-kinds";
-import type { PlanGraphic, SectionGraphic, SectionGraphicsContext } from "../registry/kind-row-faces";
+import type { PlanGraphic, PlanGraphicsContext, SectionGraphic, SectionGraphicsContext } from "../registry/kind-row-faces";
 import {
   drawReferenceLayers,
   feetInches,
@@ -536,8 +536,20 @@ export function planElements(model: ModelState, view: ViewElement): BimElement[]
   return others.length === 0 ? own : [...own, ...others];
 }
 
-function planCutHeightMm(view: ViewElement): number {
+function planCutHeightMm(view: Pick<ViewElement, "viewType" | "props">): number {
   return view.props?.cutHeightMm ?? (view.viewType === "ceiling_plan" ? DEFAULT_RCP_CUT_HEIGHT_MM : DEFAULT_CUT_HEIGHT_MM);
+}
+
+/** `PlanGraphicsContext.cutHeightMmOf` for a plan, the same for the printed plan and the live one. */
+export function planCutHeights(model: ModelState, view: Pick<ViewElement, "viewType" | "props">): Pick<PlanGraphicsContext, "cutHeightMmOf"> {
+  // The default RCP projection looks up from 9 ft. Applying that height to
+  // background geometry would fill in ordinary doors and windows. Keep
+  // the host's standard plan cut unless the view or template changes the
+  // projection. New views persist the default, while old views can omit it.
+  if (view.viewType === "ceiling_plan" && planCutHeightMm(view) === DEFAULT_RCP_CUT_HEIGHT_MM) return {};
+  const floor = viewFloor(model, view);
+  const cutZ = floor + planCutHeightMm(view);
+  return { cutHeightMmOf: (el) => cutZ - ownFloor(model, el, floor) };
 }
 
 function graphicsForPlan(model: ModelState, view: ViewElement, scale: number, detail: DetailLevel, levelId: string | undefined) {
@@ -546,14 +558,7 @@ function graphicsForPlan(model: ModelState, view: ViewElement, scale: number, de
     ...(view.props?.discipline ? { discipline: view.props.discipline } : {}), ...(view.props ? { viewHints: view.props } : {}),
     standing: organizationStanding(model, view),
   });
-  // The default RCP projection looks up from 9 ft. Applying that height to
-  // background geometry would fill in ordinary doors and windows. Keep
-  // the host's standard plan cut unless the view or template changes the
-  // projection. New views persist the default, while old views can omit it.
-  if (ctx.lookingUp && planCutHeightMm(view) === DEFAULT_RCP_CUT_HEIGHT_MM) return ctx;
-  const floor = viewFloor(model, view);
-  const cutZ = floor + planCutHeightMm(view);
-  return { ...ctx, cutHeightMmOf: (el: BimElement) => cutZ - ownFloor(model, el, floor) };
+  return { ...ctx, ...planCutHeights(model, view) };
 }
 
 function planProbePainter(model: ModelState, view: ViewElement): Painter {

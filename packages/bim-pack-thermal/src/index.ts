@@ -32,6 +32,7 @@ export * from "./solver/analytical-design-day";
 export * from "./solver/room-airflow";
 export * from "./solver/unit-peak";
 export * from "./load-record";
+export * from "./saved-loads";
 export * from "./writeback";
 export * from "./unit-air-record";
 export * from "./pack";

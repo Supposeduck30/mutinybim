@@ -15,6 +15,7 @@ import {
   definePack,
   FIELD_PROVIDER_POINT,
   LINT_RULE_POINT,
+  LOAD_SAVE_CHECK_POINT,
   NETWORK_ADAPTER_POINT,
   PACK_READ_POINT,
   PARAMETER_SET_POINT,
@@ -31,6 +32,7 @@ import {
   MECHANICAL_THERMAL_PARAMETER_SET,
   THERMAL_SPACE_USE_RATE_TARGETS,
   THERMAL_SPACE_USE_RATE_VALUES,
+  ROOM_LOAD_SAVE_CHECK,
 } from "@permitzip/bim-pack-thermal";
 import { BUILTIN_LIBRARY_VERSION, guard, isDuctDesignCommand, ductDesignCommandSchemas, refuse, type BlockTableDef, type FieldProviderRow, type NetworkAdapterItem, type PackCommandDef, type PressureTargetRow, type TagFieldAliasRow, type TagStylePresetRow } from "@permitzip/bim-kernel";
 import { mechanicalStarterPartTypeRows } from "./library/mechanical";
@@ -196,6 +198,7 @@ export const MECHANICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(FIELD_PROVIDER_POINT, FIELDS),
   contribute(PARAMETER_SET_POINT, [MECHANICAL_THERMAL_PARAMETER_SET, MECHANICAL_AIR_TERMINAL_PARAMETER_SET, MECHANICAL_AIR_PRESSURE_DROP_PARAMETER_SET, CONTROL_POINT_PARAMETER_SET, SEQUENCE_STEP_PARAMETER_SET]),
   contribute(CLASS_POINT, [CONTROL_POINT_CLASS, SEQUENCE_STEP_CLASS, SEQUENCE_TEST_CLASS]),
+  contribute(LOAD_SAVE_CHECK_POINT, [ROOM_LOAD_SAVE_CHECK]),
   contribute(SPACE_USE_RATE_POINT, THERMAL_SPACE_USE_RATE_TARGETS),
   contribute(SPACE_USE_RATE_VALUE_POINT, THERMAL_SPACE_USE_RATE_VALUES),
   contribute(TAG_STYLE_PRESET_POINT, TAG_PRESETS),

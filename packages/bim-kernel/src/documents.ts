@@ -271,6 +271,9 @@ export const VIEW_SITE_IMAGERY_FEATURE = "views:site_imagery";
 /** Peers that store and draw a plan's grid head settings (`ViewProps.gridHeads`: automatic jogs and hand-placed heads). */
 export const VIEW_GRID_HEADS_FEATURE = "views:grid_heads";
 
+/** Peers whose plans store and draw furniture and casework footprints (`ViewProps.componentFootprints`, an add-on's record). */
+export const VIEW_COMPONENT_FOOTPRINTS_FEATURE = "views:component_footprints";
+
 /**
  * Peers that store a locked saved 3D view (`ViewProps.locked`) and the notes,
  * tags and dimensions it owns, whose anchors are model points

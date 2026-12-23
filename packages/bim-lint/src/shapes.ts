@@ -30,7 +30,7 @@ import {
   lyingConvexPieces,
   partConvexPieces,
   partGeometryReady,
-  partClashPrisms,
+  partClashGeometry,
   partThroughRings,
   partLabelOf,
   partToWorld,
@@ -269,13 +269,13 @@ function modeledPartPieces(type: PartTypeElement, el: PartInstance, z: number): 
 }
 
 /** Mark only a fallback actually used by the narrow phase, for reporting. */
-const approximations = new WeakMap<readonly Convex[], "mesh" | "features">();
+const approximations = new WeakMap<readonly Convex[], "mesh" | "features" | "loft envelopes">();
 export function usesMeshHulls(pieces: readonly Convex[]): boolean {
   return approximations.get(pieces) === "mesh";
 }
 export function partApproximation(pieces: readonly Convex[]): string | undefined {
   const source = approximations.get(pieces);
-  return source === "mesh" ? "mesh hulls" : source === "features" ? "feature boxes" : undefined;
+  return source === "mesh" ? "mesh hulls" : source === "features" ? "feature boxes" : source;
 }
 
 /** Narrow phase metadata shares the lifetime of the spatial index's cached pieces.
@@ -791,9 +791,15 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       const role = partBodyRole(elements, el, type);
       return { role, box, pieces: () => {
         if (type.definition.model) {
-          const prisms = partClashPrisms(type.definition, el.values);
-          if (prisms?.length) {
+          const geometry = partClashGeometry(type.definition, el.values);
+          if (geometry) {
+            const prisms = geometry.pieces;
             const pieces = placePrisms(prisms, el, z);
+            if (geometry.kind === "loft envelopes") {
+              approximations.set(pieces, geometry.kind);
+              pieces.push(...partPieces(el, extras, z));
+              return pieces;
+            }
             const bores = partThroughRings(prisms);
             if (bores.length && extras.length === 0) hollowBodies.set(pieces, bores.map(([entry]) => entry.map(prismPlacement(el, z))));
             else pieces.push(...partPieces(el, extras, z));

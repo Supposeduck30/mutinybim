@@ -1,3 +1,4 @@
+import { componentFootprintsOf } from "@permitzip/bim-pack-architecture";
 import { projectIntake } from "./kit-project-intake";
 import { projectTemplates } from "./kit-project-template";
 import { isReadonlyArray, explainPlanVisibility, type PlanVisibilityReport } from "@permitzip/bim-kernel";
@@ -2872,6 +2873,12 @@ export interface GridHeadsSpec {
   readonly clear?: readonly string[] | "all";
 }
 
+/** Which furniture and casework outlines a floor plan draws, as `documents.componentFootprints` takes it. A switch left out keeps what the plan has. */
+export interface ComponentFootprintsSpec {
+  readonly furniture?: boolean;
+  readonly casework?: boolean;
+}
+
 /** A framing plan's structural annotation, as `documents.structuralAnnotation` takes it. */
 export interface StructuralAnnotationSpec {
   readonly notation?: "compact" | "legacy";
@@ -3222,6 +3229,19 @@ export const documents = {
     }
     const auto = spec.auto ?? current?.auto ?? false;
     ctx.edit({ type: "set_view_properties", viewId, props: { gridHeads: gridHeadSettings(auto, manual) } });
+  },
+  /**
+   * Which furniture and casework outlines a floor plan draws (`view.props.componentFootprints`). A new plan with no
+   * discipline, or for architecture, starts with both; a plan made earlier, or for another discipline, draws none until
+   * asked. A piece wholly above the cut plane (an upper cabinet) draws dashed.
+   */
+  componentFootprints(ctx: ScriptContext, viewId: string, spec: ComponentFootprintsSpec): void {
+    const view = onWorking(ctx, "documents.componentFootprints", (model) => model.elements[viewId]);
+    if (!view || view.kind !== "view" || view.deleted) throw new ScriptRunError(`documents.componentFootprints: ${viewId} isn't a view the script reads. Give its id and include views in reads.kinds.`);
+    if (view.viewType !== "floor_plan") throw new ScriptRunError("documents.componentFootprints: choose a floor plan.");
+    if (spec.furniture === undefined && spec.casework === undefined) throw new ScriptRunError("documents.componentFootprints: say whether to draw furniture, casework or both.");
+    const current = componentFootprintsOf(view.props);
+    ctx.edit({ type: "set_view_properties", viewId, props: { componentFootprints: { furniture: spec.furniture ?? current.furniture, casework: spec.casework ?? current.casework } } });
   },
   /** A floor plan of one level; returns the view's id. */
   planView(ctx: ScriptContext, spec: PlanViewSpec): string {

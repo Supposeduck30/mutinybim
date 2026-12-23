@@ -1003,6 +1003,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - future?: boolean
 - clearServedBy?: boolean
 - clearTemplateKey?: boolean
+- replaceSavedLoads?: boolean
 
 ## edit_local_rule
 

@@ -2371,6 +2371,10 @@ export interface GridHeadsSpec {
   readonly place?: readonly { readonly grid: string; readonly end: "start" | "end"; readonly offset: Measure }[];
   readonly clear?: readonly string[] | "all";
 }
+export interface ComponentFootprintsSpec {
+  readonly furniture?: boolean;
+  readonly casework?: boolean;
+}
 export interface FoundationTypeSpec {
   readonly family: "pad" | "continuous" | "pedestal" | "pier"; readonly mark?: string;
   readonly width?: Measure; readonly depth?: Measure; readonly thickness?: Measure; readonly height?: Measure; readonly penetration?: Measure;
@@ -6775,7 +6779,17 @@ export interface DesignDayLoadsSpec {
   readonly heatingSupplyDeltaTF?: number;
   readonly infiltrationAch?: number;
   readonly includeUnconditioned?: boolean;
+  /** Save the loads on the rooms. A room with an EnergyPlus or typed load keeps it. */
   readonly apply?: boolean;
+  /** With \`apply\`, also replace EnergyPlus and typed room loads. Default false. */
+  readonly replaceSavedLoads?: boolean;
+}
+/** A room whose saved load \`apply\` left as it was. */
+export interface KeptRoomLoadRow {
+  readonly spaceId: string;
+  /** An EnergyPlus result, another solver's result, or a load someone typed. */
+  readonly keptLoad: "energyplus" | "calculated" | "typed";
+  readonly reason: string;
 }
 /** One unit's cooling load at its own peak hour: its rooms at the same hour, its outdoor air after energy recovery and its fan's heat. */
 export interface UnitPeakLoad {
@@ -6838,6 +6852,8 @@ export interface DesignDayLoadsResult {
   readonly heatingSupplyDeltaTF: number;
   readonly ft2PerTon: number | null;
   readonly appliedLoadPoints: number;
+  /** Rooms that kept an EnergyPlus or typed load, and why. Empty without \`apply\`. */
+  readonly keptLoads: readonly KeptRoomLoadRow[];
   readonly spaces: readonly Record<string, unknown>[];
   /** Preliminary estimates at each unit's peak hour. */
   readonly units: readonly UnitPeakLoad[];
