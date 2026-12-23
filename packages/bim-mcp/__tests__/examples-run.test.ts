@@ -2219,6 +2219,23 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(label).toBe("Create a precast piece-mark schedule");
   }, 120_000);
 
+  it("reviewed-layout protects the Showcase print room only after recording its review", async () => {
+    const start = freshShowcase("reviewed-layout");
+    const changeLoad = (model: ModelState) => withUpgradePolicy(() => true, () => executeCommand(model, {
+      type: "set_element_values", elementIds: ["sp-105"], values: { "mechanical.lighting_w_per_m2": 8 },
+    }));
+    expect(start.settings.strictProvenance).toBe(true);
+    expect(changeLoad(start).ok).toBe(true);
+    const result = await runScriptThroughCoreTools(start, KIT_EXAMPLE_SOURCES["reviewed-layout"]!, {
+      repoRoot: REPO_ROOT, apply: true, values: { record: true },
+    });
+    expect(result.ok).toBe(true);
+    expect(result.preview).toMatchObject({ status: "previewed", client_review: { coverage: "recorded_scopes_only", total: 1 } });
+    expect(changeLoad(result.model)).toMatchObject({
+      ok: false, error: { code: "forbidden", message: expect.stringContaining("Print room quads") },
+    });
+  }, 120_000);
+
   it("guarded-space-redraw reviews Showcase scope without editing", async () => {
     const example = KIT_EXAMPLE_SOURCES["guarded-space-redraw"]!;
     const result = await runExample(example, { repoRoot: REPO_ROOT, start: freshShowcase("guarded-redraw") });

@@ -64,6 +64,12 @@ const draft = documents.reviewedLayout({
 ctx.decisions.record(draft);
 ```
 
+On a disposable copy of Showcase, run the `reviewed-layout` example to
+inspect the draft for the print room on E-101. To store it, set `record`
+to `true`, inspect the preview and apply it. The layout warning is advisory.
+Showcase also enforces strict provenance. Saving a space determination,
+even a draft, protects edits to that room under the existing decision rules.
+
 The count includes each placed part of a listed type in the physical room once.
 Include all relevant type variants. Omit separate equipment types when counting
 general use. For a supply air layout, use diffuser type IDs and the reviewed air

@@ -18,6 +18,9 @@
     "open-run-end",
     "outside-building"
   ],
+  "packages/bim-lint/__tests__/client-layout.test.ts": [
+    "client-layout-drift"
+  ],
   "packages/bim-lint/__tests__/duplicate-footprint.test.ts": [
     "duplicate-footprint"
   ],
