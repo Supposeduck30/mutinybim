@@ -67,6 +67,15 @@ describe("annual facility meters with more than one reporting frequency", () => 
       expect(report.endUses.electricityTotalKwh).toBe(8760);
       expect(report.totalSiteKwh).toBe(8760);
     }
+    // Another fuel may have only hourly readings. Its final hour is not a monthly total.
+    const gasHourly = mixed.map((row, i) => i === 0
+      ? row + ",NaturalGas:Facility [J](Hourly)"
+      : row + (row.split(",").length === 2 ? ",,3600000" : ",3600000"));
+    const electricity = parseAnnualEnergyResults({ meterCsv: gasHourly.join("\n") }, 100);
+    expect(electricity.endUses.electricityTotalKwh).toBe(8760);
+    expect(electricity.endUses.fuelTotalKwh).toBe(0);
+    expect(electricity.totalSiteKwh).toBe(8760);
+
     const partial = mixed.slice(0, -2).join("\n");
     expect(parseAnnualEnergyResults({ meterCsv: partial }, 100).totalSiteKwh).toBe(0);
     const sizing = mixed.join("\n").replace("07/31  24:", "07/21  24:");

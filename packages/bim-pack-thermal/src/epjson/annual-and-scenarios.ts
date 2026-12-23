@@ -199,9 +199,8 @@ function monthlyMeterIndex(headers: readonly string[], meter: RegExp): number {
 // meters those rows have month names too. With hourly output the monthly value
 // shares the last hour's timestamp. Require a complete Jan–Dec sequence before
 // treating any clock timestamp as a monthly reading.
-function calendarMeterRows(lines: readonly string[], headers: readonly string[], indices: readonly number[]): Set<number> | null {
-  const meters = indices.filter((i) => i >= 0);
-  if (!meters.length || !meters.every((i) => /\(monthly\)$/i.test(headers[i] ?? ""))) return null;
+function calendarMeterRows(lines: readonly string[], meters: readonly number[]): Set<number> | null {
+  if (!meters.length) return null;
   const monthEnds = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
   const rows = new Set<number>();
   let timestamped: boolean | undefined;
@@ -517,7 +516,9 @@ export function parseAnnualEnergyResults(
       const distCoolIdx = monthlyMeterIndex(headers, /districtcooling:facility/i);
       const distHeatIdx = monthlyMeterIndex(headers, /districtheating.*:facility/i);
 
-      const year = calendarMeterRows(lines, headers, [elecIdx, gasIdx, distCoolIdx, distHeatIdx]);
+      const meters = [elecIdx, gasIdx, distCoolIdx, distHeatIdx].filter((i) => i >= 0);
+      const monthlyMeters = meters.filter((i) => /\(monthly\)$/i.test(headers[i] ?? ""));
+      const year = calendarMeterRows(lines, monthlyMeters);
       let mtrElec = 0;
       let mtrGas = 0;
       let mtrDist = 0;
@@ -525,16 +526,24 @@ export function parseAnnualEnergyResults(
       let hasMeterMonthly = false;
 
       for (let r = 1; r < lines.length; r += 1) {
-        if (year && !year.has(r)) continue;
+        if (year && monthlyMeters.length === meters.length && !year.has(r)) continue;
         const cells = splitCsvLine(lines[r]!);
         const dateCell = cells[0] ?? "";
-        if (!year && isDesignDayOrSizingTimestamp(dateCell)) continue;
+        const ordinaryRow = !isDesignDayOrSizingTimestamp(dateCell);
+        const monthlyRow = year?.has(r) ?? ordinaryRow;
+        if (!ordinaryRow && !monthlyRow) continue;
         const mIdx = parseMonthIndexFromLabel(dateCell);
         if (mIdx === null) continue;
-        const eVal = elecIdx >= 0 ? finiteNum(cells[elecIdx], 0) * unitScaleToKwh(headers[elecIdx]!) : 0;
-        const gVal = gasIdx >= 0 ? finiteNum(cells[gasIdx], 0) * unitScaleToKwh(headers[gasIdx]!) : 0;
-        const dcVal = distCoolIdx >= 0 ? finiteNum(cells[distCoolIdx], 0) * unitScaleToKwh(headers[distCoolIdx]!) : 0;
-        const dhVal = distHeatIdx >= 0 ? finiteNum(cells[distHeatIdx], 0) * unitScaleToKwh(headers[distHeatIdx]!) : 0;
+        // A validated month-end timestamp applies only to monthly meters.
+        // Keep the ordinary daily or unlabeled fallback independent for other fuels.
+        const kwh = (i: number) => {
+          if (i < 0 || !(monthlyMeters.includes(i) ? monthlyRow : ordinaryRow)) return 0;
+          return finiteNum(cells[i], 0) * unitScaleToKwh(headers[i]!);
+        };
+        const eVal = kwh(elecIdx);
+        const gVal = kwh(gasIdx);
+        const dcVal = kwh(distCoolIdx);
+        const dhVal = kwh(distHeatIdx);
         const mTotal = eVal + gVal + dcVal + dhVal;
         meterMonthly[mIdx] = (meterMonthly[mIdx] ?? 0) + mTotal;
         hasMeterMonthly = true;
