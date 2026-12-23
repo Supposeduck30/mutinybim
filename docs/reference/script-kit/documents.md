@@ -2890,6 +2890,8 @@ keynoteList(ctx: ScriptContext, sheetRef: string, at: { x: Measure; y: Measure }
 
 Topics: keynote, keynote list, plan reference notes, sheet notes, live table, legend, keynote badge, hex badge, table graphics, border, zebra stripe
 
+Search phrases: plan notes, plan note schedule
+
 <details><summary>Example script</summary>
 
 ```ts
@@ -2916,6 +2918,8 @@ updateKeynoteList(ctx: ScriptContext, itemId: string, changes: { readonly title?
 ```
 
 Topics: update keynote list, keynote list, plan reference notes, keynote badge, table graphics, border
+
+Search phrases: edit plan notes, edit plan note schedule, update plan note schedule
 
 <details><summary>Example script</summary>
 
