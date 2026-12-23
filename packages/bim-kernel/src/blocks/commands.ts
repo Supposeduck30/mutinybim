@@ -240,6 +240,12 @@ export function executeBlockCommand(model: ModelState, command: BlockCommand): E
               : current.template;
         const subjectId: ElementId | undefined = command.subjectId === null ? undefined : command.subjectId !== undefined ? asElementId(command.subjectId) : current.subjectId;
         const graphics = command.graphics === null ? undefined : command.graphics !== undefined ? cleanSheetTableGraphics(command.graphics) : current.graphics;
+        if (hasKeynotePatch && table?.kind === "keynotes" && command.graphics !== undefined) {
+          // The table overrides block graphics in the editor and on paper. Keep
+          // both in sync when a keyed edit changes the style without a full table.
+          const { graphics: _previous, ...unstyled } = table;
+          table = graphics ? { ...unstyled, graphics } : unstyled;
+        }
         const next: FieldBlockSpec = {
           template,
           ...(subjectId !== undefined ? { subjectId } : {}),
