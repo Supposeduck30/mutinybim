@@ -1,10 +1,10 @@
+/** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
 /**
- * @jest-environment node
- *
  * A saved room load says how its airflow was sized, so an airflow saved while
  * room airflow could still count the outdoor air's load is told apart.
  */
+import { createHash } from "node:crypto";
 import { asElementId, asRevision, channelValueIn, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type LoadPointElement, type ModelState } from "@permitzip/bim-kernel";
 import {
   AnalyticalDesignDaySolver,
@@ -170,7 +170,10 @@ describe("weather inputs in the source of a thermal load", () => {
     const changed = await solver.solve({ model, epwText: warm });
     const repeat = await solver.solve({ model, epwText: warm, compileOptions: { annual: { epwText: cool } } });
 
-    for (const result of [first, changed, repeat]) expect(result.status).toBe("succeeded");
+    for (const result of [first, changed, repeat]) {
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe("succeeded");
+    }
     expect(posts[0]).toMatchObject({ epw: cool, options: { inputFingerprint: first.inputFingerprint } });
     expect(posts[1]).toMatchObject({ epw: warm, options: { inputFingerprint: changed.inputFingerprint } });
     expect(posts[2]).toEqual(posts[0]);
@@ -187,13 +190,22 @@ describe("weather inputs in the source of a thermal load", () => {
         return { exitCode: 0, summaryJson: {} };
       } },
     });
-    const first = await solver.solve({ model, epwText: cool });
-    const changed = await solver.solve({ model, epwText: warm });
+    const request = { model, epwText: cool };
+    const pending = solver.solve(request);
+    // Reuse the request while the runtime loads. The first run still needs the cool file.
+    request.epwText = warm;
+    const first = await pending;
+    const changed = await solver.solve(request);
     const sizing = await solver.solve({ model });
     for (const result of [first, changed, sizing]) expect(result.status).toBe("succeeded");
     expect(sent).toEqual([cool, warm, undefined]);
     expect(changed.inputFingerprint).not.toBe(first.inputFingerprint);
     const compiled = compileModelToEpJson(model);
+    expect(first.inputFingerprint).toBe(computeThermalInputFingerprint(model, compiled.watchedElementIds, {
+      engine: solver.engine,
+      epJsonDigest: compiled.digest,
+      epwDigest: `sha384:${createHash("sha384").update(cool).digest("hex")}`,
+    }));
     expect(sizing.inputFingerprint).toBe(computeThermalInputFingerprint(model, compiled.watchedElementIds, {
       engine: solver.engine,
       epJsonDigest: compiled.digest,
