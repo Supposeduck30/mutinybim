@@ -195,6 +195,37 @@ function monthlyMeterIndex(headers: readonly string[], meter: RegExp): number {
   return monthly >= 0 ? monthly : headers.findIndex((h) => meter.test(h));
 }
 
+// ReadVarsESO writes sizing periods before the weather run. With only monthly
+// meters those rows have month names too. With hourly output the monthly value
+// shares the last hour's timestamp. Require a complete Jan–Dec sequence before
+// treating any clock timestamp as a monthly reading.
+function calendarMeterRows(lines: readonly string[], headers: readonly string[], indices: readonly number[]): Set<number> | null {
+  const meters = indices.filter((i) => i >= 0);
+  if (!meters.length || !meters.every((i) => /\(monthly\)$/i.test(headers[i] ?? ""))) return null;
+  const monthEnds = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  const rows = new Set<number>();
+  let timestamped: boolean | undefined;
+  for (let r = lines.length - 1; r > 0; r -= 1) {
+    const cells = splitCsvLine(lines[r] ?? "");
+    if (meters.every((i) => !cells[i])) continue;
+    const label = cells[0] ?? "";
+    const month = 11 - rows.size;
+    if (parseMonthIndexFromLabel(label) !== month) return null;
+    const stamp = /^\d{1,2}\/(\d{1,2})\s+24:00:00$/.exec(label);
+    timestamped ??= stamp !== null;
+    if (timestamped !== (stamp !== null)) return null;
+    if (stamp) {
+      const day = Number(stamp[1]);
+      if (day !== monthEnds[month] && !(month === 1 && day === 29)) return null;
+    } else if (!/^[a-z]+$/i.test(label) || isDesignDayOrSizingTimestamp(label)) {
+      return null;
+    }
+    rows.add(r);
+    if (rows.size === 12) return rows;
+  }
+  return null;
+}
+
 function isDesignDayOrSizingTimestamp(raw: string): boolean {
   const s = raw.trim();
   if (!s) return true;
@@ -486,6 +517,7 @@ export function parseAnnualEnergyResults(
       const distCoolIdx = monthlyMeterIndex(headers, /districtcooling:facility/i);
       const distHeatIdx = monthlyMeterIndex(headers, /districtheating.*:facility/i);
 
+      const year = calendarMeterRows(lines, headers, [elecIdx, gasIdx, distCoolIdx, distHeatIdx]);
       let mtrElec = 0;
       let mtrGas = 0;
       let mtrDist = 0;
@@ -493,9 +525,10 @@ export function parseAnnualEnergyResults(
       let hasMeterMonthly = false;
 
       for (let r = 1; r < lines.length; r += 1) {
+        if (year && !year.has(r)) continue;
         const cells = splitCsvLine(lines[r]!);
         const dateCell = cells[0] ?? "";
-        if (isDesignDayOrSizingTimestamp(dateCell)) continue;
+        if (!year && isDesignDayOrSizingTimestamp(dateCell)) continue;
         const mIdx = parseMonthIndexFromLabel(dateCell);
         if (mIdx === null) continue;
         const eVal = elecIdx >= 0 ? finiteNum(cells[elecIdx], 0) * unitScaleToKwh(headers[elecIdx]!) : 0;

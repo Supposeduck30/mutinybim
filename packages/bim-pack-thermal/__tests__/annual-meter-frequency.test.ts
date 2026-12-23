@@ -42,4 +42,38 @@ describe("annual facility meters with more than one reporting frequency", () => 
     const meterCsv = "Date/Time,Electricity:Facility [kWh]\nFebruary,25";
     expect(parseAnnualEnergyResults(meterCsv, 100).monthlyKwh[1]).toBe(25);
   });
+
+  it("uses the complete calendar year after sizing periods in both ReadVarsESO formats", () => {
+    const days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    const names = "January February March April May June July August September October November December".split(" ");
+    const monthly = [
+      "Date/Time,Electricity:Facility [J](Monthly)",
+      "December,86400000",
+      "July,86400000",
+      ...days.map((n, i) => `${names[i]},${n * 24 * 3600000}`),
+    ];
+    const mixed = [
+      "Date/Time,Electricity:Facility [J](Hourly),Electricity:Facility [J](Monthly)",
+      " 12/21  24:00:00,3600000,86400000",
+      " 07/21  24:00:00,3600000,86400000",
+    ];
+    days.forEach((n, i) => {
+      const date = `${String(i + 1).padStart(2, "0")}/${n}`;
+      mixed.push(` ${date}  23:00:00,3600000`, ` ${date}  24:00:00,3600000,${n * 24 * 3600000}`);
+    });
+    for (const rows of [monthly, mixed]) {
+      const report = parseAnnualEnergyResults({ meterCsv: rows.join("\n") }, 100);
+      expect(report.monthlyKwh).toEqual(days.map((n) => n * 24));
+      expect(report.endUses.electricityTotalKwh).toBe(8760);
+      expect(report.totalSiteKwh).toBe(8760);
+    }
+    const partial = mixed.slice(0, -2).join("\n");
+    expect(parseAnnualEnergyResults({ meterCsv: partial }, 100).totalSiteKwh).toBe(0);
+    const sizing = mixed.join("\n").replace("07/31  24:", "07/21  24:");
+    expect(parseAnnualEnergyResults({ meterCsv: sizing }, 100).totalSiteKwh).toBe(0);
+    const ambiguous = monthly.slice(0, 1).concat(monthly.slice(3)).join("\n").replace("July,", "07/31  24:00:00,");
+    expect(parseAnnualEnergyResults({ meterCsv: ambiguous }, 100).monthlyKwh[6]).toBe(0);
+    const leap = mixed.join("\n").replaceAll("02/28", "02/29").replace("2419200000", "2505600000");
+    expect(parseAnnualEnergyResults({ meterCsv: leap }, 100).totalSiteKwh).toBe(8784);
+  });
 });
