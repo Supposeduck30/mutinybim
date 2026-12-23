@@ -1,4 +1,4 @@
-import { areaConvexPieces, elementsOfKind, isConvexRing, nextStoryLevel, planHostHoles, planRings, signedPolygonArea, type TrackKindRead, type BimElement, type ElementKindItem, type FacePair, type KindSolidContext, type KindSolidShape, type PlanGraphic, type SectionGraphic, type SurfaceFaceRow, type Vec2 } from "@permitzip/bim-kernel";
+import { areaConvexPieces, elementsOfKind, isConvexRing, nextStoryLevel, planHostHoles, planRings, segmentSpansInOutline, signedPolygonArea, type TrackKindRead, type BimElement, type ElementKindItem, type FacePair, type KindSolidContext, type KindSolidShape, type PlanGraphic, type SectionGraphic, type SurfaceFaceRow, type Vec2 } from "@permitzip/bim-kernel";
 import { creationOnlyValueRefusal } from "./creation-only";
 
 /**
@@ -504,6 +504,21 @@ export function roofBlocks(outline: readonly Vec2[], holes: readonly (readonly V
   return areaConvexPieces(outline, holes);
 }
 
+/** The stretches of a line that no ring covers. Rings that overlap leave one gap. */
+function outsideRings(a: Vec2, b: Vec2, rings: readonly (readonly Vec2[])[]): (readonly [Vec2, Vec2])[] {
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  const covered = rings.flatMap((ring) => segmentSpansInOutline(ring, a, b)).sort((p, q) => p[0] - q[0]);
+  if (!covered.length) return [[a, b]];
+  const at = (d: number): Vec2 => ({ x: a.x + ((b.x - a.x) * d) / len, y: a.y + ((b.y - a.y) * d) / len });
+  const out: (readonly [Vec2, Vec2])[] = [];
+  let from = 0;
+  for (const [s0, s1] of [...covered, [len, len] as const]) {
+    if (s0 - from > 1e-6) out.push([at(from), at(s0)]);
+    from = Math.max(from, s1);
+  }
+  return out;
+}
+
 const centroid = (pts: readonly Vec2[]): Vec2 => ({ x: pts.reduce((s, p) => s + p.x, 0) / Math.max(1, pts.length), y: pts.reduce((s, p) => s + p.y, 0) / Math.max(1, pts.length) });
 
 // ── rows ────────────────────────────────────────────────────────────────────
@@ -530,7 +545,6 @@ export const ROOF_KIND_ROW: ElementKindItem = {
       const baseOffsetMm = num(input.values?.["architecture.base_offset_mm"]) ?? 0;
       const rawForm = typeof input.values?.["architecture.roof_form"] === "string" ? input.values["architecture.roof_form"].toLowerCase() : undefined;
       const form = rawForm && ROOF_FORM_SET.has(rawForm) ? (rawForm as RoofForm) : undefined;
-      if (input.placement.holes.length && (form === "gable" || form === "hip")) return { refused: "A gable or hip roof placement cannot cut holes. Use a hosted opening" };
       const effectiveRise = rise !== null && rise !== 0 ? rise : form === "gable" || form === "hip" ? 0.5 : null;
       const roof: RoofRecord = {
         id: input.id,
@@ -560,7 +574,6 @@ export const ROOF_KIND_ROW: ElementKindItem = {
       const roof = asRoof(saved);
       if (!roof) return { refused: "This roof's record is missing its outline or thickness, so it can't be moved; draw it again" };
       if (placement.outline.length < 3) return { refused: "A roof needs at least 3 corners" };
-      if (placement.holes.length && (roof.form === "gable" || roof.form === "hip")) return { refused: "A gable or hip roof move cannot cut holes. Use a hosted opening" };
       return { ...saved, outline: placement.outline, ...(placement.holes.length || roof.holes ? { holes: placement.holes } : {}) } as unknown as BimElement;
     },
   },
@@ -568,19 +581,22 @@ export const ROOF_KIND_ROW: ElementKindItem = {
     const r = asRoof(el);
     if (!r || r.levelId !== ctx.levelId) return null;
     const out: PlanGraphic[] = [{ form: "polyline", points: r.outline, closed: true, pen: "medium" }];
-    for (const points of planHostHoles(ctx.elements, el, ctx.standing)) out.push({ form: "polyline", points, closed: true, pen: "thin" });
+    const holes = planHostHoles(ctx.elements, el, ctx.standing);
+    for (const points of holes) out.push({ form: "polyline", points, closed: true, pen: "thin" });
+    // A ridge or hip line stops at an opening and carries on past it: there is no roof in between.
+    const ridge = (a: Vec2, b: Vec2): PlanGraphic[] => outsideRings(a, b, holes).map(([from, to]) => ({ form: "line", a: from, b: to, pen: "medium" }));
     const form = roofFormOf(r);
     if (form === "gable" && r.slope) {
       const g = gableSpec(r);
       if (g) {
-        out.push({ form: "line", a: g.ridgeA, b: g.ridgeB, pen: "medium" });
+        out.push(...ridge(g.ridgeA, g.ridgeB));
         const c = centroid(r.outline);
         out.push({ form: "text", at: c, text: `${Math.round(r.slope.rise * 12 * 10) / 10} in 12`, heightMm: 2, rotationDeg: 0, anchor: "middle" });
       }
     } else if (form === "hip" && r.slope) {
       const hp = hipPlanes(r);
       if (hp) {
-        for (const edge of hp.ridges) out.push({ form: "line", a: edge[0], b: edge[1], pen: "medium" });
+        for (const edge of hp.ridges) out.push(...ridge(edge[0], edge[1]));
         out.push({ form: "text", at: centroid(r.outline), text: `${Math.round(r.slope.rise * 12 * 10) / 10} in 12`, heightMm: 2, rotationDeg: 0, anchor: "middle" });
       }
     } else if (r.slope) {
@@ -614,7 +630,7 @@ export const ROOF_KIND_ROW: ElementKindItem = {
           const tilt = { at: half.low, rise: half.rise };
           for (const outline of roofBlocks(half.poly, holes)) blocks.push({ outline, z0, z1: z0 + r.thicknessMm, tilt0: tilt, tilt1: tilt });
         }
-        if (blocks.length > 0) return { form: "prisms", blocks, category: "structure", role: "architecture" };
+        if (blocks.length > 0) return { form: "prisms", ...(blocks.length > 2 ? { divided: true } : {}), blocks, category: "structure", role: "architecture" };
       }
     }
     if (form === "hip" && r.slope) {
@@ -626,14 +642,14 @@ export const ROOF_KIND_ROW: ElementKindItem = {
             const tilt = { at: f.low, rise: f.rise };
             return roofBlocks(f.poly, holes).map(outline => ({ outline, z0, z1: z0 + r.thicknessMm, tilt0: tilt, tilt1: tilt }));
           });
-        if (blocks.length > 0) return { form: "prisms", blocks, category: "structure", role: "architecture" };
+        if (blocks.length > 0) return { form: "prisms", ...(blocks.length > hp.faces.length ? { divided: true } : {}), blocks, category: "structure", role: "architecture" };
       }
     }
     // Single-slope shed or flat roof.
     const plane = roofPlane(r);
     const tilt = plane ? { at: plane.low, rise: plane.rise } : undefined;
     const blocks = roofBlocks(r.outline, holes).map((outline) => ({ outline, z0, z1: z0 + r.thicknessMm, ...(tilt ? { tilt0: tilt, tilt1: tilt } : {}) }));
-    const shape: KindSolidShape = { form: "prisms", blocks, category: "structure", role: "architecture" };
+    const shape: KindSolidShape = { form: "prisms", ...(blocks.length > 1 ? { divided: true } : {}), blocks, category: "structure", role: "architecture" };
     return shape;
   },
 };

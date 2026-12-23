@@ -29,6 +29,8 @@ export interface Block {
   readonly z1: number;
   readonly tilt0?: Tilt;
   readonly tilt1?: Tilt;
+  /** Holes right through a block whose bottom and top slope alike. */
+  readonly holes?: readonly (readonly Vec2[])[];
 }
 
 const EPS = 1e-9;
@@ -438,7 +440,7 @@ export class GeometryWriter {
    * Several upright blocks as one body (a roof left in pieces round its openings, a stair's steps), each an extrusion.
    * A level block is its outline pushed up. A block whose bottom and top slope alike (a pitched roof) is its sloped
    * bottom face pushed straight up, so its sides stay upright. A block with fewer than three corners or no height is
-   * left out. Null when none is left.
+   * left out. Null when none is left. A block's holes run through it, as holes in its profile.
    *
    * When a block's bottom and top slope differently (a grading surface's triangle over its flat base), no extrusion
    * is that shape: the body is then a Tessellation instead, each block a closed triangulated face set of its bottom
@@ -460,7 +462,7 @@ export class GeometryWriter {
       const base = tiltedZ(b.z0, b.tilt0, first);
       const depth = tiltedZ(b.z1, b.tilt1, first) - base;
       if (!(depth > EPS)) continue;
-      const solid = this.uprightPrism(ring, first, base, depth, rise);
+      const solid = this.uprightPrism(ring, first, base, depth, rise, b.holes);
       if (solid) solids.push(solid);
     }
     return solids.length > 0 ? this.shape(...solids) : null;

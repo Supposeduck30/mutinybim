@@ -101,6 +101,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.sectionalDoor`](#buildingsectionaldoor): Create a sectional door and return its id.
 - [`building.flipDoor`](#buildingflipdoor): Flips an existing door's swing face (`"swing"`), hinge/hand (`"hinge"`, works on single swing, double-acting, swing+fixed, sliding, and folding doors), or both (`"both"`).
 - [`building.floorOpening`](#buildingflooropening): Cut a through-hole in an existing floor slab.
+- [`building.roofOpening`](#buildingroofopening): Cut a through-hole in an existing roof (flat, shed, gable or hip) for a duct, curb, hatch or skylight.
 - [`building.opening`](#buildingopening): Place a cased passage with jambs and head trim and no door leaf.
 - [`building.planArea`](#buildingplanarea): Read only.
 - [`building.slabEdge`](#buildingslabedge): A turned-down or thickened edge on a slab: concrete `width` wide inside the slab's edge, hanging `depth` below its underside (`profile: "tapered"` narrows it to `bottomWidth` at the bottom).
@@ -754,7 +755,7 @@ export default defineScript({
 
 ## building.roof
 
-A flat, single-slope shed, two-slope gable, or four-slope hip roof (`architecture.roof`) returns its id. Flat and shed roofs accept `holes`, one ring of plan points per opening. Read the net plan area with `building.planArea`. Recreate the roof to change form, slope or base offset. Roof materials include `architecture.clay_barrel_tile` (half-round clay courses in 3D, running along plan y; set `material.uv_rotation_deg` 90 for a roof sloping east-west), `architecture.asphalt_shingle` and `architecture.standing_seam_metal`; a ridge cap is a `building.sweep` with a `"half_round"` section.
+A flat, single-slope shed, two-slope gable, or four-slope hip roof (`architecture.roof`) returns its id. Any form accepts `holes`, one ring of plan points per opening. Cut a roof already drawn with `building.roofOpening`. Read the net plan area with `building.planArea`. Recreate the roof to change form, slope or base offset. Roof materials include `architecture.clay_barrel_tile` (half-round clay courses in 3D, running along plan y; set `material.uv_rotation_deg` 90 for a roof sloping east-west), `architecture.asphalt_shingle` and `architecture.standing_seam_metal`; a ridge cap is a `building.sweep` with a `"half_round"` section.
 
 ```ts
 roof(ctx: ScriptContext, spec: Omit<ChainSpec, "closed" | "topLevel" | "topOffset" | "top" | "base"> & { readonly holes?: readonly (readonly PlanPoint[])[]; readonly form?: "flat" | "shed" | "gable" | "hip"; readonly slopeRise?: number; readonly slopeDirectionDeg?: number; readonly baseOffset?: Measure }): string
@@ -3698,6 +3699,82 @@ export default defineScript({
 const p = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
     const floor = building.floor(ctx, { level: "L1", points: [p(0,0), p(10,0), p(10,10), p(0,10)], thickness: units.in(8) });
     building.floorOpening(ctx, { floor, center: p(3,4), diameter: units.in(4) });
+  },
+});
+```
+
+</details>
+
+## building.roofOpening
+
+Cut a through-hole in an existing roof (flat, shed, gable or hip) for a duct, curb, hatch or skylight. The cut is plumb: give its size in plan, as a center and either a clear diameter or axis-aligned width and depth. It may cross a ridge. Preserves the slope and prior cuts and returns the roof id. The roof and the deck slab under it are separate: cut the slab with `building.floorOpening`. A move carries the openings. To move or close one, send `set_element_placement` with the roof's outline and the `holes` to keep. The clash check reports a run, or a curb that starts below the roof, where no opening clears it.
+
+```ts
+roofOpening(ctx: ScriptContext, spec: RoofOpeningSpec): string
+```
+
+Topics: roof opening, roof penetration, duct through roof, pipe through roof, vent through roof, roof curb, skylight opening, roof hatch, cut roof, gable opening, hip opening
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Openings through a pitched roof: a 40 x 24 ft gable roof at 4 in 12, a
+ * 20 x 14 in duct that rises through its south slope and an open 4 ft
+ * skylight curb that comes up through its ridge. The clash check reports
+ * both while the roof is whole. `building.roofOpening` then cuts an opening
+ * round each, 1 in clear all round, and the check is quiet.
+ *
+ * An opening is plumb and its size is given in plan. It may cross the ridge,
+ * and `building.planArea` and the roof's `qto.area` are less every opening.
+ *
+ * Run it: `npm run example -- roof-openings`.
+ */
+import { building, checks, defineScript, equipment, parts, routes, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+// Far outside the Showcase campus and the other examples.
+const at = (x: number, y: number) => ({ x: ft(2100 + x), y: ft(-1100 + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["architecture.roof", "part", "part_type", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Cut a gable roof round a duct and a skylight curb, and compare the clash check before and after." });
+    const level = building.level(ctx, { name: "Roof openings example", elevation: ft(12) });
+    const roof = building.roof(ctx, {
+      level, form: "gable", slopeRise: 4 / 12, slopeDirectionDeg: 90, thickness: inch(10),
+      points: [at(0, 0), at(40, 0), at(40, 24), at(0, 24)],
+    });
+
+    // The duct rises 6 ft south of the ridge, where the roof's underside is 2 ft over the level.
+    const duct = routes.along(ctx, {
+      id: "roof-duct", level, domain: "duct", size: routes.rect(inch(14), inch(20)),
+      system: { id: "roof-duct-supply", kind: "supply_air", name: "Roof duct supply" },
+      height: ft(0), points: [at(8, 6), { ...at(8, 6), height: ft(6) }],
+    }).segment(1);
+
+    // A hollow curb under the ridge: its bottom is 1 ft 6 in below the roof's underside there.
+    const curb = parts.part("Skylight curb", { type: "48 x 48 in, open", category: "generic" });
+    curb.box({ length: inch(48), width: inch(48), height: ft(3.5) });
+    curb.box({ length: inch(44), width: inch(44), height: ft(3.5) }, { cut: true });
+    ctx.edit({ type: "save_part_types", label: "Skylight curb", types: [{ typeId: "example.skylight-curb", definition: curb.build() }] });
+    const skylight = equipment.place(ctx, { level, type: "example.skylight-curb", at: at(20, 12), height: ft(2.5), mark: "SK-1" }).id;
+
+    const clashes = () => checks.clashes(ctx, { ids: [roof], involving: true, types: ["hard", "soft"] }).map((f) => f.message);
+    ctx.report("Clashes with the roof whole", clashes());
+    building.roofOpening(ctx, { roof, center: at(8, 6), width: inch(22), depth: inch(16) });
+    building.roofOpening(ctx, { roof, center: at(20, 12), width: inch(50), depth: inch(50) });
+    ctx.report("Clashes with the openings cut", clashes());
+
+    const area = building.planArea(ctx, roof);
+    const sf = (m: typeof area.netArea) => Math.round(units.in_(m, "ft2") * 100) / 100;
+    ctx.report("Roof area", { grossSf: sf(area.grossArea), openingsSf: sf(area.holesArea), netSf: sf(area.netArea) });
+    ctx.report("Cut round", [duct, skylight]);
+    ctx.label("A gable roof with openings for a duct and a skylight");
   },
 });
 ```

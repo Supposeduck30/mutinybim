@@ -193,6 +193,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Lint rules | 14 |
 | Material layer sets | 9 |
 | Materials | 42 |
+| Measure rules | 1 |
 | Parameter sets | 1 |
 | Plan graphics by class | 4 |
 | Starter element types | 7 |

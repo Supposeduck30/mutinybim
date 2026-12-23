@@ -85,6 +85,7 @@ import {
   type KindSolidShape,
   type Level,
   type Vec2,
+  wholePlates,
 } from "@permitzip/bim-kernel";
 import { activePackSet, withModelPacks } from "@permitzip/bim-kernel/packs";
 import { kernelToScene, MM, planAngleToSceneYaw, type Vec3Tuple } from "./coords";
@@ -1486,7 +1487,8 @@ function kindShapeSolids(el: BimElement, shape: KindSolidShape, group: RenderGro
     const solid = kindMeshSolid(el, shape, group);
     return solid ? [solid] : [];
   }
-  const blocks = shape.form === "prism" ? [{ outline: shape.outline, z0: shape.z0, z1: shape.z1 }] : shape.blocks;
+  // A body divided round its openings (a roof) is its whole plates again, so no edge draws where two blocks meet.
+  const blocks = shape.form === "prism" ? [{ outline: shape.outline, z0: shape.z0, z1: shape.z1 }] : shape.divided ? wholePlates(shape.blocks) : shape.blocks;
   const solid = prismsSolid(el.id, el.version, group, blocks);
   return solid ? [solid] : [];
 }
