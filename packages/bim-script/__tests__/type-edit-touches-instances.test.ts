@@ -274,6 +274,25 @@ describe("preview clash comparison", () => {
       .toMatchObject({ introduced: 0, retained: 0, resolved: 0 });
   });
 
+  it("reads the resolved clash on the next page even when the edited model has only one finding", () => {
+    const before = base();
+    const { model: after, changedIds } = move(before, 4500);
+    const options = { ...HARD, compare: true, maxFindings: 1, idPrefix: "under" };
+    const first = evaluateClashReport(after, options, changedIds, before);
+    expect(first.next_offset).toBeUndefined();
+    expect(first.changes).toMatchObject({ next_offset: 1, findings: [{ change: "introduced" }] });
+    expect(first.revision).toBe(after.revision);
+    const second = evaluateClashReport(after, { ...options, offset: 1 }, changedIds, before);
+    expect(second).toMatchObject({ total: 1, shown: 0, changes: {
+      introduced: 1, retained: 0, resolved: 1, findings: [{ change: "resolved", elementIds: expect.arrayContaining(["beam"]) }],
+    } });
+    expect(second.changes).not.toHaveProperty("next_offset");
+    expect(second.warning ?? "").not.toContain("past the last");
+    const past = evaluateClashReport(after, { ...options, offset: 2 }, changedIds, before);
+    expect(past.changes?.findings).toEqual([]);
+    expect(past.warning).toContain("past the last");
+  });
+
   it("counts every introduced clash before limiting the list and refuses incomplete baselines", () => {
     const before = apply(model(), [{
       type: "create_element", kind: "beam", elementId: "over-open", levelId: "L2", size: { widthMm: 200, depthMm: 400 },

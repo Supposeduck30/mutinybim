@@ -102,6 +102,8 @@ import {
   type StillResolutionPreset,
   type View3dCamera,
   type WalkProfile,
+  type WalkCourse,
+  walkCourseSchema,
   type ViewAtmosphere,
   type ViewLightingPreset,
   type VisualAssetBoundsMm,
@@ -388,6 +390,15 @@ export interface RealisticViewSpec {
 
 /** Eye-level walkthrough camera preset centered inside a room or space. */
 export interface WalkthroughPresetSpec {
+  /** Reach checkpoints in order. Offsets are east and north from the same interior point as startOffset.
+   * Check paths for obstructions. The optional guide moves in straight lines, independently of live participants. */
+  readonly course?: {
+    readonly checkpoints: readonly { readonly label: string; readonly offset: readonly [Measure, Measure] }[];
+    readonly radius?: Measure;
+    readonly guide?: { readonly name: string; readonly speedMps?: number };
+  };
+  /** Offset east and north from the interior point. Use opposite offsets for Walk together. */
+  readonly startOffset?: readonly [Measure, Measure];
   /** Up to 16 probe heights above the floor. Obstacles between samples may be missed. */
   readonly walkProfile?: { readonly bands: readonly Measure[]; readonly maxStep: Measure };
   /** Optional explicit view id; generated deterministically via `ctx.id("view3d")` when omitted. */
@@ -1116,7 +1127,14 @@ const WALK_PROFILE_OPTIONS = knownOptionKeys<NonNullable<WalkthroughPresetSpec["
   maxStep: true,
 });
 
+type CourseSpec = NonNullable<WalkthroughPresetSpec["course"]>;
+const COURSE_OPTIONS = knownOptionKeys<CourseSpec>({ radius: true, guide: true, checkpoints: true });
+const GUIDE_OPTIONS = knownOptionKeys<NonNullable<CourseSpec["guide"]>>({ name: true, speedMps: true });
+const CHECKPOINT_OPTIONS = knownOptionKeys<CourseSpec["checkpoints"][number]>({ label: true, offset: true });
+
 const WALKTHROUGH_PRESET_OPTIONS = knownOptionKeys<WalkthroughPresetSpec>({
+  course: true,
+  startOffset: true,
   walkProfile: true,
   id: true,
   roomId: true,
@@ -1932,7 +1950,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     return savePerspective(spec);
   }
 
-  function savePerspective(spec: RealisticViewSpec, walkProfile?: WalkProfile): string {
+  function savePerspective(spec: RealisticViewSpec, walkProfile?: WalkProfile, walkCourse?: WalkCourse): string {
     assertKnownOptions(spec, REALISTIC_VIEW_OPTIONS, "rendering.realisticView");
     const cleanName = typeof spec.name === "string" ? spec.name.trim() : "";
     if (!cleanName) {
@@ -1980,6 +1998,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       viewId,
       camera,
       ...(walkProfile ? { walkProfile } : {}),
+      ...(walkCourse ? { walkCourse } : {}),
       projection: "perspective",
     });
 
@@ -2014,13 +2033,67 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
           `Room/space "${roomOrSpaceLabel(targetEl)}" (${targetEl.id}) has no floor outline polygon to place a walkthrough camera inside.`,
         );
       }
-      const center = polygonInteriorCenter(outline);
+      const origin = polygonInteriorCenter(outline);
+      let center = origin;
+      if (spec.startOffset !== undefined) {
+        if (!Array.isArray(spec.startOffset) || spec.startOffset.length !== 2) {
+          throw new ScriptRunError("Give startOffset as two distances east and north of the room center.");
+        }
+        center = {
+          x: center.x + mm(spec.startOffset[0], "walkthroughPreset east offset"),
+          y: center.y + mm(spec.startOffset[1], "walkthroughPreset north offset"),
+        };
+        if (!containsPoint(outline, center)) {
+          throw new ScriptRunError("The walkthrough start falls outside the room. Reduce startOffset or choose a different room.");
+        }
+      }
       const bounds = boxOf(outline);
       const spanMm = Math.hypot(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY);
       const lookDistMm = Math.max(1500, Math.min(10_000, spanMm * 0.45));
       const { elevationMm, levelName } = levelInfoForRoomOrSpace(model, targetEl);
       const label = roomOrSpaceLabel(targetEl);
-      return { center, lookDistMm, elevationMm, levelName, label };
+      let walkCourse: WalkCourse | undefined;
+      const course = spec.course;
+      if (course !== undefined) {
+        const path = "rendering.walkthroughPreset course";
+        if (!course || !Array.isArray(course.checkpoints) || course.checkpoints.length < 2 || course.checkpoints.length > 32) {
+          throw new ScriptRunError(path + " requires 2 to 32 checkpoints.");
+        }
+        assertKnownOptions(course, COURSE_OPTIONS, path);
+        const checkpoints = course.checkpoints.map((point: CourseSpec["checkpoints"][number], i) => {
+          const at = path + " checkpoint " + (i + 1);
+          if (!point || !Array.isArray(point.offset) || point.offset.length !== 2) {
+            throw new ScriptRunError(at + " needs an [east, north] offset.");
+          }
+          assertKnownOptions(point, CHECKPOINT_OPTIONS, at);
+          const xy = {
+            x: origin.x + mm(point.offset[0], at + " east"),
+            y: origin.y + mm(point.offset[1], at + " north"),
+          };
+          if (!containsPoint(outline, xy)) throw new ScriptRunError(at + " falls outside the room.");
+          return { label: point.label, ...xy, z: elevationMm };
+        });
+        const guide = course.guide;
+        if (guide !== undefined) {
+          if (!guide || typeof guide !== "object" || (guide.speedMps !== undefined && !Number.isFinite(guide.speedMps))) {
+            throw new ScriptRunError(path + " guide needs a name and an optional numeric speedMps.");
+          }
+          assertKnownOptions(guide, GUIDE_OPTIONS, path + " guide");
+        }
+        const parsed = walkCourseSchema.safeParse({
+          version: 1,
+          radiusMm: course.radius === undefined ? 800 : mm(course.radius, path + " radius"),
+          checkpoints,
+          ...(guide ? { guide: { name: guide.name, speedMmPerSec: (guide.speedMps ?? 1.4) * 1000 } } : {}),
+        });
+        if (!parsed.success) {
+          const issue = parsed.error.issues[0];
+          if (!issue) throw new ScriptRunError(path + " is invalid.");
+          throw new ScriptRunError(path + " " + issue.path.join(".") + " " + issue.message);
+        }
+        walkCourse = parsed.data;
+      }
+      return { center, lookDistMm, elevationMm, levelName, label, walkCourse };
     });
 
     const eyeZMm = plan.elevationMm + eyeHeightMm;
@@ -2052,7 +2125,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       ...(spec.atmosphere !== undefined ? { atmosphere: spec.atmosphere } : {}),
       ...(plan.levelName !== undefined ? { level: plan.levelName } : {}),
       ...(spec.discipline !== undefined ? { discipline: spec.discipline } : {}),
-    }, profile);
+    }, profile, plan.walkCourse);
   }
 
   function exportGlbSummary(opts: ExportGlbSummaryOptions & { readonly includeBase64: false }): GlbExportSummaryWithoutBase64;

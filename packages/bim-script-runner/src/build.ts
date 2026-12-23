@@ -56,8 +56,20 @@ type Common = Parameters<typeof build>[0];
  * names collide even without minifying, so a DXF read in the child lost its
  * `$INSUNITS` and misread entities. #804 fixed the same thing in the editor
  * bundle (`EDITOR_MINIFY`).
+ *
+ * `loader`, `define` and `supported` are for the geometry engine
+ * (`part-geometry.ts`): its WebAssembly goes in the bundle, which the child may
+ * read, and its module gets a URL, which a CommonJS bundle has none of, to look
+ * up Node's built-in modules from. Nothing is read from that URL. `loader.ts`
+ * runs the bundle as a `vm.Script`, where `import()` is refused, so it is
+ * bundled as `require`.
  */
-export const SCRIPT_CHILD_BUNDLE = { keepNames: true } as const;
+export const SCRIPT_CHILD_BUNDLE = {
+  keepNames: true,
+  loader: { ".wasm": "binary" },
+  define: { "import.meta.url": JSON.stringify("file:///script-child.cjs") },
+  supported: { "dynamic-import": false },
+} as const;
 
 /**
  * Loads each listed module once, in a throwaway process (never the script

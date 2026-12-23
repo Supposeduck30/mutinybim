@@ -32,6 +32,8 @@ import {
   mountPoint,
   lyingConvexPieces,
   partConvexPieces,
+  partHollowPrisms,
+  PartModelError,
   partGeometryReady,
   partClashGeometry,
   partThroughRings,
@@ -256,11 +258,20 @@ export function partPieces(el: PartInstance, prims: readonly ResolvedPrimitive[]
   return pieces;
 }
 
-/** A modeled part's solid as placed convex pieces, before connector accessories. Throws when the part doesn't resolve (callers report it). */
-function modeledPartPieces(type: PartTypeElement, el: PartInstance, z: number): Convex[] {
+/** A modeled part's solid as placed convex pieces, before connector accessories; null when this process can't build it, so its feature boxes stand in. */
+function modeledPartPieces(type: PartTypeElement, el: PartInstance, z: number): Convex[] | null {
+  if (!partGeometryReady()) return null;
   const out: Convex[] = [];
-  // Medium detail: the body sheets draw, without fine-only grooves and louvres (which only take material away).
-  for (const piece of partConvexPieces(type.definition, el.values, "medium").pieces) {
+  let solid: ReturnType<typeof partConvexPieces>;
+  try {
+    // Medium detail: the body sheets draw, without fine-only grooves and louvres (which only take material away).
+    solid = partConvexPieces(type.definition, el.values, "medium");
+  } catch (err) {
+    // not skipped: the part's feature boxes are checked instead, and each finding says so. An imported body this process hasn't loaded (a script never has one) must not stop the check of every other part.
+    if (err instanceof PartModelError) return null;
+    throw err;
+  }
+  for (const piece of solid.pieces) {
     const mounted = mountedPositions(piece.positions, el.mount);
     const pts: P3[] = [];
     for (let i = 0; i + 2 < mounted.length; i += 3) {
@@ -290,6 +301,14 @@ export function boreEntries(pieces: readonly Convex[]): readonly (readonly P3[])
 }
 export function isHollowBody(pieces: readonly Convex[]): boolean {
   return hollowBodies.has(pieces);
+}
+
+/** `isHollowBody` of a placed part, read from its profiles: asking builds no solid, which takes milliseconds per type. */
+export function isHollowPart(elements: ModelState["elements"], part: PartInstance): boolean {
+  const type = elements[part.typeId];
+  if (type?.kind !== "part_type" || !partHollowPrisms(type.definition, part.values)) return false;
+  const resolved = partPrimitives(type, part);
+  return !("error" in resolved) && resolved.extras.length === 0;
 }
 
 function prismPlacement(part: PartInstance, baseMm: number) {
@@ -823,8 +842,8 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
             else pieces.push(...partPieces(el, extras, z));
             return pieces;
           }
-          const mesh = partGeometryReady();
-          const approximate = mesh ? modeledPartPieces(type, el, z) : partPieces(el, prims, z);
+          const mesh = modeledPartPieces(type, el, z);
+          const approximate = mesh ?? partPieces(el, prims, z);
           if (mesh && extras.length) approximate.push(...partPieces(el, extras, z));
           approximations.set(approximate, mesh ? "mesh" : "features");
           return approximate;

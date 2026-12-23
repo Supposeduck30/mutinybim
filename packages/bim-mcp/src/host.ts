@@ -132,6 +132,8 @@ export type ModelArgs = {
   level?: string;
   zone?: string;
   base_revision?: number;
+  /** Where the branch's numbers started when `base_revision` was read (`branchStartOf`). `edit` saves nothing once a rebase moved it. */
+  branch_start?: string | undefined;
 };
 
 export interface ModelAccess {
@@ -280,7 +282,7 @@ export interface ScriptToolHost {
    * is kept, and a preview returns the whole script in apply_with.args.
    */
   previews?(extra: unknown): ScriptPreviewStore;
-  /** Loads the part geometry engine for part pictures (default: the open engine). */
+  /** Loads the part geometry engine for part pictures and clash checks (default: the open engine). */
   drawingEngine?(): Promise<void>;
   /** Optional host-side rasterizer for `ctx.render` / `markups.renderSheet` requests (attaches PNG image blocks to `bim_run_script` responses). */
   readonly renderImages?: ScriptImageRenderer;
