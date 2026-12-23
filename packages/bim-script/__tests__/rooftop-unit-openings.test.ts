@@ -84,7 +84,9 @@ describe("a typed gable roof with openings", () => {
   });
 
   it("keeps its openings, slope and place when its type changes or is cleared", async () => {
-    const { thicknessMm: _was, typeId: _r1, ...rest } = asRoof(roofOf(roof)) ?? {};
+    const before = asRoof(roofOf(roof));
+    if (!before) throw new Error("Not a roof");
+    const { thicknessMm: _was, typeId: _r1, ...rest } = before;
     expect(rest.holes).toHaveLength(3);
     const r2 = await script(roof, (ctx) => { building.setType(ctx, "roof", "R2"); });
     expect(asRoof(roofOf(r2))).toEqual({ ...rest, typeId: "R2", thicknessMm: 240 });
