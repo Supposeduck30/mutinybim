@@ -473,7 +473,15 @@ export function sliceModel(
     modelElementCount++;
     // The model's own materials and layer sets always come along (a few records), so a script that names
     // `project.…` in a layer, a face or a part body resolves it whatever its reads name.
-    if (whole || calcKinds.has(el.kind) || inReads(el, reads, ids) || isProjectAssetRecord(el)) elements[id] = el;
+    if (whole || calcKinds.has(el.kind) || inReads(el, reads, ids) || isProjectAssetRecord(el)) {
+      elements[id] = el;
+      // Editing even one row validates the live list against its sheet. Carry
+      // the owner through the normal sheet pass, including markup read guards.
+      if (!whole && el.kind === "drawing_item" && el.block?.table?.kind === "keynotes" && el.block.table.sheetId === el.ownerId) {
+        const sheet = model.elements[el.ownerId];
+        if (isLiveElement(sheet) && sheet.kind === "sheet") elements[sheet.id] = sheet;
+      }
+    }
   }
   let wallVoidKinds: ReadonlySet<string> | undefined;
   const cutsWall = (kind: string) => {
