@@ -129,7 +129,7 @@ describe("a part type edit touches its placed parts", () => {
       type: "place_part", partId: "above", typeId: TYPE_ID, levelId: "L1", position: { x: 1500, y: 1500 },
       offsetMm: 2300, rotationDeg: 0, mark: "C-3", values: {},
     } as Command]).model;
-    const builds = jest.spyOn(LintEngine.prototype, "build");
+    const builds = jest.spyOn(LintEngine.prototype, "buildSteps");
     try {
       const preview = (head: ModelState, height: number) => {
         const draft = apply(head, [SAVE(height)]);

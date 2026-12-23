@@ -1314,7 +1314,7 @@ export default defineScript({
 
 ## Link and reload a model drawing
 
-Links synthetic DXF linework, refreshes it in place and reports the retained model file reference.
+Links synthetic DXF linework, refreshes it in place and calibrates a vector PDF using two points and a known length.
 
 Run it: `npm run example -- cad-file-link`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/cad-file-link.ts`](../../packages/bim-script/examples/cad-file-link.ts).
 
@@ -1329,7 +1329,7 @@ export default defineScript({
   parameters: {},
   reads: { all: true },
   run(ctx) {
-    ctx.note({ publicNote: "Link a sample CAD grid and reload its revised 4.8 m line in place to verify the drawing stays calibrated." });
+    ctx.note({ publicNote: "Link a sample CAD grid and reload its revised 4.8 m line in place and calibrate a PDF grid using a measured span." });
     const level = building.level(ctx, { name: "CAD coordination", elevation: units.mm(0) });
     const vectors = (x: number) => ({
       cadUnit: "mm" as const,
@@ -1346,6 +1346,14 @@ export default defineScript({
       expectedDigest, modelFileId: "sample-v2", name: "Grid-revised.dxf",
       sourceFileDigest: "sha256:" + "b".repeat(64), format: "dxf", vectors: vectors(4800),
     });
+    // Two source PDF points are 72 points apart on paper. The known dimension
+    // is 4.8 m. If the scale is printed, use paperScale instead of twoPoints.
+    const pdf = documents.linkCad(ctx, {
+      name: "Grid.pdf", format: "pdf", host: { kind: "level", level },
+      vectors: { layers: [{ name: "Grid" }], segments: [{ x1: 0, y1: 0, x2: 72, y2: 0 }] },
+      twoPoints: { a: { x: 0, y: 0 }, b: { x: 72, y: 0 }, distance: units.mm(4800) },
+    });
+    ctx.report("Measured PDF", documents.underlays(ctx).find(u => u.id === pdf));
     ctx.report("Linked drawing", documents.underlays(ctx).find(u => u.id === id));
   },
 });
@@ -7793,6 +7801,107 @@ export default defineScript({
     const door = equipment.place(ctx, { level, type, mark: "FD-P", at: { x: units.mm(0), y: units.mm(0) } });
     equipment.setPosition(ctx, door.id, "folded");
     ctx.label("Put the folding door into its named Folded position");
+  },
+});
+```
+
+## Parts to use while walking
+
+A trampoline that throws you 2.4 m up, a panelboard whose door opens and whose six breakers switch, and a push button that opens a lift gate. Walk up to one in 3D and press E.
+
+Run it: `npm run example -- playable-parts`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/playable-parts.ts`](../../packages/bim-script/examples/playable-parts.ts).
+
+```ts
+import { building, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+const mm = units.mm;
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Placed a trampoline, a panelboard, and a push button that opens a gate, all to use while walking." },
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    // Stand on the bed and it throws you 2.4 m up. Crouch to stop.
+    const trampoline = parts.part("Trampoline", { type: "3000 round", category: "generic" });
+    trampoline.instanceParam("sag", { label: "Bed sag", kind: "length", min: 0, max: 120, default: 0 });
+    trampoline.cylinder({ diameter: mm(3200), height: mm(60) }, { base: mm(0), id: "base" });
+    trampoline.cylinder({ diameter: mm(2900), height: mm(20) }, { base: mm(190), id: "bed" });
+    trampoline.mechanism({
+      bodies: [{ id: "mat", name: "Mat", features: ["bed"] }],
+      joints: [{ kind: "prismatic", id: "spring", name: "Springs", parent: "ground", child: "mat", axis: { at: { x: 0, y: 0, z: 0 }, along: "z" }, value: { formula: "-sag" } }],
+      closures: [],
+    });
+    trampoline.interaction({
+      id: "bounce", name: "Trampoline", trigger: "stand", body: "mat", bounce: mm(2400), seconds: 0.12, returnAfterSeconds: 0,
+      states: [{ name: "Flat", values: { sag: 0 } }, { name: "Pressed", values: { sag: 120 } }],
+    });
+
+    // Open the door, then throw any of its breakers.
+    const panel = parts.part("Panelboard", { type: "6 circuit", category: "electrical_equipment" });
+    panel.instanceParam("door", { label: "Door angle", kind: "angle", min: 0, max: 110, default: 0 });
+    panel.box({ length: mm(500), width: mm(110), height: mm(760) }, { y: mm(-65), base: mm(1000), id: "tub" });
+    panel.box({ length: mm(500), width: mm(15), height: mm(760) }, { y: mm(20), base: mm(1000), id: "leaf" });
+    const circuits = [1, 2, 3, 4, 5, 6];
+    for (const n of circuits) {
+      panel.instanceParam(`ckt_${n}`, { label: `Circuit ${n} handle`, kind: "length", min: -14, max: 14, default: 14 });
+      panel.box({ length: mm(70), width: mm(18), height: mm(36) }, { x: mm(n % 2 ? -60 : 60), y: mm(-1), base: mm(1500 - 90 * Math.floor((n - 1) / 2)), id: `handle_${n}` });
+    }
+    panel.mechanism({
+      bodies: [{ id: "door", name: "Door", features: ["leaf"] }, ...circuits.map((n) => ({ id: `breaker_${n}`, name: `Breaker ${n}`, features: [`handle_${n}`] }))],
+      joints: [
+        { kind: "revolute", id: "hinge", name: "Door hinge", parent: "ground", child: "door", axis: { at: { x: 250, y: 27, z: 0 }, along: "z" }, value: { formula: "-door" } },
+        ...circuits.map((n) => ({ kind: "prismatic" as const, id: `throw_${n}`, name: `Breaker ${n} throw`, parent: "ground", child: `breaker_${n}`, axis: { at: { x: 0, y: 0, z: 0 }, along: "x" as const }, value: { param: `ckt_${n}` } })),
+      ],
+      closures: [],
+    });
+    panel.interaction({ id: "door", name: "Panel door", trigger: "use", body: "door", seconds: 0.6, states: [{ name: "Closed", action: "Close", values: { door: 0 } }, { name: "Open", action: "Open", values: { door: 110 } }] });
+    for (const n of circuits) {
+      panel.interaction({ id: `breaker_${n}`, name: `Breaker ${n}`, trigger: "use", body: `breaker_${n}`, seconds: 0.08, states: [{ name: "On", action: "Switch on", values: { [`ckt_${n}`]: 14 } }, { name: "Off", action: "Switch off", values: { [`ckt_${n}`]: -14 } }] });
+    }
+
+    // Two parts with the same link name work together: the button opens and shuts the gate.
+    const button = parts.part("Push button", { type: "Pedestal", category: "generic" });
+    button.instanceParam("press", { label: "Press depth", kind: "length", min: 0, max: 18, default: 0 });
+    button.instanceParam("link", { label: "Works with", kind: "text", default: "" });
+    button.box({ length: mm(180), width: mm(180), height: mm(1000) }, { id: "post" });
+    button.cylinder({ diameter: mm(90), height: mm(30) }, { base: mm(1000), id: "cap" });
+    button.mechanism({
+      bodies: [{ id: "cap", name: "Cap", features: ["cap"] }],
+      joints: [{ kind: "prismatic", id: "travel", name: "Cap travel", parent: "ground", child: "cap", axis: { at: { x: 0, y: 0, z: 0 }, along: "z" }, value: { formula: "-press" } }],
+      closures: [],
+    });
+    button.interaction({ id: "press", name: "Button", trigger: "use", signal: "link", seconds: 0.08, returnAfterSeconds: 0.1, states: [{ name: "Up", values: { press: 0 } }, { name: "Down", action: "Press", values: { press: 18 } }] });
+
+    const gate = parts.part("Lift gate", { type: "2400 wide", category: "generic" });
+    gate.instanceParam("raise", { label: "Height raised", kind: "length", min: 0, max: 2300, default: 0 });
+    gate.instanceParam("link", { label: "Works with", kind: "text", default: "" });
+    for (const x of [-1275, 1275]) gate.box({ length: mm(150), width: mm(150), height: mm(4600) }, { x: mm(x) });
+    gate.box({ length: mm(2400), width: mm(60), height: mm(2200) }, { base: mm(20), id: "panel" });
+    gate.mechanism({
+      bodies: [{ id: "panel", name: "Panel", features: ["panel"] }],
+      joints: [{ kind: "prismatic", id: "guides", name: "Side guides", parent: "ground", child: "panel", axis: { at: { x: 0, y: 0, z: 0 }, along: "z" }, value: { param: "raise" } }],
+      closures: [],
+    });
+    gate.interaction({ id: "gate", name: "Gate", trigger: "signal", signal: "link", seconds: 1.5, states: [{ name: "Shut", values: { raise: 0 } }, { name: "Open", values: { raise: 2300 } }] });
+
+    ctx.edit({
+      type: "save_part_types",
+      types: [
+        { typeId: "example.trampoline", definition: trampoline.build() },
+        { typeId: "example.playable-panel", definition: panel.build() },
+        { typeId: "example.push-button", definition: button.build() },
+        { typeId: "example.lift-gate", definition: gate.build() },
+      ],
+    });
+    const level = building.level(ctx, { name: "Play yard", elevation: mm(0) });
+    const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+    building.floor(ctx, { level, points: [at(-3000, -4000), at(9000, -4000), at(9000, 6000), at(-3000, 6000)], thickness: mm(150) });
+    equipment.place(ctx, { level, type: "example.trampoline", mark: "PLAY-1", at: at(0, 2000) });
+    equipment.place(ctx, { level, type: "example.playable-panel", mark: "PLAY-2", at: at(3000, 4000), rotationDeg: 180 });
+    equipment.place(ctx, { level, type: "example.push-button", mark: "PLAY-3", at: at(4400, 0), values: { link: "yard gate" } });
+    equipment.place(ctx, { level, type: "example.lift-gate", mark: "PLAY-4", at: at(6000, 2000), values: { link: "yard gate" } });
+    ctx.label("Place four parts to use while walking: press W in 3D, then E");
   },
 });
 ```
@@ -16129,6 +16238,7 @@ export default defineScript({
     // ── Dimensions (a positive offset sits on the right of from → to) ──
     drafting.dimension(ctx, { view: detail, from: pt(0, 0), to: pt(LEDGE_END, 0), offset: inch(0.45), suffix: " LEDGE" });
     drafting.dimension(ctx, { view: detail, from: pt(LEDGE_END, 0), to: pt(LEDGE_END, LEDGE_TOP), offset: inch(0.4) });
+    drafting.dimension(ctx, { view: detail, from: pt(LEDGE_END, 0), to: pt(LEDGE_END, STEM_BOTTOM), offset: inch(0.85), suffix: " STEM BRG." });
 
     // ── Notes ──
     drafting.calloutStack(ctx, {
@@ -26367,6 +26477,56 @@ export default defineScript({
       const unit = r.targets.find((t) => t.mark === "ST-RTU-1")!;
       return { viewpoint: r.viewpoint, verdict: unit.verdict, screen: unit.critical.occluderLabel, clearance: unit.clearanceText };
     }));
+  },
+});
+```
+
+## Roof falling to a drain
+
+A 12 m square low-slope roof in four slope zones, each falling 2 percent to one drain in the middle. Reads the roof's underside back at the drain and toward each edge.
+
+Run it: `npm run example -- roof-drains`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/roof-drains.ts`](../../packages/bim-script/examples/roof-drains.ts).
+
+```ts
+/** Run locally with `npm run example -- roof-drains`. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+const at = (x: number, y: number) => ({ x: mm(140000 + x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["architecture.roof"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Check that four roof planes fall to a common drain and meet at the same perimeter height." });
+    const roofLevel = building.level(ctx, { name: "Drainage example roof", elevation: mm(4000), buildingStory: false });
+
+    // A 12 m by 12 m low-slope roof with one drain in the middle. Four slope zones, one per edge,
+    // each rising 2 percent away from the drain, so the drain is the low point of every zone.
+    const drain = at(6000, 6000);
+    const corner = [at(0, 0), at(12000, 0), at(12000, 12000), at(0, 12000)];
+    const roofId = building.roof(ctx, {
+      id: "roof-to-drain", level: roofLevel, points: corner, thickness: mm(200),
+      zones: [
+        { points: [corner[0]!, corner[1]!, drain], slopeRise: 0.02, slopeDirectionDeg: 270 },
+        { points: [corner[1]!, corner[2]!, drain], slopeRise: 0.02, slopeDirectionDeg: 0 },
+        { points: [corner[2]!, corner[3]!, drain], slopeRise: 0.02, slopeDirectionDeg: 90 },
+        { points: [corner[3]!, corner[0]!, drain], slopeRise: 0.02, slopeDirectionDeg: 180 },
+      ],
+    });
+
+    // Read the roof's underside back from just under it (100 mm below the drain), at the drain and 1 m in from the
+    // middle of each edge (5 m from the drain).
+    const undersideAt = (x: number, y: number) => {
+      const { roof } = building.surfacesAt(ctx, { at: at(x, y), level: roofLevel, elevation: mm(3900) });
+      return roof?.source.kind === "element" && roof.source.id === roofId ? Math.round(roof.elevationMm) : null;
+    };
+    ctx.report("Roof underside (mm)", {
+      drain: undersideAt(6000, 6000),
+      south: undersideAt(6000, 1000), east: undersideAt(11000, 6000), north: undersideAt(6000, 11000), west: undersideAt(1000, 6000),
+    });
+    ctx.label("Roof with four slope zones falling 2 percent to one drain");
   },
 });
 ```

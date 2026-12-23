@@ -2762,15 +2762,13 @@ export interface ReloadCadSpec {
   readonly vectors: UnderlayVectorData;
 }
 
-export interface LinkCadUnderlaySpec {
+export type LinkCadUnderlaySpec = {
   /** Opaque uploaded file id. Never pass a signed URL. */
   readonly modelFileId?: string;
   /** Optional explicit underlay element id (deterministic `ctx.id(...)` used when omitted). */
   readonly id?: string;
   /** Display name (usually the file name, e.g. `"A-101_Arch_Background.dwg"`). */
   readonly name: string;
-  /** File format (`"dwg"` | `"dxf"` | `"pdf"`). Default: `"dwg"`. */
-  readonly format?: "dwg" | "dxf" | "pdf";
   /** Optional source reference/path/URI stored on the underlay record. */
   readonly ref?: string;
   /** SHA-256 (sha256:<hex>) of the exact original bytes, from the reader that supplied the vectors. */
@@ -2781,11 +2779,7 @@ export interface LinkCadUnderlaySpec {
   readonly host: CadUnderlayHostSpec;
   /** Extracted CAD/PDF vector linework + layers (`UnderlayVectorData` or object segments). */
   readonly vectors: UnderlayVectorData | LinkCadVectorInput;
-  /** Linear CAD drawing unit (`"in"` | `"ft"` | `"mm"` | `"m"` | `"cm"`), or paper drawing scale (`"1/8\" = 1'-0\""` / `"1:100"`). Default: `cadUnit: "in"`. */
-  readonly cadUnit?: CadUnit;
-  /** Paper drawing scale for scaled vector PDFs (e.g. `"1/8\" = 1'-0\""` or `"1:100"`). Overrides `cadUnit` when supplied. */
-  readonly paperScale?: string;
-  /** Optional 2D origin offset in host-plane coordinates (`u`, `v`) where source `(0, 0)` lands. */
+  /** Where the first calibration point (otherwise the source origin) lands in host coordinates. */
   readonly modelAt?: { readonly x: Measure; readonly y: Measure };
   /** Rotation in the host plane (degrees counter-clockwise). */
   readonly rotationDeg?: number;
@@ -2801,7 +2795,22 @@ export interface LinkCadUnderlaySpec {
   readonly opacityPct?: number;
   /** Lock position after linking (default `true`). */
   readonly locked?: boolean;
-}
+  /** Drawing units for CAD. A PDF uses its calibration even if a unit is also supplied. */
+  readonly cadUnit?: CadUnit;
+} & (
+  | { readonly format?: "dwg" | "dxf"; readonly paperScale?: never; readonly twoPoints?: never }
+  | { readonly format: "pdf"; readonly paperScale: string; readonly twoPoints?: never }
+  | {
+      readonly format: "pdf";
+      readonly paperScale?: never;
+      /** Two positions in source PDF points and the real length between them. */
+      readonly twoPoints: {
+        readonly a: { readonly x: number; readonly y: number };
+        readonly b: { readonly x: number; readonly y: number };
+        readonly distance: Measure;
+      };
+    }
+);
 
 export interface EditCadUnderlayPatch {
   /** Re-host onto another level, reference plane, section/elevation view plane, or 3D plane. */
@@ -6587,6 +6596,19 @@ export const documents = {
   linkCad(ctx: ScriptContext, spec: LinkCadUnderlaySpec): string {
     if (spec.modelFileId !== undefined && (spec.ref !== undefined || !spec.sourceFileDigest || !/^[a-zA-Z0-9_-]{1,128}$/.test(spec.modelFileId)))
       throw new ScriptRunError("Supply a model file id with its original digest and omit ref.");
+    const { format = "dwg", paperScale, twoPoints } = spec;
+    // Check before resolving the host or copying potentially large vector arrays.
+    if (format === "pdf") {
+      if ((paperScale !== undefined && twoPoints !== undefined) ||
+          (twoPoints === undefined && (typeof paperScale !== "string" || !paperScale.trim()))) {
+        throw new ScriptRunError("documents.linkCad needs one PDF calibration. Give paperScale as printed on the sheet or twoPoints with a known distance. CAD units cannot scale a PDF.");
+      }
+      if (twoPoints !== undefined && (!twoPoints?.a || !twoPoints.b || !twoPoints.distance)) {
+        throw new ScriptRunError("documents.linkCad needs twoPoints.a and .b in PDF points and a real distance such as units.ft(10).");
+      }
+    } else if (paperScale !== undefined || twoPoints !== undefined) {
+      throw new ScriptRunError("documents.linkCad uses cadUnit for DWG and DXF. Use format \"pdf\" for a printed scale or two points.");
+    }
     const underlayId = spec.id ?? ctx.id("cad-underlay");
     const resolved = onWorking(ctx, "documents.linkCad", (model) => {
       const findLevelId = (ref: string): ElementId => {
@@ -6659,7 +6681,6 @@ export const documents = {
       return { levelId, placement, viewOnlyId };
     });
 
-    const format = spec.format ?? "dwg";
     const normalizeVectors = (input: UnderlayVectorData | LinkCadVectorInput): UnderlayVectorData => {
       if ("bounds" in input) return input;
       const layerList = [...input.layers];
@@ -6706,9 +6727,11 @@ export const documents = {
     };
 
     const vectors = normalizeVectors(spec.vectors);
-    const calibration = spec.paperScale
-      ? { method: "stated_scale" as const, scale: spec.paperScale }
-      : { method: "cad_units" as const, unit: spec.cadUnit ?? vectors.cadUnit ?? "in" };
+    const calibration = twoPoints
+      ? { method: "two_points" as const, a: twoPoints.a, b: twoPoints.b, distanceMm: mm(twoPoints.distance, "Calibration distance") }
+      : paperScale
+        ? { method: "stated_scale" as const, scale: paperScale }
+        : { method: "cad_units" as const, unit: spec.cadUnit ?? vectors.cadUnit ?? "in" };
 
     ctx.edit({
       type: "place_underlay",
