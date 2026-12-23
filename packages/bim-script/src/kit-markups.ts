@@ -798,16 +798,22 @@ export const markups = {
   markAddressed(
     ctx: ScriptContext,
     markupIds: string | readonly string[],
-    opts: { readonly note?: string; readonly addressedColor?: string } = {},
+    opts: {
+      readonly note?: string;
+      readonly addressedColor?: string;
+      /** Alias from the original script reference. An explicit addressedColor takes precedence. */
+      readonly highlightColor?: string;
+    } = {},
   ): void {
     const ids = typeof markupIds === "string" ? [markupIds] : markupIds;
+    const addressedColor = opts.addressedColor ?? opts.highlightColor;
     for (const itemId of ids) {
       ctx.edit({
         type: "update_sheet_markup",
         itemId,
         status: "addressed",
         ...(opts.note ? { addressedNote: opts.note } : {}),
-        ...(opts.addressedColor ? { addressedColor: opts.addressedColor } : {}),
+        ...(addressedColor ? { addressedColor } : {}),
       });
     }
   },

@@ -140,6 +140,28 @@ describe("bim-script markups kit & ctx.render", () => {
     expect(list.find((i) => i.id === "mk-1")?.markup?.addressedNote).toBe("Moved branch duct 18 inches north");
   });
 
+  it("saves the documented highlightColor and gives addressedColor precedence", async () => {
+    const model = makeModel();
+    const script = defineScript({
+      kind: "layout",
+      reads: { kinds: ["sheet", "drawing_item"] },
+      parameters: {},
+      run(ctx) {
+        const pin = markups.comment(ctx, "M-101", { at: { x: 120, y: 120 }, text: "Check clearance" });
+        markups.markAddressed(ctx, ["mk-1", pin], { note: "Checked", highlightColor: "#ffeb3b" });
+        markups.markAddressed(ctx, pin, { highlightColor: "#ffeb3b", addressedColor: "#ffe066" });
+      },
+    });
+    const output = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], FEATURES), values: {}, scriptHash: "backcheck-color" });
+    if (output.kind !== "edits") throw new Error("Expected markup edits");
+    const applied = runCmd(model, output.batches[0]!);
+    const items = documentIndex(applied).markupsBySheet.get("sheet-m101") ?? [];
+    expect(items.find(i => i.id === "mk-1")?.markup).toMatchObject({
+      status: "addressed", note: "Shift branch duct", addressedNote: "Checked", addressedColor: "#ffeb3b",
+    });
+    expect(items.find(i => i.markup?.markupKind === "comment")?.markup?.addressedColor).toBe("#ffe066");
+  });
+
   it("writes and removes a markup note with markups.setNote, and finds it by search", async () => {
     let model = makeModel();
     // A second stroke of the same hand-drawn mark, drawn with no words.

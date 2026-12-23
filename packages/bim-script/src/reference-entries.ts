@@ -3749,8 +3749,8 @@ export default defineScript({
   },
   {
     name: "markups.markAddressed",
-    summary: "Highlights existing review marks for backcheck and keeps the original comments visible. Pass one ID or a list of IDs from markups.list. Record what changed with note. The highlight is yellow by default. Use addressedColor to choose another color.",
-    signature: "markAddressed(ctx: ScriptContext, markupIds: string | readonly string[], opts?: { note?: string; addressedColor?: string }): void",
+    summary: "Highlights existing review marks for backcheck and keeps the original comments visible. Pass one ID or a list of IDs from markups.list. Record what changed with note. The highlight is yellow by default. Use addressedColor to choose another color. Older scripts can use highlightColor. If both are set, addressedColor wins.",
+    signature: "markAddressed(ctx: ScriptContext, markupIds: string | readonly string[], opts?: { note?: string; addressedColor?: string; highlightColor?: string }): void",
     example: layout(`    ctx.note({ publicNote: "Show how a checked grille clearance is highlighted for review on a sample sheet." });\n    const sh = documents.sheet(ctx, { number: "QC-902", name: "Review backcheck" });\n    const id = markups.comment(ctx, sh, { at: { x: 140, y: 140 }, text: "Check grille clearance." });\n    markups.markAddressed(ctx, id, { note: "Checked the grille clearance.", addressedColor: "#ffe066" });\n    ctx.report("Ready for backcheck", markups.list(ctx, sh, { status: "addressed" }));`, '{ kinds: ["sheet", "drawing_item"] }'),
     searchPhrases: ["highlight completed comments", "highlight completed markups", "mark comments addressed"],
     topics: ["markups", "yellow line", "addressed", "backcheck", "redline"],

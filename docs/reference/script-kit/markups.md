@@ -386,10 +386,10 @@ export default defineScript({
 
 ## markups.markAddressed
 
-Highlights existing review marks for backcheck and keeps the original comments visible. Pass one ID or a list of IDs from markups.list. Record what changed with note. The highlight is yellow by default. Use addressedColor to choose another color.
+Highlights existing review marks for backcheck and keeps the original comments visible. Pass one ID or a list of IDs from markups.list. Record what changed with note. The highlight is yellow by default. Use addressedColor to choose another color. Older scripts can use highlightColor. If both are set, addressedColor wins.
 
 ```ts
-markAddressed(ctx: ScriptContext, markupIds: string | readonly string[], opts?: { note?: string; addressedColor?: string }): void
+markAddressed(ctx: ScriptContext, markupIds: string | readonly string[], opts?: { note?: string; addressedColor?: string; highlightColor?: string }): void
 ```
 
 Topics: markups, yellow line, addressed, backcheck, redline

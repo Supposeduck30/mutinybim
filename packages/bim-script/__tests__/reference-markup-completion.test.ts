@@ -20,7 +20,6 @@ for (const ids of ["pin", ["pin", "line"]] as const) {
 }
 // @ts-expect-error The runtime does not accept a reviewer identity here.
 markups.markAddressed(ctx, ["pin"], { addressedBy: "Reviewer" });
-// @ts-expect-error The highlight option is named addressedColor.
 markups.markAddressed(ctx, ["pin"], { highlightColor: "#ffe066" });
 `;
   expect(typeCheck(new Map([
