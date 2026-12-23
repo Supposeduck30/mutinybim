@@ -368,6 +368,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["part type", "type parameter", "instance impact", "shared type", "every instance", "typeChangeImpact", "airflow", "unit heater"] },
   { name: "folding-door-mechanism", title: "Folding door mechanism", builds: "Two rigid leaves with a driven jamb pivot and a fold hinge solved by a head track.", topics: ["folding door", "rigid bodies", "joints", "closures"] },
   { name: "folding-door-positions", title: "Folding door positions and travel", builds: "A folding door with flat and folded positions and a travel sweep; places it and sets it to Folded.", topics: ["folding door", "position", "travel", "sweep"] },
+  { name: "playable-parts", title: "Parts to use while walking", builds: "A trampoline that throws you 2.4 m up, a panelboard whose door opens and whose six breakers switch, and a push button that opens a lift gate. Walk up to one in 3D and press E.", topics: ["interactive parts", "interaction", "game", "walk", "play", "trampoline", "panelboard", "breaker", "switch", "button", "gate", "signal", "bounce", "joints"] },
   { name: "saved-straight-slider", title: "Saved straight slider and travel",
     builds: "A synthetic shuttle saves its named Rail and Shoe alignment, Home and Transfer poses, and checks a post that blocks only mid-travel.",
     topics: ["workcells", "parts", "slider", "datum", "travel", "clearance"] },
@@ -1552,6 +1553,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall layers", "layer lines", "layer joints", "wall assembly drawing", "wall section", "enlarged plan", "detail level", "fine detail", "cavity wall", "exterior side", "rendering.setLayerSet"],
   },
   {
+    name: "duct-under-sloped-ceiling",
+    title: "A duct out through the low end of a sloped ceiling",
+    builds: "An 18 x 10 in. supply duct level under a ceiling that falls 1 1/2 in. per ft. checks.clashReport with types: [\"ceiling\"] measures it over its whole length and width and names the worst place, 10 1/2 in. through at the low end. Moved down under the low end, it is clear. A second one goes out through an opening and is clear where it is.",
+    topics: ["sloped ceiling", "duct through ceiling", "duct above ceiling", "duct under ceiling", "ceiling clearance", "duct-ceiling-clearance", "soffit", "stepped ceiling", "ceiling opening", "vaulted ceiling", "worst place", "clash"],
+  },
+  {
     name: "wall-stud-space",
     title: "Posts and pipes inside a stud wall",
     builds: "A 2x6 wall whose layer set marks its stud layer with studSpace: true. The hard clash check leaves a post and a pipe that fit between the studs' faces alone, and says how far a deeper post and an off-centre pipe stand into which layer. A smaller post and a pipe moved 1 in. clear both.",
@@ -1965,6 +1972,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Line-of-sight study for rooftop equipment",
     builds: "A one-story building with a 3'-0\" parapet, a rooftop unit and an exhaust fan, tested from three eye-level viewpoints at 5'-6\" (sightlines.study): hidden, partly visible or visible, the share of sample lines seen, the screen the critical sightline grazes and the clearance at the equipment's top. Saves an eye-level view from each viewpoint, cuts two sightline sections with the eye, the line over the parapet and the clearance dimension, and puts them on sheet A-801 with a verdict table.",
     topics: ["line of sight", "sightline", "sight line", "visibility", "screening", "rooftop equipment", "rooftop unit", "parapet", "screen wall", "hidden from the street", "viewpoint", "eye level", "eye height", "zoning", "planning review", "exhaust discharge", "sightline section", "perspective view"],
+  },
+  {
+    name: "roof-drains",
+    title: "Roof falling to a drain",
+    builds: "A 12 m square low-slope roof in four slope zones, each falling 2 percent to one drain in the middle. Reads the roof's underside back at the drain and toward each edge.",
+    topics: ["roof", "slope zones", "drain", "low slope", "taper"],
   },
   {
     name: "drawing-evidence",

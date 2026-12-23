@@ -75,3 +75,28 @@ it("a thermostat key changes only the targeted display and ignores focused contr
     input.remove();
   }
 });
+
+it("uses the part the walker faces before a door beside it, reaches for it, and passes a peer's use on", () => {
+  const prompt = { partId: "panel", interactionId: "door", name: "Panel door", action: "Open", at: new THREE.Vector3(0, 1.5, -1) };
+  let facing: typeof prompt | null = prompt;
+  const parts = { facing: () => facing, use: jest.fn(() => facing && { prompt: facing, state: 1 }), receive: jest.fn(() => true) };
+  const report = jest.fn();
+  const open = jest.fn(() => null);
+  const use = new WalkUse(new THREE.Scene(), camera, document.createElement("canvas"), () => true, report, parts);
+  const reach = jest.spyOn(use.hands, "reach");
+  const key = () => window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyE" }));
+  try {
+    use.setTargets([{ ...fixture, open }]);
+    use.step(.1);
+    expect(report).toHaveBeenLastCalledWith("Open · Panel door");
+    key();
+    expect(open).not.toHaveBeenCalled();
+    expect(reach).toHaveBeenCalledWith("press", prompt.at);
+    expect(use.pending).toEqual({ kind: "part", id: "panel", use: "door", value: 1, seq: 1 });
+    facing = null;
+    key();
+    expect(open).toHaveBeenCalledTimes(1);
+    use.receive({ kind: "part", id: "panel", use: "door", value: 0, seq: 4 }, { x: 0, y: 0, z: 0, eyeHeight: 1.65, yaw: 0, pitch: 0 });
+    expect(parts.receive).toHaveBeenCalledWith("panel", "door", 0, new THREE.Vector3(0, 1.65, 0));
+  } finally { use.dispose(); }
+});

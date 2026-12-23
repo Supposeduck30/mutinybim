@@ -456,10 +456,47 @@ export class GameWalkController {
     return interactionHit(ray.intersectObjects(this.spatialIndex.query(origin.x, origin.z, distance), false)[0]);
   }
 
+  /** Changes each time the collider index is built. */
+  colliderBuild(): number {
+    return this.spatialIndex.builds;
+  }
+
   /** Mark static collider geometry stale so the 2D spatial hash rebuilds lazily on the next step. */
   invalidateColliders(): void {
     this.collidersDirty = true;
     this.groundSettled = false;
+  }
+
+  /** Parts now moving, tested where they are on every probe (`ColliderSpatialIndex.setMovers`). */
+  setMovers(movers: readonly THREE.Mesh[]): void {
+    this.spatialIndex.setMovers(movers);
+  }
+
+  /** The floor under the walker may have moved: look again, even if they stand still. */
+  unsettle(): void {
+    this.groundSettled = false;
+  }
+
+  /** What a ray from near this point could touch. Targets can stand in for part of a mesh, so read `userData`. */
+  collidersNear(x: number, z: number, radius: number): THREE.Object3D[] {
+    return this.spatialIndex.query(x, z, radius);
+  }
+
+  /** Where the walker's feet rest, in scene metres; null in the air or over nothing. */
+  standingAt(): { readonly x: number; readonly y: number; readonly z: number } | null {
+    if (!this.active || !this.camera || this.airborne || !this.hasSupport) return null;
+    return { x: this.camera.position.x, y: this.supportY, z: this.camera.position.z };
+  }
+
+  /** Throw a standing walker upward at this speed, as a jump does. False when they aren't standing on anything. */
+  launch(speedMps: number): boolean {
+    const at = this.standingAt();
+    if (!at || !(speedMps > 0)) return false;
+    this.footY = at.y;
+    this.takeoff.set(at.x, at.y, at.z);
+    this.airborne = true;
+    this.verticalSpeed = speedMps;
+    return true;
   }
 
   /** Return a `CameraModeClaim` compatible descriptor for exclusive viewer camera coordination. */
@@ -689,6 +726,7 @@ export class GameWalkController {
     this.onExit = null;
     this.onSpeedStep = null;
     this.spatialIndex.clear();
+    this.spatialIndex.setMovers([]);
     this.collidersDirty = true;
     this.groundSettled = false;
 
@@ -1008,7 +1046,8 @@ export class GameWalkController {
 
     if (dom) {
       const onClick = () => {
-        if (!this.active || this.pointerLocked || dragged) return;
+        if (!this.active || dragged) return;
+        if (this.pointerLocked) return;
         const lockFn = (dom as HTMLElement & { requestPointerLock?: () => Promise<void> | void }).requestPointerLock;
         if (typeof lockFn === "function") {
           try {

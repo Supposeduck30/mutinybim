@@ -116,6 +116,7 @@ beforeAll(async () => {
 }, 180_000);
 afterEach(() => jest.restoreAllMocks());
 afterAll(async () => {
+  runner.dispose();
   await app.close();
   await rm(dataDir, { recursive: true, force: true });
 });

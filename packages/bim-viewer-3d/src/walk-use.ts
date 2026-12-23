@@ -6,6 +6,7 @@ import type { WalkInteraction, WalkPose } from "./walk-together";
 import { WalkHands } from "./walk-hands";
 import { WalkThermostat } from "./walk-thermostat";
 import type { WalkDoor } from "./walk-door";
+import type { WalkPartUse, WalkPrompt } from "./walk-play";
 
 export interface WalkTarget {
   id: ElementId;
@@ -22,6 +23,13 @@ interface Motion {
   goal: number;
   fraction: number;
   delay: number;
+}
+
+/** Parts whose own definition says how they are used (walk-play.ts). What the walker looks straight at comes first. */
+export interface WalkParts {
+  facing(): WalkPrompt | null;
+  use(): WalkPartUse | null;
+  receive(id: string, interactionId: string, state: number, eye: THREE.Vector3): boolean;
 }
 
 const REACH = 2.4;
@@ -71,6 +79,7 @@ export class WalkUse {
     private canvas: HTMLCanvasElement,
     private clear: (target: WalkTarget) => boolean,
     private report: (message: string) => void,
+    private parts?: WalkParts,
   ) {
     this.hands = new WalkHands(scene);
     this.hands.group.visible = false;
@@ -89,9 +98,10 @@ export class WalkUse {
   }
 
   private focus() {
-    this.target = findWalkTarget(this.targets.values(), this.camera, t => this.clear(t));
+    const part = this.parts?.facing();
+    this.target = part ? undefined : findWalkTarget(this.targets.values(), this.camera, t => this.clear(t));
     const t = this.target;
-    const message = !t ? "" : t.kind === "door"
+    const message = part ? `${part.action} · ${part.name}` : !t ? "" : t.kind === "door"
       ? (this.doors.get(t.id)?.goal ? "Close door" : "Open door")
       : "Adjust " + t.mark + " · − / + · Walk simulation";
     if (message !== this.hint) this.report(this.hint = message);
@@ -114,6 +124,13 @@ export class WalkUse {
   };
 
   private activate(delta: number): boolean {
+    const used = delta ? null : this.parts?.use();
+    if (used) {
+      const { prompt, state } = used;
+      this.hands.reach("press", prompt.at);
+      this.pending = { kind: "part", id: prompt.partId, use: prompt.interactionId, value: state, seq: ++this.sent };
+      return true;
+    }
     this.focus();
     const t = this.target;
     if (!t || this.cooldown > 0 || (delta && t.kind === "door")) return false;
@@ -128,9 +145,13 @@ export class WalkUse {
   }
 
   receive(action: WalkInteraction, pose: WalkPose) {
+    const eye = new THREE.Vector3(pose.x, pose.y + pose.eyeHeight, pose.z);
+    if (action.kind === "part") {
+      if (action.use !== undefined) this.parts?.receive(action.id, action.use, action.value, eye);
+      return;
+    }
     const t = this.targets.get(action.id);
     if (!t || t.kind !== action.kind || !t.visible()) return;
-    const eye = new THREE.Vector3(pose.x, pose.y + pose.eyeHeight, pose.z);
     if (eye.distanceTo(t.point) > REACH + .5 || Math.abs(eye.y - t.point.y) > 1.6) return;
     this.apply(t, action, false, 0);
   }

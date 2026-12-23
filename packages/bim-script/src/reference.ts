@@ -3202,7 +3202,7 @@ export interface OccupantsBasis {
   readonly approval?: { readonly status: "not_required" | "required" | "requested" | "approved"; readonly by?: string; readonly date?: string; /** Filled in when an approval is recorded: the table count it was for. A value you send is ignored. */ readonly tablePeople?: number };
 }
 export interface OccupancyCite { readonly text: string; readonly verified: boolean }
-/** relation: "table" when nobody typed a count, "unknown" (see unknownReason) when there is no table count to compare with. statement is the footnote the ventilation table prints. */
+/** relation: "table" when nobody typed a count, "unknown" (see unknownReason) when there is no table count to compare with. A typed 0 is "equal" when the table gives the use no density: both count nobody. statement is the footnote the ventilation table prints. */
 export interface SpaceOccupancy {
   readonly spaceId: string;
   readonly label: string;
@@ -7278,6 +7278,8 @@ export interface SpaceLoadAssumption extends Readonly<Record<string, unknown>> {
   readonly spaceName: string;
   readonly occupants: number;
   readonly occupantSource: string;
+  /** Set when the room has no design count: why, and what is counted instead (nobody, or a general default). */
+  readonly occupantNote?: string;
   readonly lpdWPerFt2: number;
   readonly lightingSource: string;
   readonly epdWPerFt2: number;

@@ -1161,6 +1161,8 @@ export interface SpaceLoadAssumption extends Readonly<Record<string, unknown>> {
   readonly spaceName: string;
   readonly occupants: number;
   readonly occupantSource: string;
+  /** Set when the room has no design count: why, and what is counted instead (nobody, or a general default). */
+  readonly occupantNote?: string;
   readonly lpdWPerFt2: number;
   readonly lightingSource: string;
   readonly epdWPerFt2: number;

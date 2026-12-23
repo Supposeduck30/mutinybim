@@ -946,6 +946,8 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
   const roomGains = roomGainSchedulesByKind(model);
   warnings.push(...roomGains.warnings);
   const gainSchedulesObj: Record<string, Record<string, unknown>> = {};
+  /** Rooms with no design count that take the general default, by the reason in words. */
+  const assumedPeople = new Map<string, string[]>();
   const gainScheduleNames = new Map<string, string>();
   const usedGainNames = new Set<string>(["InternalGains_DesignDay".toUpperCase()]);
   const gainScheduleName = (kind: GainKind, spaceId: ElementId): string => {
@@ -1051,6 +1053,9 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       const loads = resolveSpaceInternalLoads(model, spaceEl, sp.floorAreaM2, { hasExteriorExposure, infiltrationAch });
       const { people, lighting, equipment, problems } = loads.gains;
       warnings.push(...problems.map((p) => `${spaceLabel(spaceEl)}: ${p}`));
+      if (loads.occupantsNote && loads.sources.occupants === "ashrae_default") {
+        assumedPeople.set(loads.occupantsNote, [...(assumedPeople.get(loads.occupantsNote) ?? []), spaceLabel(spaceEl)]);
+      }
       if (loads.occupants > 0) {
         const activityName = `Activity_${people.heatW.value}W`;
         extraSchedulesObj[activityName] = { schedule_type_limits_name: "ActivityLevel", hourly_value: people.heatW.value };
@@ -1819,6 +1824,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
         ...(opts.timestepsPerHour !== undefined ? { timestepsPerHour: opts.timestepsPerHour } : {}),
       })
     : undefined;
+  for (const [note, rooms] of assumedPeople) warnings.push(`People in ${rooms.join(", ")}: ${note}`);
   if (ventilation) warnings.push(...ventilation.warnings);
   const docWithHvac = ventilation?.doc ?? docWithoutVentilation;
 

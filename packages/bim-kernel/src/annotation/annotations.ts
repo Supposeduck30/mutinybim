@@ -614,7 +614,8 @@ export function dimensionPoints(model: Pick<ModelState, "elements">, view: ViewE
 
 // ── Formatting ───────────────────────────────────────────────────────────────
 
-function fraction(inches: number, step: number): string {
+/** Inches as a whole number and a reduced fraction. After feet, `keepZero` keeps the whole inch: 5'-3/8" is easily misread as 5'-3". */
+function fraction(inches: number, step: number, keepZero = false): string {
   const whole = Math.floor(inches + 1e-9);
   const rest = inches - whole;
   if (rest < 1e-6) return String(whole);
@@ -626,7 +627,7 @@ function fraction(inches: number, step: number): string {
     n /= 2;
     d /= 2;
   }
-  return whole > 0 ? `${whole} ${n}/${d}` : `${n}/${d}`;
+  return whole > 0 || keepZero ? `${whole} ${n}/${d}` : `${n}/${d}`;
 }
 
 /** A length as a dimension prints it. */
@@ -638,7 +639,7 @@ export function formatLength(mm: number, style: DimensionStyle): string {
       const inches = Math.round(abs / 25.4 / step) * step;
       const feet = Math.floor(inches / 12 + 1e-9);
       const rest = inches - feet * 12;
-      return `${feet}'-${fraction(rest, step)}"`;
+      return `${feet}'-${fraction(rest, step, true)}"`;
     }
     case "ft": {
       const ft = abs / 304.8;

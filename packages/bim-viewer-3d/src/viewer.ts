@@ -11,7 +11,7 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import type { HighlightLook } from "./adaptive-ink";
 import CameraControls from "camera-controls";
 import { FragmentsModels, type FragmentsModel } from "@thatopen/fragments";
-import { asElementId, cameraPoseHeightMm, type BimElement, DEFAULT_SITE, elementEntries, isIdentityMaterialUvTransform, MATERIAL_ID_KEY, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type Flythrough, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, findLevelByName, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
+import { asElementId, cameraPoseHeightMm, type BimElement, DEFAULT_SITE, elementEntries, elementsOfKind, isIdentityMaterialUvTransform, MATERIAL_ID_KEY, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type Flythrough, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, findLevelByName, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
 import { atmosphereStateFromView, viewAtmosphereFromState } from "./view-atmosphere-sync";
 import { announceCalls, IdlePace } from "./idle-pace";
 import { captureViewerStill, type StillCaptureProgress, type StillCaptureResult } from "./still-capture";
@@ -50,7 +50,7 @@ import { kernelToScene, MM, sceneToKernel, type Mat4Rows, type Vec3Tuple } from 
 import { placeReference } from "./reference-placement";
 import { robustCore } from "./framing";
 import { solidsTopMm } from "./live-view";
-import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
+import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, partBodySolids, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
 import { DrawMeshes } from "./draw-meshes";
 import { batchMeshSolids, batchOwnerAt, type MeshBatch } from "./mesh-batches";
 import { applyCeilingGridUVs, applyMaterialUvTransform, buildStudioEnvironment, cleanEdgesGeometry, disposeEnvironmentTexture, ensureBoxUVs, inflateAlongNormals, proceduralPatternsOverLimit } from "./procedural-textures";
@@ -77,6 +77,8 @@ import { matchCamera, orthoZoomFor, type Projection, type ViewCamera } from "./p
 import { makeCameraControls, pinOrbitPoint, zoomFloorFor, type PointZoomControls, type ZoomAnchorQuery } from "./navigation";
 import { cameraRouteGuide } from "./camera-route-guide";
 import { releaseWalkOnBlur, WALK_SPEED_SCALE_MAX, WALK_SPEED_SCALE_MIN, WALK_SPEED_WHEEL_LOG_STEP, WalkMotion } from "./walk";
+import { WalkPlay } from "./walk-play";
+import { interactionHit } from "./collider-index";
 import type { WalkCourse } from "@permitzip/bim-kernel";
 import { WalkUse, walkTargets, type ResolveWalkDoor } from "./walk-use";
 import { WalkDoor } from "./walk-door";
@@ -463,6 +465,37 @@ export class ModelViewer3D {
   private releaseGameWalkMode: (() => void) | null = null;
   private readonly gameFlightListeners = new Set<(active: boolean) => void>();
   private readonly gameWalkListeners = new Set<(active: boolean) => void>();
+  /** Doors, breakers, buttons and trampolines while walking (walk-play.ts). Session only: it never edits the model. */
+  private readonly walkPlay = new WalkPlay({
+    part: (id) => {
+      const elements = this.lastAuthored?.view.elements;
+      const part = elements?.[id];
+      const type = part?.kind === "part" ? elements?.[part.typeId] : undefined;
+      return part?.kind === "part" && type?.kind === "part_type" ? { part, definition: type.definition } : null;
+    },
+    partIds: () => (this.lastAuthored ? elementsOfKind(this.lastAuthored.view.elements, "part").map((part) => part.id) : []),
+    partIdOf: (hit) => {
+      const owner = interactionHit(hit);
+      return owner ? this.hitElementId(owner) : null;
+    },
+    solids: (part) => (this.lastAuthored ? partBodySolids(part, this.elevations, this.lastAuthored.view) : []),
+    mesh: ({ solid }) => {
+      const geometry = solidGeometry(solid);
+      ensureBoxUVs(geometry);
+      const mesh = new THREE.Mesh(geometry, this.material(solid.group, solid.tint, solid.materialId));
+      placeSolid(mesh, solid);
+      mesh.userData.elementId = solid.elementId;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.add(new THREE.LineSegments(cleanEdgesGeometry(geometry, 30), this.palette.edge));
+      return mesh;
+    },
+    hide: (id) => this.hidePartForPreview(asElementId(id)),
+    settled: () => {
+      this.syncCropCaps();
+      this.invalidateShadows();
+    },
+  });
   private paused = false;
   private contextLost = false;
   private readonly onContextLostHandler: (e: Event) => void;
@@ -764,7 +797,7 @@ export class ModelViewer3D {
     this.groundShadowPlane = groundShadow;
     this.scene.add(groundShadow);
     this.visualAssetRoot.name = "visual-asset-root";
-    this.scene.add(this.referenceRoot, this.nativeRoot, this.visualAssetRoot, this.siteContextRenderer.group, this.surfaceDecalRenderer.group, this.planarReflectionController.group, this.markerRoot, this.ghostRoot, this.positionPreviewRoot, this.travelGhostRoot, this.redlineBeforeRoot, this.redlineAfterRoot, this.groupRoot, this.highlightRoot, this.xrayRoot, this.joinRoot, this.planSymbolRoot, this.cadUnderlayRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.referencePickRoot, this.originAxes, this.origin);
+    this.scene.add(this.referenceRoot, this.nativeRoot, this.visualAssetRoot, this.siteContextRenderer.group, this.surfaceDecalRenderer.group, this.planarReflectionController.group, this.markerRoot, this.ghostRoot, this.positionPreviewRoot, this.walkPlay.root, this.travelGhostRoot, this.redlineBeforeRoot, this.redlineAfterRoot, this.groupRoot, this.highlightRoot, this.xrayRoot, this.joinRoot, this.planSymbolRoot, this.cadUnderlayRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.referencePickRoot, this.originAxes, this.origin);
 
     const { width, height } = this.size();
     this.perspective = new THREE.PerspectiveCamera(45, width / height, 0.15, 3000);
@@ -906,6 +939,7 @@ export class ModelViewer3D {
     const delta = this.nextFrameDelta();
     if (this.gameWalkOn) {
       if (this.gameWalk.step(delta)) this.renderDirty = true;
+      if (this.walkPlay.step(delta, this.gameWalk, this.perspective)) this.renderDirty = true;
       this.walkUse?.step(delta);
       if (this.courseRun?.step(this.gameWalk.pose(), this.perspective, delta)) this.renderDirty = true;
       if (this.together?.step(this.gameWalk, this.perspective, delta)) this.renderDirty = true;
@@ -1549,6 +1583,7 @@ export class ModelViewer3D {
     if (preview && view.elements[preview.part.id] === preview.part && view.elements[preview.part.typeId] === previousView?.elements[preview.part.typeId]) {
       this.setPositionPreview(preview.part.id, preview.pose);
     }
+    if (this.gameWalkOn) this.walkPlay.redraw(this.gameWalk);
     // Only the work that changed since the last draw lifts the cut. The whole model's box did, so any
     // edit (or a redraw for a selection) lifted the Top-down plan's cut above the roof, and the roof
     // covered the plan. The first draw changes nothing: the plan sets its own cut as it opens.
@@ -3732,7 +3767,11 @@ export class ModelViewer3D {
     const use = new WalkUse(this.scene, this.perspective, this.renderer.domElement, t => {
       const hit = this.gameWalk.reachHit(t.point);
       return !hit || this.hitElementId(hit) === t.id;
-    }, report);
+    }, report, {
+      facing: () => this.walkPlay.current(),
+      use: () => this.walkPlay.use(this.gameWalk, this.perspective),
+      receive: (id, interactionId, state, eye) => this.walkPlay.receive(id, interactionId, state, eye),
+    });
     this.walkUse = use;
     this.refreshWalkTargets();
     return () => {
@@ -3751,12 +3790,14 @@ export class ModelViewer3D {
         const restore = this.hidePartForPreview(id);
         if (!restore.length) return null;
         const door = new WalkDoor(this.scene, spec, body, s => this.material(s.group, s.tint, s.materialId));
-        this.gameWalk.invalidateColliders();
+        // The collider index already skips what is hidden, so a door opens without reading the building again.
+        const indexed = this.gameWalk.colliderBuild();
         this.invalidateShadows();
         return { door, restore: () => {
           door.dispose();
           for (const show of restore) show();
-          this.gameWalk.invalidateColliders();
+          // Indexed again while the door was open, so the closed leaf isn't in it.
+          if (this.gameWalk.colliderBuild() !== indexed) this.gameWalk.invalidateColliders();
           this.invalidateShadows();
         } };
       }));
@@ -3808,6 +3849,7 @@ export class ModelViewer3D {
     this.courseRun = null;
     this.endSharedWalk();
     this.releaseGameWalkMode = null;
+    this.walkPlay.stop();
     this.gameWalk.stop();
     // Sync orbit controls smoothly to wherever the eye ended up so exiting never snaps back.
     const eye = this.perspective.position;

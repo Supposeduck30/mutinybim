@@ -271,3 +271,53 @@ describe("a part and the roof it meets", () => {
     expect(roofClashes(apply(whole, ...hanger, ...pole))).toEqual({});
   });
 });
+
+describe("a roof that falls to its drain in slope zones, with openings", () => {
+  // Two planes falling to a valley at x = 5 m. One opening lies across the valley, one within the east plane.
+  const west = { points: rect(0, 0, 5000, 8000), slopeRise: 0.02, slopeDirectionDeg: 180 };
+  const east = { points: rect(5000, 0, 10_000, 8000), slopeRise: 0.02, slopeDirectionDeg: 0 };
+  const duct = (id: string, x: number, y: number) => ({
+    type: "route_run", idPrefix: id, levelId: "L2", domain: "duct", size: { shape: "rect", width: 400, height: 400 }, system: { id: "sa", kind: "supply_air", name: "Supply" },
+    elevationMm: -500, points: [{ x, y, elevationMm: -500 }, { x, y, elevationMm: 900 }],
+  });
+  let whole: ModelState;
+  let open: ModelState;
+  beforeAll(async () => {
+    const roof = await script(EMPTY, (ctx) => {
+      const level = building.level(ctx, { id: "L2", name: "Level 2", elevation: units.mm(DECK) });
+      const typeId = building.roofType(ctx, { id: "R1", name: "R1", thickness: units.mm(200) });
+      building.roof(ctx, { id: "roof", level, typeId, zones: [west, east], points: rect(0, 0, 10_000, 8000) });
+    });
+    whole = apply(roof, duct("valley", 5000, 4000), duct("east", 8000, 6000));
+    open = await script(whole, (ctx) => {
+      for (const at of [point(5000, 4000), point(8000, 6000)]) building.roofOpening(ctx, { roof: "roof", center: at, width: units.mm(500), depth: units.mm(500) });
+    });
+  });
+
+  it("clears what its openings are for, across a valley too, and measures less them", () => {
+    expect(roofClashes(whole)).toEqual({ "valley-s1": "clash-hard", "east-s1": "clash-hard" });
+    expect(roofClashes(open)).toEqual({});
+    expect(measuredPlanRings(roofOf(open))?.netAreaMm2).toBeCloseTo(80e6 - 0.5e6, 0);
+  });
+
+  it("keeps its zones and openings through a new type and a move, and refuses a reshape", async () => {
+    const before = asRoof(roofOf(open));
+    expect(before).toMatchObject({ zones: { length: 2 }, holes: { length: 2 } });
+    const typed = await script(open, (ctx) => { building.setType(ctx, "roof", building.roofType(ctx, { id: "R2", name: "R2", thickness: units.mm(300) })); });
+    expect(asRoof(roofOf(typed))).toEqual({ ...before, typeId: "R2", thicknessMm: 300 });
+    const by = (ring: readonly Vec2[]) => ring.map((p) => ({ x: p.x + 1000, y: p.y }));
+    expect(asRoof(roofOf(apply(open, place(by(before?.outline ?? [])))))).toEqual({ ...before, outline: by(before?.outline ?? []), holes: before?.holes?.map(by), zones: before?.zones?.map((z) => ({ ...z, outline: by(z.outline) })) });
+    const wider = place((before?.outline ?? []).map((p) => ({ ...p, x: p.x * 1.1 })));
+    expect(() => apply(open, { ...wider, placement: { ...wider.placement, holes: before?.holes } })).toThrow(/slope zones/);
+  });
+
+  it("stops the valley line at the opening on it, and writes no pitch over an opening", () => {
+    const graphics = planGraphicsOf(roofOf(open), planGraphicsContext(open, { scale: 100, levelId: "L2", detail: "medium", drawing: "view" })) ?? [];
+    const valley = graphics.flatMap((g) => (g.form === "line" && g.a.x === 5000 && g.b.x === 5000 ? [[g.a.y, g.b.y].sort((a, b) => a - b).join("-")] : []));
+    expect([...new Set(valley)].sort()).toEqual(["0-3750", "4250-8000"]);
+    const holes = asRoof(roofOf(open))?.holes ?? [];
+    const texts = graphics.flatMap((g) => (g.form === "text" ? [g] : []));
+    expect(texts.map((t) => t.text)).toEqual(["2%", "2%"]);
+    expect(texts.some((t) => holes.some((hole) => pointInOutline(t.at, hole)))).toBe(false);
+  });
+});
