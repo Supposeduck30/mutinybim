@@ -97,8 +97,9 @@ export interface ProjEdge {
   readonly piece: number;
   /**
    * Set by projectors that know each edge's faces (3D views). "back": both
-   * faces turn away, so its own closed convex piece hides it entirely.
-   * "front": at least one faces the viewer, so its own piece never hides it.
+   * faces turn away, so its own piece or mesh hides it entirely. "front": at
+   * least one faces the viewer, so its own convex piece never hides it. A
+   * mesh's front edge has neither: its other faces can hide it.
    */
   readonly facing?: "front" | "back";
 }
