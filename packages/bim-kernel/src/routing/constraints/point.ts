@@ -31,7 +31,7 @@ import { sizeHeight, sizeWidth } from "../rules";
  * - **crossing**: a route crossing an element whose rating of kind K is at
  *   least V needs a named thing at the crossing (a damper, a firestop).
  * - **clearance**: a route under a surface (a ceiling, a soffit, a step in
- *   the ceiling) keeps its bottom at least `clearanceMm` below that surface.
+ *   the ceiling) keeps its outside top at least `clearanceMm` below that surface.
  *
  * Rows are the add-on's; walls are found through the spatial index and
  * ceilings through the ceiling index, never by scanning the model.
@@ -54,6 +54,8 @@ export interface RouteSpan {
   readonly topMm: number;
   /** Plan width, mm. */
   readonly widthMm: number;
+  /** Extra thickness on each side for clearance only. Crossings use the unwrapped section. */
+  readonly wrapMm?: number;
   /** Signed change in centre elevation. Bottom and top bound the entire leg. */
   readonly riseMm?: number;
   /** A preview without a section uses its rectangular bounds. */
@@ -151,7 +153,7 @@ export interface ClearanceRule extends RouteRuleBase {
   readonly form: "clearance";
   /** Surface roles it reads (`SURFACE_ROLE_POINT` ids). Absent: every ceiling surface. */
   readonly surfaceRoles?: readonly string[];
-  /** How far below the surface the route's bottom must stay, mm: the default when no design limit binds. */
+  /** How far below the surface the route's outside top must stay, mm: the default when no design limit binds. */
   readonly clearanceMm: number;
   /**
    * Contract 1.11.0: the design limit that sets the clearance (a length with
@@ -389,6 +391,9 @@ function clearanceHits(model: ModelState, span: RouteSpan, rules: readonly Clear
   const atLeast = (mm: number): string => lengthText(mm, unitSystemOf(model), { round: "up" });
   const atMost = (mm: number): string => lengthText(mm, unitSystemOf(model), { round: "down" });
   if (rules.length === 0) return [];
+  const wrap = span.wrapMm ?? 0;
+  const top = span.topMm + wrap;
+  const bottom = span.bottomMm - wrap;
   const length = Math.hypot(span.end.x - span.start.x, span.end.y - span.start.y);
   const steps = Math.min(MAX_CLEARANCE_SAMPLES, Math.max(1, Math.ceil(length / CLEARANCE_STEP_MM)));
   const roleLabel = new Map(activePackSet().items(SURFACE_ROLE_POINT).map((r) => [r.id, r.label.toLowerCase()] as const));
@@ -401,13 +406,15 @@ function clearanceHits(model: ModelState, span: RouteSpan, rules: readonly Clear
     const at = { x: span.start.x + (span.end.x - span.start.x) * k, y: span.start.y + (span.end.y - span.start.y) * k };
     for (const c of ceilingsAt(model.elements, levelId, at)) {
       // A surface wholly below the route (the ceiling it runs above) doesn't bear on it; one reaching above its bottom does.
-      if (c.heightMm <= span.bottomMm) continue;
+      if (c.heightMm <= bottom) continue;
       for (const rule of rules) {
         const key = `${rule.id}\u0000${c.ceilingId}`;
         if (seen.has(key) || (rule.surfaceRoles && !rule.surfaceRoles.includes(c.role))) continue;
-        const room = c.heightMm - span.topMm;
+        const room = c.heightMm - top;
         const clearance = clearances.get(rule.id) ?? { mm: rule.clearanceMm };
-        if (room >= clearance.mm) continue;
+        const limit = c.heightMm - clearance.mm;
+        if (top <= limit + 1e-9) continue;
+        const lower = wrap ? "lower the wrapped top" : "drop the run";
         seen.add(key);
         const what = roleLabel.get(c.role) ?? c.role.replace(/_/g, " ");
         out.push({
@@ -418,8 +425,8 @@ function clearanceHits(model: ModelState, span: RouteSpan, rules: readonly Clear
           at: { x: Math.round(at.x * 1000) / 1000, y: Math.round(at.y * 1000) / 1000 },
           message:
             room < 0
-              ? `The ${what} at ${len(c.heightMm)} comes down through the run (its top is at ${len(span.topMm)}): drop the run to ${atMost(c.heightMm - clearance.mm)} or lower here`
-              : `The run's top is ${len(room)} under the ${what} at ${len(c.heightMm)}; ${rule.label} keeps ${atLeast(clearance.mm)}${clearance.basis ? ` (${clearance.basis.source})` : ""}: drop the run to ${atMost(c.heightMm - clearance.mm)} or lower here`,
+              ? `The ${what} at ${len(c.heightMm)} comes down through the ${wrap ? "wrap" : "run"} (its top is at ${len(top)}): ${lower} to ${atMost(limit)} or lower here`
+              : `The ${wrap ? "wrap" : "run's top"} is ${len(room)} under the ${what} at ${len(c.heightMm)}; ${rule.label} keeps ${atLeast(clearance.mm)}${clearance.basis ? ` (${clearance.basis.source})` : ""}: ${lower} to ${atMost(limit)} or lower here`,
           ...(clearance.basis ? { basis: clearance.basis } : {}),
         });
       }
@@ -435,8 +442,9 @@ function clearanceHits(model: ModelState, span: RouteSpan, rules: readonly Clear
  * (through the ceiling index). Empty when no rule applies.
  */
 export function checkRouteSpan(model: ModelState, span: RouteSpan, options: RouteCheckOptions = {}): readonly RouteConstraintHit[] | PackRefusal {
-  const nums = [span.start.x, span.start.y, span.end.x, span.end.y, span.bottomMm, span.topMm, span.widthMm, span.riseMm ?? 0];
+  const nums = [span.start.x, span.start.y, span.end.x, span.end.y, span.bottomMm, span.topMm, span.widthMm, span.riseMm ?? 0, span.wrapMm ?? 0];
   if (nums.some((v) => !Number.isFinite(v))) return { refused: "That route span has a point or height that isn't a number" };
+  if ((span.wrapMm ?? 0) < 0) return { refused: "The wrap thickness cannot be negative" };
   if (span.topMm < span.bottomMm) return { refused: "That route span's top is below its bottom" };
   if (Math.abs(span.riseMm ?? 0) > span.topMm - span.bottomMm) return { refused: "That route span's rise exceeds its height range" };
   const rules = routeConstraintsFor(span.kind).filter((r) => r.appliesTo?.(span) ?? true);
@@ -484,6 +492,7 @@ export function routeLegOf(model: ModelState, segmentId: string): RouteLeg | nul
       bottomMm: Math.min(el.start.z, el.end.z) - half,
       topMm: Math.max(el.start.z, el.end.z) + half,
       widthMm: sizeWidth(el.size),
+      ...(el.insulation?.kind === "wrap" ? { wrapMm: el.insulation.thicknessMm } : {}),
       ...(el.end.z !== el.start.z ? { riseMm: el.end.z - el.start.z } : {}),
       ...(el.size.shape !== "rect" ? { section: el.size.shape === "oval" ? "oval" : "round" } : {}),
     },

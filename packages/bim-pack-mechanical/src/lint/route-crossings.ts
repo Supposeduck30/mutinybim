@@ -58,10 +58,10 @@ export const routeCrossingRules: readonly RuleDef[] = [
   },
   {
     id: DUCT_CEILING_CLEARANCE_RULE_ID,
-    version: 1,
+    version: 2,
     pack: "clearance",
     severity: "warning",
-    title: "A ceiling, soffit or step comes within the clearance of a duct's top",
+    title: "A ceiling, soffit or step is too close to the top of a duct including its wrap",
     scope: "element",
     kinds: ["run_segment"],
     run: (ctx, el) => {
