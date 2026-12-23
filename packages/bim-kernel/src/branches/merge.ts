@@ -636,6 +636,7 @@ export function threeWayMerge(
   connections?: { readonly branch: ConnectionChanges; readonly main: ConnectionChanges },
   mainElements?: Iterable<BimElement>,
   sides?: MergeSideNames,
+  reviewReverts = false,
 ): ThreeWayMerge {
   const { r: receiving, i: incoming, onI: onIncoming } = sideNames(sides);
   const mainSet: ReadonlySet<ElementId> = changedOnMain instanceof Set ? changedOnMain : new Set(changedOnMain);
@@ -737,6 +738,16 @@ export function threeWayMerge(
     }
     const ours = main(id);
     if (content(baseEl) === content(ours)) {
+      // After a source rebase we may be comparing from before a prior landing.
+      // A net-zero edit can then be the target removing work it received.
+      if (reviewReverts) {
+        conflicts.push({
+          elementId: id,
+          kind: ours === null ? "deleted_on_main" : "both_modified",
+          words: `${receiving} restored ${id} to its earlier state. The previous merge base cannot be verified. Keep that choice or explicitly accept the change from ${incoming}.`,
+        });
+        continue;
+      }
       // Main edited and later reverted this element back to its base state:
       // net no-op on Main, so take the branch's change without conflict.
       writes.push({ elementId: id, record: theirs });

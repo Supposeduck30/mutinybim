@@ -185,6 +185,18 @@ describe("merge base and merge record (#1339)", () => {
     expect(mergeIntoBase(12, { sourceModelId: "m~B", sourceRevision: 9, targetRevision: 11 })).toEqual({ kind: "fork", sourceRevision: 12, targetFrom: 12 });
   });
 
+  test("a live source must still own the recorded revision on the same parent and fork", () => {
+    const fork = { baseRevision: 5, parentBranchId: "A" };
+    const old = { sourceModelId: "m~B", sourceRevision: 9, targetRevision: 11 };
+    const last = { ...old, sourceFork: fork };
+    const shared = { kind: "fork", sourceRevision: 5, targetFrom: 5 };
+    expect(mergeIntoBase(5, last, { head: 9, fork })).toEqual({ kind: "last_merge", sourceRevision: 9, targetFrom: 11 });
+    expect(mergeIntoBase(5, last, { head: 8, fork })).toEqual(shared);
+    expect(mergeIntoBase(5, last, { head: 10, fork: { ...fork, baseRevision: 7 } })).toEqual(shared);
+    expect(mergeIntoBase(5, last, { head: 10, fork: { baseRevision: 5 } })).toEqual(shared);
+    expect(mergeIntoBase(5, old, { head: 10, fork })).toEqual(shared);
+  });
+
   test("summaries carry the merged source head", () => {
     expect(summarizeChangeset(landing(15, "m~B", 13), "A")).toMatchObject({ mergedFromBranchId: "B", mergedFromRevision: 13 });
     expect(summarizeChangeset(landing(12, "m~A"), "A").mergedFromRevision).toBeUndefined();

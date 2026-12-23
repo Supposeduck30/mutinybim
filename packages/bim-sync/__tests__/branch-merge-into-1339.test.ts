@@ -139,7 +139,10 @@ describe("merge a branch into another branch (#1339)", () => {
     // The landing records the source and its head: the next merge starts there.
     const servedA = await host.open(aModel);
     const [landing] = await servedA!.store.changesSince(aBefore.revision);
-    expect(mergeIntoRecordOf(landing!)).toEqual({ sourceModelId: bModel, sourceRevision: bHead, targetRevision: aAfter.revision });
+    expect(mergeIntoRecordOf(landing!)).toEqual({
+      sourceModelId: bModel, sourceRevision: bHead, targetRevision: aAfter.revision,
+      sourceFork: { parentBranchId: aId, baseRevision: aBefore.revision - 1 },
+    });
     expect(landing!.command).toMatchObject({ type: "merge_branch_part", label: 'Merge "Plumbing" into "Unified construction set": Condensate interface' });
     // Nothing reached Main.
     expect((await host.main.store.head()).revision).toBe(mainBefore);

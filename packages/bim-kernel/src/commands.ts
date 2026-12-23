@@ -418,6 +418,11 @@ export const serverCommandSchemas = strictCommands([
     label: z.string().trim().min(1).max(160),
     /** Branch-to-branch merges (#1339): the source branch's head this landing carried, so the next merge between the two starts from it. */
     sourceRevision: z.number().int().min(0).optional(),
+    /** A rebase can reuse a source revision number on a different line. Older receipts lack this pin. */
+    sourceFork: z.strictObject({
+      baseRevision: z.number().int().min(0),
+      parentBranchId: z.string().min(1).max(64).optional(),
+    }).optional(),
   }),
   /** Publish approved wording for an internal determination note, on the host's exact reviewed revision. */
   z.object({

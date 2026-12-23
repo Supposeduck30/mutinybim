@@ -454,7 +454,7 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
         console.error("[bim-authority] opening a branch to merge into it failed", { target: target.modelId, source: source.modelId, err });
         return { ok: false, message: STORAGE_UNAVAILABLE };
       }
-      return sequencerLander({ sequencer: opened.runtime.sequencer, actor, branchModelId: source.modelId }).land({
+      return sequencerLander({ sequencer: opened.runtime.sequencer, actor, branchModelId: source.modelId, sourceFork: source }).land({
         writes: plan.writes,
         add: plan.addConnections,
         remove: plan.removeConnections,

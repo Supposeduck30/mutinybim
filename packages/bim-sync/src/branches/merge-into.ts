@@ -101,7 +101,8 @@ export async function computeBranchMergeInto(input: ComputeBranchMergeIntoInput)
   const targetHead = targetModel.revision;
   const ancestor = Math.min(input.ancestorRevision, sourceHead, targetHead);
   const targetSince = await input.targetLine.history.changesBetween(ancestor, targetHead);
-  const base = mergeIntoBase(ancestor, lastMergeInto(targetSince, input.source.modelId));
+  const last = lastMergeInto(targetSince, input.source.modelId);
+  const base = mergeIntoBase(ancestor, last, { head: sourceHead, fork: input.source });
   const sourceChanges = await input.sourceLine.history.changesBetween(base.sourceRevision, sourceHead);
   const targetChanges = targetSince.filter((cs) => cs.revision > base.targetFrom);
   const onSource = touched(sourceChanges);
@@ -115,6 +116,7 @@ export async function computeBranchMergeInto(input: ComputeBranchMergeIntoInput)
     source: (id) => sourceModel.elements[id] ?? null,
     changedOnSource: onSource,
     changedOnTarget: onTarget,
+    reviewReverts: last !== null && base.kind === "fork",
     connections: {
       source: netConnectionChanges(sourceChanges, base.sourceRevision, sourceHead),
       target: netConnectionChanges(targetChanges, base.targetFrom, targetHead),
