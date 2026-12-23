@@ -1961,7 +1961,7 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
       const item = items.find((i) => i.id === d.id)
       if (!item) return
       if (d.grip.kind === 'tag-head' && item.tag) {
-        const moved = tagElbows.moveCommand(item, toStored(d.to))
+        const moved = tagElbows.moveCommand(item, toStored(d.to), e.shiftKey)
         send(moved.command, moved.label)
         return
       }

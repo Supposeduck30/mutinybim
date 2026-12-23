@@ -121,6 +121,7 @@ import {
   OVERHANG_TOLERANCE_MM,
   sheetsShowingElements,
   boundSnapshots,
+  perpendicularTagMove,
   tagFieldNames,
   tagStylePreset,
   tagStylePresets,
@@ -5508,15 +5509,23 @@ export const documents = {
     }
     return ids.length;
   },
-  /** Moves an existing tag in a plan view to `at` (and optionally toggles its leader). */
-  moveTag(ctx: ScriptContext, tagId: string, at: { readonly x: Measure; readonly y: Measure }, opts?: { readonly leader?: boolean }): void {
-    const existing = onWorking(ctx, "documents.moveTag", (m) => {
-      const el = m.elements[tagId];
-      if (!el || el.kind !== "drawing_item" || el.shape !== "tag") throw new ScriptRunError(`No tag "${tagId}" on this model.`);
-      return el;
-    });
+  /** With perpendicular, move the head onto a rectangular part's face normal and draw a single straight leader. */
+  moveTag(ctx: ScriptContext, tagId: string, at: { readonly x: Measure; readonly y: Measure }, opts?: { readonly leader?: boolean; readonly perpendicular?: boolean }): void {
     const nx = mm(at.x, "Tag x");
     const ny = mm(at.y, "Tag y");
+    const { existing, snap } = onWorking(ctx, "documents.moveTag", (m) => {
+      const el = m.elements[tagId];
+      if (!el || el.kind !== "drawing_item" || el.shape !== "tag") throw new ScriptRunError(`No tag "${tagId}" on this model.`);
+      if (!opts?.perpendicular) return { existing: el, snap: null };
+      if (opts.leader === false) throw new ScriptRunError("A perpendicular tag needs a leader. Omit leader: false.");
+      const move = perpendicularTagMove(m, el, { x: nx, y: ny });
+      if (!move) throw new ScriptRunError("Choose a plan tag on a rectangular part and move it outside the face to draw a perpendicular leader.");
+      return { existing: el, snap: move };
+    });
+    if (snap) {
+      ctx.edit({ type: "update_drawing_item", itemId: tagId, ...snap });
+      return;
+    }
     const oldHead = existing.points[0];
     const translatedElbow =
       existing.tag?.elbow && existing.tag.elbow !== "auto" && oldHead

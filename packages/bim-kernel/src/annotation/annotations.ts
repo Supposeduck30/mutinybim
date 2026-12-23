@@ -1975,8 +1975,8 @@ export function drawTag(ctx: AnnotationDrawContext, item: DrawingItem): Annotati
           if (end !== "none") terminator(ctx.prims, tip, sub(tip, last), end);
         }
       } else {
-        const from = edgePoint(box, to);
-        if (len(sub(to, from)) > 1.5) {
+        const from = straightLeaderStart(box, to);
+        if (from) {
           ctx.prims.push({ kind: "line", a: from, b: to, pen: "thin" });
           const end = leaderEndOf(ctx.model, spec);
           if (end !== "none") terminator(ctx.prims, to, sub(to, from), end);
@@ -2026,6 +2026,12 @@ export function tagArrowSegments(at: Vec2, dir: Vec2, lengthMm: number): Array<[
     [tip, add(back, mul(n, head * 0.45))],
     [tip, sub(back, mul(n, head * 0.45))],
   ];
+}
+
+/** A straight leader starts at the box edge and needs more than 1.5 paper mm to print. */
+export function straightLeaderStart(box: AnnotationBox, to: Vec2): Vec2 | null {
+  const from = edgePoint(box, to);
+  return len(sub(to, from)) > 1.5 ? from : null;
 }
 
 /** Where a line from a box's centre to `to` leaves the box. */

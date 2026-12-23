@@ -21202,6 +21202,41 @@ export default defineScript({
 });
 ```
 
+## Snap a straight tag leader perpendicular to a cabinet face
+
+Move a cabinet tag onto the normal through the middle of its right face, removing a 6 mm offset without drawing a guide.
+
+Run it: `npm run example -- perpendicular-tag`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/perpendicular-tag.ts`](../../packages/bim-script/examples/perpendicular-tag.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
+
+/** Move one tag square to a cabinet face, without a guide line or a change to other tags. */
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Place the sample cabinet tag square to its right face." });
+    const mm = units.mm;
+    const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+    const level = building.level(ctx, { name: "Tag example", elevation: mm(0) });
+    const type = parts.part("Service cabinet", { type: "Sample", category: "mechanical_equipment" });
+    type.box({ length: mm(1000), width: mm(700), height: mm(850) });
+    type.planSymbol([{ kind: "rect", center: [0, 0], size: [1000, 700] }]);
+    const typeId = ctx.id("cabinet");
+    ctx.edit({ type: "save_part_types", label: "Sample cabinet", types: [{ typeId, definition: type.build() }] });
+    const cabinet = equipment.place(ctx, { level, type: typeId, at: at(1500, 1000), height: mm(0), mark: "CAB-1" });
+    const view = documents.planView(ctx, { level, name: "Cabinet plan", scale: 48 });
+    const tag = documents.tag(ctx, { view, element: cabinet.id, template: "mark", at: at(3000, 1200), leader: true });
+    // Keep the requested distance from the right face and remove the 6 mm vertical offset.
+    documents.moveTag(ctx, tag, at(3000, 1006), { perpendicular: true });
+    ctx.report("Cabinet tag", { tag, cabinet: cabinet.id, view });
+  },
+});
+```
+
 ## Structural tag styles: beam section and camber
 
 Draws two steel beams, one with a 3/4 in. camber, starts a tag style from the structural preset "Beam size and camber", and tags both beams with it. The cambered beam reads W14X22 C=3/4"; the other reads W16X26, with no gap or dash where the camber would be. Only these two tags take the style.

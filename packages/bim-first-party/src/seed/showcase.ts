@@ -38,6 +38,7 @@ import {
   HANDOFF_TARGET_ID_KEY,
   HANDOFF_TO_SYSTEM_KEY,
   autoDimensionCommand,
+  perpendicularTagMove,
   planAutoTags,
   querySurfaceElevation,
   START_INVERT_KEY,
@@ -307,7 +308,7 @@ import { CLEANOUT_SYSTEMS, CLEANOUT_VENT_SYSTEM, showcaseCleanoutProposal, showc
 import { showcaseUtilityDemandSheet, showcaseUtilityDemandTemplates } from "./showcase-utility-demand";
 import { showcasePipeIsoSheet } from "./showcase-pipe-iso";
 import { DOOR_CLEARANCE_SYSTEM, showcaseDoorClearance, showcaseDoorClearanceSheet } from "./showcase-door-clearance";
-import { showcaseRooftopFootprint, showcaseRooftopFootprintSheet } from "./showcase-rooftop-footprint";
+import { ROOFTOP_FOOTPRINT_IDS, showcaseRooftopFootprint, showcaseRooftopFootprintSheet } from "./showcase-rooftop-footprint";
 import { showcaseWindowTrim, showcaseWindowTrimSheet } from "./showcase-window-trim";
 import { showcaseAnnotated3dView, showcaseAnnotated3dViewSheet, showcaseAnnotated3dViewTags } from "./showcase-annotated-3d-view";
 import { CURB_DROP_SCHEMATIC_HIDDEN, FAN_OVER_SHAFT_GROUP, showcaseFanOverShaft, showcaseFanOverShaftSheet } from "./showcase-fan-over-shaft";
@@ -8533,6 +8534,13 @@ function buildShowcase(modelId: string): ModelState {
   // M-212: rooftop condensers against the modeled footprint; the coordination check reads the wing's roof, not only slabs.
   m = runCmds(m, showcaseRooftopFootprint());
   m = runCmds(m, showcaseRooftopFootprintSheet());
+  // M-212: Shift-drag the first tag to the right, a little above the centre of the unit.
+  const condenserTag = m.elements["tag-" + ROOFTOP_FOOTPRINT_IDS.onRoof];
+  const condenser = m.elements[ROOFTOP_FOOTPRINT_IDS.onRoof];
+  if (condenserTag?.kind !== "drawing_item" || condenser?.kind !== "part") throw new Error("Missing M-212 condenser tag.");
+  const square = perpendicularTagMove(m, condenserTag, { x: condenser.position.x + 6 * FT, y: condenser.position.y + 6 });
+  if (!square) throw new Error("The M-212 tag needs a rectangular condenser face.");
+  m = runCmds(m, [{ type: "update_drawing_item", itemId: condenserTag.id, ...square }]);
   m = runCmds(m, showcaseSweptTerrain());
   // M-214: roof exhaust fans curb-mounted over shaft openings in their host cap slabs; a host with an opening is not a host that is gone.
   m = runCmds(m, showcaseFanOverShaft());

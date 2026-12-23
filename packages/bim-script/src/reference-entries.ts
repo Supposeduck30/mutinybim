@@ -3156,10 +3156,10 @@ export default defineScript({
   },
   {
     name: "documents.moveTag",
-    summary: "Moves an existing tag in a plan view to a clear position (and optionally toggles its leader).",
-    signature: "moveTag(ctx: ScriptContext, tagId: string, at: { x: Measure; y: Measure }, opts?: { leader?: boolean }): void",
-    example: layout(`${WALLS}\n${PLAN}\n    const t = documents.tag(ctx, { view: plan, element: walls.element(1), at: { x: units.ft(10), y: units.ft(-3) } });\n    documents.moveTag(ctx, t, { x: units.ft(12), y: units.ft(-4) }, { leader: true });`),
-    topics: ["move tag", "tag", "label", "overlap", "legibility"],
+    summary: "Move a tag and optionally toggle its leader. Set perpendicular to true to snap a straight leader to a rectangular part face in plan, like Shift-dragging the tag grip. This moves the head onto the normal through the attachment point or face midpoint and removes the elbow for this tag only.",
+    signature: "moveTag(ctx: ScriptContext, tagId: string, at: { x: Measure; y: Measure }, opts?: { leader?: boolean; perpendicular?: boolean }): void",
+    example: kitExampleSource("perpendicular-tag"),
+    topics: ["move tag", "tag", "label", "overlap", "legibility", "perpendicular tag", "straight leader", "snap tag to face", "square leader", "align tag", "90 degree leader", "tag normal", "perpendicular leader", "tag grip"],
   },
   {
     name: "documents.planLabels",
