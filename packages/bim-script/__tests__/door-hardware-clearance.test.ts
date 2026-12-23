@@ -180,6 +180,14 @@ describe("real obstructions at a door that has its hardware", () => {
     expect(found).toEqual([expect.objectContaining({ rule: DOOR_CLEARANCE_RULE, elementIds: expect.arrayContaining(["door", "x"]), message: expect.stringContaining("is in its leaf swing below the head") })]);
   });
 
+  it.each([1, -1])("checks the 34 in. limit on either landing, including the side away from the swing (side %i)", (side) => {
+    const d = doorway({ exterior: true });
+    const bar = (bottomIn: number): Box => [[0, side * (HALF + 35), bottomIn * IN + 30], [760, 70, 60]];
+    const found = (bottomIn: number) => on(check(run(d.model, [d.mounted("x", [...FRAME, bar(bottomIn)])])), "x");
+    expect(found(33)).toEqual([expect.objectContaining({ rule: EXTERIOR_DOOR_LANDING_RULE, severity: "error" })]);
+    expect(found(34)).toEqual([]);
+  });
+
   // Worked limits: 4 in. = 101.6 mm proud of the face; 34 in. = 863.6 mm above the floor.
   it.each<[string, Box, number]>([
     ["a panic bar 4 in. proud", [[0, HALF + 2 * IN, 1000], [760, 4 * IN, 60]], 0],

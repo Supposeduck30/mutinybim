@@ -440,19 +440,23 @@ function doorHits(ctx: RuleContext, el: BimElement): DoorHit[] {
     const { doorway } = d;
     let pieces: readonly Piece[] = body.pieces();
     let maybeHardware = false;
+    let accessory = false;
     if (doorway && el.kind === "part") {
       const beyond = pieces.filter((piece) => !keepsToTheDoor(piece, doorway, d.baseMm));
-      if (isAccessoryOfOpening(ctx.model, el, doorway.door)) pieces = beyond;
+      accessory = isAccessoryOfOpening(ctx.model, el, doorway.door);
+      if (accessory) pieces = beyond;
       else maybeHardware = beyond.length === 0;
     }
     if (pieces.length === 0) continue;
-    const bottomMm = pieces.reduce((z, piece) => piece.points.reduce((low, p) => Math.min(low, p.z), z), Infinity);
+    // Hardware already failed the door-specific limits. The general 27 in. allowance would clear a
+    // shallow bar below 34 in. on the landing opposite the swing.
+    const bottomMm = accessory ? null : pieces.reduce((z, piece) => piece.points.reduce((low, p) => Math.min(low, p.z), z), Infinity);
     for (const hit of hitsOf(index, [d], bottomMm, (_, topMm) => outlinesBetween(pieces, d.baseMm + FLOOR_MM, topMm))) hits.push({ ...hit, maybeHardware });
   }
   return hits;
 }
 
-/** `bottomMm`: the element's lowest point, or null for a component (which keeps no height, so stands on the floor). */
+/** `bottomMm`: the lowest point, or null when the shallow-projection allowance cannot apply (components and screened hardware). */
 function hitsOf(index: DoorIndex, doors: readonly DoorZones[], bottomMm: number | null, outlinesFor: (d: DoorZones, topMm: number) => Vec2[][]): DoorHit[] {
   const out: DoorHit[] = [];
   for (const d of doors) {
