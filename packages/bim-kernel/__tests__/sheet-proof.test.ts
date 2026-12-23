@@ -155,7 +155,18 @@ describe("sheetProof", () => {
     m = run(m, { type: "add_drawing_item", itemId: "tag-3", ownerId: "v-plan", shape: "tag", points: [{ x: 25 * FT, y: 14 * FT }], tag: { elementId: "fd-3", template: "mark", leader: false } });
     const bad = kinds(m, "value_mismatch");
     expect(bad.map((f) => f.ids)).toEqual([["tag-3", "fd-3"]]);
-    expect(bad[0]!.message).toMatch(/tag prints "\?"/);
+    expect(bad[0]!.message).toMatch(/tag prints "\?".*host has no value/);
+  });
+
+  it("distinguishes a printed tag whose host is gone from a live host with no mark", () => {
+    const m = run(withDrains(sheetWithPlan()), { type: "add_drawing_item", itemId: "tag-1", ownerId: "v-plan", shape: "tag",
+      points: [{ x: 10 * FT, y: 14 * FT }], tag: { elementId: "fd-1", template: "mark", leader: false } });
+    // An older saved drawing can still contain a tag after its target was removed.
+    const elements = { ...m.elements };
+    delete elements["fd-1"];
+    const bad = kinds({ ...m, elements }, "value_mismatch");
+    expect(bad.map((f) => f.ids)).toEqual([["tag-1", "fd-1"]]);
+    expect(bad[0]!.message).toContain('tag prints "?" in view v-plan: its host fd-1 is missing');
   });
 
   it("on a metric model, a dimension prints millimetres whether its style names no units or feet and inches; the imperial model is clean", () => {

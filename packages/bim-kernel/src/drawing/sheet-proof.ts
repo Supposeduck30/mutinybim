@@ -693,13 +693,16 @@ function containsIdentifierToken(text: string, mark: string): boolean {
   return new RegExp(`(?<![A-Za-z0-9_-])${escaped}(?![A-Za-z0-9_-])`, "i").test(text);
 }
 
-/** Authored tag text against its host, and tags that print "?" for a value the host lacks. */
+/** Authored tag text against its host, and tags that print "?" for a missing host or value. */
 function tagValueProof(model: ModelState, view: ViewElement, labels: readonly PrintedText[], tags: readonly { readonly elementId: string; readonly text: string; readonly at: Vec2 }[], findings: SheetProofFinding[]): void {
   for (const l of labels) {
     if (l.ownerKind !== "tag" || l.text.trim() !== "?") continue;
     const item = elementOf(model, l.owner);
     const hostId = item?.kind === "drawing_item" ? item.tag?.elementId : undefined;
-    findings.push({ kind: "value_mismatch", ids: [l.owner!, ...(hostId ? [hostId] : [])], at: round(l.center), message: `tag prints "?" in view ${view.id}: its host has no value for the field the tag names` });
+    const reason = hostId && !elementOf(model, hostId)
+      ? `its host ${hostId} is missing. Check the tag's target`
+      : "its host has no value for the field the tag names";
+    findings.push({ kind: "value_mismatch", ids: [l.owner!, ...(hostId ? [hostId] : [])], at: round(l.center), message: `tag prints "?" in view ${view.id}: ${reason}` });
   }
   const tagEls = elementsOfKind(model.elements, "tag");
   if (tagEls.length === 0) return;
