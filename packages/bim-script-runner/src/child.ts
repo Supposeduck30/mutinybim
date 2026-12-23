@@ -1,7 +1,7 @@
 /**
  * One script run, in its own process (bundled with the kit into
- * `script-child.cjs`). Started by the supervisor with `childNodeArgs`: the
- * permission model lets it read only this file, so the kit and the script
+ * `script-child.cjs.bundle`). Started by the supervisor with `childNodeArgs`: the
+ * permission model lets it read only the loader, bundle and code cache, so the kit and the script
  * live in this bundle and the request arrives on stdin.
  *
  * The script's source is evaluated in a fresh `vm` context that holds only the
@@ -106,7 +106,7 @@ export function scriptLineOf(err: unknown): string {
 
 /** A field of an error from any realm: the script's errors come from its own context's Error. */
 function errorField(err: unknown, field: "message" | "stack"): string {
-  const value = typeof err === "object" && err !== null ? Reflect.get(err, field) : undefined;
+  const value: unknown = typeof err === "object" && err !== null ? Reflect.get(err, field) : undefined;
   return typeof value === "string" ? value : "";
 }
 
@@ -160,4 +160,4 @@ async function main(): Promise<void> {
 }
 
 // Run as the bundled CommonJS entry only; an ES module import has no `require`.
-if (typeof require !== "undefined" && typeof module !== "undefined" && require.main === module) void main();
+if (typeof require !== "undefined" && typeof module !== "undefined" && require.main === module && process.argv[2] !== "--warm-cache") void main();

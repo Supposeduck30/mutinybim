@@ -645,6 +645,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     setQuestionFocus({ questionId })
     setCoordinationOpen(true)
   }, [])
+  const closeCoordination = useCallback(() => {
+    setCoordinationOpen(false)
+    setQuestionFocus(null)
+  }, [])
   /** One loads engine per open model, advanced from each edit (k2-loads). */
   const [loadsLayer] = useState(() => new LoadsLayer())
   const [sectionOn, setSectionOn] = useState(false)
@@ -5984,9 +5988,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                       }
                     }}
                     onSelect={(ids) => void sessionRef.current?.selectGroup('box', ids, null)}
-                    onClose={() => setCoordinationOpen(false)}
+                    onClose={closeCoordination}
                     onReviewMerge={connectedBranch && !mergeBlocked ? () => {
-                      setCoordinationOpen(false)
+                      closeCoordination()
                       openMergeReview()
                     } : undefined}
                     questions={{

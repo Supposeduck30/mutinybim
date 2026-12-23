@@ -4,7 +4,7 @@ import { cappedElementIds, stringifyToolJson } from "../answers";
 import { createHash, randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { withTypeInstances, DEFAULT_SETTINGS, DISCARD_ON_MAIN, GLOBAL_LEVEL, branchApprovalsOf, MAX_EDIT_BATCH_STEPS, assistantSelectionContextSchema, branchAcceptsEdits, commandSchema, parseBranchModelId, modelSetupHostPacks, canonicalJson, checkAssistantSelection, draftElements, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, HOST_VOID_POINT, hostedIds, inInterest, isDeterminationRecord, orphanedMarkups, markupOwnerWarning, elementsOfKind, partitionOf, recordsOfKinds, renameLevelReferences, slabCutKinds, summarizeMergeConflicts, surfaceBoundPlacement, withUpgradePolicy, type AssistantSelectionContext, type BimElement, type BranchBase, type BranchRef, type Command, type LinkedSurfaceSource, type MergeConflict, type ModelState } from "@permitzip/bim-kernel";
+import { withTypeInstances, DEFAULT_SETTINGS, DISCARD_ON_MAIN, GLOBAL_LEVEL, branchApprovalsOf, MAIN_LINE_ID, MAX_EDIT_BATCH_STEPS, assistantSelectionContextSchema, branchAcceptsEdits, commandSchema, parseBranchModelId, modelSetupHostPacks, canonicalJson, checkAssistantSelection, draftElements, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, HOST_VOID_POINT, hostedIds, inInterest, isDeterminationRecord, orphanedMarkups, markupOwnerWarning, elementsOfKind, partitionOf, recordsOfKinds, renameLevelReferences, slabCutKinds, summarizeMergeConflicts, surfaceBoundPlacement, withUpgradePolicy, type AssistantSelectionContext, type BimElement, type BranchBase, type BranchRef, type Command, type LinkedSurfaceSource, type MergeConflict, type ModelState } from "@permitzip/bim-kernel";
 import { renderNeedsLinked3d } from "./render-images";
 import { contentHashOf, makeItem, scriptItemSchema, scriptReadsSchema, type ScriptItem, type ScriptReads } from "@permitzip/bim-library";
 import { installedFirstPartyPacks, activePackSet, PackSet, withModelStatePacks, withPackSet } from "@permitzip/bim-kernel/packs";
@@ -127,7 +127,8 @@ import { SCRIPT_EXPIRED_WORDS, applyReplacements, keepScript, keptScriptId, note
 import { compactGovernance } from "./governance-summary";
 import { buildLineExcerpt, buildReplaceFailedExcerpt, extractErrorLineNumber, grepScriptSource, sliceScriptSource, type ScriptSourceRange } from "./source-inspect";
 import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed } from "./tier";
-import { applyApprovalHooks, createApplyLedger, pinApplyAccess, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
+import { canStillReadLines, quotedLines, readBranchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS } from "../branch-questions";
+import { applyApprovalHooks, createApplyLedger, pinApplyAccess, pinApplyLines, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
 
 /** The script tools' host (kept under its first name for the hosts that already build one). */
 export type ScriptToolHelpers = ScriptToolHost;
@@ -1160,6 +1161,11 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     const pullRequests = script.reads.pullRequests !== undefined && helpers.pullRequests
       ? await readPullRequests(helpers, head.modelId, script.reads.pullRequests)
       : undefined;
+    const asked = script.reads.branchQuestions !== undefined && branchesAvailable
+      ? await readBranchQuestions(helpers, extra, args, session, liveBranches, script.reads.branchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS)
+      : undefined;
+    if (asked?.ok === false) throw new ScriptToolRefusal(asked.message);
+    if (asked) pinApplyLines(quotedLines(asked.read.questions, session.branch?.()?.branchId ?? MAIN_LINE_ID));
     const undo = script.reads.undo !== undefined ? await readUndoHistory(session, script.reads.undo, head.revision, branchRef?.baseRevision) : undefined;
     // A branch's open merge proposal and its automated checks ride on `branches.list` / `branches.current`.
     const proposals = branchesAvailable && PROPOSALS_SCRIPT_USAGE_RE.test(script.source)
@@ -1171,6 +1177,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
         includePrivateNotes, arrivalLevelReaders,
         ...(undo ? { undo } : {}),
         ...(pullRequests ? { pullRequests } : {}),
+        ...(asked ? { branchQuestions: asked.read } : {}),
         ...(branchesAvailable ? sliceBranchContext(branchRef, liveBranches, proposals) : {}),
         ...(args.seedRevision !== undefined ? { seedRevision: args.seedRevision } : {}),
         ...(linkedSources ? { linkedSources } : {}),
@@ -1283,6 +1290,10 @@ async function runScriptInput(helpers: ScriptToolHelpers, extra: unknown, args: 
     if (canonicalJson(current) !== canonicalJson(input.slice.pullRequests)) {
       throw new ScriptToolRefusal("The model review or your access changed. Read it again.");
     }
+  }
+  const lines = quotedLines(input.slice.branchQuestions?.questions ?? [], parseBranchModelId(input.head.modelId)?.branchId ?? MAIN_LINE_ID);
+  if (lines.length > 0 && !await canStillReadLines(helpers, extra, args, input.head.modelId, lines)) {
+    throw new ScriptToolRefusal("Access to another branch changed while the script ran. Read the questions again.");
   }
   // Findings can name records on other copies. The runner is asynchronous,
   // so check access to those copies again before releasing derived output.
@@ -1719,7 +1730,10 @@ function branchActionApprovalSummary(modelId: string, action: ScriptBranchAction
     return `${target} on model pull request ${action.id} (version ${action.version}) as the assistant with this text: ${JSON.stringify(action.body)}`;
   }
   if (action.action === "merge_into") {
-    return `merge branch ${action.source ? `"${action.source}"` : current ? `"${current.name}" (${current.branchId})` : "(current)"} into branch "${action.target}" on model ${modelId} as one revision on that branch${action.closeSource ? " and close the source branch, keeping its history" : ""} (Main is not changed)${extra ? `: ${extra}` : ""}${action.summary ? `. Note: ${action.summary}` : ""}`;
+    const group = action.resolutions?.find(r => "elementIds" in r);
+    const count = group?.elementIds.length ?? 0;
+    const keep = group ? `. Keep ${count} listed target ${count === 1 ? "record" : "records"} and accept the whole source revision. Omitted changes will not return in the next merge` : "";
+    return `merge branch ${action.source ? `"${action.source}"` : current ? `"${current.name}" (${current.branchId})` : "(current)"} into branch "${action.target}" on model ${modelId} as one revision on that branch${action.closeSource ? " and close the source branch, keeping its history" : ""} (Main is not changed)${keep}${extra ? `: ${extra}` : ""}${action.summary ? `. Note: ${action.summary}` : ""}`;
   }
   if (action.action === "create") {
     return `create hosted branch "${action.name}" on model ${modelId}${action.from !== undefined ? ` from ${action.from.toLowerCase() === "main" ? "Main" : `branch "${action.from}"`}` : ""}${action.fromRevision !== undefined ? ` at Rev ${action.fromRevision}` : ""}`;
@@ -2795,6 +2809,7 @@ function scriptLandingAccess(run: RunOnModel, callerId: string): LandingAccess {
 // access after the asynchronous save, including the linked-model lookup.
 async function canReadLanding(helpers: ScriptToolHost, extra: unknown, args: ModelArgs, access: ApplyAccess): Promise<boolean> {
   if (access.script && !(await helpers.authorize(extra, { action: "script.run", projectId: args.project_id })).ok) return false;
+  if (access.lines?.length && !await canStillReadLines(helpers, extra, args, access.modelId, access.lines)) return false;
   return !access.privateNotes || (await helpers.includePrivateNotes?.(extra, args.project_id, access.modelId)) === true;
 }
 

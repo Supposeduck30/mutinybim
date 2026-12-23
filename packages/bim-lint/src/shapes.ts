@@ -13,7 +13,10 @@ import {
   kindRowOf,
   slabTop,
   surfaceFaceRow,
+  sampleWallProfileMm,
   wallBaseAtMm,
+  wallBodyProfile,
+  wallSpan,
   flexPoints,
   flexRings,
   hostVoidsOf,
@@ -57,6 +60,7 @@ import {
   type Vec3,
 } from "@permitzip/bim-kernel";
 import { areaConvexPieces, isConvexRing } from "./geometry/area-pieces";
+import { profiledWallPieces } from "./geometry/wall-pieces";
 import { aabbOfPoints, boxConvex, growAabb, hullConvex, loftConvex, p3, prismConvex, type Aabb, type Convex, type P3 } from "./geometry/convex";
 
 type Elements = ModelState["elements"];
@@ -415,6 +419,18 @@ function wallBody(elements: Elements, el: Extract<BimElement, { kind: "wall" }>,
   const baseZ = floor + wallBaseAtMm(el, l / 2);
   const height = el.height > 0 ? el.height : DEFAULT_WALL_HEIGHT_MM;
   return { start: el.start, u: { x: dx / l, y: dy / l }, length: l, half: el.thickness / 2, floor, baseZ, topZ: baseZ + height, layer: !hasPlacementLevel && named === null ? { layer: el.partition?.level ?? "" } : {} };
+}
+
+/**
+ * A wall's base and top at a station along it, as elevations. `body` is its
+ * indexed body, whose box runs from the wall's lowest base to its highest
+ * top: a wall under a sloped roof, or with a stepped top, is lower elsewhere.
+ */
+export function wallHeightsAt(wall: Extract<BimElement, { kind: "wall" }>, body: { readonly box: Aabb }, stationMm: number): { readonly baseMm: number; readonly topMm: number } {
+  const { min, max } = body.box;
+  const floor = min.z - wallSpan(wall).base;
+  const { baseMm, topMm } = sampleWallProfileMm(wall, stationMm, max.z - min.z);
+  return { baseMm: floor + baseMm, topMm: floor + topMm };
 }
 
 /** True when the point is in the wall, give or take `PROUD_OF_WALL_MM`. */
@@ -846,6 +862,18 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
         { x: el.end.x - nx, y: el.end.y - ny },
         { x: el.start.x - nx, y: el.start.y - ny },
       ];
+      // A top or base that slopes or steps along the wall is its real shape: a part over the low end is clear of it.
+      const profile = wallBodyProfile(el.height > 0 ? el : { ...el, height: DEFAULT_WALL_HEIGHT_MM });
+      const first = profile?.[0];
+      if (profile && first && profile.some((q) => q.baseMm !== first.baseMm || q.topMm !== first.topMm)) {
+        const { base, top } = wallSpan(el.height > 0 ? el : { ...el, height: DEFAULT_WALL_HEIGHT_MM });
+        const plan = (s: number, side: -1 | 1) => ({ x: el.start.x + w.u.x * s + side * nx, y: el.start.y + w.u.y * s + side * ny });
+        return {
+          role: "architecture", ...w.layer,
+          box: aabbOfPoints(outline.flatMap((q) => [p3(q.x, q.y, w.floor + base), p3(q.x, q.y, w.floor + top)])),
+          pieces: () => profiledWallPieces(profile, w.length, w.floor, plan),
+        };
+      }
       const piece = prismConvex(outline, w.baseZ, w.topZ);
       return { role: "architecture", ...w.layer, box: aabbOfPoints(piece.points), pieces: () => [piece] };
     }

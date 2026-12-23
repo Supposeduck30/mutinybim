@@ -282,6 +282,12 @@ export interface ProjectLayerSpec {
   readonly thickness: Measure;
   /** `"finish"`, `"structure"`, `"insulation"`, `"air_barrier"`, `"vapor_retarder"`, `"membrane"`, `"substrate"`, `"air_gap"`, or an add-on's `<pack>.<word>`. */
   readonly function?: string;
+  /**
+   * `true` for studs with open or insulated space between them: the clash checks then let a post, pipe or box that fits
+   * stand there. `false` for a solid layer. Left out, a layer 1 1/2 in. deep or more whose material's category is
+   * `"framing"` counts as stud space, and any other is solid.
+   */
+  readonly studSpace?: boolean;
 }
 
 /** A model's own layered assembly for `rendering.defineLayerSet(ctx, spec)`. */
@@ -1067,6 +1073,7 @@ const PROJECT_LAYER_SPEC_OPTIONS = knownOptionKeys<ProjectLayerSpec>({
   material: true,
   thickness: true,
   function: true,
+  studSpace: true,
 });
 
 const FACE_MATERIALS_OPTIONS = knownOptionKeys<FaceMaterialsSpec>({
@@ -1721,6 +1728,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
         materialId: material.id,
         thicknessMm: mm(layer.thickness, `${where} thickness`),
         ...(layer.function !== undefined ? { function: layer.function } : {}),
+        ...(layer.studSpace !== undefined ? { studSpace: layer.studSpace } : {}),
       };
     });
     const entry = {

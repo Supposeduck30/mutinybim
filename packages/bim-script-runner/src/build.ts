@@ -1,6 +1,6 @@
 /**
  * Bundles the script runner: `script-runner.cjs` (no dependencies) and
- * `script-child.cjs` (the kit, kernel, library, units, zod and the add-ons it
+ * `script-child.cjs` (loader), its V8 cache and `.bundle` (the kit, kernel, library, units, zod and the add-ons it
  * carries, `addons.ts`, inside, with the opt-in add-ons in
  * `MUTINYBIM_OPT_IN_ADDONS`, `opt-in.ts`), plus `opt-in-addons.json`, the
  * inventory of those opt-in add-ons. A bad opt-in list fails the build, in
@@ -10,13 +10,14 @@
  *   node --import tsx packages/bim-script-runner/src/build.ts <out-dir>   (from the checkout root)
  */
 import { build, type Plugin } from "esbuild";
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { promisify } from "node:util";
+import { dirname, join, resolve } from "node:path";
 import { OPT_IN_INVENTORY_FILE, checkOptInProbe, optInAddOnNames, optInPacksModule, optInProbeModule, type OptInAddOn, type OptInProbe } from "./opt-in";
-import { SCRIPT_CHILD_FILE, SCRIPT_RUNNER_FILE } from "./protocol";
+import { childEnv, childNodeArgs, SCRIPT_RUNNER_CAPS, SCRIPT_CHILD_FILE, SCRIPT_RUNNER_FILE } from "./protocol";
 
 const HERE = "packages/bim-script-runner/src";
 
@@ -111,11 +112,22 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
   // Checked before anything is written: a bad list leaves no half-built runner.
   const optInAddOns = await probeOptInAddOns(listed, childCommon, repoRoot);
   mkdirSync(outDir, { recursive: true });
-  const runner = join(outDir, SCRIPT_RUNNER_FILE);
-  const child = join(outDir, SCRIPT_CHILD_FILE);
-  const inventory = join(outDir, OPT_IN_INVENTORY_FILE);
+  const dir = realpathSync(outDir);
+  const runner = join(dir, SCRIPT_RUNNER_FILE);
+  const child = join(dir, SCRIPT_CHILD_FILE);
+  const inventory = join(dir, OPT_IN_INVENTORY_FILE);
   await build({ ...common, entryPoints: [entries.runner], outfile: runner });
-  await build({ ...childCommon, entryPoints: [entries.child], outfile: child, plugins: [optInPlugin(optInAddOns, repoRoot)] });
+  await build({ ...common, entryPoints: [join(dirname(entries.child), "loader.ts")], outfile: child });
+  await build({
+    ...childCommon, entryPoints: [entries.child], outfile: child + ".bundle", plugins: [optInPlugin(optInAddOns, repoRoot)],
+    banner: { js: "(function(exports, require, module, __filename, __dirname) {" },
+    footer: { js: "})" },
+  });
+  // Same flags and empty environment as a real run. Only the builder writes files.
+  const { stdout: cache } = await promisify(execFile)(process.execPath, [...childNodeArgs(SCRIPT_RUNNER_CAPS, child), "--warm-cache"], {
+    env: childEnv(), encoding: "buffer", maxBuffer: 64 * 1024 * 1024,
+  });
+  writeFileSync(child + ".cache", cache);
   writeFileSync(inventory, `${JSON.stringify(optInAddOns, null, 2)}\n`);
   return { runner, child, inventory, optInAddOns };
 }

@@ -380,10 +380,14 @@ export interface ReadExtensions {
 /** What the read tools need from a host. */
 export interface ReadToolHost {
   readonly withArea: ModelAccess["withArea"];
+  /** Lets the summary read questions on the model's other branches, each opened as the caller. Absent: it reads the one branch. */
+  readonly withModel?: ModelAccess["withModel"];
   readonly reads?: ReadExtensions;
   /** Optional host-side provider of linked IFC/architectural surface sources (identical to `ScriptToolHost.linkedSurfaces`). */
   linkedSurfaces?: ScriptToolHost["linkedSurfaces"];
 }
 
 /** Everything the core pack needs: one object a host builds once. */
-export interface BimToolHost extends ScriptToolHost, ReadToolHost {}
+export interface BimToolHost extends ScriptToolHost, ReadToolHost {
+  readonly withModel: ModelAccess["withModel"];
+}

@@ -45,6 +45,7 @@ import { withPrivatePartPositionPreview, type PrivatePartPositionPreview } from 
 import type { ScalarHeatmapOverlay } from '@permitzip/bim-viewer-3d'
 import { PlanScalarHeatmapLayer } from './PlanScalarHeatmapLayer'
 import type { ModelEditBridge } from '../view-input/bridge'
+import { WireProperties, type WireSelection } from '../electrical/WireProperties'
 import { ModelDrawingLayer } from '../view-input/ModelDrawingLayer'
 import { LevelLinesLayer } from '../view-input/LevelLinesLayer'
 import { isElementLockedInModel, isSelectableUnderLocks, useSelectionLocks } from '../selection-locks'
@@ -126,7 +127,7 @@ type Tool = DrawingTool
 /** A sheet, or a view's printed drawing (drafting tools only in detail views). */
 type Target = DrawingTarget
 
-type Selection = { readonly kind: 'viewport'; readonly id: string } | { readonly kind: 'item'; readonly id: string } | null
+type Selection = WireSelection | { readonly kind: 'viewport'; readonly id: string } | { readonly kind: 'item'; readonly id: string } | null
 
 type Drag =
   | { readonly kind: 'move'; readonly id: string; readonly from: Vec2; readonly origin: Vec2; readonly to: Vec2; readonly wasSelected?: boolean; readonly extras?: readonly { readonly id: string; readonly origin: Vec2 }[] }
@@ -387,6 +388,7 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
     [onToolChange],
   )
   const [selection, setSelection] = useState<Selection>(null)
+  const [wirePick, setWirePick] = useState(0)
   const selectionLocks = useSelectionLocks()
   const calloutsLocked = !selectionLocks.locked && organizationOf(model).lockedCategories.has('callouts')
   /** Create similar on a tag: new tags look like this one until the Tag tool is left. */
@@ -458,7 +460,7 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
   const svg = useMemo(() => (drawn.scene ? sceneToSvg(drawn.scene, { pdfPreview: id => previews.get(id)?.url ?? null, ...(liveNoteId ? { hideNoteIds: new Set([liveNoteId]) } : {}), ...(imageHref ? { imageHref } : {}) }) : ''), [drawn.scene, liveNoteId, imageHref, previews])
   const paper = drawn.scene?.paper ?? { x: 1, y: 1 }
   const frame = drawn.frame
-  const zoomControl = useDrawingZoom(scrollRef, paperRef, paper)
+  const zoomControl = useDrawingZoom(scrollRef, paperRef, paper, selection?.kind === 'wire' ? selection.at : undefined)
   const { zoom, navigator: viewNav } = zoomControl
   // An edit drag (a grip, a frame, a new note, a move) owns the pointer: buttons don't pan under it. The wheel still zooms.
   const dragKind = drag?.kind ?? null
@@ -698,6 +700,7 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
     if (active) return activeDrafting ? null : viewportOnPaper(model, active.viewport, active.view)
     return frame && openView && openView.viewType !== 'detail' ? viewOnPaper(model, openView, frame) : null
   }, [active, activeDrafting, model, frame, openView])
+  const selectedWire = selection?.kind === 'wire' && selection.viewId === modelView?.view.id && tool === 'select' ? selection : undefined
   /** Spaces draw on floor plans only: the plan by itself, or its viewport opened on a sheet. */
   const floorPlanView = modelView && modelView.view.viewType === 'floor_plan' ? modelView : null
   /** The Draw space tool owns the clicks (and Enter / Backspace / Esc) while it is on, over any drafting tool. */
@@ -1436,7 +1439,7 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
           setChainLocked(false)
         }
       }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selection && canEdit) {
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selection && selection.kind !== 'wire' && canEdit) {
         e.preventDefault()
         if (selection.kind === 'item') {
           const ids = selectedIds
@@ -2976,6 +2979,11 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
                   paperMmPerPx={1 / (pxPerMm || 1)}
                   onPicked={() => setSelection(null)}
                   onSelectAutoMark={setSelectedAutoMark}
+                  selectedWire={selectedWire}
+                  onSelectWire={({ linkId, a, b, name }, at) => {
+                    setSelection({ kind: 'wire', viewId: modelView.view.id, linkId, a, b, name, at })
+                    setWirePick((n) => n + 1)
+                  }}
                 />
               )}
               {modelEdit && modelView && tool === 'select' && !noteEdit && !placing && !tracing && <LevelLinesLayer model={model} view={modelView} bridge={modelEdit} paperOf={paperOf} paperMmPerPx={1 / (pxPerMm || 1)} />}
@@ -3897,6 +3905,7 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
         testId="drawing-properties-rail"
         defaultCollapsed={target.kind === 'sheet'}
         hasSelection={!!selection || !!active}
+        expandNonce={wirePick}
         keepMounted
         title="Properties"
         defaultWidthPx={PROPERTIES_DEFAULT_WIDTH_PX}
@@ -3904,7 +3913,9 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
         className="border-l bg-background"
         bodyClassName="gap-3 p-3"
       >
-        {selectedViewport ? (
+        {selectedWire && modelView && modelEdit ? (
+          <WireProperties key={wirePick} wire={selectedWire} model={model} bridge={modelEdit} />
+        ) : selectedViewport ? (
           <>
           <ViewportProperties
             name={selectedViewport.view.name}

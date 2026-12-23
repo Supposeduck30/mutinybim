@@ -12,7 +12,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`rendering.setMaterial`](#renderingsetmaterial): Validates a registered material id and assigns `values["material.id"]` on any number of elements (sent 500 ids per edit).
 - [`rendering.setLayerSet`](#renderingsetlayerset): Validates a layer set id (an add-on's `kernel.material_layer_set` or the model's own `project.…`) and assigns (or clears with null) `values["material.layer_set"]` on any number of elements (sent 500 ids per edit), driving automatic exterior/interior/top/bottom 3D face finishes and thermal calcs.
 - [`rendering.defineMaterial`](#renderingdefinematerial): Saves (or changes) a material of the model's own, `project.<word>`: colour, roughness, metalness, a procedural pattern at a real tile size, and thermal data (conductivity or R per inch, density, specific heat, solar reflectance, emittance) plus credit and licence.
-- [`rendering.defineLayerSet`](#renderingdefinelayerset): Saves (or changes) a layered wall, floor or roof assembly of the model's own, `project.<word>`: layers exterior (or top) first, each a material (an add-on's or a project one: every id must exist), a thickness and a function (structure, substrate, insulation, membrane, air_gap, finish, air_barrier, vapor_retarder or `<pack>.<word>`).
+- [`rendering.defineLayerSet`](#renderingdefinelayerset): Saves (or changes) a layered wall, floor or roof assembly of the model's own, `project.<word>`: layers exterior (or top) first, each a material (an add-on's or a project one: every id must exist), a thickness and a function (structure, substrate, insulation, membrane, air_gap, finish, air_barrier, vapor_retarder or `<pack>.<word>`). `studSpace: true` on a layer says it is studs with open or insulated space between them: the clash checks then let a post, header, pipe or device box that fits stand there, and say by how much one that doesn't sticks out.
 - [`rendering.libraryEntry`](#renderinglibraryentry): The material library save body for one of the model's own materials: the definition, credit and licence, never the project.
 - [`rendering.removeMaterial`](#renderingremovematerial): Deletes one of the model's own materials.
 - [`rendering.removeLayerSet`](#renderingremovelayerset): Deletes one of the model's own layer sets.
@@ -329,13 +329,15 @@ export default defineScript({
 
 ## rendering.defineLayerSet
 
-Saves (or changes) a layered wall, floor or roof assembly of the model's own, `project.<word>`: layers exterior (or top) first, each a material (an add-on's or a project one: every id must exist), a thickness and a function (structure, substrate, insulation, membrane, air_gap, finish, air_barrier, vapor_retarder or `<pack>.<word>`). A built-in set's layers (`rendering.layerSets`) copy straight in. Assign it with `rendering.setLayerSet`; the outer layer is the rendered surface and the layers give R and U. Returns its id.
+Saves (or changes) a layered wall, floor or roof assembly of the model's own, `project.<word>`: layers exterior (or top) first, each a material (an add-on's or a project one: every id must exist), a thickness and a function (structure, substrate, insulation, membrane, air_gap, finish, air_barrier, vapor_retarder or `<pack>.<word>`). `studSpace: true` on a layer says it is studs with open or insulated space between them: the clash checks then let a post, header, pipe or device box that fits stand there, and say by how much one that doesn't sticks out. Left out, only a layer 1 1/2 in. deep or more whose material's category is `"framing"` counts. Boring and notching aren't checked. See wall-stud-space. A built-in set's layers (`rendering.layerSets`) copy straight in. Assign it with `rendering.setLayerSet`; the outer layer is the rendered surface and the layers give R and U. Returns its id.
 
 ```ts
 defineLayerSet(ctx: ScriptContext, spec: RenderingProjectLayerSetSpec): string
 ```
 
-Topics: project assembly, layer set, wall assembly, roof assembly, floor assembly, wall type, roof type, continuous insulation, ci, air barrier, r-value, u-value, energy code
+Topics: project assembly, layer set, wall assembly, roof assembly, floor assembly, wall type, roof type, continuous insulation, ci, air barrier, r-value, u-value, energy code, stud wall, stud space, studs, framing
+
+Search phrases: pipe in a stud wall clash, post inside a stud wall, receptacle box clashes with its own wall, pipe does not fit in the studs
 
 <details><summary>Example script</summary>
 

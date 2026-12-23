@@ -839,7 +839,7 @@ describe("bim-script rendering kit", () => {
             rendering.defineLayerSet(ctx, {
               id: `project.copy_${i}`,
               name: `Copy of ${set.name}`,
-              layers: set.layers.map((l) => ({ material: l.materialId, thickness: units.mm(l.thicknessMm), ...(l.function !== undefined ? { function: l.function } : {}) })),
+              layers: set.layers.map((l) => ({ material: l.materialId, thickness: units.mm(l.thicknessMm), ...(l.function !== undefined ? { function: l.function } : {}), ...(l.studSpace !== undefined ? { studSpace: l.studSpace } : {}) })),
             });
           }
           ctx.report("copied", sets.map((s) => s.id));
@@ -853,6 +853,8 @@ describe("bim-script rendering kit", () => {
       const model = applyOutput(base, out);
       const stucco = copied.indexOf("architecture.ext_wall_stucco_r20");
       expect(layerSetIn(model.elements, `project.copy_${stucco}`)?.layers.map((l) => l.function)).toEqual(["finish", "insulation", "structure", "finish"]);
+      const partition = copied.indexOf("architecture.int_partition_gypsum");
+      expect(layerSetIn(model.elements, `project.copy_${partition}`)?.layers.map((l) => l.studSpace)).toEqual([undefined, true, undefined]);
     });
 
     it("refuses a layer function outside the vocabulary, for a project set and an add-on row alike", async () => {
