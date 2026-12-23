@@ -1636,20 +1636,30 @@ export function tagHeadBox(itemId: string, lines: readonly string[], at: Vec2, t
   return tagBoxForSize(itemId, w, h, at, rotationDeg, shape);
 }
 
+/** Measure the same words for placement, leader clearance and printing. */
+function tagHeadLayout(model: Pick<ModelState, "elements">, spec: TagSpec) {
+  const tagStyle = styleOfTag(model, spec);
+  const host = model.elements[spec.elementId];
+  const isSpaceTag = host?.kind === "room" || host?.kind === "space";
+  const textLook = resolveTextStyle(model, isSpaceTag ? "space_label" : "tag", tagStyle?.textStyleId);
+  const size = tagTextSizeMm(model, spec);
+  const words = (values: string[]) => textLook?.uppercase || isSpaceTag ? values.map((s) => s.toUpperCase()) : values;
+  const rawColumns = tagColumns(model, spec);
+  const columns = rawColumns ? words(rawColumns) : null;
+  const lines = columns ? [] : words(tagLines(model, spec) ?? ["?"]);
+  const colLayout = columns ? tagColumnLayout(columns, size) : null;
+  const { w, h } = colLayout ?? tagHeadSize(lines, size);
+  return { tagStyle, isSpaceTag, textLook, size, columns, lines, colLayout, w, h };
+}
+
 /** A tag's paper box as drawn in a view: its words, style, shape and turn. Null without a head. */
 export function tagItemBox(model: Pick<ModelState, "elements">, view: ViewElement | null, item: DrawingItem, toPaper: (p: Vec2) => Vec2): AnnotationBox | null {
   const spec = item.tag;
   const head = item.points[0];
   if (!spec || !head) return null;
-  const size = tagTextSizeMm(model, spec);
+  const { w, h } = tagHeadLayout(model, spec);
   const rotation = tagRotationDeg(model, view, spec, toPaper);
-  const shape = tagShape(model, spec);
-  const cols = tagColumns(model, spec);
-  if (cols && cols.length > 0) {
-    const { w, h } = tagColumnLayout(cols, size);
-    return tagBoxForSize(item.id, w, h, toPaper(head), rotation, shape);
-  }
-  return tagHeadBox(item.id, tagLines(model, spec) ?? ["?"], toPaper(head), size, rotation, shape);
+  return tagBoxForSize(item.id, w, h, toPaper(head), rotation, tagShape(model, spec));
 }
 
 /** Outermost crossing of ray `from -> to` with a part's rendered plan symbol outline (model mm); null when none. */
@@ -1888,21 +1898,11 @@ export function drawTag(ctx: AnnotationDrawContext, item: DrawingItem): Annotati
   const spec = item.tag;
   const head = item.points[0];
   if (!spec || !head) return [];
-  const tagStyle = styleOfTag(ctx.model, spec);
-  const hostEl = ctx.model.elements[spec.elementId];
-  const isSpaceTag = hostEl !== undefined && (hostEl.kind === "room" || hostEl.kind === "space");
-  const textLook = resolveTextStyle(ctx.model, isSpaceTag ? "space_label" : "tag", tagStyle?.textStyleId);
-  const size = tagTextSizeMm(ctx.model, spec);
+  const { tagStyle, isSpaceTag, textLook, size, columns, lines, colLayout, w, h } = tagHeadLayout(ctx.model, spec);
   const leader = tagHasLeader(ctx.model, spec);
-  const rawColumns = tagColumns(ctx.model, spec);
-  const columns = rawColumns ? (textLook?.uppercase || isSpaceTag ? rawColumns.map((c) => c.toUpperCase()) : rawColumns) : null;
-  const rawLines = columns ? null : (tagLines(ctx.model, spec) ?? ["?"]);
-  const lines = rawLines ? (textLook?.uppercase || isSpaceTag ? rawLines.map((l) => l.toUpperCase()) : rawLines) : [];
   const at = ctx.toPaper(head);
   const rotation = tagRotationDeg(ctx.model, ctx.view, spec, ctx.toPaper);
   const shape = tagShape(ctx.model, spec);
-  const colLayout = columns ? tagColumnLayout(columns, size) : null;
-  const { w, h } = colLayout ? { w: colLayout.w, h: colLayout.h } : tagHeadSize(lines, size);
   const box = tagBoxForSize(item.id, w, h, at, rotation, shape);
   const masked = spec.mask ?? tagStyle?.mask ?? (textLook ? textLook.mask : isSpaceTag);
   // The mask goes down first so the outline and words print over it and the linework drawn before it is hidden.

@@ -25,7 +25,7 @@ const type: PartTypeDefinition = {
   tagFields: ['mark'], source: { kind: 'builtin', libraryVersion: 'test' },
 }
 
-function fixture(rotationDeg = 0, anchorPoint?: Vec2, partType = type) {
+function fixture(rotationDeg = 0, anchorPoint?: Vec2, partType = type, mark = 'A') {
   let model: ModelState = { modelId: 'tag', revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS }
   const history: Changeset[] = []
   function commit(command: Command) {
@@ -40,7 +40,7 @@ function fixture(rotationDeg = 0, anchorPoint?: Vec2, partType = type) {
   }
   commit({ type: 'create_level', levelId: 'level', name: 'Level 1', elevationMm: 0 })
   commit({ type: 'create_view', viewId: 'plan', name: 'Plan', viewType: 'floor_plan', props: { level: 'Level 1', scale: 50 } })
-  commit({ type: 'place_part', partId: 'part', typeId: 'cabinet', partType, levelId: 'level', position: { x: 0, y: 0 }, rotationDeg, mark: 'A' })
+  commit({ type: 'place_part', partId: 'part', typeId: 'cabinet', partType, levelId: 'level', position: { x: 0, y: 0 }, rotationDeg, mark })
   commit({
     type: 'add_drawing_item', itemId: 'tag', ownerId: 'plan', shape: 'tag', points: [{ x: 800, y: 700 }],
     tag: { elementId: 'part', template: 'mark', mask: true, leader: true, elbow: anchorPoint ? { x: 500, y: 700 } : 'auto', anchorPoint },
@@ -74,6 +74,22 @@ test('Shift on the tag head removes the elbow and the last 0.12 paper mm of slop
   commit({ type: 'undo', revision })
   expect(read().item.points).toEqual(item.points)
   expect(read().item.tag).toEqual(item.tag)
+})
+
+test('Shift leaves a normal drag when uppercase text crowds out the printed leader', () => {
+  const { read, commit, drag, lines } = fixture(0, undefined, type, 'aaaaaa')
+  const to = { x: 775, y: 206 }
+  drag(to, true)
+  expect(read().item.points).toEqual([{ x: 775, y: 200 }])
+  expect(lines()).toHaveLength(1)
+  commit({ type: 'create_text_style', styleId: 'caps', name: 'All capitals', textSizeMm: 2.4, uppercase: true, defaultFor: ['tag'] })
+  // At 1:50 the wider text leaves less than 1.5 paper mm, so even the previous snap has no line.
+  expect(lines()).toHaveLength(0)
+  drag(to, true)
+  expect(read().item.points).toEqual([to])
+  drag({ x: 1200, y: 206 }, true)
+  expect(read().item.points).toEqual([{ x: 1200, y: 200 }])
+  expect(lines()).toHaveLength(1)
 })
 
 test('a free drag keeps the off-axis position and automatic bend', () => {
