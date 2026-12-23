@@ -1,10 +1,15 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { installFirstPartyAddOns } from '@permitzip/bim-first-party'
 import { twoLevels } from '../../bim-kernel/__tests__/a13a-fixtures'
+import { EditTypeDialog } from '../src/editor/architecture/EditTypeDialog'
 import { ArchitectureProperties } from '../src/editor/architecture/ArchitectureProperties'
 import { fieldsForClasses } from '../src/editor/architecture/type-fields'
 
 const key = 'architecture.glazing_dividers'
+
+beforeAll(() => {
+  globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} }
+})
 
 function glazedDoor(dividers?: string) {
   installFirstPartyAddOns()
@@ -42,6 +47,19 @@ it('overrides a glazed door type, restores it and hides the switch for other ope
   ui.rerender(panel())
   expect(screen.queryByRole('switch', { name: 'Glazed leaf' })).toBeNull()
   expect(screen.queryByLabelText('Vertical dividers')).toBeNull()
+})
+
+it('shows a storefront door as glazed until it is switched off, single or double', () => {
+  const { m, ui, panel } = glazedDoor()
+  m.ok({ type: 'set_element_values', elementIds: ['w'], values: { 'architecture.wall_function': 'CURTAIN' } })
+  m.ok({ type: 'set_element_values', elementIds: ['type'], values: { 'architecture.glazed_leaf': null, 'architecture.door_operation': 'DOUBLE_DOOR_SINGLE_SWING' } })
+  ui.rerender(panel())
+  const toggle = () => screen.getByRole('switch', { name: 'Glazed leaf' })
+  expect(toggle()).toBeChecked()
+  fireEvent.click(toggle())
+  ui.rerender(panel())
+  expect(toggle()).not.toBeChecked()
+  expect(m.head.elements.d).toMatchObject({ values: { 'architecture.glazed_leaf': false } })
 })
 
 it.each([
@@ -113,4 +131,26 @@ it('flags a layout that no longer fits after a type change and lets the user cle
   fireEvent.click(screen.getByRole('button', { name: 'Reset dividers' }))
   expect(screen.getByRole('alert')).toHaveTextContent(/type.*do not fit/i)
   expect(m.head).toBe(cleared)
+})
+
+it.each(['edit', 'duplicate'])('says why a mullion spacing beside exact positions has no effect when you %s a storefront type', how => {
+  installFirstPartyAddOns()
+  const m = twoLevels('mullion-type')
+  m.ok({ type: 'create_element_type', typeId: 't', name: 'Lobby front', forKinds: ['wall'],
+    values: { 'architecture.wall_function': 'CURTAIN', 'architecture.mullion_positions': '900, 2100' } })
+  m.ok({ type: 'create_element', kind: 'wall', elementId: 'w', levelId: 'L1', typeId: 't', size: { thicknessMm: 127, heightMm: 3000 },
+    placement: { kind: 'line', start: { x: 0, y: 0 }, end: { x: 6000, y: 0 } } })
+  const type = m.head.elements.t
+  if (type?.kind !== 'element_type') throw new Error('no type')
+  render(<EditTypeDialog model={m.head} {...(how === 'edit' ? { type } : { create: { kind: 'wall', noun: 'wall', from: type, assignTo: 'w' } })}
+    submit={command => { m.ok({ ...command }); return null }} editBlocked={null} onClose={jest.fn()} />)
+  fireEvent.change(screen.getByLabelText(/Mullion spacing/), { target: { value: '1500' } })
+  expect(screen.getByTestId('edit-type-why')).toHaveTextContent('Lobby front has "Mullion positions", which is used in place of "Mullion spacing". Clear "Mullion positions" in the same edit')
+  expect(screen.getByTestId('edit-type-save')).toBeDisabled()
+  fireEvent.change(screen.getByLabelText(/Mullion positions/), { target: { value: '' } })
+  expect(screen.queryByTestId('edit-type-why')).toBeNull()
+  fireEvent.click(screen.getByTestId('edit-type-save'))
+  const saved = Object.values(m.head.elements).find(el => el.kind === 'element_type' && el.name === (how === 'edit' ? 'Lobby front' : 'Lobby front copy'))
+  expect(saved).toMatchObject({ values: { 'architecture.mullion_spacing': 1500 } })
+  expect(saved).not.toHaveProperty(['values', 'architecture.mullion_positions'])
 })

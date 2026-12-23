@@ -78,6 +78,9 @@ import {
   siteMapConversion,
   siteOf,
   roomsOfSpace,
+  occupancyApprovalLabel,
+  occupancyOf,
+  OCCUPANTS_BASIS_SOURCE_LABELS,
   spaceAreaM2,
   spaceOutlines,
   specOfSize,
@@ -1158,6 +1161,14 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     if (area !== null) bag.quantity("Qto_SpaceBaseQuantities", { kind: "number", name: "NetFloorArea", value: area, unit: "m2" });
     if (height) bag.quantity("Qto_SpaceBaseQuantities", { kind: "number", name: "Height", value: height, unit: "mm" });
     if (sp.occupants !== undefined) bag.set("Pset_SpaceOccupancyRequirements", { kind: "number", name: "OccupancyNumber", value: sp.occupants, unit: "ea" });
+    // A justified count carries its reason, the table's count and the approval beside it.
+    const occupancy = sp.occupantsBasis ? occupancyOf(els, sp.id) : null;
+    if (occupancy?.basis) {
+      const { basis, tablePeople } = occupancy;
+      if (tablePeople !== null) bag.set("MutinyBIM_Space", { kind: "number", name: "TableOccupancyNumber", value: tablePeople, unit: "ea" });
+      const words = { OccupancyBasis: OCCUPANTS_BASIS_SOURCE_LABELS[basis.source], OccupancyJustification: basis.justification, OccupancyReference: basis.reference, OccupancyApproval: occupancyApprovalLabel(occupancy) };
+      for (const [name, value] of Object.entries(words)) if (value) bag.set("MutinyBIM_Space", { kind: "text", name, value });
+    }
     if (sp.use?.name) bag.set("Pset_SpaceOccupancyRequirements", { kind: "text", name: "OccupancyType", value: sp.use.name });
     if (sp.use) bag.set("MutinyBIM_Space", { kind: "text", name: "Use", value: `${sp.use.libraryId}/${sp.use.useId}` });
     bag.set("MutinyBIM_Space", { kind: "text", name: "Origin", value: sp.origin.kind });
@@ -1579,16 +1590,11 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       } else {
       let body: StepRef | null = null;
       if (el.width > 0 && el.height > 0 && depth > 0) {
-        // A pocket door goes out with the frame and closed leaf the model draws.
-        if (el.openingType === "door" && activePocket(el)) {
+        // A pocket door, or a door the model draws with glass, goes out as the parts drawn, whatever its operation.
+        if (el.openingType === "door") {
           const parts = classSolidsOf(el, { elements: els, floorMm: 0 }, registry);
-          if (parts) body = geo.openingParts(parts, { ...el.position, z: wallBase + sill }, angle);
-        } else if (el.openingType === "door" && elementTypeValue(els, el, "architecture.glazed_leaf") === true) {
-          const operation = elementTypeValue(els, el, "architecture.door_operation");
-          // Blank operations fall back to the handing or default swing in Architecture.
-          if (typeof operation !== "string" || !operation.trim() || /^SINGLE_SWING_(LEFT|RIGHT)$/i.test(operation.trim())) {
-            const parts = classSolidsOf(el, { elements: els, floorMm: 0 }, registry);
-            if (parts?.some(p => p.look === "glazing")) body = geo.openingParts(parts, { ...el.position, z: wallBase + sill }, angle);
+          if (parts && (activePocket(el) || parts.some(p => p.look === "glazing"))) {
+            body = geo.openingParts(parts, { ...el.position, z: wallBase + sill }, angle);
           }
         }
         body ??= geo.box({ x: -el.width / 2, y: -fillDepth / 2, z: 0 }, { x: el.width / 2, y: fillDepth / 2, z: el.height });

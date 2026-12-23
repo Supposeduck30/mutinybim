@@ -10,7 +10,7 @@ import { apply, boxCorners, modelDims2 } from "./part-model/resolve-2";
 import { posePreparedPartModel3, preparePartModel3, resolvePartModel3 } from "./part-model/resolve-3";
 import type { DetailLevel } from "./part-model/schema";
 import { sizeNameCollision } from "./part-model/types-table";
-import { anyPartModelSchema, isPartModel2, isPartModel3, isSolidProgramModel } from "./part-model/schema-3";
+import { anyPartModelSchema, GROUND_BODY, isPartModel2, isPartModel3, isSolidProgramModel } from "./part-model/schema-3";
 import { importedBodyGeometryKey } from "./part-model/bodies";
 import { encloseSweptMeshes, escapingRestBounds, foot, largestTurnDeg, MAX_TURN_PER_STEP_DEG, sweepStates, sweptBounds, type RestBounds, type SweepRefusal, type SweepState, type SweptBounds } from "./part-model/motion";
 import { bodiesMeshKey, partMeshProvider, partMeshProviderGeneration } from "./part-model/mesh-provider";
@@ -25,10 +25,13 @@ import { clearanceZoneIssues, clearanceZonesSchema, partPositionIssues, partPosi
 import { INTAKE_KINDS, type IntakeKind } from "./part-model/intake-hood";
 import { mountedGeometry } from "./part-mount";
 import { lyingCorners } from "./part-lying";
+import { signedPolygonArea } from "./placement/area-pieces";
+import { MIN_AREA_MM2, outlineProblem, unionRegion } from "./placement/outline-union";
 import { BUILTIN_CONNECTOR_IDS, BUILTIN_SYSTEM_KIND_IDS } from "./services/builtin";
 import { isRegistryIdShape, REGISTRY_ID_MAX_LENGTH, REGISTRY_ID_PATTERN } from "./ids";
 import { GEOMETRY_PART_MECHANISM_1_FEATURE, partModelSchemaVersion } from "./part-model/schema-3";
 import { PARTS_POSITION_VALUES_FEATURE } from "./part-model/clearance";
+import { PARTS_INTERACTIONS_FEATURE, partInteractionsSchema } from "./part-model/interactions";
 import { PARTS_SECTIONS_FEATURE, partSectionCurveRefSchema, partSectionIssues, partSectionLinkSchema, partSectionLinksIssues, partSectionSchema } from "./part-model/sections";
 import { PARTS_SCHEMATIC_FEATURE, partSchematicIssues, partSchematicSchema } from "./part-model/schematic";
 
@@ -581,6 +584,8 @@ export const partTypeDefinitionSchema = z.object({
   clearances: clearanceZonesSchema.optional(),
   /** Named positions of a part that moves (open, closed, travel) and the space each takes; read like clearances (part-model/clearance.ts). */
   positions: partPositionsSchema.optional(),
+  /** What a person can do with the part while walking through the model (`parts:interactions_1`, part-model/interactions.ts). An empty list: nothing. */
+  interactions: partInteractionsSchema.optional(),
   /** Ordered internal sections / sub-components along a flow or assembly path (`parts:sections_1`). */
   sections: z.array(partSectionSchema).max(64).optional(),
   /** Directed internal links between external connectors and internal section ports (`parts:schematic_1`). */
@@ -763,6 +768,7 @@ export function partTypeIssues(def: PartTypeDefinition, units?: UnitSystem): Par
   issues.push(...clearanceZoneIssues(def.clearances));
   issues.push(...partPositionIssues(def.positions));
   issues.push(...positionMotionIssues(def, issues.length === 0, units));
+  issues.push(...interactionIssues(def, issues.length === 0, units));
   for (const f of def.tagFields) {
     if (f !== "mark" && f !== "type_mark" && f !== "type_name" && !names.has(f)) issues.push({ field: f, message: `Tag field ${f} is not a parameter` });
   }
@@ -873,6 +879,53 @@ function positionMotionIssues(def: PartTypeDefinition, pose: boolean, units: Uni
     if (!pose) continue;
     const swept = partSweep(def, {}, p.sweep, "fine", units);
     if ("refusedAt" in swept && !swept.unloaded) issues.push({ field, message: `${p.name} can't be swept: at ${p.sweep.param} = ${Math.round(swept.refusedAt * 1e6) / 1e6}, ${swept.why}` });
+  }
+  return issues;
+}
+
+/**
+ * What a type's interactions say about its parameters and bodies. Each state
+ * must be one a placed part can stand in and reach by its joints alone, so
+ * using a part in a walk never redraws its solid. With `pose` (the type has
+ * no other issue) the part is also posed at each state.
+ */
+function interactionIssues(def: PartTypeDefinition, pose: boolean, units: UnitSystem | undefined): PartIssue[] {
+  const issues: PartIssue[] = [];
+  if (!def.interactions) return issues;
+  const model = def.model && isPartModel3(def.model) ? def.model : null;
+  const bodies = new Set(model ? [GROUND_BODY, ...model.bodies.map((b) => b.id)] : []);
+  const seen = new Set<string>();
+  for (const i of def.interactions) {
+    const at = `interactions.${i.id}`;
+    if (seen.has(i.id)) issues.push({ field: at, message: `Interaction ${i.id} is defined twice` });
+    seen.add(i.id);
+    if (i.body !== undefined && !bodies.has(i.body)) issues.push({ field: `${at}.body`, message: `${i.name} names the body ${i.body}, which the part doesn't have${bodies.size > 0 ? ` (it has ${[...bodies].join(", ")})` : "; give the part bodies and joints"}` });
+    if (!i.states && i.bounceMm === undefined && i.signal === undefined) issues.push({ field: at, message: `${i.name} does nothing; give it states to move between, a bounce or a signal` });
+    if (i.bounceMm !== undefined && i.trigger !== "stand") issues.push({ field: `${at}.bounceMm`, message: `${i.name} throws a person standing on it, so its trigger is stand` });
+    if (i.returnAfterSeconds !== undefined && !i.states) issues.push({ field: `${at}.returnAfterSeconds`, message: `${i.name} has no states to go back to` });
+    if (i.trigger === "signal" && (i.signal === undefined || !i.states)) issues.push({ field: `${at}.signal`, message: `${i.name} answers a signal, so it names the signal parameter and the states it moves between` });
+    if (i.signal !== undefined) {
+      const link = [...def.instanceParams, ...def.typeParams].find((p) => p.name === i.signal);
+      if (!link || (link.kind !== "text" && link.kind !== "choice")) issues.push({ field: `${at}.signal`, message: `${i.name}'s signal is ${i.signal}, which ${link ? "isn't a text parameter" : "isn't a parameter of the part"}; name a text parameter, whose value is shared by the parts that work together` });
+    }
+    if (i.states && !model) {
+      issues.push({ field: `${at}.states`, message: `${i.name} moves the part, and a part moves by its bodies and joints; this part has none` });
+      continue;
+    }
+    for (const s of i.states ?? []) {
+      const field = `${at}.states`;
+      const named = Object.keys(s.values);
+      const redraws = named.find((name) => modelShapeParams(def).has(name));
+      if (redraws !== undefined) {
+        issues.push({ field, message: `${i.name}, ${s.name}: ${redraws} changes a body's drawn shape rather than only moving its joints; a state sets joint parameters` });
+        continue;
+      }
+      const bad = instanceValueIssues(def, s.values).filter((issue) => named.includes(issue.field));
+      for (const issue of bad) issues.push({ field, message: `${i.name}, ${s.name}: ${issue.message}` });
+      if (!pose || bad.length > 0 || !model) continue;
+      const first = resolvePartModel(model, (d) => resolveDim(def, s.values, d), { units }).issues[0];
+      if (first) issues.push({ field, message: `${i.name}, ${s.name}: the part can't be put there: ${first.message}` });
+    }
   }
   return issues;
 }
@@ -1661,13 +1714,66 @@ export function primitivePlanSymbol(solid: PartPrimitive): SymbolPrimitive {
   if (solid.kind === "oriented_extrusion") {
     const f = orientedExtrusionFrame(solid.axis);
     const [z0, h] = [n(solid.z), n(solid.height)];
-    const plan = [z0, z0 + h].flatMap((t) => solid.profile.map(([a, b]): Vec2 => {
+    const [start, end] = [z0, z0 + h].map((t) => solid.profile.map(([a, b]): Vec2 => {
       const [u, v] = [n(a), n(b)];
       return f ? { x: t * f.x[0] + u * f.y[0] + v * f.z[0], y: t * f.x[1] + u * f.y[1] + v * f.z[1] } : { x: u, y: v };
-    }));
-    return { kind: "polyline", points: atMost(planHull(plan), SYMBOL_POLYLINE_MAX), closed: true };
+    })) as [Vec2[], Vec2[]];
+    // A convex profile covers its hull; one with an inside corner covers less, which the hull would fill in.
+    const convex = isConvex(solid.profile.map(([a, b]) => ({ x: n(a), y: n(b) })));
+    const outline = convex ? null : pushedOutline(start, end);
+    return { kind: "polyline", points: outline ?? atMost(planHull([...start, ...end]), SYMBOL_POLYLINE_MAX), closed: true };
   }
   return { kind: "rect", center: [solid.center[0], solid.center[1]], size: [solid.size[0], solid.size[1]] };
+}
+
+/** Whether a closed outline turns one way only at every corner (corners in line with their neighbours aside). */
+function isConvex(ring: readonly Vec2[]): boolean {
+  let sign = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const [a, b, c] = [ring[i], ring[(i + 1) % ring.length], ring[(i + 2) % ring.length]] as [Vec2, Vec2, Vec2];
+    const turn = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+    if (Math.abs(turn) <= 1e-9 * (Math.hypot(b.x - a.x, b.y - a.y) * Math.hypot(c.x - b.x, c.y - b.y))) continue;
+    if (sign === 0) sign = Math.sign(turn);
+    else if (Math.sign(turn) !== sign) return false;
+  }
+  return true;
+}
+
+/** Ends of a push closer than this in plan draw as one end: within a millimetre that is the shadow, and joining ends that close isn't reliable. */
+const PUSH_ONE_END_MM = 1;
+
+/**
+ * The plan outline of a profile pushed from `start` to `end` (the same profile at its two ends, in plan): both ends
+ * and the band each edge sweeps, joined. Never less than the shape: null, so the caller draws the hull, when either end
+ * can't be drawn (seen edge-on, or crossing itself), when the joined outline isn't one simple piece (a hole, pieces
+ * apart) or covers less than an end does, or when thinning it to `SYMBOL_POLYLINE_MAX` corners would make it cross itself.
+ */
+function pushedOutline(start: readonly Vec2[], end: readonly Vec2[]): [number, number][] | null {
+  const area = (ring: readonly Vec2[]) => Math.abs(signedPolygonArea(ring));
+  const drawable = (ring: readonly Vec2[]) => area(ring) >= MIN_AREA_MM2 && outlineProblem(ring) === null;
+  if (!drawable(start) || !drawable(end)) return null;
+  if (start.every((a, i) => { const b = end[i]; return b !== undefined && Math.hypot(a.x - b.x, a.y - b.y) < PUSH_ONE_END_MM; })) return symbolRing(start);
+  const bands = start.map((a, i) => {
+    const j = (i + 1) % start.length;
+    return [a, start[j], end[j], end[i]] as Vec2[];
+  });
+  const joined = unionRegion([start, end, ...bands.filter(drawable)]);
+  if (!joined.ok || joined.pieces.length !== 1) return null;
+  const piece = joined.pieces[0] ?? [];
+  // A join that went wrong (ends a hair apart, a doubled corner) can come out smaller than the shape: never draw that.
+  const largest = Math.max(area(start), area(end));
+  if (area(piece) < largest * (1 - 1e-6) - MIN_AREA_MM2) return null;
+  return symbolRing(piece);
+}
+
+/** An outline rounded to a millionth of a mm and thinned to what a symbol holds; null when thinning makes it cross itself. */
+function symbolRing(outline: readonly Vec2[]): [number, number][] | null {
+  const ring = outline.map((p): [number, number] => [Math.round(p.x * 1e6) / 1e6 + 0, Math.round(p.y * 1e6) / 1e6 + 0]);
+  if (ring.length < 3) return null;
+  const thinned = atMost(ring, SYMBOL_POLYLINE_MAX);
+  // Thinning was made for convex outlines: one that now crosses itself or cuts a corner off isn't drawn.
+  if (thinned.length !== ring.length && outlineProblem(thinned.map(([x, y]) => ({ x, y }))) !== null) return null;
+  return thinned;
 }
 
 /** The most points a symbol polyline holds (`symbolSchema`). */
@@ -1885,6 +1991,7 @@ export function partTypeProtocolFeatures(def: PartTypeDefinition): string[] {
   if (storedFormulas(def).some(usesInverseTrig)) out.push(PARTS_FORMULA_INVERSE_TRIG_FEATURE);
   if (def.model && partModelSchemaVersion(def.model) === 3) out.push(GEOMETRY_PART_MECHANISM_1_FEATURE);
   if (def.positions?.some((p) => p.values !== undefined || p.sweep !== undefined)) out.push(PARTS_POSITION_VALUES_FEATURE);
+  if (def.interactions) out.push(PARTS_INTERACTIONS_FEATURE);
   if ((def.sections && def.sections.length > 0) || (def.curves && Object.keys(def.curves).length > 0) || def.scheduleKey) {
     out.push(PARTS_SECTIONS_FEATURE);
   }

@@ -103,7 +103,7 @@ export interface AssistantToolsOptions {
   readonly ifcPlans?: HostedPlans;
   readonly ifcRegistrationEmpty?: (modelId: string) => Promise<boolean>;
   readonly ifcPlacement?: PlacementHost;
-  readonly ifcSurfaces?: ReturnType<typeof import("./ifc-surfaces").hostedSurfaces>;
+  readonly ifcSurfaces?: ReturnType<typeof import("@permitzip/bim-mcp/linked-ifc").hostedSurfaces>;
   /** How long a tool call waits for an answer on the approvals page before leaving it there (default 50 s). */
   readonly approvalWaitMs?: number;
   /** How long bim_apply_output works before it answers pending (default from bim-mcp, under an assistant's 60 s). */
@@ -257,6 +257,9 @@ function commandDetails(command: Command): string[] {
 
 /** Requests the person approved on the approvals page while the tool call now running waited; settled when that call ends. */
 const approvedInCall = new AsyncLocalStorage<Set<string>>();
+
+/** Aborts when the connection the tool calls now running answer on closes. */
+const connectionClosed = new AsyncLocalStorage<AbortSignal>();
 
 /** Calls that answered pending, by their request: how to settle what they approved once the apply ends. */
 const settleWhenEnded = new WeakMap<object, (result: unknown) => Promise<void>>();
@@ -928,6 +931,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       ...(options.applyAnswerMs !== undefined ? { applyAnswerMs: options.applyAnswerMs } : {}),
       canReadApplyResult: () => db.assistantGrantExists(grant.grantId),
       applyEnded: settleApply,
+      callerLeft: () => connectionClosed.getStore(),
       ...(!cli ? { applyResume: { ledger: pendingApplies, scopeId: grant.grantId } } : {}),
       reviewScriptPlan: buildScriptApprovalPlan,
       includePrivateNotes,
@@ -1366,7 +1370,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       });
       if (!known) return rpcError(res, 404, -32001, "That session ended or isn't yours. Start a new one.");
       // An approval response must be able to reach a tool call that is still running.
-      return sendWeb(res, await known.transport.handleRequest(webRequest(req, raw, abort.signal), { parsedBody: body }), abort);
+      return sendWeb(res, await connectionClosed.run(abort.signal, () => known.transport.handleRequest(webRequest(req, raw, abort.signal), { parsedBody: body })), abort);
     }
     if (method !== "POST") return rpcError(res, 400, -32000, "No session: start with an initialize request.");
     if (!isInitializeRequest(body)) return rpcError(res, 400, -32000, "No session: start with an initialize request (or the session ended; reconnect).");
