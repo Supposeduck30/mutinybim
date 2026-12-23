@@ -64,7 +64,7 @@ import {
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { measure, readDurationText } from "@permitzip/bim-units";
 import { PACK_READ_POINT, PackSet, WHOLE_MODEL_READ_SCOPE, isPackRefusal, withModelStatePacks, type Pack } from "@permitzip/bim-kernel/packs";
-import { requiredFixturesOf, densityLoads, noTablesForCode, pinSpaceUse, pinnedUseForCommand, recordedCodeOutsideNec } from "@permitzip/bim-calc";
+import { partInventoryOf, requiredFixturesOf, densityLoads, noTablesForCode, pinSpaceUse, pinnedUseForCommand, recordedCodeOutsideNec } from "@permitzip/bim-calc";
 import { assignDataHallMepStageCommands, showcaseDataHall } from "./showcase-data-hall";
 import { activityMapShowcaseCommands } from "./activity-map-showcase";
 import { showcaseBudgetReview } from "./showcase-budget-review";
@@ -9246,6 +9246,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseEnergyCodeEdits());
   m = runCmds(m, showcaseEnergyCodeSheet(m));
   // Read the finished campus so all placed fixtures participate, including later studies.
+  const inventory = partInventoryOf(m, { by: "mark", rows: [
+    { key: "L-1", quantity: 1, services: ["domestic_cold_water", "domestic_hot_water", "sanitary"] },
+  ] });
   const check = requiredFixturesOf(m, {
     occupantLoad: 20, occupantLoadSource: "Synthetic exercise G-001",
     table: { source: "Synthetic fixture table A", rows: [
@@ -9260,6 +9263,7 @@ function buildShowcase(modelId: string): ModelState {
       { runs: [{ text: "SHOWCASE EXERCISE / FIXTURE COUNTS", bold: true }] },
       { runs: [{ text: `${check.occupantLoadSource}, ${check.occupantLoad} occupants. ${check.tableSource}, row from ${check.row}. Campus at ${check.phaseId} — ${check.status}.` }] },
       ...check.groups.map(g => ({ runs: [{ text: `${g.group.toUpperCase()} (${g.designators.join(", ")}). ${g.required} required, ${g.modelled ?? "unknown"} modelled — ${g.status}.` }] })),
+      { runs: [{ text: `L-1 • One basin with cold, hot and waste ports — ${inventory.matches ? "matches" : "review"}. Run part-inventory to compare scheduled parts.` }] },
       { runs: [{ text: "For the shortfall case, run fixture-count-review on a new model. Verify the adopted table and fixture eligibility with a licensed reviewer." }] },
     ],
   }]);

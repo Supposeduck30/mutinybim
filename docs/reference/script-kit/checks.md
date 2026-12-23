@@ -23,6 +23,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.configureRules`](#checksconfigurerules): Stage a change to the check (lint) rule settings kept in the model: turn a rule off or on (enabled), set its severity (error, warning, info) and set its declared parameters, for the project (default) or the firm ({ layer: "firm" }).
 - [`checks.whichChanged`](#checkswhichchanged): Which group of elements changed a result.
 - [`checks.clashReport`](#checksclashreport): Use onlyRules: ['no-host'] to check ceiling air terminals against modeled ceilings, including slopes and openings.
+- [`checks.partInventory`](#checkspartinventory): Compare exact quantities by mark or typeId against placed parts at the end of the active phase.
 - [`checks.openEnds`](#checksopenends): Unified inventory of open duct/pipe run ends and unconnected placed-part connectors (duct, pipe, electrical), omitting ports marked `open_as_designed` / `capped` / `future` or hooded intakes unless `includeIntentional: true`.
 - [`checks.routingZones`](#checksroutingzones): Evaluates active layered (`addon -> firm -> project`) and ad-hoc spatial containment & routing-zone rules (`wall_cavity`, `ceiling_plenum`, `under_slab`, `shaft`, `service_space`, `disallowedWallTags`, `exemptSpacePatterns`) via an O(N) 2D spatial grid.
 - [`checks.setRoutingZoneRules`](#checkssetroutingzonerules): Persists project-level spatial containment & routing-zone policy rules via `set_routing_zone_rules` (pass `[]` to clear) so rules round-trip across undo/redo/sync and feed `FINDING_SOURCE_POINT`.
@@ -1017,6 +1018,47 @@ export default defineScript({
     routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(units.in(20), units.in(12)), system: { id: "ra-1", kind: "return_air" }, height: units.ft(9), points: [{ x: units.ft(15), y: units.ft(2) }, { x: units.ft(15), y: units.ft(18) }] });
     const report = checks.clashReport(ctx, { types: ["hard", "self", "clearance"], detail: "compact", maxFindings: 15 });
     ctx.report("clashes", report);
+  },
+});
+```
+
+</details>
+
+## checks.partInventory
+
+Compare exact quantities by mark or typeId against placed parts at the end of the active phase. Limit by category when different trades share a mark. Use reads: { all: true }. Give one row per exact key, up to 500. Each part needs a distinct connector for each systemKind listed in services (up to 64). Repeat a kind for two ports or use [] for counts alone. Extra ports and unscheduled keys are ignored. Reports exact counts and up to five deficient part IDs per row. Checks port presence, including joined ports. Use checks.openEnds for routing status.
+
+```ts
+partInventory(ctx: ScriptContext, spec: PartInventorySpec): PartInventoryReport
+```
+
+Topics: part inventory, fixture inventory, fixture schedule, compare scheduled parts, missing fixtures, missing connectors, service ports, required ports, placed parts, before routing, quantity by mark, count by type, water only, sanitary
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Run against the disposable Showcase. Replace these rows with the schedules being checked.
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const cold = "domestic_cold_water";
+    // The mechanical wall cap also carries the mark WC-1.
+    const report = checks.partInventory(ctx, {
+      category: "plumbing_fixture",
+      by: "mark",
+      rows: [
+        { key: "L-1", quantity: 1, services: [cold, "domestic_hot_water", "sanitary"] },
+        { key: "WC-1", quantity: 1, services: [cold, "sanitary"] },
+        // A hypothetical water-only outlet, absent from the Showcase.
+        { key: "DEMO-HOSE", quantity: 1, services: [cold] },
+      ],
+    });
+    ctx.report("Scheduled parts and ports", report);
   },
 });
 ```

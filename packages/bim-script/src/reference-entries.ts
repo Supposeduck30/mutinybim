@@ -4273,6 +4273,13 @@ export default defineScript({
     topics: ["no-host", "diffuser without a ceiling", "air terminal host", "duct-tap-overhang", "takeoff overhang", "tap rim", "clash", "clash report", "duplicate footprint", "coincident elements", "duplicate pipe", "nearby family", "not checked", "not_checked", "open end", "connector-open-end", "connectors", "linked ifc", "linked clash", "ifc clash", "coordination", "bim_run_script", "clearance", "summary", "wall junction", "vertical roof clearance", "wall base", "wall top", "slab underside", "slab attachment", "onlyRules", "named rules", "venting check", "code check", "min_severity", "minSeverity", "severity", "clash scope", "scope changed", "touched", "type edit", "placed parts", "structure", "structural clash", "member clash", "beam through column", "precast", "bearing length", "seat", "double tee", "ledge", "unsupported beam end", "beam end on nothing", "cantilever", "struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported", "beam pocket"],
   },
   {
+    name: "checks.partInventory",
+    summary: "Compare exact quantities by mark or typeId against placed parts at the end of the active phase. Limit by category when different trades share a mark. Use reads: { all: true }. Give one row per exact key, up to 500. Each part needs a distinct connector for each systemKind listed in services (up to 64). Repeat a kind for two ports or use [] for counts alone. Extra ports and unscheduled keys are ignored. Reports exact counts and up to five deficient part IDs per row. Checks port presence, including joined ports. Use checks.openEnds for routing status.",
+    signature: "partInventory(ctx: ScriptContext, spec: PartInventorySpec): PartInventoryReport",
+    example: kitExampleSource("part-inventory"),
+    topics: ["part inventory", "fixture inventory", "fixture schedule", "compare scheduled parts", "missing fixtures", "missing connectors", "service ports", "required ports", "placed parts", "before routing", "quantity by mark", "count by type", "water only", "sanitary"],
+  },
+  {
     name: "checks.openEnds",
     summary: "Unified inventory of open duct/pipe run ends and unconnected placed-part connectors (duct, pipe, electrical), omitting ports marked `open_as_designed` / `capped` / `future` or hooded intakes unless `includeIntentional: true`. A run end is open when nothing joins it, no load point sits on it, and it isn't a cap or an orphaned fitting; a delete's apply summary (\"1 run end is left open\") counts with the same rule after the last step, so the two agree.",
     signature: "openEnds(ctx: ScriptContext, spec?: OpenEndsSpec): OpenEndsReport",

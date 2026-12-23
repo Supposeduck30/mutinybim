@@ -4730,6 +4730,31 @@ export interface OpenEndsSpec {
   readonly domains?: readonly ("duct" | "pipe" | "electrical")[];
   readonly includeIntentional?: boolean;
 }
+export interface PartInventorySpec {
+  /** Restrict the comparison to an exact part category when trades share a mark. */
+  readonly category?: string;
+  readonly by: "mark" | "typeId";
+  /** One row per exact key. List one system kind per required connector, repeating it for multiple ports. */
+  readonly rows: readonly { readonly key: string; readonly quantity: number; readonly services: readonly string[] }[];
+}
+
+export interface PartInventoryReport {
+  readonly category?: string;
+  readonly phaseId: string;
+  readonly by: "mark" | "typeId";
+  readonly matches: boolean;
+  readonly rows: readonly {
+    readonly key: string;
+    readonly expected: number;
+    readonly placed: number;
+    readonly matches: boolean;
+    /** Number of placed parts missing at least one requested port. */
+    readonly deficient: number;
+    /** First five affected parts in this group, with the exact missing system kinds. */
+    readonly missing: readonly { readonly partId: string; readonly services: readonly string[] }[];
+  }[];
+}
+
 export interface OpenEndsReport {
   readonly scope: "touched" | "level" | "all";
   readonly total: number;
