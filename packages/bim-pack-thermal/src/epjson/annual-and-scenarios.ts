@@ -187,6 +187,14 @@ function parseMonthIndexFromLabel(raw: string): number | null {
   return null;
 }
 
+// A run may keep an existing hourly meter alongside the monthly one added by
+// the annual exporter. Use the monthly column's units and values together.
+function monthlyMeterIndex(headers: readonly string[], meter: RegExp): number {
+  const monthly = headers.findIndex((h) => meter.test(h) && /\(Monthly\)$/i.test(h));
+  // Preserve the existing aggregation for files with only daily or unlabeled readings.
+  return monthly >= 0 ? monthly : headers.findIndex((h) => meter.test(h));
+}
+
 function isDesignDayOrSizingTimestamp(raw: string): boolean {
   const s = raw.trim();
   if (!s) return true;
@@ -473,10 +481,10 @@ export function parseAnnualEnergyResults(
     const lines = meterCsv.split(/\r?\n/).filter((l) => l.trim().length > 0);
     if (lines.length >= 2) {
       const headers = splitCsvLine(lines[0]!);
-      const elecIdx = headers.findIndex((h) => /electricity:facility/i.test(h));
-      const gasIdx = headers.findIndex((h) => /naturalgas:facility|gas:facility/i.test(h));
-      const distCoolIdx = headers.findIndex((h) => /districtcooling:facility/i.test(h));
-      const distHeatIdx = headers.findIndex((h) => /districtheating.*:facility/i.test(h));
+      const elecIdx = monthlyMeterIndex(headers, /electricity:facility/i);
+      const gasIdx = monthlyMeterIndex(headers, /naturalgas:facility|gas:facility/i);
+      const distCoolIdx = monthlyMeterIndex(headers, /districtcooling:facility/i);
+      const distHeatIdx = monthlyMeterIndex(headers, /districtheating.*:facility/i);
 
       let mtrElec = 0;
       let mtrGas = 0;
