@@ -5149,13 +5149,8 @@ export default defineScript({
       holes: [[at(4000, 3000), at(6000, 3000), at(6000, 5000), at(4000, 5000)]],
     });
     building.setType(ctx, roof, r2);
-    const covered = (x: number) => building.surfacesAt(ctx, { level, at: at(x, 4000) }).roof?.source;
-    const courtyard = covered(5000);
-    const deck = covered(2000);
-    ctx.report("Roof coverage", {
-      courtyardOpen: courtyard?.kind !== "element" || courtyard.id !== roof,
-      deckPresent: deck?.kind === "element" && deck.id === roof,
-    });
+    const covered = (x: number) => building.surfacesAt(ctx, { level, at: at(x, 4000) }).roof !== null;
+    ctx.report("Roof coverage", { courtyardOpen: !covered(5000), deckPresent: covered(2000) });
   },
 });
 ```
