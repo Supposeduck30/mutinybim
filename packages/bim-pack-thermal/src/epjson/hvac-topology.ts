@@ -1393,6 +1393,7 @@ export function compileHvacTopologyToEpJson(
   };
 
   // Track per-zone equipment entries so multi-system (e.g. DOAS + VAV/FCU/PTHP) composes cleanly
+  const diffuserCfmByAdu = new Map<string, number>();
   const zoneEquipmentRecords = new Map<
     string,
     Array<{
@@ -2320,6 +2321,7 @@ export function compileHvacTopologyToEpJson(
               };
       const termName = `${loopName}_${z.zoneName}_CVTerminal`;
       const aduName = `${loopName}_${z.zoneName}_ADU`;
+      if (diffuserCfm !== undefined) diffuserCfmByAdu.set(aduName, diffuserCfm);
       putObj(objects, "AirTerminal:SingleDuct:ConstantVolume:NoReheat", termName, {
         availability_schedule_name: schedName,
         air_inlet_node_name: termIn,
@@ -4207,6 +4209,41 @@ export function compileHvacTopologyToEpJson(
         }
       }
       continue;
+    }
+
+    // EnergyPlus 26.1 assigns the entire zone design load to each air terminal by
+    // default. Size parallel ducted units separately from their runtime sequence.
+    const terminals = assigned.filter((e) => e.epObjectType === "ZoneHVAC:AirDistributionUnit");
+    const primaryTerminals = terminals.filter((e) => !e.isDoas);
+    if (primaryTerminals.length > 1) {
+      const outdoor = terminals.filter((e) => e.isDoas);
+      const total = primaryTerminals.reduce((sum, e) => sum + (diffuserCfmByAdu.get(e.epObjectName) ?? 0), 0);
+      const complete = primaryTerminals.every((e) => diffuserCfmByAdu.has(e.epObjectName));
+      if (!complete || !Number.isFinite(total) || outdoor.length > 1 || assigned.length !== terminals.length) {
+        warnings.push(
+          `Zone "${z.zoneName}" has several air handlers with no reliable sizing split. Each may count the full zone load. Check the equipment connections and supply airflow at every diffuser before combining system sizes.`,
+        );
+      } else {
+        // As in the EnergyPlus House-2FurnaceAC and 5ZoneAirCooledWithDOASAirLoop
+        // examples, the split belongs to the ADU. A separate DOAS owns ventilation.
+        const shares: string[] = [];
+        for (const e of terminals) {
+          const fraction = (diffuserCfmByAdu.get(e.epObjectName) ?? 0) / total;
+          const name = `${e.epObjectName}_Sizing`;
+          putObj(objects, "DesignSpecification:AirTerminal:Sizing", name, {
+            fraction_of_design_cooling_load: fraction,
+            fraction_of_design_heating_load: fraction,
+            fraction_of_minimum_outdoor_air_flow: outdoor.length === 0 ? fraction : e.isDoas ? 1 : 0,
+          });
+          const adu = objects["ZoneHVAC:AirDistributionUnit"]?.[e.epObjectName];
+          if (!adu) throw new Error(`Missing air distribution unit "${e.epObjectName}" for zone "${z.zoneName}".`);
+          adu.design_specification_air_terminal_sizing_object_name = name;
+          if (!e.isDoas) shares.push(`${e.equipmentMark || e.airLoopName || e.epObjectName} ${roundN(100 * fraction, 1)}%`);
+        }
+        warnings.push(
+          `Zone "${z.zoneName}" shares its heating and cooling design loads by stated supply airflow (${shares.join(", ")}). This assumes equal supply temperature differences. Verify the split before selecting equipment. Operating sequences are unchanged.`,
+        );
+      }
     }
 
     // Order DOAS ventilation unit first (sequence 1), primary heating/cooling equipment second
