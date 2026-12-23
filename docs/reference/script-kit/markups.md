@@ -19,7 +19,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`markups.comment`](#markupscomment): Adds a compact review comment pin at a paper coordinate carrying a review text note and optional executable revision.
 - [`markups.attachRevision`](#markupsattachrevision): Attaches an open-source executable script revision spec (summary, scriptSource/commands, targetElementIds) to an existing sheet markup for 1-click preview/apply.
 - [`markups.setRevisionStatus`](#markupssetrevisionstatus): Updates the lifecycle status ("proposed" | "accepted" | "dismissed") of an executable revision attached to a sheet markup, optionally marking it addressed.
-- [`markups.markAddressed`](#markupsmarkaddressed): Yellow-lines one or more sheet review markups as addressed (backcheck style) with an optional note of what was revised.
+- [`markups.markAddressed`](#markupsmarkaddressed): Highlights existing review marks for backcheck and keeps the original comments visible.
 - [`markups.resolve`](#markupsresolve): Marks one or more sheet review markups as resolved (hidden from active review views).
 - [`markups.setNote`](#markupssetnote): Writes the note on one or more sheet review markups (null removes it).
 - [`markups.reopen`](#markupsreopen): Reopens addressed or resolved sheet review markups back to open redline status.
@@ -386,13 +386,15 @@ export default defineScript({
 
 ## markups.markAddressed
 
-Yellow-lines one or more sheet review markups as addressed (backcheck style) with an optional note of what was revised.
+Highlights existing review marks for backcheck and keeps the original comments visible. Pass one ID or a list of IDs from markups.list. Record what changed with note. The highlight is yellow by default. Use addressedColor to choose another color.
 
 ```ts
-markAddressed(ctx: ScriptContext, markupIds: readonly string[], opts?: { note?: string; addressedBy?: string; highlightColor?: string }): void
+markAddressed(ctx: ScriptContext, markupIds: string | readonly string[], opts?: { note?: string; addressedColor?: string }): void
 ```
 
 Topics: markups, yellow line, addressed, backcheck, redline
+
+Search phrases: highlight completed comments, highlight completed markups, mark comments addressed
 
 <details><summary>Example script</summary>
 
@@ -400,12 +402,14 @@ Topics: markups, yellow line, addressed, backcheck, redline
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { levels: true },
+  reads: { kinds: ["sheet", "drawing_item"] },
   parameters: {},
   run(ctx) {
-    const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });
-    const id = markups.add(ctx, sh, { points: [{ x: 140, y: 140 }, { x: 260, y: 140 }] });
-    markups.markAddressed(ctx, [id], { note: "Routed 14x10 supply duct along corridor" });
+    ctx.note({ publicNote: "Show how a checked grille clearance is highlighted for review on a sample sheet." });
+    const sh = documents.sheet(ctx, { number: "QC-902", name: "Review backcheck" });
+    const id = markups.comment(ctx, sh, { at: { x: 140, y: 140 }, text: "Check grille clearance." });
+    markups.markAddressed(ctx, id, { note: "Checked the grille clearance.", addressedColor: "#ffe066" });
+    ctx.report("Ready for backcheck", markups.list(ctx, sh, { status: "addressed" }));
   },
 });
 ```
@@ -417,7 +421,7 @@ export default defineScript({
 Marks one or more sheet review markups as resolved (hidden from active review views).
 
 ```ts
-resolve(ctx: ScriptContext, markupIds: readonly string[], opts?: { note?: string }): void
+resolve(ctx: ScriptContext, markupIds: string | readonly string[], opts?: { note?: string }): void
 ```
 
 Topics: markups, resolve, close markup, redline
@@ -475,7 +479,7 @@ export default defineScript({
 Reopens addressed or resolved sheet review markups back to open redline status.
 
 ```ts
-reopen(ctx: ScriptContext, markupIds: readonly string[]): void
+reopen(ctx: ScriptContext, markupIds: string | readonly string[]): void
 ```
 
 Topics: markups, reopen, redline
