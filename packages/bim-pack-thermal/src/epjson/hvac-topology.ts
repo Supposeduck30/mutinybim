@@ -2268,7 +2268,7 @@ export function compileHvacTopologyToEpJson(
     putObj(objects, "BranchList", `${loopName}_BranchList`, { branches: [{ branch_name: `${loopName}_SupplyBranch` }] });
     putObj(objects, "AvailabilityManager:Scheduled", `${loopName}_AvailMgr`, { schedule_name: schedName });
     putObj(objects, "AvailabilityManagerAssignmentList", `${loopName}_AvailMgrList`, {
-      availability_managers: [{ availability_manager_object_type: "AvailabilityManager:Scheduled", availability_manager_name: `${loopName}_AvailMgr` }],
+      managers: [{ availability_manager_object_type: "AvailabilityManager:Scheduled", availability_manager_name: `${loopName}_AvailMgr` }],
     });
 
     // A constant-volume terminal in every zone, its airflow from the diffusers there, else a floor-area share of a stated system airflow, else autosized.
@@ -2547,7 +2547,7 @@ export function compileHvacTopologyToEpJson(
       schedule_name: schedName,
     });
     putObj(objects, "AvailabilityManagerAssignmentList", availListName, {
-      availability_managers: [
+      managers: [
         {
           availability_manager_object_type: "AvailabilityManager:Scheduled",
           availability_manager_name: availMgrName,

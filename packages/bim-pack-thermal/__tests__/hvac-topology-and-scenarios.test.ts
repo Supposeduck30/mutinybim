@@ -413,6 +413,14 @@ describe("@permitzip/bim-pack-thermal Track A2: real EnergyPlus 26.1.0 HVAC topo
     // Model-embedded schedule & curve compiled and bound
     expect(resA.summary.compiledScheduleNames).toContain("HVAC_Office_Hours");
     expect(resA.objects["Schedule:Compact"]?.["HVAC_Office_Hours"]).toBeDefined();
+    for (const loop of resA.summary.airLoops) {
+      const name = String(resA.objects.AirLoopHVAC?.[loop.name]?.availability_manager_list_name);
+      const list = resA.objects.AvailabilityManagerAssignmentList?.[name];
+      expect(list).toEqual({
+        managers: [{ availability_manager_object_type: "AvailabilityManager:Scheduled", availability_manager_name: `${loop.name}_AvailMgr` }],
+      });
+      expect(resA.objects["AvailabilityManager:Scheduled"]?.[`${loop.name}_AvailMgr`]?.schedule_name).toBe("HVAC_Office_Hours");
+    }
     const chiller = Object.values(resA.objects["Chiller:Electric:EIR"] ?? {})[0];
     const eirCurveName = String(
       chiller?.electric_input_to_cooling_output_ratio_function_of_part_load_ratio_curve_name ?? "",
@@ -1040,7 +1048,13 @@ describe("@permitzip/bim-pack-thermal HVAC systems from product data", () => {
     const objects = res.objects as EpObjects;
 
     // One loop, one unitary system, one fan; no packaged terminal unit and no per-zone copy.
-    const [loopName] = one(objects, "AirLoopHVAC");
+    const [loopName, airLoop] = one(objects, "AirLoopHVAC");
+    const [listName, assignment] = one(objects, "AvailabilityManagerAssignmentList");
+    const [managerName] = one(objects, "AvailabilityManager:Scheduled");
+    expect(airLoop.availability_manager_list_name).toBe(listName);
+    expect(assignment).toEqual({
+      managers: [{ availability_manager_object_type: "AvailabilityManager:Scheduled", availability_manager_name: managerName }],
+    });
     const [, us] = one(objects, "AirLoopHVAC:UnitarySystem");
     one(objects, "Fan:OnOff");
     expect(objects["ZoneHVAC:PackagedTerminalHeatPump"]).toBeUndefined();
