@@ -3863,6 +3863,7 @@ export function sheetDependsOn(
   let allLevels = false;
   let allDisciplines = false;
   let sheetList = false;
+  let hasLiveChart = false;
   // Callouts read the sheet their view is on: moving that view or renumbering its sheet reprints this one.
   const referenced = new Set<string>();
   for (const { viewport, view } of sheetViewports(model, sheet)) {
@@ -3913,6 +3914,8 @@ export function sheetDependsOn(
   }
   for (const item of index.itemsByOwner.get(sheet.id) ?? []) {
     owned.add(item.id);
+    // Chart evaluators can read any model record, including a schedule with no viewport here.
+    if (item.shape === "figure" && item.figure?.kind === "chart") hasLiveChart = true;
     // A block reads the distribution it summarises (its subtree only, never the model); a live legend reads the whole model.
     if (item.shape === "field_block" && item.block) {
       if (item.block.table?.kind === "legend") {
@@ -3927,7 +3930,7 @@ export function sheetDependsOn(
   }
   return (elementId, el) => {
     if (!includeMarkups && el?.kind === "drawing_item" && el.shape === "markup") return false;
-    if (owned.has(elementId)) return true;
+    if (hasLiveChart || owned.has(elementId)) return true;
     if (!el) return false;
     // Something new drawn on this sheet or in one of its views, or an incoming callout pointing at one of its views.
     if (el.kind === "drawing_item") return owned.has(el.ownerId) || (el.shape === "callout" && !!el.callout?.viewId && owned.has(el.callout.viewId));
