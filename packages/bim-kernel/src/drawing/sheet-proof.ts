@@ -45,7 +45,7 @@ import { drawTag, tagHasLeader } from "../annotation/annotations";
 import { textWidth } from "../annotation/text-layout";
 import { OVERHANG_TOLERANCE_MM, sheetDrawingBounds } from "../layout/sheet-layout";
 import { boxToPaper, type TextBlock } from "../annotation/text-note";
-import { elementLook } from "../categories/element";
+import { elementLook, hiddenById } from "../categories/element";
 import { documentIndex } from "../commands/views";
 import { resolveViewElement, type Viewport } from "../documents";
 import { fineLengthText, unitSystemOf } from "../display-units";
@@ -507,7 +507,7 @@ function attribute(
   };
   // Drawing-item tags: replay each one alone and remember every occurrence in order so coincident tags keep distinct owners.
   for (const item of items) {
-    if (item.kind !== "drawing_item" || item.shape !== "tag" || !item.tag) continue;
+    if (item.kind !== "drawing_item" || item.shape !== "tag" || !item.tag || hiddenById(view.props, item.id)) continue;
     const prims: Primitive[] = [];
     try {
       drawTag({ model, view, toPaper, scale: frame.scale, prims }, item);

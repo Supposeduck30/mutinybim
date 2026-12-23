@@ -104,7 +104,7 @@ import { textUnderColour } from "./text-over-colour";
 import { flexPlanPoints, flexPoints } from "../routing/flex";
 import { INSULATION_DASH, insulationSectionCuts } from "./insulation";
 import { insulationHiddenInView } from "../view-categories";
-import { elementCategoryChain, elementLook, elementViewCategory } from "../categories/element";
+import { elementCategoryChain, elementLook, elementViewCategory, hiddenById } from "../categories/element";
 import { draftingCategoryId } from "../categories/registry";
 import { DEFAULT_LOOK, categoryLook, hasCategoryOverrides, lookTone, resolveChain, type CategoryLook } from "../categories/resolve";
 import { SYSTEM_LINE_PATTERNS, SYSTEM_PATTERN_DASH } from "../routing/system-graphics";
@@ -922,6 +922,7 @@ function seedPartLabelObstacles(
   // The view's placed tags print too: an automatic mark keeps off them as it keeps off another mark. A terminal
   // tagged by auto-tag keeps its tag while the in-line part up its run keeps its automatic mark.
   for (const item of viewTags) {
+    if (hiddenById(view.props, item.id)) continue;
     const box = tagItemBox(model, view, item, p.toPaper);
     if (!box) continue;
     const corners = [box.min, { x: box.max.x, y: box.min.y }, box.max, { x: box.min.x, y: box.max.y }].map((q) => paperToModel(frame, q));
@@ -1558,7 +1559,7 @@ function drawPlan(
     if (stackedCalloutsOn) {
       // Seed explicit placed tags and inline service codes into `takenPartBoxes` so stacked callout frames never collide with them.
       for (const item of documentIndex(model).itemsByOwner.get(view.id) ?? []) {
-        if (!item.tag || item.deleted || !item.points[0]) continue;
+        if (!item.tag || item.deleted || !item.points[0] || hiddenById(view.props, item.id)) continue;
         const pt = item.points[0];
         const hw = 7 * frame.scale;
         const hh = 2.6 * frame.scale;
@@ -3259,6 +3260,7 @@ function tagHostsDrawn(model: ModelState, view: ViewElement): ReadonlySet<string
 
 /** Apply the same tag-specific switches and annotation window on paper and in the plan report. */
 function tagVisibleInView(p: Painter, model: ModelState, view: ViewElement, item: DrawingItem): boolean {
+  if (hiddenById(view.props, item.id)) return false;
   const at = item.points[0];
   if (!at || (view.props?.cropView !== false && view.props?.annotationCrop === true && !inside(p, at))) return false;
   if (!item.tag || !explicitTagsHidden(view)) return true;

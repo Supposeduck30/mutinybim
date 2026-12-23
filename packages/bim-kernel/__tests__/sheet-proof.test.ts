@@ -346,6 +346,17 @@ describe("sheetProof", () => {
     expect(hits).toHaveLength(1);
   });
 
+  it("attributes a collision to the visible tag when a hidden twin occupies the same spot", () => {
+    let m = withDrains(sheetWithPlan());
+    for (const [itemId, elementId] of [["tag-a", "fd-1"], ["tag-b", "fd-1"], ["tag-c", "fd-2"]] as const) {
+      m = run(m, { type: "add_drawing_item", itemId, ownerId: "v-plan", shape: "tag", points: [{ x: 10 * FT, y: 14 * FT }], tag: { elementId, template: "mark", leader: false } });
+    }
+    const hidden = withUpgradePolicy(() => true, () => run(m, {
+      type: "set_view_properties", viewId: "v-plan", props: { hiddenElementIds: ["tag-a"] },
+    }));
+    expect(kinds(hidden, "collision").map(f => [...f.ids].sort())).toEqual([["tag-b", "tag-c"]]);
+  });
+
   it("catches imperial units split across a soft-wrapped paragraph in a rich note", () => {
     let m = sheetWithPlan();
     m = run(m, { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
