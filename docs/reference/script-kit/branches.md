@@ -51,7 +51,7 @@ export default defineScript({
 
 ## branches.list
 
-Returns visible branches on this model (`readonly SliceBranchInfo[]`): open, merged and closed, each with its `state`, `parentId` (the branch it was started from, `null` for Main), `baseRevision` on that parent and `proposal`: its pending merge (`{ id, state }`), `null` when none, absent when the host can't tell. Where the host also supplies automated checks, read `proposal.checks` for counts, clash and validation findings, and Print Proof on changed sheets. Check `proposal.checks.sheets` for the sheet numbers proofed across all batches and `proposal.checks.complete` for partial checks. The target branch can require complete checks with no errors on the latest revision. An approved proposal can still be open. See Pull requests or Merges in the editor for decisions.
+Returns visible branches on this model (`readonly SliceBranchInfo[]`): open, merged and closed, each with its `state`, `parentId` (the branch it was started from, `null` for Main), `baseRevision` on that parent and `proposal`: its pending merge (`{ id, state }`), `null` when none, absent when the host can't tell. Where the host also supplies automated checks, read `proposal.checks` for counts, clash and validation findings, and Print Proof on changed sheets. Check `proposal.checks.sheets` for the sheet numbers proofed across all batches and `proposal.checks.complete` for partial checks. The target branch can require complete checks with no errors on the latest revision. An approved proposal can still be open. See Pull requests or Merges in the editor for decisions. To find a branch by name, ignore case and repeated spaces to list candidates. Verify the intended branch before using its id to make changes.
 
 ```ts
 list(ctx: ScriptContext): readonly SliceBranchInfo[]
@@ -59,7 +59,7 @@ list(ctx: ScriptContext): readonly SliceBranchInfo[]
 
 Topics: branch, branches, list branches, hosted branch, merge proposal, awaiting approval, merged, closed, proposal checks, pull request, ci
 
-Search phrases: merge proposed awaiting approval, pending merge proposal, did my branch merge, branch disappeared, lost branch, which branches wait for approval, branch proposal status, merge proposal checks, proof all changed sheets, review changed sheets, checks on changed sheets, print proof on a pull request, checks on a merge proposal, ci on a pull request, automated checks before review, what did the merge checks find, pull request checks
+Search phrases: find branch by name, branch name spacing, branch not found, merge proposed awaiting approval, pending merge proposal, did my branch merge, branch disappeared, lost branch, which branches wait for approval, branch proposal status, merge proposal checks, proof all changed sheets, review changed sheets, checks on changed sheets, print proof on a pull request, checks on a merge proposal, ci on a pull request, automated checks before review, what did the merge checks find, pull request checks
 
 <details><summary>Example script</summary>
 
@@ -71,7 +71,10 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const all = branches.list(ctx);
+    const normalize = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
+    const wanted = normalize("North wing");
     ctx.report("Hosted branches", {
+      candidates: all.filter((b) => b.state === "open" && normalize(b.name) === wanted).map((b) => ({ id: b.id, name: b.name })),
       pendingMerge: all.filter((b) => b.proposal).map((b) => ({ name: b.name, id: b.proposal?.id, state: b.proposal?.state, checks: b.proposal?.checks?.words ?? "Not available" })),
       open: all.filter((b) => b.state === "open" && !b.proposal).map((b) => b.name),
       ended: all.filter((b) => b.state === "merged" || b.state === "closed").map((b) => ({ name: b.name, state: b.state })),
