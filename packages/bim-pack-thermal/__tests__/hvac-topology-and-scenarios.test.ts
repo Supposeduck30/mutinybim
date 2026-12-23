@@ -24,6 +24,8 @@ import {
   type Zone,
 } from "@permitzip/bim-kernel";
 import { buildCoolingCapacityTables, compileModelToEpJson, readEnergyCodeUnitData, validateEpJsonDocument } from "../src";
+import { applyVentilation, VENTILATION_VARIABLES } from "../src/epjson/ventilation-export";
+import { readVentilationResult } from "../src/solver/ventilation-readback";
 import { readHvacProductData } from "../src/epjson/hvac-product-data";
 import { sectionEconomizer, sectionFanPosition, unitSections } from "../src/epjson/unit-sections";
 import { partTypeWith, syntheticSpec } from "./synthetic-unit-table";
@@ -374,6 +376,36 @@ describe("@permitzip/bim-pack-thermal Track A2: real EnergyPlus 26.1.0 HVAC topo
     const ahuSummary = resA.summary.airLoops.find((a) => a.kind === "vav_ahu");
     expect(doasSummary?.hasEnergyRecovery).toBe(true);
     expect(ahuSummary?.cascadeFromAirLoop).toBe(doasSummary?.name);
+    // The outdoor air unit and its downstream air handler both see these two occupied offices.
+    const offices = withAddedElements(model, zones.map(({ spaceId }) => {
+      const space = model.elements[spaceId];
+      if (space?.kind !== "space") throw new Error("Expected a room on the air loop");
+      return { ...space, occupants: 10, use: { libraryId: "builtin:space-uses", useId: "office_space", name: "Office" } };
+    }));
+    const People = Object.fromEntries(zones.map(({ zoneName }) => [zoneName, { zone_or_zonelist_or_space_or_spacelist_name: zoneName }]));
+    const { report } = applyVentilation({
+      doc: { ...resA.objects, People }, model: offices, topology: resA.summary,
+      options: { outdoorCo2Ppm: 420, units: { "DOAS-1": { control: "fixed" }, "AHU-1": { control: "fixed" } } },
+      zoneNameToSpaceId: new Map(zones.map((z) => [z.zoneName, z.spaceId])), weatherFileRun: false,
+    });
+    expect(report.units.map((u) => u.rooms.length)).toEqual([2, 2]);
+    const read = (missing: boolean) => readVentilationResult(report, {
+      timesteps: [{ environment: "SUMMER", at: "07/21 13:00", hours: 1 }],
+      get(key, variable) {
+        if (variable === VENTILATION_VARIABLES.people && missing && key === z0.zoneName) return { problem: "No occupant count" };
+        const value = variable === VENTILATION_VARIABLES.people ? 10 : variable === VENTILATION_VARIABLES.nodeAirflow ? 0 : key === z0.zoneName ? 900 : 700;
+        return { values: Float64Array.of(value) };
+      },
+    })?.units;
+    // One occupied hour without outdoor air is one hour short on both. A missing count withholds both verdicts.
+    for (const mark of ["DOAS-1", "AHU-1"]) {
+      expect(read(false)?.find((u) => u.equipmentMark === mark)).toMatchObject({
+        required: { hoursShort: 1 }, sensor: { worstRoomId: z0.spaceId, worstRoomPpm: 900 },
+      });
+      expect(read(true)?.find((u) => u.equipmentMark === mark)).toMatchObject({
+        required: null, reason: expect.stringContaining("no whole occupant count"),
+      });
+    }
     // A central air loop and outside ventilation are not evidence of an installed economizer.
     const controlTypes = (objects: typeof resA.objects) => Object.values(objects["Controller:OutdoorAir"] ?? {}).map((c) => c.economizer_control_type).sort();
     expect(controlTypes(resA.objects)).toEqual(["NoEconomizer", "NoEconomizer"]);

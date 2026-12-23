@@ -204,7 +204,7 @@ export function readVentilationResult(compiled: CompiledVentilation | undefined,
     const limitedBy = read(u.airLoopName, VENTILATION_VARIABLES.limitedBy, problems);
     const target = u.ems ? read(EMS_KEY, u.ems.target, problems) : null;
     const served = u.rooms.flatMap((r) => { const s = roomSeries.get(r.zoneName); return s ? [{ ...s, rates: r }] : []; });
-    const zones = compiled.rooms.filter((r) => r.airLoopName === u.airLoopName).flatMap((r) => roomSeries.get(r.zoneName) ?? []);
+    const zones = u.servedZoneNames.flatMap((zone) => roomSeries.get(zone) ?? []);
     const whole = zones.length > 0 && zones.every((z) => z.co2 !== null);
     const uncounted = zones.filter((z) => z.people === null).map((z) => z.room.label);
     if (uncounted.length > 0) problems.push(`The run has no whole occupant count for ${uncounted.join(", ")}, so what the rooms need and the hours short of it aren't known.`);
