@@ -414,7 +414,7 @@ export function parseAnnualEnergyResults(
             const col = headers.findIndex((h) => /^electricity\s*\[k?w\]$/i.test(h));
             if (entireFacility && col >= 0) {
               const power = reportedPower(cells[col]);
-              if (power !== null) peakDemandKw ??= /\[w\]$/i.test(headers[col]!) ? power / 1000 : power;
+              if (power !== null) peakDemandKw ??= /\[w\]$/i.test(headers[col] ?? "") ? power / 1000 : power;
             }
             section = "none";
           }
