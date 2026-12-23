@@ -636,7 +636,7 @@ export default defineScript({
 
 ## equipment.setClass
 
-Gives placed parts a class, or clears it with `classId: null` (`set_element_class`): the `parts` named, and every part placed so far of a part `type`. Include "part" and "part_type" in reads.kinds to class every part of a type. Use it to say a part is building structure: a frame column, rafter, base or cap plate, brace rod, purlin or girt drawn as a part (a supplier's frame brought in as `generic` part types) takes `"struct.framing_part"`. One answer everywhere: it draws under Structure, lists under that class, and `checks.clashes` reads it as an obstacle like a column or beam, so a duct or a unit through it is still `clash-hard` (held to the structure clearance), while the part standing in a wall or bolted to the next frame piece is not a clash. A `generic` part nobody classed checks as before. The class is each part's own: class parts placed later again. Frame piece against frame piece is not checked for parts (`struct.member_clash` reads beams and columns, which have an axis and ends). Returns the ids it classed.
+Gives placed parts a class, or clears it with `classId: null` (`set_element_class`): the `parts` named, and every part placed so far of a part `type`. Include "part" and "part_type" in reads.kinds to class every part of a type. Use it to say a part is building structure: a frame column, rafter, base or cap plate, brace rod, purlin or girt drawn as a part (a supplier's frame brought in as `generic` part types) takes `"struct.framing_part"`. One answer everywhere: it draws under Structure, lists under that class, and `checks.clashes` reads it as an obstacle like a column or beam, so a duct or a unit through it is still `clash-hard` (held to the structure clearance), while the part standing in a wall or bolted to the next frame piece is not a clash. It is one where it runs out through a roof or an exterior wall (example shell-crossings). A `generic` part nobody classed checks as before. The class is each part's own: class parts placed later again. Frame piece against frame piece is not checked for parts (`struct.member_clash` reads beams and columns, which have an axis and ends). Returns the ids it classed.
 
 ```ts
 setClass(ctx: ScriptContext, spec: { parts?: string | PlacedPart | readonly (string | PlacedPart)[]; type?: string; classId: string | null }): readonly string[]
@@ -662,7 +662,9 @@ Topics: structural part, part is structure, mark part as structure, frame part, 
  * part type). One answer, used everywhere: they draw under Structure, list
  * under that class, and the clash check reads them as an obstacle, as it
  * reads a column or beam. A frame piece in a wall or against another frame
- * piece is then no clash, and a duct through a brace rod still is.
+ * piece is then no clash, and a duct through a brace rod still is. A piece
+ * that runs out through a roof or an exterior wall is one too
+ * (`shell-crossings`).
  *
  * One 20 x 16 ft bay: four frame columns standing in two side walls, a base
  * plate under each, and two roof-plane brace rods crossing between the column

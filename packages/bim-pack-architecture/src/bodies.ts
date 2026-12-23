@@ -1,4 +1,5 @@
 import type { ClassSolidPart, ClassSolidsRow } from "@permitzip/bim-kernel";
+import { CURTAIN_WALL_BODY } from "./curtain-wall";
 import { box, frame, holeOf, SILL_PROUD_MM, type Hole } from "./opening-body";
 import { isPocketDoor, resolveDoorOperation, WINDOW_PARTITIONING_KEY } from "./graphics";
 import { BOTTOM_RAIL_MM, DIVIDER_MM, MIN_PANE_MM, readGlazingDividers, STILE_MM, type GlazingDividers } from "./glazing-dividers";
@@ -220,4 +221,4 @@ export const RAILING_BODY: ClassSolidsRow = {
   },
 };
 
-export const ARCHITECTURE_BODIES: readonly ClassSolidsRow[] = [DOOR_BODY, WINDOW_BODY, RAILING_BODY, CASED_OPENING_BODY, SECTIONAL_DOOR_BODY];
+export const ARCHITECTURE_BODIES: readonly ClassSolidsRow[] = [CURTAIN_WALL_BODY, DOOR_BODY, WINDOW_BODY, RAILING_BODY, CASED_OPENING_BODY, SECTIONAL_DOOR_BODY];

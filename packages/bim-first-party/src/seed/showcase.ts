@@ -197,6 +197,7 @@ import { showcaseSchoolVentilationSheet } from "./showcase-school-ventilation";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseSheetScripting } from "./showcase-sheet-scripting";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
+import { showcaseCeilingPlanHeaders } from "./showcase-ceiling-plan-headers";
 import { showcaseDoorHoles } from "./showcase-door-holes";
 import { EXCLUDE_STOREFRONT, showcaseStorefront } from "./showcase-storefront";
 import { EXCLUDE_RENOVATION_PHASES, showcaseRenovationPhases } from "./showcase-renovation-phases";
@@ -207,6 +208,7 @@ import { DOUBLE_TEE_TROUGH_GROUP, showcaseDoubleTeeTroughs } from "./showcase-do
 import { showcaseWoodTrusses } from "./showcase-wood-trusses";
 import { STRUCTURAL_FRAME_PARTS_SYSTEMS, showcaseStructuralFrameParts } from "./showcase-structural-frame-parts";
 import { showcaseSecondaryGirder } from "./showcase-secondary-girder";
+import { showcaseShellCrossings } from "./showcase-shell-crossings";
 import { showcaseWallHeadGap } from "./showcase-wall-head-gap";
 import { showcaseBuildingCodeGarage, showcaseBuildingCodeSheet } from "./showcase-building-code";
 import { showcaseDeckLoop, showcaseDeckLoopSheet } from "./showcase-deck-loop";
@@ -8313,6 +8315,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseOpeningSills());
   // A-1098: one door size in three holes: its own, a frame opening past it, and one off to a side.
   m = runCmds(m, showcaseDoorHoles());
+  // A-1105: the wall over an opening, in a ceiling plan beside the floor plan and elevation of the same wall.
+  m = runCmds(m, showcaseCeilingPlanHeaders());
   // A-1111: a storefront whose mullions, bars and glass stop at its double door and window.
   m = runCmds(m, showcaseStorefront());
   // A-1103: a renovation in plan and elevation, its walls joined and cut by what stands in each view's phase.
@@ -8331,6 +8335,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseWoodTrusses());
   // A-202: partitions whose tops stop short of the slab or flat roof over them (wall-top-structure-gap).
   m = runCmds(m, showcaseWallHeadGap());
+  // A-203: a ceiling out through a roof, a truss through brick and one through a roof, each beside a clear one.
+  m = runCmds(m, showcaseShellCrossings());
   m = runCmds(m, showcaseBuildingCodeGarage());
   m = runCmds(m, showcaseBuildingCodeSheet(m));
   m = runCmds(m, showcaseDeckLoop());
@@ -8540,7 +8546,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseAnnotated3dView(m));
   m = runCmds(m, showcaseAnnotated3dViewSheet(m));
   m = runCmds(m, showcaseAnnotated3dViewTags(m));
-  // A-1105: a gable roof hosts openings for ducts, a hatch and a skylight across its ridge.
+  // A-1109: a gable roof hosts openings for ducts, a hatch and a skylight across its ridge.
   {
     const before = m.elements;
     m = runCmds(m, showcaseRoofOpenings());

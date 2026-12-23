@@ -1,4 +1,4 @@
-# MutinyBIM pack contract, version 1.19.0
+# MutinyBIM pack contract, version 1.20.0
 
 **Internal, versioned, enforced. Not a public promise** until MutinyBIM is
 open-sourced (product decision, Oct 29 2026). Pack authors import `@permitzip/bim-pack`
@@ -1188,6 +1188,10 @@ own words. Every name is trade-neutral.
 - 1.19.0 (Dec 22 2026), additive: `kernel.load_save_check` (`LOAD_SAVE_CHECK_POINT`).
   An add-on can refuse a load that would silently replace a saved one.
   `edit_load_point` gains the optional `replaceSavedLoads`. No model record changes.
+- 1.20.0 (Dec 23 2026), additive: `ClassSolidPart.materialId` gives one part of a class body its own
+  material (a storefront's bars beside its glass) in 3D, stills and GLB files.
+  `KindSolidContext.detail` is the detail level a printed view shows the record at, so a body can
+  stay simple at coarse detail. Both optional; without them nothing changes. No model record changes.
 
 ## Version plan
 
@@ -1201,6 +1205,7 @@ own words. Every name is trade-neutral.
 - 1.13.0: round 15.
 - 1.14.0: IFC occurrence subtypes and synthetic-object placement.
 - 1.18.0: joints and IFC pieces of an assembled part.
+- 1.20.0: a material for each part of a class body, and the view's detail level.
 - 1.19.0: a check on what a saved load may replace.
 - 1.17.0: code provision sets.
 - 1.16.0: section detail parameters and profiles supplied by members.

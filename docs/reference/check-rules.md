@@ -99,7 +99,7 @@ Built in.
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
 | `planned-not-checked` | info | 1 | `default`, `coordination`, `issue` | none | A part that isn't placed yet, so nothing checks it for clashes |
-| `clash-hard` | error | 2 | `default`, `coordination`, `issue` | none | Solids overlap by more than the tolerance (ours against ours, or a linked model) |
+| `clash-hard` | error | 3 | `default`, `coordination`, `issue` | none | Solids overlap by more than the tolerance (ours against ours, or a linked model) |
 | `penetration` | info | 1 | `default`, `coordination`, `issue` | none | A run passes through a wall opening or a floor slab: it needs a sleeve and a seal |
 | `clash-self` | error | 1 | `default`, `coordination`, `issue` | none | A run crosses another run of the same system |
 | `clash-soft` | warning | 3 | `default`, `coordination`, `issue` | none | Closer than the clearance distance |
@@ -119,6 +119,7 @@ Built in.
 | `wall-top-slab-clearance` | warning | 1 | `default`, `coordination`, `issue` | none | A wall top differs from its intended slab height |
 | `wall-top-structure-gap` | warning | 1 | `default`, `coordination`, `issue` | [`min_gap_in`](#wall-top-structure-gap), [`max_gap_in`](#wall-top-structure-gap) | A wall top stops short of the slab or flat roof over it |
 | `wall-end-junction` | warning | 1 | `default`, `coordination`, `issue` | none | A wall end no longer joins its intended wall |
+| `ceiling-through-roof` | error | 1 | `default`, `coordination`, `issue` | none | A ceiling comes out through a roof, or lies above it |
 
 ## documents
 

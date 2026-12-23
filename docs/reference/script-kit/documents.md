@@ -1527,13 +1527,13 @@ export default defineScript({
 
 ## documents.ceilingView
 
-A reflected ceiling plan of one level; returns the view's id. Takes the same fields as a floor plan, including `cutHeight`, `viewTopRef`, below-cut floor-plan screening, and `hideDrafting`.
+A reflected ceiling plan of one level; returns the view's id. Takes the same fields as a floor plan, including `cutHeight`, `viewTopRef`, below-cut floor-plan screening, and `hideDrafting`. Looking up, it draws the wall over a door, window or opening as thin lines across the gap; an opening that reaches the wall's top stays blank.
 
 ```ts
 ceilingView(ctx: ScriptContext, spec: CeilingViewSpec): string
 ```
 
-Topics: view, ceiling, rcp, lighting plan, doors, below cut
+Topics: view, ceiling, rcp, lighting plan, doors, below cut, header, door head, wall over opening
 
 <details><summary>Example script</summary>
 

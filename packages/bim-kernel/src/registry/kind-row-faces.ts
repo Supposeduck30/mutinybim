@@ -1,6 +1,6 @@
 import type { StoryRead } from "../story-reads";
 import type { UnitSystem } from "../display-units";
-import type { ViewCategory } from "../documents";
+import type { DetailLevel, ViewCategory } from "../documents";
 import type { ViewGraphicsHints } from "../layout/view-graphics-point";
 import type { PhaseStanding } from "../organization/standing";
 import type { SolidRole } from "../drawing/solids";
@@ -265,6 +265,8 @@ export interface KindSolidContext {
   readonly whole?: boolean;
   /** What stands in the view's phase, as in `PlanGraphicsContext.standing`. */
   readonly standing?: PhaseStanding;
+  /** Contract 1.20.0. A printed view's detail level for this record. Absent: the full body. */
+  readonly detail?: DetailLevel;
 }
 
 /** A record's body, or null when this one has none (a zero-length run). */

@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Showcase A-1105: a gable roof hosts openings for two ducts, a hatch and a
+ * Showcase A-1109: a gable roof hosts openings for two ducts, a hatch and a
  * skylight across its ridge. Each duct and curb comes up through its opening,
  * so the clash check is quiet; close the openings and it names all four.
  */
@@ -32,7 +32,7 @@ function closeOpenings(m: ModelState, id: string): ModelState {
   return closed.model;
 }
 
-describe("Showcase A-1105: openings through a pitched roof", () => {
+describe("Showcase A-1109: openings through a pitched roof", () => {
   let m: ModelState;
   beforeAll(() => {
     installFirstPartyAddOns();
@@ -61,7 +61,7 @@ describe("Showcase A-1105: openings through a pitched roof", () => {
   });
 
   it("draws on its own sheet and nowhere near anything else", () => {
-    expect(m.elements[ROOF_OPENINGS_SHEET]).toMatchObject({ number: "A-1105" });
+    expect(m.elements[ROOF_OPENINGS_SHEET]).toMatchObject({ number: "A-1109" });
     const lines = buildViewScene(m, ROOF_OPENINGS_VIEWS.plan).scene.primitives.flatMap((p) => (p.kind === "line" && p.pen === "medium" && Math.abs(p.a.y - p.b.y) < 1e-6 ? [p] : []));
     // The south eave, the north eave, and the ridge in two parts, one each side of the skylight.
     const at = new Map<string, number>();
@@ -71,7 +71,7 @@ describe("Showcase A-1105: openings through a pitched roof", () => {
     const near = Object.values(m.elements).filter((el) => {
       const points = elementShape(m.elements, el, () => 0)?.pieces().flatMap((piece) => piece.points) ?? [];
       return points.some((p) => p.x > 620_000 && p.x < 672_000 && p.y > -320_000 && p.y < -272_000);
-    }).map((el) => el.id).filter((id) => !id.startsWith("a1105"));
+    }).map((el) => el.id).filter((id) => !id.startsWith("a1109"));
     expect(near).toEqual([]);
   });
 });

@@ -598,8 +598,9 @@ function classSolidConvexesOutsideWall(parts: readonly ClassSolidPart[], w: Wall
  * A placed part's role in coordination. A part that is building structure (a
  * frame column, a base or cap plate, a brace rod, a purlin drawn as part
  * types) is an obstacle, as a native column or beam is: services and equipment
- * are tested against it, and it starts no clash of its own, so standing in a
- * wall or bolting to the next frame piece is not a services clash.
+ * are tested against it, and standing in a wall or bolting to the next frame
+ * piece is not a services clash. It starts a clash of its own only where it
+ * runs out through a roof or an exterior wall (`framingThroughShell`).
  *
  * It is structure exactly when the kernel draws it under the structure
  * category (`elementViewCategory`: its own class, set with
@@ -653,11 +654,19 @@ export function openingVoidBox(elements: Elements, el: BimElement, levelElevatio
   return aabbOfPoints(points);
 }
 
+/** One convex patch of a roof in plan, on which its underside and top are each one plane. */
+export interface RoofRegion {
+  readonly plan: readonly Vec2[];
+  /** The underside and the top over each corner of `plan`, in the same order. */
+  readonly underside: readonly P3[];
+  readonly top: readonly P3[];
+}
+
 /**
- * What stands between a roof's underside and top over some of its plan: its material (`"material"`, the footprint less
- * every opening) or its openings themselves (`"openings"`), one convex piece per planar facet. Null when it isn't a roof.
+ * A roof's real faces, patch by patch: its slopes, with its cutouts and hosted openings left out, or with `part`
+ * `"openings"` only what those openings cut away. Null for anything that is not a roof.
  */
-function roofPieces(elements: Elements, el: BimElement, part: "material" | "openings"): Convex[] | null {
+export function roofRegions(elements: Elements, el: BimElement, part: "material" | "openings" = "material"): readonly RoofRegion[] | null {
   const row = surfaceFaceRow(el.kind);
   if (row?.role !== "roof") return null;
   const outer = row.footprint(el, elements);
@@ -667,33 +676,34 @@ function roofPieces(elements: Elements, el: BimElement, part: "material" | "open
   const footprint = part === "material" ? areaConvexPieces(outer, holes) : holes.flatMap((hole) => areaConvexPieces(hole));
   // Split only at changes of roof plane. A gable ridge can be higher than
   // every perimeter corner. Clipping also preserves cutouts and concavities.
-  const regions = facets.length === 1 && facets[0] === outer ? footprint :
+  const plans = facets.length === 1 && facets[0] === outer ? footprint :
     facets.flatMap(facet => areaConvexPieces(facet).flatMap(plane =>
       footprint.map(piece => convexHull2(clipPolygonToConvex(piece, plane)))));
-  const pieces: Convex[] = [];
-  for (const region of regions) {
-    if (region.length < 3) continue;
-    const lower: P3[] = [];
-    const upper: P3[] = [];
-    for (const q of region) {
+  const regions: RoofRegion[] = [];
+  for (const plan of plans) {
+    if (plan.length < 3) continue;
+    const underside: P3[] = [];
+    const top: P3[] = [];
+    for (const q of plan) {
       const face = row.faceAt(el, elements, q);
       if (!face) return null;
-      lower.push(p3(q.x, q.y, face.underside));
-      upper.push(p3(q.x, q.y, face.top));
+      underside.push(p3(q.x, q.y, face.underside));
+      top.push(p3(q.x, q.y, face.top));
     }
-    pieces.push(loftConvex(lower, upper));
+    regions.push({ plan, underside, top });
   }
-  return pieces;
+  return regions;
 }
 
+/** Build the material between the roof's underside and top at each planar facet. */
 function roofShape(elements: Elements, el: BimElement): ElementShape | null {
-  const pieces = roofPieces(elements, el, "material");
+  const pieces = roofRegions(elements, el)?.map(({ underside, top }) => loftConvex(underside, top));
   return pieces?.length ? { role: "roof", box: aabbOfPoints(pieces.flatMap(p => p.points)), pieces: () => pieces } : null;
 }
 
 /** A roof's openings as solids that follow its slopes, drawn or hosted. Empty when nothing cuts it. */
 export function roofOpeningPieces(elements: Elements, el: BimElement): readonly Convex[] {
-  return roofPieces(elements, el, "openings") ?? [];
+  return roofRegions(elements, el, "openings")?.map(({ underside, top }) => loftConvex(underside, top)) ?? [];
 }
 
 /** A modelled bend whose port legs have no length. Its body comes from the swept rings. */

@@ -1,13 +1,14 @@
 import { lineJoinsOf } from "../joins/solve";
 import type { PhaseStanding } from "../organization/standing";
-import { wallBaseAtMm } from "../placement/wall-span";
-import type { BimElement } from "../types";
-import { hostVoidsOf } from "./voids";
+import type { Tilt } from "../geometry";
+import { sampleWallProfileMm, wallBaseAtMm, wallBodyProfile } from "../placement/wall-span";
+import type { BimElement, Vec2 } from "../types";
+import { hostVoidsOf, type HostBlock } from "./voids";
 
 /**
  * Where the bars and glass of a framed host (a storefront) go: uprights at both ends, both jambs of every hosted
  * opening and evenly between, a track along the bottom and top, a rail above the doors, and a bar at each opening's
- * head and raised sill. Nothing crosses an opening. The plan and the 3D view both draw this layout, so they agree.
+ * head and raised sill. Nothing crosses an opening. Plans, elevations, sections and 3D all draw this layout, so they agree.
  */
 
 /** An upright's face width, mm. */
@@ -138,4 +139,89 @@ export function framedLayoutOf(elements: Elements, host: BimElement, heightMm: n
     a = b;
   }
   return { start, end, uprights, frame, glass };
+}
+
+/** The framed host's bars and glass as blocks, their heights above the host's level (`HostBlock`). */
+export interface FramedBlocks {
+  readonly frame: readonly HostBlock[];
+  readonly glass: readonly HostBlock[];
+}
+
+/** The bars' least depth and the glass's thickness across the host, mm. */
+const FRAME_MIN_DEPTH_MM = 110;
+const GLASS_MM = 18;
+
+type Line = (s: number) => number;
+
+/** The stations between `a` and `b` where one of these heights, straight between `knots`, crosses another. */
+function crossings(lines: readonly Line[], a: number, b: number, knots: readonly number[]): number[] {
+  const at = [a, ...knots.filter((s) => s > a + 1e-6 && s < b - 1e-6), b].sort((x, y) => x - y);
+  const out = new Set(at);
+  for (let i = 1; i < at.length; i++) {
+    const [p, q] = [at[i - 1] ?? a, at[i] ?? b];
+    // Just inside the stretch: a stepped profile has two heights at a knot.
+    const [p1, q1] = [p + (q - p) * 1e-6, q - (q - p) * 1e-6];
+    lines.forEach((f, k) => {
+      for (const g of lines.slice(k + 1)) {
+        const [d0, d1] = [f(p1) - g(p1), f(q1) - g(q1)];
+        if (d0 * d1 < 0) out.add(p + ((q - p) * d0) / (d0 - d1));
+      }
+    });
+  }
+  return [...out].sort((x, y) => x - y);
+}
+
+/**
+ * `framedLayoutOf` as blocks. The end uprights run to the corner the host's faces join at, and where the host's base
+ * or top slopes, the bottom track, head track, uprights and end panes follow it.
+ */
+export function framedBlocksOf(elements: Elements, host: BimElement, heightMm: number, standing: PhaseStanding | null = null): FramedBlocks | null {
+  const layout = framedLayoutOf(elements, host, heightMm, standing);
+  const j = layout && lineJoinsOf(elements, host.id, undefined, standing);
+  if (!j) return null;
+  // Where a joined end meets the line `off` to the left of the host's own.
+  const endAt = (left: number, right: number, off: number) => (left + right) / 2 + ((left - right) * off) / Math.max(1, j.widthMm);
+  const outline = (a: number, b: number, half: number): Vec2[] => {
+    const pt = (s: number, off: number): Vec2 => {
+      const d = s <= layout.start + 1e-6 ? endAt(j.faces.startLeft, j.faces.startRight, off) : s >= layout.end - 1e-6 ? endAt(j.faces.endLeft, j.faces.endRight, off) : s;
+      return { x: j.start.x + j.u.x * d + j.n.x * off, y: j.start.y + j.u.y * d + j.n.y * off };
+    };
+    return [pt(a, half), pt(b, half), pt(b, -half), pt(a, -half)];
+  };
+  const profile = wallBodyProfile(host);
+  const frameHalf = Math.max(j.widthMm, FRAME_MIN_DEPTH_MM) / 2;
+  if (!profile) {
+    const flat = (half: number) => (p: FramedPiece): HostBlock => ({ outline: outline(p.a, p.b, half), z0: p.lo, z1: p.hi });
+    return { frame: layout.frame.map(flat(frameHalf)), glass: layout.glass.map(flat(GLASS_MM / 2)) };
+  }
+  const mid = wallBaseAtMm(host, j.length / 2);
+  const base: Line = (s) => sampleWallProfileMm(host, s, heightMm).baseMm;
+  const top: Line = (s) => sampleWallProfileMm(host, s, heightMm).topMm;
+  const knots = profile.map((p) => p.atMm);
+  const heightLine = (v: number): { readonly z: Line; readonly parts: readonly Line[] } => {
+    const kept = (z: number, s: number) => Math.min(top(s), Math.max(base(s), z));
+    if (v <= TRACK_MM) return { z: (s) => kept(base(s) + v, s), parts: [(s) => base(s) + v, top] };
+    if (v >= heightMm - TRACK_MM) return { z: (s) => kept(top(s) - (heightMm - v), s), parts: [(s) => top(s) - (heightMm - v), base] };
+    const low: Line = (s) => base(s) + TRACK_MM;
+    const high: Line = (s) => top(s) - TRACK_MM;
+    return { z: (s) => kept(Math.min(high(s), Math.max(low(s), mid + v)), s), parts: [() => mid + v, low, high, base, top] };
+  };
+  const sloped = (half: number) => (p: FramedPiece): HostBlock[] => {
+    const [lo, hi] = [heightLine(p.lo), heightLine(p.hi)];
+    const at = crossings([...lo.parts, ...hi.parts], p.a, p.b, knots);
+    return at.slice(1).flatMap((b, i): HostBlock[] => {
+      const a = at[i] ?? b;
+      const run = b - a;
+      if (run < 1e-6) return [];
+      const ends = (z: Line) => [z(a + run * 1e-6), z(b - run * 1e-6)] as const;
+      const [l0, l1] = ends(lo.z);
+      const [h0, h1] = ends(hi.z);
+      if (Math.max(h0 - l0, h1 - l1) < 1e-3) return [];
+      const c = { x: j.start.x + (j.u.x * (a + b)) / 2, y: j.start.y + (j.u.y * (a + b)) / 2 };
+      const tilt = (dz: number): Tilt | undefined => (Math.abs(dz) < 1e-6 ? undefined : { at: c, rise: { x: (j.u.x * dz) / run, y: (j.u.y * dz) / run } });
+      const [t0, t1] = [tilt(l1 - l0), tilt(h1 - h0)];
+      return [{ outline: outline(a, b, half), z0: (l0 + l1) / 2, z1: (h0 + h1) / 2, ...(t0 ? { tilt0: t0 } : {}), ...(t1 ? { tilt1: t1 } : {}) }];
+    });
+  };
+  return { frame: layout.frame.flatMap(sloped(frameHalf)), glass: layout.glass.flatMap(sloped(GLASS_MM / 2)) };
 }

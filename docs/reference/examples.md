@@ -21960,6 +21960,86 @@ export default defineScript({
 });
 ```
 
+## Ceilings and framing that come out of the building
+
+Draws a 24 x 16 ft room under a shed roof with two mistakes: a flat ceiling that comes out of the low side of the roof, and a truss drawn as a part that runs 1'-8" out past the brick. The hard clash check reports both (ceiling-through-roof and clash-hard); ending the ceiling at the slope and moving the truss inside the brick clears them.
+
+Run it: `npm run example -- shell-crossings`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/shell-crossings.ts`](../../packages/bim-script/examples/shell-crossings.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Ceilings and framing that come out of the building, found by the hard clash
+ * check and fixed.
+ *
+ * One 24 x 16 ft room on Level 1 under a shed roof rising 6 in 12 to the
+ * north, brick outside the south wall line, and two mistakes:
+ *
+ * - The ceiling is flat at 12 ft over the whole room. The roof's underside is
+ *   only 10 ft high at the south side, so the ceiling comes out of the roof
+ *   there (rule `ceiling-through-roof`).
+ * - Truss T-1 is a part classed as structure (`equipment.setClass`). It runs
+ *   1'-8" out past the brick (`clash-hard`).
+ *
+ * The fixes: end the ceiling where it meets the slope, 4 ft in, and move the
+ * truss 2 ft in. The same check then reports nothing. Touching,
+ * bearing on a wall and passing through a modeled wall opening are not clashes.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- shell-crossings`.
+ */
+import { building, checks, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+/** Far from anything else in the model, in feet. */
+const X0 = 3000;
+const Y0 = 1400;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+const EAVE_FT = 10;
+const CEILING_FT = 12;
+/** Where a 6 in 12 slope from the eave reaches the ceiling's height. */
+const MEETS_FT = (CEILING_FT - EAVE_FT) / 0.5;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "slab", "ceiling", "architecture.roof", "part", "part_type"] },
+  parameters: {},
+  notes: { publicNote: "Find a ceiling and a truss that come out of the building, then end both inside it." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // 1. The shell: a floor, brick 4 in. thick outside its south edge, and a shed roof.
+    const floor = building.floor(ctx, { level, points: rect(0, 0, 24, 16), thickness: inch(6), mark: "S-1" });
+    const brick = building.wall(ctx, { level, from: at(0, -2 / 12), to: at(24, -2 / 12), thickness: inch(4), height: ft(EAVE_FT), values: { mark: "BRICK" } });
+    const roof = building.roof(ctx, {
+      level, points: rect(0, 0, 24, 16), thickness: inch(8), baseOffset: ft(EAVE_FT), form: "shed",
+      values: { mark: "R-1", "architecture.slope_rise": 0.5, "architecture.slope_direction_deg": 90 },
+    });
+
+    // 2. The two mistakes: a flat ceiling over the whole room, and a truss with its tail outside the brick.
+    const ceiling = building.ceiling(ctx, { id: "shell-ceiling", level, outline: rect(0.5, 0.5, 23.5, 15.5), height: ft(CEILING_FT) });
+    const chords = parts.part("Example truss", { type: "16 ft", category: "generic", hosting: "free" });
+    chords.box({ length: inch(1.5), width: ft(16), height: inch(3.5) });
+    chords.box({ length: inch(1.5), width: ft(16), height: inch(3.5) }, { base: inch(12) });
+    ctx.edit({ type: "save_part_types", label: "Example truss", types: [{ typeId: "example.shell-truss", definition: chords.build() }] });
+    const truss = equipment.place(ctx, { level, type: "example.shell-truss", at: at(12, 6), height: ft(8), mark: "T-1" });
+    equipment.setClass(ctx, { parts: truss, classId: "struct.framing_part" });
+
+    const ids = [floor, brick, roof, ceiling, truss.id];
+    const check = () => checks.clashReport(ctx, { ids, involving: true, types: ["hard"], detail: "full" });
+    ctx.report("As drawn", check());
+
+    // 3. End the ceiling at the slope, and move the truss north until its end meets the brick's inside face.
+    const planMm = (p: ReturnType<typeof at>) => ({ x: units.in_(p.x, "mm"), y: units.in_(p.y, "mm") });
+    ctx.edit({ type: "edit_ceiling", ceilingId: ceiling, outline: rect(0.5, MEETS_FT, 23.5, 15.5).map(planMm) });
+    ctx.edit({ type: "move_elements", ids: [truss.id], delta: { x: 0, y: units.in_(ft(2), "mm") } });
+    ctx.report("Ended inside the shell", check());
+    ctx.label("End a ceiling at the roof's slope and a truss inside its brick");
+  },
+});
+```
+
 ## Walls whose top stops short of the slab or roof over them
 
 Ties three partitions to Level 2, 10 in. under it: reports the 2 in. slot under an 8 in. slab and the 10 in. slot under a flat roof, leaves the wall under a double tee alone, then attaches both tops to the structure above.
@@ -24137,7 +24217,9 @@ Run it: `npm run example -- structural-frame-parts`, or paste it to an assistant
  * part type). One answer, used everywhere: they draw under Structure, list
  * under that class, and the clash check reads them as an obstacle, as it
  * reads a column or beam. A frame piece in a wall or against another frame
- * piece is then no clash, and a duct through a brace rod still is.
+ * piece is then no clash, and a duct through a brace rod still is. A piece
+ * that runs out through a roof or an exterior wall is one too
+ * (`shell-crossings`).
  *
  * One 20 x 16 ft bay: four frame columns standing in two side walls, a base
  * plate under each, and two roof-plane brace rods crossing between the column

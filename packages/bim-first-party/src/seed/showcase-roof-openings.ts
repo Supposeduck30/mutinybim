@@ -2,7 +2,7 @@
 import type { Command, PartTypeDefinition, ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
 
 /**
- * A-1105: openings through a pitched roof. A 40 x 24 ft gable roof on the
+ * A-1109: openings through a pitched roof. A 40 x 24 ft gable roof on the
  * Roof level, 4 in 12, hosts four openings: a rectangular duct's, a round
  * duct's, a hatch's, and a skylight's that crosses the ridge. Each duct and
  * each curb comes up through its opening from below the roof with 1 in clear,
@@ -19,18 +19,18 @@ const at = (xFt: number, yFt: number) => ({ x: X0 + mm(xFt), y: Y0 + mm(yFt) });
 const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
 const around = (x: number, y: number, widthIn: number, depthIn: number) => rect(x - widthIn / 24, y - depthIn / 24, x + widthIn / 24, y + depthIn / 24);
 
-export const ROOF_OPENINGS_SHEET = "sheet-a1105-roof-openings";
+export const ROOF_OPENINGS_SHEET = "sheet-a1109-roof-openings";
 export const ROOF_OPENINGS_VIEWS = {
-  plan: "view-a1105-roof-plan",
-  ducts: "view-a1105-section-ducts",
-  ridge: "view-a1105-section-ridge",
-  body: "view-a1105-3d",
-  area: "view-a1105-roof-area",
+  plan: "view-a1109-roof-plan",
+  ducts: "view-a1109-section-ducts",
+  ridge: "view-a1109-section-ridge",
+  body: "view-a1109-3d",
+  area: "view-a1109-roof-area",
 } as const;
-export const ROOF_OPENINGS_IDS = { roof: "a1105-roof", hatch: "a1105-hatch-curb", skylight: "a1105-skylight-curb" } as const;
-export const ROOF_OPENINGS_DUCTS = { rect: "a1105-supply", round: "a1105-exhaust" } as const;
-const GROUP = "group-a1105-roof-openings";
-const SYSTEMS = { rect: "sys-a1105-supply", round: "sys-a1105-exhaust" } as const;
+export const ROOF_OPENINGS_IDS = { roof: "a1109-roof", hatch: "a1109-hatch-curb", skylight: "a1109-skylight-curb" } as const;
+export const ROOF_OPENINGS_DUCTS = { rect: "a1109-supply", round: "a1109-exhaust" } as const;
+const GROUP = "group-a1109-roof-openings";
+const SYSTEMS = { rect: "sys-a1109-supply", round: "sys-a1109-exhaust" } as const;
 /** The two ducts are isolated runs: kept out of the building's air schematics. */
 export const ROOF_OPENINGS_SYSTEMS: readonly string[] = Object.values(SYSTEMS);
 
@@ -100,22 +100,22 @@ export function showcaseRoofOpenings(): readonly Command[] {
     points: [at(opening.x, opening.y), { ...at(opening.x, opening.y), elevationMm: mm(underside(opening.y) + 4) }],
   });
   return [
-    { type: "create_group", groupId: GROUP, name: "A-1105 Roof Openings", description: "A gable roof with openings for ducts, a hatch and a skylight; shown only on A-1105.", defaultVisibility: "hide" },
+    { type: "create_group", groupId: GROUP, name: "A-1109 Roof Openings", description: "A gable roof with openings for ducts, a hatch and a skylight; shown only on A-1109.", defaultVisibility: "hide" },
     {
       type: "create_element", kind: "architecture.roof", elementId: ROOF_OPENINGS_IDS.roof, levelId: "ROOF",
       placement: { kind: "area", outline: rect(0, 0, W, D), holes: Object.values(ROOF_OPENINGS).map((o) => around(o.x, o.y, o.widthIn, o.depthIn)) },
       size: { thicknessMm: Math.round(10 * IN) },
-      values: { "architecture.assembly_name": "A-1105 roof (gable)", "architecture.roof_form": "gable", "architecture.slope_rise": RISE, "architecture.slope_direction_deg": 90 },
+      values: { "architecture.assembly_name": "A-1109 roof (gable)", "architecture.roof_form": "gable", "architecture.slope_rise": RISE, "architecture.slope_direction_deg": 90 },
     },
     // Rectangular duct sides run with the plan axes: 20 in along x, 14 in along y.
-    riser(ROOF_OPENINGS_DUCTS.rect, { id: SYSTEMS.rect, kind: "supply_air", name: "A-1105 supply" }, { shape: "rect", width: Math.round(14 * IN), height: Math.round(20 * IN) }, supply),
-    riser(ROOF_OPENINGS_DUCTS.round, { id: SYSTEMS.round, kind: "exhaust_air", name: "A-1105 exhaust" }, { shape: "round", diameter: Math.round(12 * IN) }, round),
-    curb(ROOF_OPENINGS_IDS.hatch, "showcase:a1105-hatch-curb@1", curbType("Hatch, 36 x 30 in", hatch, 3), hatch, underside(hatch.y) - 1, "RH-1"),
-    curb(ROOF_OPENINGS_IDS.skylight, "showcase:a1105-skylight-curb@1", curbType("Skylight, 48 x 48 in", skylight, 3.5), skylight, underside(skylight.y) - 1.5, "SK-1"),
+    riser(ROOF_OPENINGS_DUCTS.rect, { id: SYSTEMS.rect, kind: "supply_air", name: "A-1109 supply" }, { shape: "rect", width: Math.round(14 * IN), height: Math.round(20 * IN) }, supply),
+    riser(ROOF_OPENINGS_DUCTS.round, { id: SYSTEMS.round, kind: "exhaust_air", name: "A-1109 exhaust" }, { shape: "round", diameter: Math.round(12 * IN) }, round),
+    curb(ROOF_OPENINGS_IDS.hatch, "showcase:a1109-hatch-curb@1", curbType("Hatch, 36 x 30 in", hatch, 3), hatch, underside(hatch.y) - 1, "RH-1"),
+    curb(ROOF_OPENINGS_IDS.skylight, "showcase:a1109-skylight-curb@1", curbType("Skylight, 48 x 48 in", skylight, 3.5), skylight, underside(skylight.y) - 1.5, "SK-1"),
   ];
 }
 
-/** A-1105's group, plan, two sections, 3D view, roof area schedule, sheet and note. Run after `showcaseRoofOpenings`. */
+/** A-1109's group, plan, two sections, 3D view, roof area schedule, sheet and note. Run after `showcaseRoofOpenings`. */
 export function showcaseRoofOpeningsSheet(ids: readonly string[]): readonly Command[] {
   const show = { [GROUP]: "show" } as const;
   const section = (viewId: string, name: string, xFt: number): Command => ({
@@ -144,14 +144,14 @@ export function showcaseRoofOpeningsSheet(ids: readonly string[]): readonly Comm
         scheduleV2: ROOF_AREA_SCHEDULE,
       },
     },
-    { type: "create_sheet", sheetId: ROOF_OPENINGS_SHEET, number: "A-1105", name: "ROOF OPENINGS", discipline: "architecture", group: "Architectural", sortOrder: 1105, titleBlock: "ansi_b_mutinybim" },
-    { type: "place_viewport", viewportId: "vp-a1105-plan", sheetId: ROOF_OPENINGS_SHEET, viewId: ROOF_OPENINGS_VIEWS.plan, center: { x: 262, y: 74 } },
-    { type: "place_viewport", viewportId: "vp-a1105-ducts", sheetId: ROOF_OPENINGS_SHEET, viewId: ROOF_OPENINGS_VIEWS.ducts, center: { x: 98, y: 205 } },
-    { type: "place_viewport", viewportId: "vp-a1105-ridge", sheetId: ROOF_OPENINGS_SHEET, viewId: ROOF_OPENINGS_VIEWS.ridge, center: { x: 262, y: 205 } },
-    { type: "place_viewport", viewportId: "vp-a1105-3d", sheetId: ROOF_OPENINGS_SHEET, viewId: ROOF_OPENINGS_VIEWS.body, center: { x: 98, y: 112 }, scale: 128 },
-    { type: "place_viewport", viewportId: "vp-a1105-area", sheetId: ROOF_OPENINGS_SHEET, viewId: ROOF_OPENINGS_VIEWS.area, center: { x: 262, y: 163 } },
+    { type: "create_sheet", sheetId: ROOF_OPENINGS_SHEET, number: "A-1109", name: "ROOF OPENINGS", discipline: "architecture", group: "Architectural", sortOrder: 1109, titleBlock: "ansi_b_mutinybim" },
+    { type: "place_viewport", viewportId: "vp-a1109-plan", sheetId: ROOF_OPENINGS_SHEET, viewId: ROOF_OPENINGS_VIEWS.plan, center: { x: 262, y: 74 } },
+    { type: "place_viewport", viewportId: "vp-a1109-ducts", sheetId: ROOF_OPENINGS_SHEET, viewId: ROOF_OPENINGS_VIEWS.ducts, center: { x: 98, y: 205 } },
+    { type: "place_viewport", viewportId: "vp-a1109-ridge", sheetId: ROOF_OPENINGS_SHEET, viewId: ROOF_OPENINGS_VIEWS.ridge, center: { x: 262, y: 205 } },
+    { type: "place_viewport", viewportId: "vp-a1109-3d", sheetId: ROOF_OPENINGS_SHEET, viewId: ROOF_OPENINGS_VIEWS.body, center: { x: 98, y: 112 }, scale: 128 },
+    { type: "place_viewport", viewportId: "vp-a1109-area", sheetId: ROOF_OPENINGS_SHEET, viewId: ROOF_OPENINGS_VIEWS.area, center: { x: 262, y: 163 } },
     {
-      type: "create_text_note", itemId: "note-a1105-roof-openings", ownerId: ROOF_OPENINGS_SHEET, at: { x: 19, y: 20 }, width: 160, textSize: 2.5,
+      type: "create_text_note", itemId: "note-a1109-roof-openings", ownerId: ROOF_OPENINGS_SHEET, at: { x: 19, y: 20 }, width: 160, textSize: 2.5,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: OPENINGS THROUGH A PITCHED ROOF", bold: true }] },
         { runs: [{ text: "A flat, shed, gable or hip roof hosts openings as a floor slab does. Each opening is cut plumb, and its size is given in plan." }] },

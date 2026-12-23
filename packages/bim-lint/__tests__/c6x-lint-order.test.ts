@@ -96,8 +96,8 @@ const ADDED_ENVELOPE = [
 /** Coordination against linked CAD / vector PDF drawings: runs last in the coordination group. */
 const ADDED_DRAWINGS = ["off-linked-drawing"];
 
-/** Named wall surface bindings (#416, #561), unbound wall tops short of the structure over them, and wall end attachments (#715) run immediately after the envelope rules. */
-const ADDED_JUNCTIONS = ["wall-junction-target", "wall-junction-coverage", "wall-junction-base-target", "wall-junction-clearance", "wall-floor-junction-clearance", "wall-top-slab-clearance", "wall-top-structure-gap", "wall-end-junction", "architecture.stair_arrival", "architecture.wall_rating_metadata"];
+/** Named wall surface bindings (#416, #561), unbound wall tops short of the structure over them, wall end attachments (#715) and ceilings through a roof run immediately after the envelope rules. */
+const ADDED_JUNCTIONS = ["wall-junction-target", "wall-junction-coverage", "wall-junction-base-target", "wall-junction-clearance", "wall-floor-junction-clearance", "wall-top-slab-clearance", "wall-top-structure-gap", "wall-end-junction", "ceiling-through-roof", "architecture.stair_arrival", "architecture.wall_rating_metadata"];
 
 /** The Architecture add-on's door clearance check (MEP and components in a door's swing or landing), in the coordination group after the stair arrival. */
 const ADDED_DOOR_CLEARANCE = ["architecture.door_clearance", "architecture.exterior_door_landing"];
@@ -181,6 +181,8 @@ describe("c6x-lint-order", () => {
     // Pin terminal demand, closed linked faces and the full dedicated footprint
     // without changing the historical fixture or relaxing the other fields.
     const expected = WITH_LOST_ANCHOR.map((row): Row => {
+      // A framing part through a roof or an exterior wall.
+      if (row[0] === "clash-hard") return [row[0], row[1], row[2], 3, row[4], row[5]];
       if (row[0] === "clearance-intrusion") return [row[0], row[1], row[2], 3, row[4], "Something inside a part's clearance or an opening's fixed keep-out zone"];
       if (row[0] === "outside-building") return [row[0], row[1], row[2], 6, ["wall", "room", "space"], row[5]];
       if (row[0] === "no-host") return [row[0], row[1], row[2], 2, ["ceiling"], row[5]];
