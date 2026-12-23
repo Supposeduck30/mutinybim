@@ -4,6 +4,7 @@ import { convert } from "@permitzip/bim-units";
 import type { ElementId } from "@permitzip/bim-kernel";
 import { compileModelToEpJson, type EpJsonCompileResult } from "../epjson/compiler";
 import { idealLoadsSystemName } from "../epjson/ideal-loads-report";
+import { workerInputFingerprint } from "./worker-input";
 import { validateEpJsonDocument } from "../epjson/schema-check";
 import { readHvacSystemResults, type HvacSystemResult } from "./hvac-readback";
 import { runSeries } from "./eso-series";
@@ -11,7 +12,6 @@ import { readUnitAirStates, type UnitAirStatesResult } from "./unit-air-states";
 import { readIdealLoadsDesignDayPeaks } from "./ideal-loads-eso";
 import {
   ZERO_THERMAL_COMPONENTS,
-  computeThermalInputFingerprint,
   solveCompileOptions,
   sumThermalSpaceLoads,
   type ThermalAnalysisDiagnostic,
@@ -486,10 +486,7 @@ export class WasmThermalSolver implements ThermalSolver {
   async solve(request: ThermalSolveRequest): Promise<ThermalSolveResult> {
     const startMs = Date.now();
     const compiled = compileModelToEpJson(request.model, solveCompileOptions(request));
-    const inputFingerprint = computeThermalInputFingerprint(request.model, compiled.watchedElementIds, {
-      engine: this.engine,
-      epJsonDigest: compiled.digest,
-    });
+    const inputFingerprint = workerInputFingerprint(request.model, compiled, this.engine, request.epwText);
     const floorAreaBySpace = new Map<ElementId, number>(compiled.boundaries.spaces.map((s) => [s.spaceId, s.floorAreaM2]));
 
     const validation = validateEpJsonDocument(compiled.epJson);

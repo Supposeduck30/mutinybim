@@ -10,6 +10,9 @@ import {
   AnalyticalDesignDaySolver,
   buildThermalLoadWritebackCommands,
   compileModelToEpJson,
+  computeThermalInputFingerprint,
+  HttpThermalSolver,
+  WasmThermalSolver,
   outOfDateAirflowMessage,
   planThermalLoadWriteback,
   savedAirflowBasis,
@@ -145,5 +148,55 @@ describe("the supply air difference in the EnergyPlus model", () => {
       zone_heating_design_supply_air_temperature_input_method: "TemperatureDifference",
       zone_heating_design_supply_air_temperature_difference: 15,
     });
+  });
+});
+
+describe("weather inputs in the source of a thermal load", () => {
+  const header = "LOCATION,Sample,CO,USA,Synthetic,000000,39,-105,-7,1600";
+  const cool = `${header}\n2026,1,1,1,60,?,15.0,1,40`;
+  const warm = cool.replace("15.0", "17.0");
+
+  it("identifies the weather actually sent to the HTTP worker, even at the same station", async () => {
+    const model = oneRoom();
+    const posts: unknown[] = [];
+    const solver = new HttpThermalSolver({
+      endpoint: "https://example.invalid",
+      fetchFn: async (_url, init) => {
+        posts.push(JSON.parse(String(init?.body)));
+        return Response.json({ status: "succeeded", runMode: "weather_file", summaryJson: {} });
+      },
+    });
+    const first = await solver.solve({ model, epwText: cool });
+    const changed = await solver.solve({ model, epwText: warm });
+    const repeat = await solver.solve({ model, epwText: warm, compileOptions: { annual: { epwText: cool } } });
+
+    for (const result of [first, changed, repeat]) expect(result.status).toBe("succeeded");
+    expect(posts[0]).toMatchObject({ epw: cool, options: { inputFingerprint: first.inputFingerprint } });
+    expect(posts[1]).toMatchObject({ epw: warm, options: { inputFingerprint: changed.inputFingerprint } });
+    expect(posts[2]).toEqual(posts[0]);
+    expect(repeat.inputFingerprint).toBe(first.inputFingerprint);
+    expect(changed.inputFingerprint).not.toBe(first.inputFingerprint);
+  });
+
+  it("distinguishes weather supplied to WASM and preserves the original no-weather fingerprint", async () => {
+    const model = oneRoom();
+    const sent: (string | undefined)[] = [];
+    const solver = new WasmThermalSolver({
+      runtime: { run: async (input) => {
+        sent.push(input.epwText);
+        return { exitCode: 0, summaryJson: {} };
+      } },
+    });
+    const first = await solver.solve({ model, epwText: cool });
+    const changed = await solver.solve({ model, epwText: warm });
+    const sizing = await solver.solve({ model });
+    for (const result of [first, changed, sizing]) expect(result.status).toBe("succeeded");
+    expect(sent).toEqual([cool, warm, undefined]);
+    expect(changed.inputFingerprint).not.toBe(first.inputFingerprint);
+    const compiled = compileModelToEpJson(model);
+    expect(sizing.inputFingerprint).toBe(computeThermalInputFingerprint(model, compiled.watchedElementIds, {
+      engine: solver.engine,
+      epJsonDigest: compiled.digest,
+    }));
   });
 });
