@@ -468,51 +468,45 @@ export function parseAnnualEnergyResults(
   }
 
   // 3. Parse EnergyPlus meter CSV (`eplusmtr.csv`)
+  const meterMonthly = new Map<number, number>();
   if (meterCsv) {
     if (!summaryJson && !tabularCsv) source = "energyplus_csv";
     const lines = meterCsv.split(/\r?\n/).filter((l) => l.trim().length > 0);
     if (lines.length >= 2) {
       const headers = splitCsvLine(lines[0]!);
-      const elecIdx = headers.findIndex((h) => /electricity:facility/i.test(h));
-      const gasIdx = headers.findIndex((h) => /naturalgas:facility|gas:facility/i.test(h));
-      const distCoolIdx = headers.findIndex((h) => /districtcooling:facility/i.test(h));
-      const distHeatIdx = headers.findIndex((h) => /districtheating.*:facility/i.test(h));
-
+      const elecIdx = headers.findIndex((h) => /^electricity:facility\b/i.test(h));
+      const gasIdx = headers.findIndex((h) => /^(?:natural)?gas:facility\b/i.test(h));
+      const distCoolIdx = headers.findIndex((h) => /^districtcooling:facility\b/i.test(h));
+      const distHeatIdx = headers.findIndex((h) => /^districtheating(?:water|steam)?:facility\b/i.test(h));
+      const kwh = (cells: readonly string[], i: number) =>
+        i < 0 ? 0 : finiteNum(cells[i], Number.NaN) * unitScaleToKwh(headers[i]!);
       let mtrElec = 0;
       let mtrGas = 0;
-      let mtrDist = 0;
-      const meterMonthly = new Array<number>(12).fill(0);
-      let hasMeterMonthly = false;
 
-      for (let r = 1; r < lines.length; r += 1) {
+      const hasFacility = [elecIdx, gasIdx, distCoolIdx, distHeatIdx].some((i) => i >= 0);
+      for (let r = 1; hasFacility && r < lines.length; r += 1) {
         const cells = splitCsvLine(lines[r]!);
         const dateCell = cells[0] ?? "";
         if (isDesignDayOrSizingTimestamp(dateCell)) continue;
         const mIdx = parseMonthIndexFromLabel(dateCell);
         if (mIdx === null) continue;
-        const eVal = elecIdx >= 0 ? finiteNum(cells[elecIdx], 0) * unitScaleToKwh(headers[elecIdx]!) : 0;
-        const gVal = gasIdx >= 0 ? finiteNum(cells[gasIdx], 0) * unitScaleToKwh(headers[gasIdx]!) : 0;
-        const dcVal = distCoolIdx >= 0 ? finiteNum(cells[distCoolIdx], 0) * unitScaleToKwh(headers[distCoolIdx]!) : 0;
-        const dhVal = distHeatIdx >= 0 ? finiteNum(cells[distHeatIdx], 0) * unitScaleToKwh(headers[distHeatIdx]!) : 0;
-        const mTotal = eVal + gVal + dcVal + dhVal;
-        meterMonthly[mIdx] = (meterMonthly[mIdx] ?? 0) + mTotal;
-        hasMeterMonthly = true;
+        // A blank cell is missing evidence. A numeric zero is a real reading.
+        const eVal = kwh(cells, elecIdx);
+        const gVal = kwh(cells, gasIdx);
+        const mTotal = eVal + gVal + kwh(cells, distCoolIdx) + kwh(cells, distHeatIdx);
+        if (!Number.isFinite(mTotal)) continue;
+        meterMonthly.set(mIdx, (meterMonthly.get(mIdx) ?? 0) + mTotal);
         mtrElec += eVal;
         mtrGas += gVal;
-        mtrDist += dcVal + dhVal;
       }
 
-      // Replace prior summary/tabular monthly bins with authoritative meter CSV values (no double-counting).
-      if (hasMeterMonthly) {
-        for (let i = 0; i < 12; i += 1) {
-          monthly[i] = meterMonthly[i]!;
-        }
+      // Overlay only the reported months. A partial CSV must not erase the rest of the profile.
+      for (const [month, kwh] of meterMonthly) monthly[month] = kwh;
+      if (meterMonthly.size < 12) {
+        warnings.push(`Incomplete facility meter data (${meterMonthly.size} of 12 months). Check the missing months before using this profile.`);
       }
       if (electricityTotalKwh === 0 && mtrElec > 0) electricityTotalKwh = mtrElec;
       if (fuelTotalKwh === 0 && mtrGas > 0) fuelTotalKwh = mtrGas;
-      if (totalSiteKwh === 0 && mtrElec + mtrGas + mtrDist > 0) {
-        totalSiteKwh = mtrElec + mtrGas + mtrDist;
-      }
     }
   }
 
@@ -530,12 +524,15 @@ export function parseAnnualEnergyResults(
   const monthlySum = monthly.reduce((a, b) => a + b, 0);
 
   if (totalSiteKwh <= 0) {
-    totalSiteKwh = endUseSum > 0 ? endUseSum : monthlySum;
+    // A few metered months cannot stand in for an annual end-use total.
+    const fullMeterYear = meterMonthly.size === 12 && monthlySum > 0;
+    totalSiteKwh = fullMeterYear || endUseSum <= 0 ? monthlySum : endUseSum;
   }
   if (electricityTotalKwh === 0 && fuelTotalKwh === 0 && totalSiteKwh > 0) {
     electricityTotalKwh = totalSiteKwh;
   }
-  if (monthlySum <= 0 && totalSiteKwh > 0) {
+  if (monthlySum <= 0 && totalSiteKwh > 0 && meterMonthly.size === 0) {
+    warnings.push("Monthly energy was estimated by splitting the annual total evenly across 12 months.");
     const avg = totalSiteKwh / 12;
     for (let i = 0; i < 12; i += 1) monthly[i] = avg;
   }
