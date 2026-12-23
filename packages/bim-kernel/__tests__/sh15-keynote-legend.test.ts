@@ -102,6 +102,41 @@ describe("sh15-keynote-legend", () => {
     expect(s2?.kind === "sheet" ? sheetKeynoteKeys(bare, s2) : null).toEqual([]);
   });
 
+  it("can restrict one list to its own visible keys without hiding other carriers", () => {
+    const base = model();
+    // 3 is visible and defined, 7 is cropped out, 10 belongs to another list.
+    const spec = { kind: "keynotes", sheetId: sheetOf(base).id, table: { ...table, keynotes: table.keynotes.slice(0, 2) } } as const;
+    const scoped = { ...spec, keyScope: "visible_defined" } as const;
+    const m = run(base, { type: "add_field_block", itemId: "scoped", sheetId: "s1", at: { x: 700, y: 40 },
+      block: { template: "Keynotes", table: scoped } });
+    expect(sheetKeynoteKeys(m, sheetOf(m))).toEqual(["3", "10"]);
+    expect(renderKeynotesTable(m, spec).unresolved).toEqual(["10"]);
+    expect(renderKeynotesTable(m, scoped)).toMatchObject({
+      text: "DUCTWORK\n3  Provide fire damper at rated wall.", unresolved: [],
+    });
+    const scene = buildSheetSceneFor(m, "s1", { projectName: "Test" });
+    const printed = scene.primitives.flatMap(p => p.noteId === "scoped" && p.kind === "text" ? [p.text] : []);
+    expect(printed).toContain("3");
+    expect(printed).not.toContain("7");
+    expect(printed).not.toContain("10");
+    expect(printed.join(" ")).not.toContain("not in");
+    expect(renderKeynotesTable(m, { ...scoped, table: { ...table, keynotes: [] } }).text).toBe("No keynotes on this sheet yet");
+  });
+
+  it("prints the full eight-row dictionary in authored order even on a sheet with unrelated keys", () => {
+    const m = model();
+    const keynotes = Array.from({ length: 8 }, (_, i) => ({ key: String(i + 1), text: `Note ${i + 1}` }));
+    const spec = { kind: "keynotes", sheetId: sheetOf(m).id, table: { ...table, keynotes }, keyScope: "all_defined" } as const;
+    const placed = run(m, { type: "add_field_block", itemId: "full", sheetId: "s1", at: { x: 700, y: 40 },
+      block: { template: "Keynotes", table: spec } });
+    expect(renderKeynotesTable(placed, spec).text.split("\n")).toEqual(keynotes.map(row => `${row.key}  ${row.text}`));
+    const scene = buildSheetSceneFor(placed, "s1", { projectName: "Test" });
+    const printed = scene.primitives.flatMap(p => p.noteId === "full" && p.kind === "text" && /^\d+$/.test(p.text) ? [p.text] : []);
+    expect(printed).toEqual(keynotes.map(row => row.key));
+    const reversed = { ...spec, table: { ...spec.table, keynotes: [...keynotes].reverse() } };
+    expect(renderKeynotesTable(placed, reversed).text).toMatch(/^8  Note 8/);
+  });
+
   it("a keynote tag prints the element's key", () => {
     const m = model();
     const keyed = Object.values(m.elements).find((e) => e.kind === "duct_segment" && "values" in e && (e.values as Record<string, unknown> | undefined)?.keynote === "10");

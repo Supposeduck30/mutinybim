@@ -5340,7 +5340,7 @@ export interface KeynoteListOptions {
   readonly id?: string; readonly title?: string; readonly tableId?: string; readonly tableName?: string;
   readonly keynotes: readonly { readonly key: string; readonly text: string; readonly group?: string }[];
   readonly textSize?: Measure;
-  readonly keyBadge?: KeynoteBadgeShape; readonly showGroups?: boolean; readonly showColumnHeaders?: boolean;
+  readonly keyScope?: "visible" | "visible_defined" | "all_defined"; readonly keyBadge?: KeynoteBadgeShape; readonly showGroups?: boolean; readonly showColumnHeaders?: boolean;
   readonly graphics?: SheetTableGraphics;
 }
 /** Specification for a static custom-rows schedule view (source.kind === "static"). */

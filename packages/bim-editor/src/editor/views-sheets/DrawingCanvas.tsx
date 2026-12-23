@@ -4308,7 +4308,7 @@ function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, fre
     const rendered = renderFieldBlock(model, block)
     const effectiveGraphics = cleanSheetTableGraphics({ ...(block.graphics ?? {}), ...(kn.graphics ?? {}) })
     const updateKeynotes = (
-      patch: Partial<Pick<typeof kn, 'keyBadge' | 'showGroups' | 'showColumnHeaders' | 'graphics'>>,
+      patch: Partial<Pick<typeof kn, 'keyScope' | 'keyBadge' | 'showGroups' | 'showColumnHeaders' | 'graphics'>>,
       label: string,
     ) => {
       const merged = { ...kn, ...patch }
@@ -4326,6 +4326,7 @@ function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, fre
             ...(row.group !== undefined ? { group: row.group } : {}),
           })),
         },
+        ...(merged.keyScope !== undefined ? { keyScope: merged.keyScope } : {}),
         ...(merged.keyBadge !== undefined ? { keyBadge: merged.keyBadge } : {}),
         ...(merged.showGroups !== undefined ? { showGroups: merged.showGroups } : {}),
         ...(merged.showColumnHeaders !== undefined ? { showColumnHeaders: merged.showColumnHeaders } : {}),
@@ -4362,6 +4363,7 @@ function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, fre
           }}
           onChange={(next, label) => updateKeynotes({ graphics: next }, label)}
           keynoteOptions={{
+            keyScope: kn.keyScope,
             keyBadge: kn.keyBadge,
             showGroups: kn.showGroups,
             showColumnHeaders: kn.showColumnHeaders,
