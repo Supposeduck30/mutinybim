@@ -269,6 +269,8 @@ test("a stale or partial branch registration never opens IFC source bytes to cut
   await expect(plans("m-1", cut, allow, pins.slice(1))).rejects.toThrow("Plan changed.");
   await expect(plans("m-2", cut, allow, pins)).rejects.toThrow("Plan changed.");
   await expect(plans("m-1", cut, async () => false, pins)).rejects.toThrow("Plan unavailable.");
+  // No file is registered under a copy's own id. Refuse it rather than answer that nothing is linked.
+  await expect(hostedPlans(async () => [], { find, open: async () => null }, () => null)("m-1~copy", cut, allow)).rejects.toThrow("from its Main model");
   expect(find).not.toHaveBeenCalled();
   await expect(plans("m-1", cut, allow, pins)).rejects.toThrow("Missing IFC.");
   expect(find).toHaveBeenCalledWith("m-1", "private");

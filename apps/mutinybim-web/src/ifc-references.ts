@@ -13,7 +13,7 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import { ifcChange, ifcReference, type IfcReference } from "@permitzip/bim-script/model-files";
 import { hostedPlans } from "./ifc-plan-backgrounds";
-import { fragmentReader, hostedSurfaces } from "./ifc-surfaces";
+import { fragmentReader, hostedSurfaces, registeredRevisions } from "./ifc-surfaces";
 import type { WebRest } from "./db-supabase";
 import type { ManagedFiles } from "./managed-files";
 import type { HostedUploads, Upload } from "./uploads";
@@ -88,6 +88,8 @@ export function ifcReferences(db: WebRest, uploads: HostedUploads, fragments: Ma
       const { data } = await db.request(`/rest/v1/web_ifc_references?${query}`);
       return Array.isArray(data) && data.length === 0;
     },
+    /** The registration as it stands, without opening a file. */
+    revisions: async (model: string) => registeredRevisions(model, await list(model)),
     plans: hostedPlans(list, uploads, placement),
     surfaces: hostedSurfaces(list, fragmentReader(fragments)),
     async panel(model: string, canEdit: boolean) {

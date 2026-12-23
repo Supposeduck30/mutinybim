@@ -31,7 +31,7 @@
  *   a change asks the person here first, exactly as for their own models.
  *   Other families don't reach linked models.
  */
-import { scriptPlans, type HostedPlans } from "./ifc-plan-backgrounds";
+import { PlanCutFailure, scriptPlans, type HostedPlans } from "./ifc-plan-backgrounds";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -41,7 +41,7 @@ import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ElicitResultSchema, isInitializeRequest, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { canonicalJson, parseBranchModelId, type Command } from "@permitzip/bim-kernel";
+import { canonicalJson, parseBranchModelId, type Command, type ViewBackgrounds, type ViewElement } from "@permitzip/bim-kernel";
 import { approvalIoFromRequest, proposalLines, branchRuleApplies, createActiveBranchStore, createApplyLedger, createBimToolServer, exportScriptRequests, familySlug, listSessionBranches, LOCAL_SCHEMAS, MERGE_REVIEWS_UNAVAILABLE_MESSAGE, PACK_CONTROL_TOOL, parseKeptScript, printPdfsApart, readKeptScript, renderViewsApart, sessionBranchActions, type ApprovalDecision, type BranchActions, type BranchProposalInfo, type ApprovalGate, type ApprovalIo, type CoreSchemas, type BimToolHost, type PinnedSheetAccess, type ResolveBimCaller, type ScriptAnalysisRunner, type ScriptPreviewStore, type ScriptRunnerHost, type ToolCallWrapper, type PresentationRenderer } from "@permitzip/bim-mcp";
 import { localCaller, localModelAccess, MemoryScriptLibrary, type LocalModelServer } from "@permitzip/bim-mcp/local";
 import { localToolPacks } from "@permitzip/bim-mcp-packs";
@@ -102,6 +102,8 @@ export interface AssistantToolsOptions {
   readonly scripts: HostedScripts;
   readonly ifcPlans?: HostedPlans;
   readonly ifcRegistrationEmpty?: (modelId: string) => Promise<boolean>;
+  /** The revision of every linked file registered on a model. */
+  readonly ifcRevisions?: (modelId: string) => Promise<readonly string[]>;
   readonly ifcPlacement?: PlacementHost;
   readonly ifcSurfaces?: ReturnType<typeof import("./ifc-surfaces").hostedSurfaces>;
   /** How long a tool call waits for an answer on the approvals page before leaving it there (default 50 s). */
@@ -631,27 +633,51 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       const copy = main && await options.canEditCopy?.(person.id, modelId, main.access);
       return copy?.openProposalLine === true && copy.canWrite && await db.assistantGrantExists(grant.grantId);
     }
-    function nativeSheetGuard(modelId: string) {
-      const branch = parseBranchModelId(modelId);
-      const empty = options.ifcRegistrationEmpty;
-      if (!branch || cli || !options.ifcPlans || !empty) return undefined;
-      const admitted = () => canReadProposalLinks(modelId, branch.baseModelId);
-      return async () => {
-        try { return await admitted() && await empty(branch.baseModelId) && await admitted(); }
-        catch { return false; }
+    /** Where a model's linked plans are cut from, and the check that its sheets still show what was read. */
+    interface PlanSource { readonly read: HostedPlans; readonly verify?: () => Promise<boolean> }
+    /**
+     * Linked files are registered on Main. An open proposal cuts them from there, under the rule its
+     * linked geometry follows. The first look pins the registration. Later looks must match it.
+     */
+    function proposalPlans(modelId: string, main: string, read: HostedPlans): PlanSource {
+      const { ifcRegistrationEmpty: empty, ifcRevisions } = options;
+      const admitted = () => canReadProposalLinks(modelId, main);
+      /** Null: this person may not read them from this copy. */
+      const registered = async (): Promise<readonly string[] | null> => {
+        if (!empty || !ifcRevisions || !await admitted()) return null;
+        const none = await empty(main);
+        const revisions = none ? [] : await ifcRevisions(main);
+        // A row that could not be read still counts as a link. Never print its sheet as if it had none.
+        if (!none && !revisions.length) throw new Error("Linked files unreadable.");
+        return await admitted() ? revisions : null;
+      };
+      let first: ReturnType<typeof registered> | undefined;
+      return {
+        async read(copy, cut, allowed) {
+          const revisions = await (first ??= registered());
+          if (copy !== modelId || !revisions) throw new PlanCutFailure("copy");
+          if (!revisions.length) return { backgrounds: [], skipped: [] };
+          return read(main, cut, async () => await allowed() && await admitted(), revisions);
+        },
+        async verify() {
+          try {
+            const revisions = await (first ??= registered());
+            return revisions !== null && canonicalJson(revisions) === canonicalJson(await registered());
+          } catch { return false; }
+        },
       };
     }
     // The script runner knows which copy was read. Only this host can open its parent's IFC.
-    function planSource(modelId: string, pinned?: PinnedSheetAccess) {
+    function planSource(modelId: string, pinned?: PinnedSheetAccess): PlanSource | undefined {
       const read = options.ifcPlans;
       const branch = parseBranchModelId(modelId);
-      if (!pinned) return !cli && !branch ? read : undefined;
+      if (!pinned) return !read || cli ? undefined : branch ? proposalPlans(modelId, branch.baseModelId, read) : { read };
       if (!read || cli || !branch || modelId !== pinned.modelId) throw new Error("Pinned plan unavailable.");
       const fromMain: HostedPlans = async (copy, cut, allowed) => {
         if (copy !== modelId || !await pinned.verify()) throw new Error("Pinned plan unavailable.");
         return read(branch.baseModelId, cut, allowed, pinned.revisions);
       };
-      return fromMain;
+      return { read: fromMain, verify: pinned.verify };
     }
     async function includePrivateNotes(_extra: unknown, _projectId: string, modelId: string): Promise<boolean> {
       if (cli) return false;
@@ -971,18 +997,33 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       },
       renderImages: async (_extra, args, model, requests, context) => {
         const id = model.modelId;
-        const read = context?.pinnedSheet || args.model_id === id ? planSource(id, context?.pinnedSheet) : undefined;
-        const branch = context?.linkedSources?.length && parseBranchModelId(id);
+        if (args.model_id !== id && args.model_id !== baseModelOf(id)) throw new Error("The model is no longer available.");
+        const branch = parseBranchModelId(id);
+        const pinned = context?.pinnedSheet;
+        const plans = planSource(id, pinned);
         // A proposal can lose access to Main's linked geometry while its own model stays readable.
-        const allowed = context?.pinnedSheet?.verify ?? (branch
-          ? () => canReadProposalLinks(id, branch.baseModelId)
-          : async () => !!await accessTo(id) && await db.assistantGrantExists(grant.grantId));
+        let showsMain = !!context?.linkedSources?.length;
+        const allowed = pinned?.verify ?? (async () => branch && showsMain
+          ? canReadProposalLinks(id, branch.baseModelId)
+          : !!await accessTo(id) && await db.assistantGrantExists(grant.grantId));
+        const loadBackgrounds = async (views: readonly ViewElement[], signal?: AbortSignal): Promise<ViewBackgrounds> => {
+          const refuse: HostedPlans = async () => { throw new PlanCutFailure("connection"); };
+          try {
+            const drawn = await scriptPlans(model, views, plans?.read ?? refuse, async () => !signal?.aborted && await allowed());
+            if (Object.values(drawn).some(cuts => cuts.length)) showsMain = true;
+            return drawn;
+          } catch (err) {
+            if (!(err instanceof PlanCutFailure) || !err.notAdmitted) throw err;
+            context?.onNote?.(`Any linked plan underlays are left out of these pictures. ${err.message}`);
+            return {};
+          }
+        };
         // In a process of its own: a heavy view must never hold up everyone else on this server.
         const images = await renderViewsApart(model, requests, {
           ...(context?.signal ? { signal: context.signal } : {}),
           ...(context?.onNote ? { onNote: context.onNote } : {}),
           ...(context?.linkedSources ? { linked3d: context.linkedSources } : {}),
-          ...(read ? { loadBackgrounds: (views, signal) => scriptPlans(model, views, read, async () => !signal?.aborted && await allowed()) } : {}),
+          ...(options.ifcPlans ? { loadBackgrounds } : {}),
         });
         if (!await allowed()) throw new Error("The model is no longer available.");
         return images;
@@ -1006,9 +1047,10 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
               if (parseBranchModelId(modelId) && !await options.keepCopyExportBasis?.(modelId, model.revision)) {
                 throw new Error("The copy's exact saved revision is no longer available. Preview the export again.");
               }
-              const read = planSource(modelId, context?.pinnedSheet);
-              const verifySource = context?.pinnedSheet?.verify ?? nativeSheetGuard(modelId);
-              const allowed = verifySource ?? (async () => !!await accessTo(modelId) && await db.assistantGrantExists(grant.grantId));
+              const plans = planSource(modelId, context?.pinnedSheet);
+              const verifySource = plans?.verify;
+              const access = async () => !!await accessTo(modelId) && await db.assistantGrantExists(grant.grantId);
+              const allowed = verifySource ?? access;
               return exportScriptRequests(model, requests, {
                 // In a process of its own, as pictures are: a long sheet set must never hold up everyone else on this server.
                 pdfPrinter: printPdfsApart,
@@ -1017,11 +1059,10 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
                 ...(options.renderer ? { renderer: options.renderer } : {}),
                 async loadBackgrounds(views, signal) {
                   if (!options.ifcPlans) return {};
-                  if (!read) {
-                    if (await verifySource?.()) return {};
-                    throw new Error("Use a web assistant on Main or pin reads.linkedRevisions on an open proposal.");
-                  }
-                  return scriptPlans(model, views, read, async () => !signal?.aborted && await allowed());
+                  if (!plans) throw new PlanCutFailure("connection");
+                  // The reader rechecks Main's links itself. The whole registration is checked again before the file is kept.
+                  const admitted = context?.pinnedSheet?.verify ?? access;
+                  return scriptPlans(model, views, plans.read, async () => !signal?.aborted && await admitted());
                 },
                 async persist(artifact) {
                   await authorizeDownload();

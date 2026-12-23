@@ -3292,13 +3292,13 @@ export default defineScript({
 
 ## documents.renderSheet
 
-Queues a PNG image of one sheet (by live ID, then number, then unique title, in that order). Read the sheet kind for title lookup. Ambiguous matches fail. The image is to be rasterized by the host and returned directly in bim_run_script's answer. `regionMm` is in PAPER millimetres from the sheet's top-left corner (y down), not model millimetres. Set `linkedModels: false` to omit linked context from saved 3D views on the sheet. Shares the run's picture limits (see `documents.renderView`).
+Queues a PNG image of one sheet (by live ID, then number, then unique title, in that order). Read the sheet kind for title lookup. Ambiguous matches fail. The image is to be rasterized by the host and returned directly in bim_run_script's answer. `regionMm` is in PAPER millimetres from the sheet's top-left corner (y down), not model millimetres. Set `linkedModels: false` to omit linked plans and 3D context. In MutinyBIM Web a plan on an open proposal draws the same linked underlays as on Main. `render_note` says when underlays are left out and why. Shares the run's picture limits (see `documents.renderView`).
 
 ```ts
 renderSheet(ctx: ScriptContext, sheetRef: string, opts?: { label?: string; regionMm?: RenderBox; includeMarkups?: boolean; includeResolvedMarkups?: boolean; monochromeSheet?: boolean; highlightIds?: readonly string[]; linkedModels?: boolean; dpi?: number; maxPx?: number }): ScriptRenderRequest
 ```
 
-Topics: render sheet, sheet image, png, visual check, markup
+Topics: render sheet, sheet image, png, visual check, markup, plan underlay, branch sheet underlay, linked plan background
 
 <details><summary>Example script</summary>
 
