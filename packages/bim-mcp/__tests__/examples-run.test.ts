@@ -634,12 +634,15 @@ describe("examples: every showcase script runs through the core tools", () => {
 
   it("type-edit-touches-instances checks both placed frames of the edited type, and the save's verification counts the clash both ways", async () => {
     const source = KIT_EXAMPLE_SOURCES["type-edit-touches-instances"]!;
-    const clashes = { scope: "touched", types: ["hard"], detail: "compact" };
+    const clashes = { scope: "touched", types: ["hard"], detail: "compact", compare: true };
     const pair = ["g911-cornice", "g911-pergola-1"];
     const sorted = (ids: readonly string[]) => [...ids].sort();
     const lowered = await runScriptThroughCoreTools(freshShowcase("type-edit-reach"), source, { repoRoot: REPO_ROOT, apply: true, clashes });
     expect(lowered.preview).toMatchObject({ status: "previewed", clashes: { scope: "touched", total: 1, by_rule: { "clash-hard": 1 } } });
     expect(lowered.preview?.report).toContainEqual({ label: "G-911 | touched-scope clashes", value: [pair] });
+    const changes = (lowered.preview?.clashes as ClashReport).changes;
+    expect(changes).toMatchObject({ introduced: 1, retained: 0, resolved: 0, findings: [{ change: "introduced" }] });
+    expect(lowered.preview?.report).toContainEqual({ label: "G-911 | clash changes", value: changes });
     const shown = (lowered.preview?.clashes as ClashReport).findings ?? [];
     expect(shown.map((f) => sorted("elements" in f ? f.elements : f.elementIds))).toEqual([pair]);
     expect(lowered.applied).toMatchObject({ status: "saved", verification: { verdict: "verified with new findings", findings: { resolved: 0 } } });
@@ -647,7 +650,9 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(introduced.map((f) => [f.rule, sorted(f.element_ids)])).toEqual([["clash-hard", pair]]);
 
     const raised = await runScriptThroughCoreTools(lowered.model, source, { repoRoot: REPO_ROOT, apply: true, clashes, values: { lower_mm: -300 } });
-    expect(raised.preview).toMatchObject({ status: "previewed", clashes: { total: 0 } });
+    expect(raised.preview).toMatchObject({ status: "previewed", clashes: { total: 0, changes: {
+      introduced: 0, retained: 0, resolved: 1, findings: [{ change: "resolved", elementIds: expect.arrayContaining(pair) }],
+    } } });
     expect(raised.applied).toMatchObject({ status: "saved", verification: { verdict: "verified", findings: { introduced: [], resolved: 1 } } });
   }, 180_000);
 

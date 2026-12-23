@@ -65,6 +65,7 @@ import {
   type ThreeWayMerge,
 } from "@permitzip/bim-kernel";
 import { previewPlacementFindings } from "./duplicate-preview";
+import { clashComparisonKey } from "./clash-comparison-key";
 import { touchedScopeOf, touchedScopeWarning } from "./touched-scope";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { Point3Spec } from "./kit-documents";
@@ -279,11 +280,15 @@ export interface DoorClearanceSpec {
 }
 
 export interface ClashReportSpec extends ClashCheckSpec {
+  /** Compare against the input snapshot using the same scope and filters. */
+  readonly compare?: boolean;
   /** Response verbosity: "summary" (counts only), "compact" (rule/severity/elements/level/message), or "full" (adds coordinates & fix hints). Default "compact". */
   readonly detail?: ClashDetailLevel;
 }
 
 export interface RawClashReportOptions {
+  /** Compare against the input snapshot using the same scope and filters. */
+  readonly compare?: boolean;
   readonly scope?: ClashScope;
   readonly ruleset?: Ruleset;
   readonly types?: readonly ClashType[];
@@ -365,6 +370,13 @@ export interface CompactClashFinding {
 }
 
 export interface ClashReport {
+  /** With compare, counts before truncation. Details list new, then resolved, then retained findings. */
+  readonly changes?: {
+    readonly introduced: number;
+    readonly retained: number;
+    readonly resolved: number;
+    readonly findings?: readonly (CompactClashFinding & { readonly change: "introduced" | "retained" | "resolved" })[];
+  };
   readonly warning?: string;
   readonly scope: ClashScope;
   readonly detail: ClashDetailLevel;
@@ -816,7 +828,37 @@ export function evaluateClashReport(
   const reach = touchedScopeOf(model, options, touchedIds);
   const scoped = reach?.ids ?? touchedIds;
   const all = evaluateScopedClashes(model, options, scoped, input, linkedSources);
-  return clashSummary(model, options, all, scoped, reach, input, linkedSources);
+  const report = clashSummary(model, options, all, scoped, reach, input, linkedSources);
+  if (!options.compare) return report;
+  if (!input || ("format" in input && !input.complete)) {
+    throw new ScriptReadError("Comparing clashes needs the complete input model. Set reads: { all: true } and run again.");
+  }
+  const before = "format" in input ? sliceAsModel(input) : input;
+  // Keep exactly the same touched IDs, type reach, filters and attached geometry on both sides.
+  const original = evaluateScopedClashes(before, options, scoped, input, linkedSources);
+  const failed = notCheckedWords(original) ?? notCheckedWords(all);
+  if (failed) return { ...report, warning: [report.warning, "Could not compare clashes.", failed].filter(Boolean).join(" ") };
+  return { ...report, changes: compareClashes(original, all, report.detail === "summary" ? 0 : clashFindingCap(options.maxFindings ?? 20)) };
+}
+
+/** Match the same subject across a move. Two files can contain the same IFC GlobalId. */
+function compareClashes(before: readonly Finding[], after: readonly Finding[], limit: number): NonNullable<ClashReport["changes"]> {
+  const remaining = new Map(before.map(f => [clashComparisonKey(f), f]));
+  const introduced: Finding[] = [];
+  const retained: Finding[] = [];
+  for (const f of after) {
+    (remaining.delete(clashComparisonKey(f)) ? retained : introduced).push(f);
+  }
+  const counts = { introduced: introduced.length, retained: retained.length, resolved: remaining.size };
+  if (!limit) return counts;
+  const findings = [];
+  for (const [change, rows] of [["introduced", introduced], ["resolved", remaining.values()], ["retained", retained]] as const) {
+    for (const row of rows) {
+      if (findings.length >= limit) break;
+      findings.push({ ...compactClashFinding(row), change });
+    }
+  }
+  return { ...counts, findings };
 }
 
 /** The automatic review uses a warm index and the same report shape as a requested check. */
@@ -1327,7 +1369,8 @@ export const checks = {
   },
   /** Configurable clash & clearance report (`detail: "summary" | "compact" | "full"`) with counts by severity and rule. */
   clashReport(ctx: ScriptContext, spec: ClashReportSpec = {}): ClashReport {
-    const raw = toRawOptions(spec);
+    if (spec.compare !== undefined && typeof spec.compare !== "boolean") throw new ScriptBuildError("Set compare to true or false.");
+    const raw = { ...toRawOptions(spec), ...(spec.compare ? { compare: true } : {}) };
     return onWorkingWithTouched(ctx, "checks.clashReport", (model, touchedIds) => evaluateClashReport(model, raw, touchedIds, sliceOf(ctx)));
   },
   /** Unified inventory of open duct/pipe run ends and unconnected placed-part connectors (duct, pipe, electrical), respecting intentional dispositions (`connectorDispositions`, `openAsDesigned`, weather hoods). */

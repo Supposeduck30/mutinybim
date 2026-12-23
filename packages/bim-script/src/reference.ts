@@ -4653,6 +4653,13 @@ export interface MoveAnswer {
   basis: {modelId:string;revision:number;moveKey:string;geometryKey:string;contact:"closed";toleranceMm:0};
 }
 export interface ClashReport {
+  /** With compare, counts before truncation. Details list new, then resolved, then retained findings. */
+  readonly changes?: {
+    readonly introduced: number;
+    readonly retained: number;
+    readonly resolved: number;
+    readonly findings?: readonly (CompactClashFinding & { readonly change: "introduced" | "retained" | "resolved" })[];
+  };
   readonly warning?: string;
   readonly scope: "touched" | "level" | "all";
   readonly detail: "summary" | "compact" | "full";
