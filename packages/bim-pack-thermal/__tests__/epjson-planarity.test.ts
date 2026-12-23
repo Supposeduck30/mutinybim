@@ -17,7 +17,7 @@ describe("EnergyPlus surface planarity", () => {
   it("reports a warped floor and identifies the vertex before running the solver", () => {
     const result = floor(0, 0, 0.4, 0);
     expect(result.errors).toEqual([expect.objectContaining({
-      path: "BuildingSurface:Detailed.floor.vertices", message: expect.stringMatching(/Vertex [1-4].*mm/),
+      path: "BuildingSurface:Detailed.floor.vertices", message: expect.stringMatching(/Vertex [1-4] is 0\.099751 m off the surface plane/),
     })]);
     expect(result.warnings).toEqual([]);
   });

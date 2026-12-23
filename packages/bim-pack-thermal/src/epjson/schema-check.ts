@@ -114,7 +114,7 @@ function checkPolygonPlane(
     target.push({
       code: "polygon_non_planar",
       path,
-      message: `Vertex ${vertex} is ${(maxDistance * 1000).toFixed(2)} mm off the surface plane. Check the coordinates or split the surface into planar faces before simulation.`,
+      message: `Vertex ${vertex} is ${maxDistance.toPrecision(5)} m off the surface plane in epJSON. Check the coordinates or split the surface into planar faces before simulation.`,
     });
   }
   return area;
