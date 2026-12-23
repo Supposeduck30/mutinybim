@@ -72,7 +72,10 @@ specified. The same tolerance applies to plan distance and height separately.
 
 Run the default model checks or inspect a script preview. A count of nine
 against two yields a warning of +7. A moved desk point can warn at the same
-count. Explain exceptions and keep the normal approval process. To replace a
+count. The agent sees changed warnings first, then the largest quantity
+differences. The brief shows up to 12 warnings and 12 matches in detail,
+plus a directory of up to 40 more scopes. Query the full review records for
+the affected rooms before designing. Explain exceptions and keep the normal approval process. To replace a
 review of the same scope, use `ctx.decisions.supersede` with the existing
 determination ID and the replacement value, inputs, title, public note, reason and
 author. Keep the previous decision for history.
