@@ -2,9 +2,9 @@
 
 import type { ElementId } from "@permitzip/bim-kernel";
 import { compileModelToEpJson } from "../epjson/compiler";
-import { workerInputFingerprint } from "./worker-input";
 import { validateEpJsonDocument } from "../epjson/schema-check";
 import {
+  computeThermalInputFingerprint,
   solveCompileOptions,
   sumThermalSpaceLoads,
   type ThermalAnalysisDiagnostic,
@@ -14,6 +14,7 @@ import {
 } from "./types";
 import { nativeDesignDayReceipt, thermalDesignDayBasis } from "./native-design-day";
 import { parseEnergyPlusSummaryOutput } from "./wasm-worker";
+import { weatherFingerprintFields } from "./worker-input";
 
 /**
  * Stateless HTTP worker client for native "EnergyPlus version 26.x" software
@@ -75,7 +76,11 @@ export class HttpThermalSolver implements ThermalSolver {
     const compiled = compileModelToEpJson(request.model, weatherFileRun
       ? { ...options, annual: { ...options.annual, epwText: epw } }
       : options);
-    const inputFingerprint = workerInputFingerprint(request.model, compiled, this.engine, epw);
+    const inputFingerprint = computeThermalInputFingerprint(request.model, compiled.watchedElementIds, {
+      engine: this.engine,
+      epJsonDigest: compiled.digest,
+      ...weatherFingerprintFields(epw),
+    });
     const floorAreaBySpace = new Map<ElementId, number>(compiled.boundaries.spaces.map((s) => [s.spaceId, s.floorAreaM2]));
 
     const validation = validateEpJsonDocument(compiled.epJson);
