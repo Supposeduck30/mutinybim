@@ -88,7 +88,9 @@ by address and the person signs in; there is no key to paste.
   box (MCP elicitation) when it has one; otherwise on `/approvals/<id>`
   (an assistant that can open links is asked to show it). The call waits
   about a minute; after that the change stays on the page for 30 minutes and
-  lands the moment the person approves it. If the hosted script has visible
+  lands the moment the person approves it. Only an explicit no in the box
+  declines a change: a box that is closed or dismissed without an answer
+  leaves it waiting on the page. If the hosted script has visible
   plan linework, approval goes to that page even when the assistant has a
   text approval box. The person can toggle saved, proposed and overlay views
   of affected outlines from the exact checked model or copy revision. This

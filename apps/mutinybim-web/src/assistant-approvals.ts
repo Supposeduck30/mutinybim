@@ -4,6 +4,7 @@
  * In order, the first way that works:
  * 1. The assistant's own approval box (MCP elicitation, form mode), when
  *    the assistant has one and the request has no plan review. The person answers there.
+ *    A box closed without an answer is no decision: the page (2) still asks.
  * 2. An approval page in this app (/approvals/<id>). An assistant that can
  *    open links (MCP elicitation, URL mode) is asked to show it; the tool
  *    call waits a little under a minute for the answer, sending progress.

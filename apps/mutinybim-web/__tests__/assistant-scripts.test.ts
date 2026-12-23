@@ -112,10 +112,16 @@ async function signInAssistant(cookie: string, scope = "models"): Promise<string
   return ((await token.json()) as { access_token: string }).access_token;
 }
 
-async function connect(access: string, elicit?: (message: string) => "accept" | "decline" | Promise<"accept" | "decline">): Promise<Client> {
+/** What the assistant's approval box answers. "cancel": closed without a choice. */
+type BoxAnswer = "accept" | "decline" | "cancel";
+
+async function connect(access: string, elicit?: (message: string) => BoxAnswer | Promise<BoxAnswer>): Promise<Client> {
   const client = new Client({ name: "test-assistant", version: "1.0.0" }, elicit ? { capabilities: { elicitation: {} } } : {});
   if (elicit) {
-    client.setRequestHandler(ElicitRequestSchema, async (request) => (await elicit(String(request.params.message)) === "accept" ? { action: "accept", content: { approve: true } } : { action: "decline" }));
+    client.setRequestHandler(ElicitRequestSchema, async (request) => {
+      const said = await elicit(String(request.params.message));
+      return said === "accept" ? { action: "accept", content: { approve: true } } : { action: said };
+    });
   }
   await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", base), { requestInit: { headers: { authorization: `Bearer ${access}` } } }));
   return client;
@@ -1408,6 +1414,77 @@ test("an apply waiting for approval answers pending with the approvals link in t
   } finally {
     await otherGrant.close();
   }
+}, 120_000);
+
+/** Previews one new level in a fresh model, through an assistant whose box the test answers. */
+async function boxFixture(approvalWaitMs: number, applyAnswerMs?: number) {
+  await app?.close();
+  await start(approvalWaitMs, applyAnswerMs);
+  const cookie = await signUp("sam@example.com", "Sam Example");
+  const modelId = await makeModel(cookie, "Sample Warehouse");
+  const asked = Promise.withResolvers<void>();
+  const box = Promise.withResolvers<BoxAnswer>();
+  const client = await connect(await signInAssistant(cookie), () => (asked.resolve(), box.promise));
+  const preview = await call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, script: { source: LEVEL_SCRIPT("level-2", "Level 2", 4000), reads: { levels: true } } });
+  expect(preview).toMatchObject({ status: "previewed" });
+  const waiting = async () => ((await (await fetch(`${base}/api/hosted/approvals/waiting`, { headers: { cookie } })).json()) as { waiting: { id: string }[] }).waiting.map((w) => w.id);
+  /** Answers after longer than a person needs to read it, then lets the server take the answer. */
+  const answerBox = async (said: BoxAnswer) => {
+    await asked.promise;
+    await new Promise((r) => setTimeout(r, 1_700));
+    box.resolve(said);
+    await new Promise((r) => setTimeout(r, 300));
+  };
+  return { cookie, client, answerBox, waiting, args: (preview.apply_with as { args: Body }).args, head: async () => (await app!.models.head(modelId))! };
+}
+
+test("an apply whose approval box is closed without an answer still waits on the approvals page, and lands once approved there", async () => {
+  const { cookie, client, answerBox, waiting, args, head } = await boxFixture(20_000);
+  try {
+    const before = await head();
+    const applying = call(client, "bim_apply_output", args);
+    void applying.catch(() => {});
+    const id = await waitingApproval(cookie);
+    await answerBox("cancel");
+    expect(await waiting()).toEqual([id]);
+    expect(await head()).toEqual(before);
+    await approveOnPage(cookie, id);
+    expect(await applying).toMatchObject({ status: "saved", revision: before.revision + 1 });
+    expect((await head()).elements["level-2"]).toMatchObject({ kind: "level", name: "Level 2" });
+  } finally { await client.close(); }
+}, 120_000);
+
+test("an apply declined in the approval box is the person's no: the page request closes and a later approval lands nothing", async () => {
+  const { cookie, client, answerBox, waiting, args, head } = await boxFixture(20_000);
+  try {
+    const before = await head();
+    const applying = call(client, "bim_apply_output", args);
+    void applying.catch(() => {});
+    const id = await waitingApproval(cookie);
+    await answerBox("decline");
+    expect(await applying).toMatchObject({ status: "not_approved", nothing_changed: true, message: expect.stringContaining("Sam Example declined it") });
+    expect(await waiting()).toEqual([]);
+    expect(await (await post(`/approvals/${id}`, { decision: "approve" }, cookie)).text()).toContain("You declined it. Nothing changed.");
+    expect(await head()).toEqual(before);
+  } finally { await client.close(); }
+}, 120_000);
+
+test("a box the assistant closes after the apply answered pending leaves the request open: the same call lands it once approved", async () => {
+  const { cookie, client, answerBox, waiting, args, head } = await boxFixture(60_000, 8_000);
+  try {
+    const before = await head();
+    // The box is up before the call stops waiting, as with the 40 s an assistant gets.
+    const pending = await waitForApplyApproval(client, args);
+    const id = String(pending.approval_url).split("/").at(-1)!;
+    await answerBox("cancel");
+    expect(await waiting()).toEqual([id]);
+    expect(await call(client, "bim_apply_output", args)).toMatchObject({ status: "pending", waiting_for: "approval", apply_id: pending.apply_id });
+    expect(await head()).toEqual(before);
+    await approveOnPage(cookie, id);
+    let read = await call(client, "bim_apply_output", args);
+    for (let i = 0; i < 50 && read.status === "pending"; i++) read = await call(client, "bim_apply_output", args);
+    expect(read).toMatchObject({ status: "saved", revision: before.revision + 1, apply_id: pending.apply_id });
+  } finally { await client.close(); }
 }, 120_000);
 
 /** A slow script check can answer pending before there is a page to open. */

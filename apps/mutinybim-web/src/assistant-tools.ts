@@ -172,6 +172,7 @@ const MEMORY_SYNC_URL = "memory://mutinybim-web/sync";
 /** This app has no projects; tool families that ask for a project id take this one. */
 /** An approval box answered "no" sooner than this was never shown to the person. */
 const INSTANT_DECLINE_MS = 1_500;
+const BOX_UNANSWERED = "[mutinybim-web] the assistant's approval box closed without an answer; the approvals page asks";
 export const HOSTED_PROJECT_ID = "00000000-0000-4000-8000-000000000001";
 /** Given as a read's model_id, it answers with the signed-in person's models instead of reading one. */
 export const LIST_MODELS_WORD = "list";
@@ -535,6 +536,8 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         // A "no" faster than anyone can read came from the assistant, not the person (some never show the box): ask on the approvals page.
         if (said === "declined" && Date.now() - askedAt >= INSTANT_DECLINE_MS) return { answer: "declined" };
         if (said === "declined") console.warn("[mutinybim-web] the assistant's approval box said no at once; asking on the approvals page", { userId: person.id, clientName });
+        // Closed, dismissed or timed out: nobody answered, so the approvals page asks.
+        if (said === "unanswered") console.log(BOX_UNANSWERED, { userId: person.id, clientName });
       } catch (err) {
         console.error("[mutinybim-web] the assistant's approval box failed; asking on the approvals page", { userId: person.id, err });
       }
@@ -547,10 +550,12 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     spec.waiting?.({ url: link, message: `Waiting for ${person.display_name} to approve it at ${link}` });
     if (askInBox && spec.waiting) {
       // The person may answer in the box or on the page: the box's answer is recorded on the page, so one answer decides.
+      // A box that closed without an answer decides nothing: the page still asks.
       const askedAt = Date.now();
       void approvalIoFromRequest(extraValue).confirm(boxQuestion()).then(async (said) => {
         if (said === "approved") await approvals.answer(person.id, item.id, true);
         else if (said === "declined" && Date.now() - askedAt >= INSTANT_DECLINE_MS) await approvals.answer(person.id, item.id, false);
+        else if (said === "unanswered") console.log(BOX_UNANSWERED, { userId: person.id, clientName });
       }).catch((err: unknown) => console.error("[mutinybim-web] the assistant's approval box failed; the approvals page still asks", { userId: person.id, err }));
     } else if (elicitation?.url && extra.sendRequest) {
       extra
