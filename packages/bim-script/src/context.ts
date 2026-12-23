@@ -1185,6 +1185,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     },
     // Removing a named target can leave a finding on the record that referred to it.
     packs: input.packs, touchedIds: () => [...touched, ...deletedModelIds], features, slice: input.slice,
+    queuedRenderCount: () => renders.length,
     queueAutoCrop(request, crop) {
       const index = renders.length;
       ctx.render(request);

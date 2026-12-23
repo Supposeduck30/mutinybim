@@ -179,6 +179,37 @@ describe("bim-script markups kit & ctx.render", () => {
     }
   });
 
+  it("fits marked sheets into the slots left by earlier renders and still lists every sheet", async () => {
+    let model = makeModel();
+    for (const number of ["A-101", "P-101"]) {
+      model = runCmd(model, { type: "create_sheet", sheetId: number, number, name: "PLAN" });
+      model = runCmd(model, { type: "add_sheet_markup", itemId: `mark-${number}`, sheetId: number, points: [{ x: 120, y: 100 }] });
+    }
+    const script = defineScript({
+      kind: "layout",
+      reads: { kinds: ["sheet", "view", "drawing_item"] },
+      parameters: {},
+      run(ctx) {
+        ctx.render({ kind: "view", targetId: "view-mech", label: "Original plan" });
+        // Five slots cannot fit three pairs. First give each sheet a full image.
+        const first = markups.renderAllMarkedSheets(ctx);
+        expect(first.queuedRenders.map(r => r.targetId)).toEqual(first.sheets.map(s => s.sheetId));
+        expect(first.queuedRenders).toHaveLength(3);
+        const crop = markups.renderAllMarkedSheets(ctx, { mode: "crop", maxImages: 1 });
+        expect(crop.queuedRenders).toHaveLength(1);
+        const last = markups.renderAllMarkedSheets(ctx, { mode: "full" });
+        expect(last.queuedRenders).toHaveLength(1);
+        const exhausted = markups.renderAllMarkedSheets(ctx);
+        expect(exhausted.queuedRenders).toHaveLength(0);
+        expect(exhausted.sheets).toEqual(first.sheets);
+      },
+    });
+    const output = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], FEATURES), values: {}, scriptHash: "remaining-renders" });
+    if (output.kind !== "edits") throw new Error("Expected a render preview");
+    expect(output.renders?.[0]?.label).toBe("Original plan");
+    expect(output.renders?.map(r => !!r.regionMm)).toEqual([false, false, false, false, true, false]);
+  });
+
   it("caps render requests per script run at MAX_SCRIPT_RENDERS", async () => {
     const model = makeModel();
     const script = defineScript({

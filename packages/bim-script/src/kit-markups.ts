@@ -28,7 +28,7 @@ import { ScriptRunError, type ScriptContext } from "./context";
 import { MAX_MARKUP_CROP_IDS, MAX_SCRIPT_RENDERS, type ScriptRenderRequest } from "./output";
 import { resolveSheetElement } from "./sheet-reference";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
-import { onCompleteWorking, onWorking, queueWorkingRender, sliceOf } from "./working";
+import { onCompleteWorking, onWorking, queuedRenderCount, queueWorkingRender, sliceOf } from "./working";
 
 const MM_PER_IN = 25.4;
 const MM_PER_FT = 304.8;
@@ -187,7 +187,7 @@ export interface RenderAllMarkedSheetsOptions {
   readonly status?: MarkupStatus | "all";
   /** "full": full sheet only. "crop": zoomed crop around markups only. "both": full sheet + zoomed crop when budget allows (default "both"). */
   readonly mode?: "full" | "crop" | "both";
-  /** Maximum images to queue (default 6, capped at MAX_SCRIPT_RENDERS). */
+  /** Maximum images to queue, limited to the slots left in this run. All matching sheets are still listed. */
   readonly maxImages?: number;
   readonly padMm?: number;
   readonly monochromeSheet?: boolean;
@@ -579,7 +579,9 @@ export const markups = {
     opts: RenderAllMarkedSheetsOptions = {},
   ): { readonly sheets: readonly MarkedSheetSummary[]; readonly queuedRenders: readonly ScriptRenderRequest[] } {
     const status = opts.status ?? "open";
-    const maxImages = Math.max(1, Math.min(MAX_SCRIPT_RENDERS, opts.maxImages ?? MAX_SCRIPT_RENDERS));
+    const remaining = MAX_SCRIPT_RENDERS - queuedRenderCount(ctx);
+    const requested = opts.maxImages ?? remaining;
+    const maxImages = Number.isFinite(requested) ? Math.min(remaining, Math.max(1, Math.floor(requested))) : remaining;
     const sheets = markups.sheetsWithMarkups(ctx, { status });
     if (sliceOf(ctx)?.complete) {
       const warning = markupOwnerWarning(markups.orphaned(ctx).filter(m => status === "all" || m.status === status));
