@@ -256,7 +256,7 @@
       "count": 4
     },
     "no-restricted-syntax": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/bim-editor/src/editor/architecture/MaterialFinishPanel.tsx": {

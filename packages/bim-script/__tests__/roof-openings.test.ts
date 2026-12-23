@@ -165,6 +165,7 @@ describe("openings and the shape of a roof", () => {
     const model = await drawn("flat");
     const at = { center: point(500, 500), width: units.mm(200), depth: units.mm(200) };
     await expect(script(model, (ctx) => { building.floorOpening(ctx, { floor: "roof", ...at }); })).rejects.toThrow(/building\.roofOpening/);
+    await expect(script(model, (ctx) => { building.wallOpening(ctx, { wall: "roof", along: units.mm(3000), width: units.mm(500), height: units.mm(500) }); })).rejects.toThrow(/building\.roofOpening/);
     await expect(script(model, (ctx) => { building.roofOpening(ctx, { roof: "slab", ...at }); })).rejects.toThrow(/building\.floorOpening/);
     await expect(cut(model, { center: point(0, 500), width: units.mm(200), depth: units.mm(200) })).rejects.toThrow(/inside the outline/);
   });

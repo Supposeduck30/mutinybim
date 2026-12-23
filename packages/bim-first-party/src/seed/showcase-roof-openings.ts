@@ -156,12 +156,12 @@ export function showcaseRoofOpeningsSheet(ids: readonly string[]): readonly Comm
       type: "create_text_note", itemId: "note-a1109-roof-openings", ownerId: ROOF_OPENINGS_SHEET, at: { x: 19, y: 20 }, width: 160, textSize: 2.5,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: OPENINGS THROUGH A PITCHED ROOF", bold: true }] },
-        { runs: [{ text: "A flat, shed, gable or hip roof hosts openings as a floor slab does. Each opening is cut plumb, and its size is given in plan." }] },
+        { runs: [{ text: "A flat, shed, gable or hip roof hosts openings as a floor slab does. Each opening is cut plumb, and its size is level, as a curb is measured, not along the slope." }] },
         { runs: [{ text: "READ IT ON THE SHEET", bold: true }] },
         { runs: [{ text: "1. Plan: four openings. The ridge line stops at the skylight and carries on past it." }] },
         { runs: [{ text: "2. Sections: each duct and curb comes up through its opening with 1 in clear, so the clash check has no finding for it." }] },
         { runs: [{ text: "3. Schedule: the roof's plan and surface areas are less its openings. Its type, R-1, gives it its 10 in thickness." }] },
-        { runs: [{ text: "Run it: building.roofOpening(ctx, { roof, center, width, depth }) cuts a roof already drawn. The roof-openings example checks a duct and a curb before and after their openings are cut. building.roofType makes a type and building.setType changes a roof to it: the openings stay." }] },
+        { runs: [{ text: "Run it: building.roofOpening(ctx, { roof, center, width, depth }) cuts a roof already drawn. In the editor: Architecture, Roof opening. The roof-openings example checks a duct and a curb before and after their openings are cut. building.roofType makes a type and building.setType changes a roof to it: the openings stay." }] },
       ],
     },
   ];

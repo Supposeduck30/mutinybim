@@ -503,6 +503,11 @@ interface Box {
 
 const boxOf = (pts: readonly Vec2[]): Box => ({ x0: Math.min(...pts.map((p) => p.x)), x1: Math.max(...pts.map((p) => p.x)), y0: Math.min(...pts.map((p) => p.y)), y1: Math.max(...pts.map((p) => p.y)) });
 
+/** The edit that leaves a roof with these openings and nothing else about it changed: its place, slopes and type stay. */
+export function roofHolesCommand(roof: RoofRecord, holes: readonly (readonly Vec2[])[]): { readonly type: "set_element_placement"; readonly elementId: string; readonly placement: { readonly kind: "area"; readonly levelId: string; readonly outline: Vec2[]; readonly holes: Vec2[][]; readonly offsetMm: 0; readonly vertical: "bottom" } } {
+  return { type: "set_element_placement", elementId: roof.id, placement: { kind: "area", levelId: roof.levelId, outline: [...roof.outline], holes: holes.map((hole) => [...hole]), offsetMm: 0, vertical: "bottom" } };
+}
+
 /** Split the actual footprint round all profiles, without filling re-entrant corners. */
 export function roofBlocks(outline: readonly Vec2[], holes: readonly (readonly Vec2[])[]): Vec2[][] {
   if (!holes.length && outline.length >= 3 && isConvexRing(outline)) {
