@@ -82,12 +82,16 @@ function visibleCarriers(model: ModelState, view: ViewElement, ids: ReadonlySet<
   return candidates.length ? candidates.filter(elementInCrop(model, view)) : [];
 }
 
-/** Only a dedicated keynote marker follows the list. Independent labels and
- * multi-field tags retain their own visibility, including missing-host warnings. */
+/** A dedicated keynote marker follows the list. Styled and multi-field labels are independent. */
+export function isDedicatedKeynoteTag(tag: TagSpec): boolean {
+  return !tag.styleId && tag.template === "fields" && tag.fields?.length === 1 && tag.fields[0] === KEYNOTE_FIELD;
+}
+
+/** Independent labels retain their own visibility, including missing-host warnings. */
 export function keynoteTagFilter(model: ModelState, view: ViewElement): (tag: TagSpec) => boolean {
   let visible: Set<string> | undefined;
   return tag => {
-    if (tag.styleId || tag.template !== "fields" || tag.fields?.length !== 1 || tag.fields[0] !== KEYNOTE_FIELD) return true;
+    if (!isDedicatedKeynoteTag(tag)) return true;
     if (!visible) visible = new Set(visibleCarriers(model, view, keynoteCarriers(model.elements)).map(el => el.id));
     return visible.has(tag.elementId);
   };

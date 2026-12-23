@@ -1,6 +1,8 @@
 import { readPartition } from "./element-discipline";
 import {
   headlineKindValue,
+  isDedicatedKeynoteTag,
+  keynoteOf,
   noteText,
   blockTableScopeId,
   builtinPartTypes,
@@ -224,6 +226,14 @@ function runLevelFacts(el: Extract<BimElement, { kind: "run_segment" | "run_fitt
 }
 
 function factsOf(el: BimElement, model: ModelState): Record<string, string | number | boolean> {
+  const facts = kindFacts(el, model);
+  // Only report a key on its own carrier. A marker's target may be outside the requested area.
+  const key = isLiveElement(el) ? keynoteOf(el) : null;
+  if (key !== null) facts.keynote = clipText(key);
+  return facts;
+}
+
+function kindFacts(el: BimElement, model: ModelState): Record<string, string | number | boolean> {
   switch (el.kind) {
     case "part":
       return partFacts(el, model);
@@ -411,6 +421,7 @@ function factsOf(el: BimElement, model: ModelState): Record<string, string | num
         ...(scopeId !== null && { table_scope_id: scopeId }),
         ...(el.fill && { fill_pattern: el.fill.pattern, masking: el.fill.masking === true }),
         ...(el.tag && { tagged_element_id: el.tag.elementId }),
+        ...(el.shape === "tag" && el.tag && isDedicatedKeynoteTag(el.tag) && { keynote_tag: true }),
       };
     }
     case "sheet":
