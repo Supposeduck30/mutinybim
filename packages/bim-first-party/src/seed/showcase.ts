@@ -1639,6 +1639,13 @@ function buildShowcase(modelId: string): ModelState {
   const lpnl = mustBuiltin("builtin:panelboard-225@1");
   const discFused = mustBuiltin("builtin:disconnect-fused-100-480@1");
   const discNf30 = mustBuiltin("builtin:disconnect-nf-30-480@1");
+  // E-101, LP-1 circuit 7. The exhaust fan switch takes one hot and neutral.
+  const fanSwitch: PartTypeDefinition = {
+    ...discFused.definition,
+    typeName: "30 A 120 V 1P, 15 A fuse, NEMA 1",
+    typeValues: { ...discFused.definition.typeValues, voltage: 120, phases: "1", bus_rating: 30, fuse_rating: 15, enclosure: "NEMA 1" },
+    connectors: discFused.definition.connectors.map(c => ({ ...c, poles: 1 })),
+  };
   // E-201 compares an enclosed breaker at SD-1(E) with the fused switch at SD-2(D).
   const discBreaker: PartTypeDefinition = {
     ...discNf30.definition,
@@ -2978,6 +2985,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_part", partId: "hp-1", typeId: hpnl.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-w", stationMm: Math.round(7.1 * FT), side: -1 }, offsetMm: 300, mark: "HP-1", values: { aic: 42000 } },
     { type: "place_part", partId: "sd-1e", typeId: "showcase-enclosed-breaker", partType: discBreaker, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-core", stationMm: Math.round(6.8 * FT), side: 1 }, mark: "SD-1(E)" },
     { type: "place_part", partId: "sd-2d", typeId: discFused.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-core", stationMm: Math.round(5.0 * FT), side: 1 }, mark: "SD-2(D)" },
+    { type: "place_part", partId: "disc-ef-1", typeId: "showcase-fan-switch", partType: fanSwitch, levelId: "L2", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l2-core", stationMm: Math.round(22 * FT), side: 1 }, offsetMm: Math.round(48 * IN), mark: "SD-EF-1", values: { panel_name: "SD-EF-1", serves: "EF-1" } },
     // Local NEMA 3R non-fused disconnect wall-mounted on the East Roof parapet beside RTU-1 (NEC 440.14 within sight of equipment)
     { type: "place_part", partId: "disc-rtu-1", typeId: discNf30.id, levelId: "L2", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l2-para-e", stationMm: Math.round(19.0 * FT), side: 1 }, offsetMm: Math.round(16 * IN), mark: "SD-RTU-1", values: { panel_name: "SD-RTU-1", serves: "RTU-1" } },
     { type: "place_part", partId: "t-1", typeId: xfmr.id, levelId: "L1", position: pt(15.2 * FT, 2.1 * FT), mark: "T-1", values: { impedance_pct: 4.5 } },
@@ -3199,7 +3207,8 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_service_link", linkId: "ckt-lp-gfci", sourceId: "lp-1", positions: [1], electrical: { ratingA: 20 }, description: "Kitchenette, Restroom & MEP GFCI Receptacles", members: [{ elementId: "rec-101" }, { elementId: "rec-102" }, { elementId: "rec-103" }, { elementId: "rec-104" }] },
     { type: "create_service_link", linkId: "ckt-lp-rec", sourceId: "lp-1", positions: [3], electrical: { ratingA: 20 }, description: "Reception & Perimeter Convenience Receptacles", members: [{ elementId: "rec-105" }, { elementId: "rec-106" }, { elementId: "rec-107" }, { elementId: "rec-110" }, { elementId: "rec-111" }] },
     { type: "create_service_link", linkId: "ckt-lp-studio", sourceId: "lp-1", positions: [5], electrical: { ratingA: 20, conductors: { sets: 1, phaseSize: "10", neutralSize: "10", groundSize: "10", material: "cu" } }, description: "Design Studio Workstations, Floor Box & Plotter Quads", members: [{ elementId: "rec-108" }, { elementId: "rec-109" }, { elementId: "rec-112" }, { elementId: "fb-studio-1" }] },
-    { type: "create_service_link", linkId: "ckt-lp-ef1", sourceId: "lp-1", positions: [7], electrical: { ratingA: 15 }, description: "EF-1 (Project inline Indoor Inline Exhaust Fan)", members: [{ elementId: "ef-1" }] },
+    { type: "create_service_link", linkId: "ckt-lp-ef1", sourceId: "lp-1", positions: [7], electrical: { ratingA: 15 }, description: "EF-1 via SD-EF-1 (120 V)", members: [{ elementId: "disc-ef-1" }] },
+    { type: "create_service_link", linkId: "ckt-disc-ef1", sourceId: "disc-ef-1", electrical: { ratingA: 15 }, description: "EF-1 (Indoor inline exhaust fan)", members: [{ elementId: "ef-1" }] },
     { type: "create_service_link", linkId: "ckt-lp-l2", sourceId: "lp-1", positions: [9], electrical: { ratingA: 20 }, description: "Level 2 Conference Floor Box, Mezzanine & Restroom 202 Receptacles", members: [{ elementId: "rec-201" }, { elementId: "rec-202" }, { elementId: "rec-203" }, { elementId: "fb-conf-1" }] },
     { type: "create_service_link", linkId: "ckt-lp-240v", sourceId: "lp-1", positions: [11, 13], electrical: { ratingA: 20 }, description: "Studio 240V NEMA 6-20R, Twist-Lock & Hardwired Connection [BL]", members: [{ elementId: "rec-240v" }, { elementId: "rec-tl" }, { elementId: "hw-mep-1" }] },
     { type: "create_service_link", linkId: "ckt-lp-rp1", sourceId: "lp-1", positions: [15], electrical: { ratingA: 15 }, description: "RP-1 (DHW Recirculation Pump — Inline Bronze)", members: [{ elementId: "rp-1", connector: "power" }] },

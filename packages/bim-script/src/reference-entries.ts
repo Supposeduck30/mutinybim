@@ -3440,10 +3440,10 @@ export default defineScript({
   },
   {
     name: "electrical.insertDisconnect",
-    summary: "Places a local NEMA 3R/1 disconnect switch beside an equipment load (NEC 440.14 / 430.102) and routes its circuit through the switch. The default matches a 120/208 V or 277/480 V three-phase source and covers both the requested rating and any retained breaker. A dedicated feed keeps its design, panel positions and conduit assignments. Supply typeId for other systems. Check visibility, enclosure, route and ratings. Without a source, the equipment connector must match exactly one supported system. Otherwise specify a supply or a compatible type.",
+    summary: "Places a local NEMA 3R/1 disconnect switch beside an equipment load (NEC 440.14 / 430.102) and routes its circuit through the switch. The default matches a 120/208 V or 277/480 V three-phase source and covers both the requested rating and any retained breaker. A dedicated feed keeps its design, panel positions and conduit assignments. Supply typeId for other systems. For a 120 V one-pole disconnect on a 120/208 V panel, use a 120 V single-phase two-wire type and one position. See insert-disconnect. Check visibility, enclosure, route and ratings. Without a source, the equipment connector must match exactly one supported system. Otherwise specify a supply or a compatible type.",
     signature: "insertDisconnect(ctx: ScriptContext, equipmentRef: PlacedPart | string, spec?: InsertDisconnectSpec): InsertDisconnectResult",
     example: layout(`${WALLS}\n    const hp = equipment.place(ctx, { level: "L1", type: "builtin:panelboard-225-480@3", at: { x: units.ft(2), y: units.ft(2) }, mark: "HP-1" });\n    const rtu = equipment.place(ctx, { level: "L1", type: "builtin:rtu-5-ton@1", at: { x: units.ft(20), y: units.ft(10) }, mark: "RTU-1" });\n    ctx.edit({ type: "create_service_link", linkId: "ckt-rtu", sourceId: hp.id, positions: [1, 3, 5], members: [{ elementId: rtu.id }], electrical: { ratingA: 40 } });\n    electrical.insertDisconnect(ctx, rtu, { ratingA: 60 });`),
-    topics: ["disconnect", "208 V disconnect", "insert-disconnect", "safety switch", "nec 440.14", "nec 430.102", "equipment connection", "one-line", "inline disconnect", "starter"],
+    topics: ["disconnect", "208 V disconnect", "120 V disconnect", "single pole disconnect", "one-pole disconnect", "line to neutral", "insert-disconnect", "safety switch", "nec 440.14", "nec 430.102", "equipment connection", "one-line", "inline disconnect", "starter"],
   },
   {
     name: "electrical.removeDisconnect",

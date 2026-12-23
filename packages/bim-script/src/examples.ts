@@ -880,8 +880,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "insert-disconnect",
     title: "Insert a local disconnect on a 120/208 V panel",
-    builds: "Feeds a three-phase connection through a 30 A switch and reports the selected starter type.",
-    topics: ["208 V disconnect", "electrical.insertDisconnect", "local disconnect", "safety switch", "sourceId"],
+    builds: "Feeds a three-phase load through a 30 A starter and a 120 V load through a one-pole fused disconnect.",
+    topics: ["208 V disconnect", "120 V disconnect", "one-pole disconnect", "electrical.insertDisconnect", "local disconnect", "safety switch", "sourceId"],
   },
   {
     name: "disconnect-protection",

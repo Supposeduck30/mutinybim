@@ -984,7 +984,9 @@ describe("createShowcaseDemoModel", () => {
     expect(hasMember("disc-rtu-1", "rtu-1")).toBe(true);
     expect(hasMember("hp-1", "wh-1")).toBe(true);
     expect(hasMember("hp-1", "wp-1")).toBe(true);
-    expect(hasMember("lp-1", "ef-1")).toBe(true);
+    expect(hasMember("lp-1", "disc-ef-1")).toBe(true);
+    expect(hasMember("disc-ef-1", "ef-1")).toBe(true);
+    expect(model.elements["ckt-lp-ef1"]).toMatchObject({ role: "feeder", source: { positions: [7] } });
 
     const views = active.filter((el): el is Extract<typeof el, { kind: "view" }> => el.kind === "view");
     const view3d = views.find((v) => v.id === "view-3d-hero");
