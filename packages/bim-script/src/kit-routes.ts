@@ -94,6 +94,8 @@ export interface RouteSpec {
   readonly zone?: string;
   /**
    * A family per slot over the system's defaults: `{ elbow_round: { family: "duct.elbow.round_smooth", params: { r_over_w: 1 } } }`.
+   * For a continuous PEX water bend, use `{ pipe_elbow_90: { family: "pipe.water.pex_bend_90", params: { r_over_d: 8 } } }`
+   * or the corresponding 45° slot and family. The ratio uses the tubing's outside diameter. Verify it for the product.
    * A family's id alone is shorthand for `{ family }` (its parameters at their defaults): `{ elbow_round: "duct.elbow.round_smooth" }`.
    * `{ transition: { family: "duct.transition.eccentric", params: { flat: "top" } } }` where a duct continues at a new size keeps
    * that side flat (read looking from the duct already there into the new one) and puts the new run on the shifted centreline.

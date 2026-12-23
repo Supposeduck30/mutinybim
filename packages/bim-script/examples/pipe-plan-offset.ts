@@ -22,6 +22,9 @@ export default defineScript({
     ctx.note({ publicNote: "Demonstrate the two-leg plan offset for a 41 degree domestic-water run." });
     routes.along(ctx, { id: "offset-demo", level, domain: "pipe", size: routes.pipe(units.in(1), "pex"),
       system: { id: "offset-demo-water", kind: "domestic_cold_water", name: "Offset sample water" },
+      // Continuous PEX field bend. Check the tubing instructions, coil direction and straight lengths.
+      // At 8 times the 1-1/8 in outside diameter, the 9 in radius takes 9 tan(22.5°) in off each leg.
+      fittings: { pipe_elbow_45: { family: "pipe.water.pex_bend_45", params: { r_over_d: 8 } } },
       height: units.ft(9), points: off_angle ? [first, last] : [first, turn, last] });
 
     const detail = drafting.view(ctx, { name: "Pipe plan offset correction", scale: 24, discipline: "plumbing" });
@@ -30,7 +33,7 @@ export default defineScript({
     drafting.line(ctx, { view: detail, from: a, to: b, lineStyle: "wide" });
     drafting.line(ctx, { view: detail, from: b, to: c, lineStyle: "wide" });
     drafting.note(ctx, { view: detail, at: point(0, dy + 700),
-      text: "DASHED: REFUSED DIRECT LEG. SOLID: LEVEL PLAN OFFSET WITH A 45 DEGREE ELBOW." });
+      text: "DASHED DIRECT LEG REFUSED. SOLID TANGENTS TO A 45 DEGREE PEX FIELD BEND, 9 IN RADIUS." });
     drafting.fitCrop(ctx, detail);
     const sheet = documents.sheet(ctx, { number: "P-904", name: "Pipe plan offset", discipline: "plumbing" });
     documents.place(ctx, sheet, detail, point(240, 150));

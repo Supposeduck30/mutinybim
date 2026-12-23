@@ -10,7 +10,7 @@ import { referenceSurfaceContacts, type Command, type ModelState, type PartTypeD
  * Level 1:
  *
  * - LU-1: an L-shaped precast unit (a 600 mm foot and upstand, 150 mm
- *   thick, 2 m long) on its side, with a 2 in. pipe running along its open
+ *   thick, 2 m long) on its side, with 1 in. PEX running along its open
  *   corner. The pipe is inside the unit's box but clear of the unit, so no
  *   clash is reported (before, its box clashed).
  * - SL-1, SL-2: a timber sleeper as an IFC prism lying level comes in: a
@@ -138,15 +138,16 @@ export function showcasePartsOnSide(): readonly Command[] {
       idPrefix: PIPE,
       levelId: "L1",
       domain: "pipe",
-      size: { shape: "pipe", nominalMm: 2 * IN, material: "copper" },
+      size: { shape: "pipe", nominalMm: IN, material: "pex" },
       // In the L's open corner: on its middle line, 400 mm up; inside its box, clear of its foot and upstand.
       elevationMm: 400,
       system: { id: PARTS_ON_SIDE_SYSTEM, kind: "domestic_cold_water", name: "DCW (G-909)" },
-      points: [at(200, 0), at(1800, 0)],
+      points: [at(200, 0), at(1800, 0), at(1800, -550)],
+      fittings: { pipe_elbow_90: { family: "pipe.water.pex_bend_90", params: { r_over_d: 8 } } },
     },
     // A demonstration length of pipe: both ends capped, so it has no open end to report.
     { type: "trim_extend_runs", mode: "axis", primaryId: `${PIPE}-s1`, end: "start", byMm: 0, cap: true, idPrefix: "g909-cap-start" },
-    { type: "trim_extend_runs", mode: "axis", primaryId: `${PIPE}-s1`, end: "end", byMm: 0, cap: true, idPrefix: "g909-cap-end" },
+    { type: "trim_extend_runs", mode: "axis", primaryId: `${PIPE}-s2`, end: "end", byMm: 0, cap: true, idPrefix: "g909-cap-end" },
   ];
 }
 
@@ -222,7 +223,7 @@ export function showcasePartsOnSideSheet(model: ModelState): readonly Command[] 
       paragraphs: [
         { runs: [{ text: "PARTS ON THEIR SIDE", bold: true }] },
         { runs: [{ text: "1. A PART'S EXTRUSION LAID ON ITS SIDE LIES ALONG THE PART, ITS OUTLINE THE CROSS-SECTION. 3D, SECTIONS, CLASH AND EXPORTS USE THAT SHAPE, NOT ITS BOX." }] },
-        { runs: [{ text: "2. LU-1: THE PIPE IN THE L'S OPEN CORNER IS INSIDE THE UNIT'S BOX BUT CLEAR OF THE UNIT, SO NO CLASH IS REPORTED." }] },
+        { runs: [{ text: "2. LU-1: THE PEX PIPE CLEARS THE L INSIDE ITS BOX AND TURNS IN A CONTINUOUS 90° BEND AT 8 TIMES ITS OUTSIDE DIAMETER." }] },
         { runs: [{ text: "3. SL-1, SL-2: AN IFC PRISM LYING LEVEL COMES IN AS A GENERIC MODEL ON ITS SIDE, EVERY FACE CHECKED. A TILTED OR SLANTED ONE STAYS LINKED." }] },
         { runs: [{ text: "4. B-1 RISES 700 MM ACROSS SL-1. THE BAR CLEARS THE SLEEPER EVEN THOUGH THEIR BOUNDING BOXES OVERLAP." }] },
         { runs: [{ text: innerFaceCheck() }] },
