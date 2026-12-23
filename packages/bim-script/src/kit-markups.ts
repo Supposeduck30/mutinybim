@@ -300,6 +300,13 @@ export interface CommentMarkupSpec {
   readonly revisionStatus?: MarkupRevisionStatus;
 }
 
+function requiredReviewText(kind: "comment" | "callout", text: unknown): string {
+  if (typeof text !== "string" || !text.trim()) {
+    throw new ScriptRunError(`markups.${kind} requires non-empty text. Add a review note or use markups.add for a bare stroke.`);
+  }
+  return text;
+}
+
 function buildArrowPoints(from: Vec2, to: Vec2, headLengthMm = 6): Vec2[] {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
@@ -655,7 +662,7 @@ export const markups = {
       widthMm: spec.widthMm ?? 1.8,
       ...(spec.status ? { status: spec.status } : {}),
       ...(spec.author ? { author: spec.author } : {}),
-      note: spec.text,
+      note: requiredReviewText("callout", spec.text),
       markupKind: "callout",
       ...(spec.revision ? { revision: spec.revision } : {}),
       ...(spec.revisionStatus ? { revisionStatus: spec.revisionStatus } : {}),
@@ -735,7 +742,7 @@ export const markups = {
       widthMm: spec.widthMm ?? 1.6,
       ...(spec.status ? { status: spec.status } : {}),
       ...(spec.author ? { author: spec.author } : {}),
-      note: spec.text,
+      note: requiredReviewText("comment", spec.text),
       markupKind: "comment",
       ...(spec.revision ? { revision: spec.revision } : {}),
       ...(spec.revisionStatus ? { revisionStatus: spec.revisionStatus } : {}),
