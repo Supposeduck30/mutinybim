@@ -53,5 +53,8 @@ export function summarizeLayouts(rows: readonly LayoutReview[], before?: Readonl
 export function layoutBrief(model: ModelState, partial = false, before?: ModelState) {
   if (partial) return { coverage: "partial", hint: "Read the whole model before comparing client layouts." };
   const rows = [...reviewLayouts(model).values()];
-  return summarizeLayouts(rows, before && rows.length ? reviewLayouts(before) : undefined);
+  // An empty preview still needs to distinguish missing history from a match.
+  // Leave general guidance and empty lists in the model summary.
+  if (before && !rows.length) return { coverage: "no_layout_record" };
+  return summarizeLayouts(rows, before ? reviewLayouts(before) : undefined);
 }
