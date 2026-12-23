@@ -43,7 +43,8 @@ export interface BranchMergeIntoHost {
     readonly source: BranchRef;
     readonly actor: Actor;
     readonly plan: BranchMergeIntoPlan;
-    readonly sourceRevision: number;
+    /** Partial landings leave the whole-branch merge base at its previous revision. */
+    readonly sourceRevision?: number;
     readonly targetHead: number;
     readonly label: string;
   }): Promise<{ readonly ok: true; readonly revision: number } | { readonly ok: false; readonly message: string }>;
@@ -57,6 +58,7 @@ export interface ComputeBranchMergeIntoInput {
   readonly sourceLine: BranchLine;
   readonly targetLine: BranchLine;
   readonly resolutions?: readonly MergeIntoResolutionInput[];
+  readonly includeIds?: readonly ElementId[];
 }
 
 export interface ComputedBranchMergeInto {
@@ -114,6 +116,7 @@ export async function computeBranchMergeInto(input: ComputeBranchMergeIntoInput)
     target: (id) => targetModel.elements[id] ?? null,
     source: (id) => sourceModel.elements[id] ?? null,
     changedOnSource: onSource,
+    ...(input.includeIds !== undefined ? { includeIds: input.includeIds } : {}),
     changedOnTarget: onTarget,
     connections: {
       source: netConnectionChanges(sourceChanges, base.sourceRevision, sourceHead),

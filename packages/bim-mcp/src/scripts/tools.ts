@@ -4160,7 +4160,11 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                 });
               }
               if (branchAction.action === "merge_into") {
+                // A custom handler written for whole merges may ignore a new option.
                 const mergeFn = branchActions.mergeInto ?? mergeIntoBranchSession;
+                if (branchAction.includeIds && mergeFn !== mergeIntoBranchSession) {
+                  return { status: "refused", message: "The configured branch handler cannot apply selections safely." } as const;
+                }
                 return mergeFn({
                   session,
                   target: approvedMerge?.target.branchId ?? branchAction.target,
@@ -4169,6 +4173,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                   ...(approvedMerge ? { expect: { sourceHead: approvedMerge.sourceHead, targetHead: approvedMerge.targetHead } } : {}),
                   ...(branchAction.summary ? { summary: branchAction.summary } : {}),
                   ...(branchAction.resolutions && branchAction.resolutions.length > 0 ? { resolutions: branchAction.resolutions } : {}),
+                  ...(branchAction.includeIds ? { includeIds: branchAction.includeIds } : {}),
                   ...(branchAction.closeSource ? { closeSource: true } : {}),
                 });
               }

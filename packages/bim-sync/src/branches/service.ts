@@ -3,6 +3,7 @@ import {
   ForkHistoryError,
   HISTORY_MAIN_LINEAGE_ID,
   MERGE_INTO_MAIN_REFUSED,
+  MergeSelectionError,
   mergeIntoConflictWords,
   mergeResolutionWords,
   asElementId,
@@ -170,7 +171,7 @@ export class BranchService {
     try {
       return await this.answer(msg, who, visibleRevision);
     } catch (err) {
-      if (err instanceof BranchRefusal || err instanceof ForkHistoryError || err instanceof CoverageRefusal || err instanceof LineageError) return { type: "request_refused", requestId, reason: err.message };
+      if (err instanceof MergeSelectionError || err instanceof BranchRefusal || err instanceof ForkHistoryError || err instanceof CoverageRefusal || err instanceof LineageError) return { type: "request_refused", requestId, reason: err.message };
       console.error("[bim-sync] branch request failed", { type: msg.type, modelId: this.opts.modelId, err });
       return { type: "request_refused", requestId, reason: REQUEST_FAILED };
     }
@@ -494,6 +495,7 @@ export class BranchService {
     const { requestId } = msg;
     const registry = this.opts.registry;
     const host = this.opts.mergeInto;
+    if (msg.includeIds !== undefined && msg.closeSource) throw new BranchRefusal("A selected merge keeps its source open. Omit closeSource.");
     if (msg.target.toLowerCase() === "main") throw new BranchRefusal(MERGE_INTO_MAIN_REFUSED);
     if (msg.source.toLowerCase() === "main") throw new BranchRefusal(MERGE_FROM_MAIN);
     if (!host || !isLineageStore(registry)) throw new BranchRefusal(MERGE_INTO_UNAVAILABLE);
@@ -521,13 +523,13 @@ export class BranchService {
     }
     const ancestor = commonAncestor(lineageLookup(rows.map((r) => r.lineage)), source.branchId, target.branchId);
     const [sourceLine, targetLine] = await Promise.all([host.line(source.branchId), host.line(target.branchId)]);
-    const computed = await computeBranchMergeInto({ source, target, ancestorRevision: ancestor.revision, sourceLine, targetLine, ...(msg.resolutions && msg.resolutions.length > 0 ? { resolutions: msg.resolutions } : {}) });
+    const computed = await computeBranchMergeInto({ source, target, ancestorRevision: ancestor.revision, sourceLine, targetLine, ...(msg.includeIds ? { includeIds: msg.includeIds.map(asElementId) } : {}), ...(msg.resolutions && msg.resolutions.length > 0 ? { resolutions: msg.resolutions } : {}) });
     if (!msg.preview && msg.expect && (msg.expect.sourceHead !== computed.sourceHead || msg.expect.targetHead !== computed.targetHead)) {
       throw new BranchRefusal(MERGE_INTO_STALE);
     }
     const { plan } = computed;
     if (plan.groupedKeepRefusal) throw new BranchRefusal(plan.groupedKeepRefusal);
-    const where = `"${source.name}" into "${target.name}"`;
+    const where = `${msg.includeIds ? "selected elements from " : ""}"${source.name}" into "${target.name}"`;
     const counts = `${plan.creates.length} new, ${plan.edits.length} changed, ${plan.deletes.length} removed`;
     const answer = {
       type: "branch_merge_into_result" as const,
@@ -552,15 +554,15 @@ export class BranchService {
     if (!mergeIntoPlanHasWrites(plan)) {
       const why = plan.resolutions.some((r) => r.outcome === "applied")
         ? "The selected resolutions leave no changes to merge."
-        : `"${target.name}" already has everything from "${source.name}". Nothing to merge.`;
+        : msg.includeIds ? "The selected elements have no changes to merge." : `"${target.name}" already has everything from "${source.name}". Nothing to merge.`;
       return { ...answer, status: "up_to_date", message: why + resolved };
     }
     if (msg.preview) {
       return { ...answer, status: "preview", message: `Merge ${where} would land one revision on "${target.name}": ${counts}.${msg.closeSource ? ` This would also close "${source.name}" and keep its history.` : ""} Nothing is saved until a person approves it.${resolved}` };
     }
     const actor = { id: who.actorId, name: who.actorId, kind: who.actorId.startsWith("agent:") ? ("agent" as const) : ("human" as const) };
-    const label = `Merge "${source.name}" into "${target.name}"${msg.summary ? `: ${msg.summary}` : ""}`.slice(0, 160);
-    const landed = await host.land({ target, source, actor, plan, sourceRevision: computed.sourceHead, targetHead: computed.targetHead, label });
+    const label = `Merge ${msg.includeIds ? "selection from Rev " + computed.sourceHead + " of " : ""}"${source.name}" into "${target.name}"${msg.summary ? `: ${msg.summary}` : ""}`.slice(0, 160);
+    const landed = await host.land({ target, source, actor, plan, ...(msg.includeIds ? {} : { sourceRevision: computed.sourceHead }), targetHead: computed.targetHead, label });
     if (!landed.ok) throw new BranchRefusal(landed.message);
     let sourceClosed = false;
     let sourceAfter = source;
