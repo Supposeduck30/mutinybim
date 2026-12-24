@@ -2902,15 +2902,16 @@ function drawCutShape(p: Painter, polyIn: readonly Vec2[], s: ElementSolid, tone
   if (outline) polygonIn(p, poly, display.pen(s.category, "cut", s.role === "architecture" ? "heavy" : "wide", s.owner), tone);
 }
 
-/** Level datum lines across a section with Revit circular target heads in the right margin (supports per-view drag extensions). */
+/** Level datum lines across a section with Revit circular target heads in the right margin (supports per-view drag extensions). A level the view hides draws nothing. */
 function drawLevelLines(model: ModelState, view: ViewElement, p: Painter, floor: number): Primitive[] {
   const heads: Primitive[] = [];
   const startLen = p.prims.length;
   const units = unitSystemOf(model);
-  const levels = modelLevels(model).map((l) => ({ name: l.name, elevationMm: l.elevationMm }));
+  const all = modelLevels(model);
+  const levels = all.filter((l) => !hidden(model, view, l)).map((l) => ({ name: l.name, elevationMm: l.elevationMm }));
+  // The view's own floor stands in only where the model has no level for it, never for a level the view hides.
   const own = view.props?.level;
-  if (own && !levels.some((l) => Math.abs(l.elevationMm - floor) < 5)) levels.push({ name: own, elevationMm: floor });
-  if (levels.length === 0) levels.push({ name: own ?? "LEVEL", elevationMm: floor });
+  if (own ? !all.some((l) => Math.abs(l.elevationMm - floor) < 5) : all.length === 0) levels.push({ name: own ?? "LEVEL", elevationMm: floor });
   const leftExt = (view.props?.levelLeftExtMm ?? 0) * p.scale;
   const rightExt = (view.props?.levelRightExtMm ?? 0) * p.scale;
   const xL = p.min.x - leftExt;

@@ -769,8 +769,11 @@ export interface CircuitGraphicsSettingsSpec {
   /** Positive corner radius in paper mm for chamfered wires. Short runs limit the radius. Pass null to restore automatic rounding. */
   readonly chamferRadiusMm?: number | null;
   readonly style?: "arcs" | "chamfered" | "orthogonal" | "numbers" | "off";
-  /** Draw branch power circuits & home runs. Set `false` with `switchLegs: true` for a dedicated controls schematic plan. */
+  /** Draw branch power lines or numbers. Use `showCircuits: false, homeRuns: true` to keep arrows without branch lines. */
   readonly showCircuits?: boolean;
+  /** Set true to draw solid branch lines to switched lights as well as switch legs. Defaults to false. */
+  readonly showSwitchedFixturePower?: boolean;
+  /** Defaults to showCircuits if the plan has no explicit home run setting. */
   readonly homeRuns?: boolean;
   readonly switchLegs?: boolean;
   readonly switchLegLabels?: boolean;
@@ -1630,7 +1633,7 @@ export interface ViewChanges {
   /** Multiplier for annotative paper-space symbols and `minPaperMm` floors in this plan (0.5–3.0). */
   readonly symbolScale?: number;
   readonly hide?: ViewProps["hiddenCategories"];
-  /** Replaces the individual element ids hidden in this view (`[]` shows all). */
+  /** Replaces the individual element ids hidden in this view (`[]` shows all). A level's id hides its line and head in a section or elevation. */
   readonly hideElements?: readonly string[];
   /** Plans: draw text labels inside clearance zones (dashed outlines always draw). */
   readonly showClearanceLabels?: boolean;
@@ -5385,6 +5388,7 @@ export const documents = {
       ...cur,
       ...(settings.style !== undefined ? { style: settings.style } : {}),
       ...(settings.showCircuits !== undefined ? { showCircuits: settings.showCircuits } : {}),
+      ...(settings.showSwitchedFixturePower !== undefined ? { showSwitchedFixturePower: settings.showSwitchedFixturePower } : {}),
       ...(settings.homeRuns !== undefined ? { homeRuns: settings.homeRuns } : {}),
       ...(settings.switchLegs !== undefined ? { switchLegs: settings.switchLegs } : {}),
       ...(settings.switchLegLabels !== undefined ? { switchLegLabels: settings.switchLegLabels } : {}),

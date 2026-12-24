@@ -363,6 +363,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "folding-door-mechanism", title: "Folding door mechanism", builds: "Two rigid leaves with a driven jamb pivot and a fold hinge solved by a head track.", topics: ["folding door", "rigid bodies", "joints", "closures"] },
   { name: "folding-door-positions", title: "Folding door positions and travel", builds: "A folding door with flat and folded positions and a travel sweep; places it and sets it to Folded.", topics: ["folding door", "position", "travel", "sweep"] },
   { name: "playable-parts", title: "Parts to use while walking", builds: "A trampoline that throws you 2.4 m up, a panelboard whose door opens and whose six breakers switch, and a push button that opens a lift gate. Walk up to one in 3D and press E.", topics: ["interactive parts", "interaction", "game", "walk", "play", "trampoline", "panelboard", "breaker", "switch", "button", "gate", "signal", "bounce", "joints"] },
+  { name: "drivable-forklift", title: "Forklift to drive while walking", builds: "A forklift with a mast that tilts and forks that lift 3 m, in a small warehouse of racks and pallets to drive around. Walk up to it in 3D, press E, and drive with W A S D.", topics: ["forklift", "drive", "vehicle", "interactive parts", "game", "racing", "walk", "play", "warehouse", "factory", "forks", "mast", "rack", "pallet", "joints"] },
+  { name: "avatars", title: "Avatars to wear while walking", builds: "A site worker in a hi-vis vest and hard hat, a robot with a jet pack and a dragon that flaps its wings, each a part with bodies, joints and an avatar that says how it stands, walks, crouches and flies. Press W in 3D and choose one under Avatar.", topics: ["avatar", "character", "person", "robot", "dragon", "animal", "costume", "wear", "walk together", "multiplayer", "game", "gait", "animation", "joints", "loft", "sculpt", "plain colour"] },
   { name: "saved-straight-slider", title: "Saved straight slider and travel",
     builds: "A synthetic shuttle saves its named Rail and Shoe alignment, Home and Transfer poses, and checks a post that blocks only mid-travel.",
     topics: ["workcells", "parts", "slider", "datum", "travel", "clearance"] },
@@ -943,6 +945,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "On Showcase E-102, set the wire between F1-9 and F1-8 to 2 mm on paper or reset it to the plan radius. Adjacent wires keep their settings.",
     fixture: "showcase",
     topics: ["individual wire radius", "switch leg", "chamfered wire", "reset wire radius", "documents.setWireChamferRadius"],
+  },
+  {
+    name: "switched-lighting",
+    title: "Power lines to switched lights",
+    builds: "On Showcase E-102, show or hide duplicate circuit lines to switched lights. Keep switch legs, switch-to-switch feeds and lighting home runs. Fixture loads stay on the same circuit.",
+    fixture: "showcase",
+    topics: ["switched lighting", "switch to switch", "branch power", "switch legs", "documents.setCircuitGraphics", "showSwitchedFixturePower"],
   },
   {
     name: "lighting-control-symbols",
@@ -1547,6 +1556,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall layers", "layer lines", "layer joints", "wall assembly drawing", "wall section", "enlarged plan", "detail level", "fine detail", "cavity wall", "exterior side", "rendering.setLayerSet"],
   },
   {
+    name: "hide-levels",
+    title: "Hide a level in one elevation",
+    builds: "Two elevations of one wall. The first draws every level; the second hides the joist bearing level with documents.setView and hideElements, so its line and head are gone from that view alone.",
+    topics: ["level line", "level head", "hide level", "hide a level in one section", "hideElements", "section", "elevation", "datum"],
+  },
+  {
     name: "duct-under-sloped-ceiling",
     title: "A duct out through the low end of a sloped ceiling",
     builds: "An 18 x 10 in. supply duct level under a ceiling that falls 1 1/2 in. per ft. checks.clashReport with types: [\"ceiling\"] measures it over its whole length and width and names the worst place, 10 1/2 in. through at the low end. Moved down under the low end, it is clear. A second one goes out through an opening and is clear where it is.",
@@ -1962,6 +1977,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sequence of operation", "sequence of operations", "SOO", "controls", "BAS", "rooftop unit", "electric heat", "hot gas reheat", "economizer", "barometric relief", "demand control ventilation", "exhaust interlock", "air balance", "alarms", "commissioning", "BA-102", "BA-103"],
   },
   {
+    name: "unit-operating-model",
+    title: "How a two-stage rooftop unit runs, with what is missing and what disagrees",
+    builds: "A synthetic two-stage rooftop unit with subcooling, hot gas reheat, an economizer and electric heat, its published capacity table and a sequence of operation. Reads its operating model (thermal.unitOperatingModel): each mode with airflows and capacity, and each control setting with where it came from. One time is left out and one humidity setpoint disagrees on purpose; both are reported, then set right by a script edit. Sheet BA-107 prints the modes and settings live.",
+    topics: ["operating model", "operating modes", "rooftop unit", "two-stage", "stage-up delay", "minimum run time", "thermostat differential", "humidity setpoint", "hot gas reheat", "subcooling", "economizer high limit", "night setpoint", "sequence of operation", "EnergyPlus", "unitOperatingModel", "BA-107", "BA-206"],
+  },
+  {
     name: "path-of-travel",
     title: "Path of travel from every seat of a full dining room",
     builds: "A 12 m by 8 m dining room with eight four-seat tables, a host stand and two 36 in. exit doors, routed from every seat to the nearest exit for a 36 in. body narrowing to 32 in. in a doorway (building.pathOfTravel): empty, then full, with each seated guest kept clear as a zone 19 in. out from the table's edge. Empty, every seat has a route; full, the side seats between tables and the back row's north seats are shut in. Reports each route's length, the 75 ft limit, the narrowest width and what bounds it, and puts the full room's routes on sheet A-901. A layout check, not a code determination: needs licensed review.",
@@ -1972,6 +1993,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Line-of-sight study for rooftop equipment",
     builds: "A one-story building with a 3'-0\" parapet, a rooftop unit and an exhaust fan, tested from three eye-level viewpoints at 5'-6\" (sightlines.study): hidden, partly visible or visible, the share of sample lines seen, the screen the critical sightline grazes and the clearance at the equipment's top. Saves an eye-level view from each viewpoint, cuts two sightline sections with the eye, the line over the parapet and the clearance dimension, and puts them on sheet A-801 with a verdict table.",
     topics: ["line of sight", "sightline", "sight line", "visibility", "screening", "rooftop equipment", "rooftop unit", "parapet", "screen wall", "hidden from the street", "viewpoint", "eye level", "eye height", "zoning", "planning review", "exhaust discharge", "sightline section", "perspective view"],
+  },
+  {
+    name: "roof-opening",
+    title: "Typed roof with a courtyard opening",
+    builds: "Cuts a rectangular hole out of a sloping roof and changes its assembly from R1 to R2 while keeping the opening.",
+    topics: ["roof opening", "roof holes", "roof type", "assembly", "courtyard", "retype a roof", "architecture"],
   },
   {
     name: "roof-drains",

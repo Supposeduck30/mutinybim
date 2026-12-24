@@ -22,6 +22,7 @@ check and apply (`bim_run_script` → check → `bim_apply_output`).
 | [`issue-variants.ts`](issue-variants.ts) | Drafts a source floor plan and two explicit review selections. The script previews content without printing or issuing. |
 | [`ifc-layers.ts`](ifc-layers.ts) | Reads the material layers imported walls and slabs kept from their IFC file with `building.layers`, exterior (or top) layer first, with each material's colour, the face a wall's first layer is on and whether the layers add up to its thickness. Run it with `--showcase`; Showcase sheet G-917 shows the same. |
 | [`wall-layer-joints.ts`](wall-layer-joints.ts) | A cavity wall corner with a window, its layers drawn as thin lines in a fine-detail 1:20 plan and wall section. Shows `exteriorSide`, which says which face the first layer is on. Showcase sheet G-917 shows the same. |
+| [`hide-levels.ts`](hide-levels.ts) | Two elevations of one wall. The second hides the joist bearing level's line and head with `hideElements`; the first keeps every level. Showcase sheet M-208 shows the same. |
 | [`wall-stud-space.ts`](wall-stud-space.ts) | A 2x6 wall whose layer set marks its stud layer with `studSpace: true`. The hard clash check leaves a post and a pipe that fit in the studs alone, and says how far two that don't stand into which layer. Showcase sheet A-204 shows the same. |
 | [`duct-under-sloped-ceiling.ts`](duct-under-sloped-ceiling.ts) | A level duct under a ceiling that falls along it. The ceiling check measures the duct over its whole length and width and names the worst place, where it goes out through the low end. Moved down, or let through an opening, it is clear. Showcase sheet M-316 shows the same. |
 | [`envelope-code-check-1a.ts`](envelope-code-check-1a.ts) | One climate zone 1A multifamily unit checked against IECC 2021 C402 (Group R): layer-set walls and roof, windows, and the window-to-wall ratio, each beside its ASHRAE 90.1 limit. |
@@ -71,6 +72,7 @@ check and apply (`bim_run_script` → check → `bim_apply_output`).
 | [`secondary-beam-girder-load-path.ts`](secondary-beam-girder-load-path.ts) | Builds an office deck on two secondary beams, explicitly names their girder supports, and reads transferred reactions and footing totals through `struct.gravity_load_path`. Results are unfactored simple-span gravity loads, not a design check. |
 | [`beam-concrete-volume.ts`](beam-concrete-volume.ts) | Cast-in-place beams, an inverted tee drawn as a plain beam that names its section, and an unsized beam, then a beam concrete schedule (`qto.volume` in cubic yards with a total) read back with `documents.scheduleRows`. The tee is measured by its section, not its box; the unsized beam has no volume. |
 | [`roof-drains.ts`](roof-drains.ts) | A low-slope roof made of four slope zones, each falling 2 percent to one drain. Reads the underside back at the drain and toward each edge. |
+| [`roof-opening.ts`](roof-opening.ts) | Retypes a sloping roof from assembly R1 to R2 with `building.roofType` and `building.setType`, keeping its courtyard opening open. |
 
 ## Run one with an assistant
 

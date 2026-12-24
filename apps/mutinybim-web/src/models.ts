@@ -21,6 +21,7 @@ import path from "node:path";
 import type { Db } from "./db";
 import { HostedMerges, type MergeRecords } from "./hosted-merges";
 import { ModelFileBytes, writeParts } from "./model-file-bytes";
+import { adoptStarterTemplate } from "./starter-template";
 import { canonicalJson, DEFAULT_SETTINGS, executeCommand, parseBranchModelId, type ModelState } from "@permitzip/bim-kernel";
 import { lineageChain, lineageModelId, lineageRole, mergeTarget, type Lineage } from "@permitzip/bim-kernel/lineages";
 import { FIRST_PARTY_ADDONS } from "@permitzip/bim-first-party";
@@ -65,15 +66,16 @@ export function starterModel(modelId: string, kind: StarterKind): ModelState {
 }
 
 /**
- * Build the sample template now, so the first model made from it is a copy
+ * Get the sample template ready, so the first model made from it is a copy
  * of a cached template rather than a full Showcase build that holds up every
- * other request. The server calls this before it listens. Returns the time
- * it took; a failure is logged and left to the first creation to report.
+ * other request: from `file`, where the image keeps one built ahead of time,
+ * else by building it now. The server calls this before it listens. Returns
+ * the time it took; a failure is logged and left to the first creation to report.
  */
-export function prepareStarterTemplates(): number {
+export function prepareStarterTemplates(file?: string): number {
   const started = performance.now();
   try {
-    prepareShowcaseCopies();
+    if (!file || !adoptStarterTemplate(file)) prepareShowcaseCopies();
   } catch (error) {
     console.error("[mutinybim-web] the sample starter could not be prepared; the first model made from it will try again", { error });
   }

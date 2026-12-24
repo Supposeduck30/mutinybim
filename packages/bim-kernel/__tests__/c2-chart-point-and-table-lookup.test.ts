@@ -11,14 +11,19 @@ import {
   chartKind,
   chartKinds,
   chartPrimitives,
+  commandSchema,
   evaluateFigure,
+  executeCommand,
+  figurePrimitives,
+  installModelSetupHost,
   lookupTable1D,
   lookupTable2D,
+  withUpgradePolicy,
   type ChartKind,
   type ModelState,
 } from "../src";
 import { estimateTextWidthMm } from "../src/drawing/table-blocks";
-import { PackSet, contribute, definePack, withPackSet } from "../src/packs";
+import { PackSet, bindModelPacks, contribute, definePack, unbindModelPacks, withPackSet } from "../src/packs";
 
 function emptyModel(): ModelState {
   return {
@@ -75,6 +80,53 @@ describe("CHART_KIND_POINT (kernel.chart_kind)", () => {
         expect(evaluated.markers).toHaveLength(1);
       }
     });
+
+    // A panel or a tool reads outside any scope: the model's own add-ons count there too.
+    const model = emptyModel();
+    bindModelPacks(model.modelId, set);
+    try {
+      expect(chartKind("sample.response_curve", model)?.label).toBe("Sample response curve");
+      expect(chartKinds(model).map((c) => c.id)).toContain("sample.response_curve");
+      expect(evaluateFigure(model, { kind: "chart", chart: "sample.response_curve" })).toMatchObject({ title: "Sample curve" });
+      expect(chartKinds().map((c) => c.id)).not.toContain("sample.response_curve");
+    } finally {
+      unbindModelPacks(model.modelId);
+    }
+  });
+});
+
+describe("a chart whose add-on isn't on for the model", () => {
+  const axis = { label: "A", min: 0, max: 1, step: 1 };
+  const chart: ChartKind = { id: "sample.response_curve", label: "Sample response curve", evaluate: () => ({ title: "Sample curve", x: axis, y: axis, series: [], markers: [] }) };
+  const pack = definePack({ id: "sample", version: "1.0.0", kernel: "^1.0.0", name: "Sample curves" }, [contribute(CHART_KIND_POINT, [chart])]);
+  const drawn = (model: ModelState, id = chart.id, width = 120) => figurePrimitives(model, { kind: "chart", chart: id }, { x: 0, y: 0 }, { x: width, y: 80 });
+  const words = (prims: ReturnType<typeof drawn>) => prims.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join(" ");
+  const turn = (model: ModelState, on: boolean): ModelState => {
+    const res = withUpgradePolicy(() => true, () => executeCommand(model, commandSchema.parse({ type: "set_model_addon", packId: "sample", version: "1.0.0", on })));
+    if (!res.ok) throw new Error(res.error.message);
+    return res.model;
+  };
+  let undo: () => void;
+  beforeAll(() => { undo = installModelSetupHost(() => [pack]); });
+  afterAll(() => undo());
+
+  it("names the add-on to turn on, inside the frame, and draws once it is on", () => {
+    const on = turn(emptyModel(), true);
+    expect(words(drawn(on))).toContain("Sample curve");
+    const off = turn(on, false);
+    const prims = drawn(off);
+    expect(words(prims)).toBe("This chart comes from Sample curves, which is off for this model. Turn it on in Manage › Model settings › Add-ons");
+    for (const p of prims) if (p.kind === "text") {
+      expect(estimateTextWidthMm(p.text, p.size)).toBeLessThanOrEqual(120);
+      expect(p.at.y).toBeGreaterThan(0);
+      expect(p.at.y).toBeLessThan(80);
+    }
+    expect(words(drawn(turn(off, true)))).toContain("Sample curve");
+  });
+
+  it("says when the add-on isn't installed, or has no such chart", () => {
+    expect(words(drawn(emptyModel(), "other.curve"))).toBe('No add-on installed here has the "other.curve" chart');
+    expect(words(drawn(turn(emptyModel(), true), "sample.old_curve"))).toBe('Sample curves has no "sample.old_curve" chart in this version');
   });
 });
 

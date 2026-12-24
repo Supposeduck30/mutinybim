@@ -1221,7 +1221,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const walkProfile = !showDrawing && openView?.viewType === 'three_d' ? openView.props?.walkProfile : undefined
   useEffect(() => {
     if (!viewer || !walkProfile) return
-    viewer.setGameWalkProfile({ eyeHeightM: walkProfile.eyeHeightMm / 1000, bands: walkProfile.bandsMm, maxStepMm: walkProfile.maxStepMm })
+    viewer.setGameWalkProfile(walkProfile)
     return () => viewer.setGameWalkProfile()
   }, [viewer, walkProfile])
   // The camera follows what is open; drawings are drawn by the sheet engine instead.
@@ -5531,7 +5531,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               data-testid="walk-controls-hud"
               style={propertiesOpen ? { marginLeft: -(propertiesWidth / 2), maxWidth: `calc(100% - ${propertiesWidth + 24}px)` } : undefined}
             >
-              <WalkControls flying={flying} />
+              <WalkControls flying={flying} abilities={walkProfile?.abilities} />
             </div>
           )}
           {!gameWalking && toolHint && !dragHint && !blocker && (
