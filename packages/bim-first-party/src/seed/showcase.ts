@@ -3691,6 +3691,8 @@ function buildShowcase(modelId: string): ModelState {
     },
     // The top of the east parapet, picked in the section and tied to no element. The site's ground also lies under these numbers read as a plan position.
     { type: "add_drawing_item", itemId: "spot-a201-parapet", ownerId: "view-sec-ew", shape: "dimension", points: [pt(W_ALL + 4 * FT, 15 * FT), pt(W_ALL + 5.5 * FT, 17 * FT)], dim: { kind: "spot_elevation", offsetMm: 0 } },
+    // Where RTU-1 stands on the site, tied to the unit: a section's own points are a distance along the cut and a height.
+    { type: "add_drawing_item", itemId: "spot-a201-rtu", ownerId: "view-sec-ew", shape: "dimension", points: [pt(50.6 * FT, 12 * FT), pt(52.5 * FT, 19.5 * FT)], dim: { kind: "spot_coordinate", offsetMm: 0, refs: [{ elementId: "rtu-1", anchor: "center" }] } },
     {
       type: "create_view",
       viewId: "view-sec-ns",
