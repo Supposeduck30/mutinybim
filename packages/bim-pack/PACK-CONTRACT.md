@@ -1,4 +1,4 @@
-# MutinyBIM pack contract, version 1.24.0
+# MutinyBIM pack contract, version 1.26.0
 
 **Internal, versioned, enforced. Not a public promise** until MutinyBIM is
 open-sourced (product decision, Oct 29 2026). Pack authors import `@permitzip/bim-pack`
@@ -634,7 +634,8 @@ Round 13 wave 0. Every point is trade-neutral: the kernel names no building kind
   bump: a row without it behaves as before) marks a cover, such as a roof or the trim along it: a floor plan leaves a
   record out when its whole `solid` is above the cut plane, and a ceiling plan when it is overhead.
   A class's `hiddenAboveCut` (additive too, inherited by subclasses) marks framing: a floor plan of
-  another discipline leaves out a member that is wholly above its cut.
+  another discipline leaves out a member that is wholly above its cut. The value `"every_plan"` marks a
+  cover instead, for parts that go with the roof: every plan leaves it out, as it does such a kind.
 - Spaces: `bounds.kind = "bounded"` (seed, derived outline and boundary, stored so bare readers
   show the area; `spaces:bounded`); `space_separator` records (`spaces:separators`); `parentId` on
   spaces and zones, read through `parentOf`, `childrenOf`, `ancestorsOf`, `nestingRefusal` and
@@ -1217,6 +1218,15 @@ own words. Every name is trade-neutral.
   `spaces:occupants_basis`); a record without it reads as before. `SpaceStandardVentilation.ezCases`
   gives the cooling and heating supply cases when a space stores an Ez. The `occupancy.*` field
   paths read on spaces in schedules, tags and templates.
+- 1.25.0 (Dec 23 2026), additive: `PackParameter.yieldsTo` names the parameter used in place of this
+  one while the same record has a value for it. `set_element_values` then refuses to set this one
+  until the other is cleared, since it would change nothing. Optional; no model record changes.
+- 1.26.0 (Dec 23 2026), additive: `kernel.part_behavior` (`PART_BEHAVIOR_POINT`) says what a part
+  type does while people walk through the model: one row per kind, with a schema that reads it and
+  checks on what the part can do. Being driven and being worn are the built-in kinds. A part type
+  stores its own in `behaviors`, written only to peers advertising `parts:behaviors_1`; a new kind
+  needs no new feature, and a reader keeps a kind whose add-on isn't on. `behaviorReader` reads
+  one kind back. A script writes one with `PartBuilder.behavior`.
 
 ## Version plan
 
@@ -1230,6 +1240,8 @@ own words. Every name is trade-neutral.
 - 1.13.0: round 15.
 - 1.14.0: IFC occurrence subtypes and synthetic-object placement.
 - 1.18.0: joints and IFC pieces of an assembled part.
+- 1.26.0: what a part does while people walk.
+- 1.25.0: a parameter that another one is used in place of.
 - 1.24.0: a space's people beside its use's table count, with the reason for a difference.
 - 1.22.0: how a class of framed host sets out its uprights and rails.
 - 1.23.0: which material layer is stud space.

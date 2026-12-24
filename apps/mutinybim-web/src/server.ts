@@ -80,10 +80,11 @@ async function stop(signal: string): Promise<void> {
 process.on("SIGINT", () => void stop("SIGINT"));
 process.on("SIGTERM", () => void stop("SIGTERM"));
 
-// Build the sample starter before listening: the first model made from it is
+// Get the sample starter ready before listening: the first model made from it is
 // then a copy, not a full Showcase build that would hold up every other request.
+// The image keeps one already built; without it, this takes most of the start.
 // Starter cards never need it (they read the outline the seed declares).
-const starterTemplatesMs = prepareStarterTemplates();
+const starterTemplatesMs = prepareStarterTemplates(process.env.MUTINYBIM_WEB_STARTER_TEMPLATE);
 
 app
   .listen()

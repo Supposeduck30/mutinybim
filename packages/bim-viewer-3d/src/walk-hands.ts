@@ -1,9 +1,12 @@
 import * as THREE from "three";
+import { walkerAccent } from "./walk-colors";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 
 type Gesture = "door" | "press";
 const { smoothstep, lerp, clamp } = THREE.MathUtils;
 const DEPTH = 0.18;
+/** A 0.19 m hand over the rig's 0.4 half screen heights: its true size at 1 m, before the lens. */
+const HAND_HALF_HEIGHTS = 0.475;
 const ink = 0x142235, seam = 0x394f63, fabric = 0x087785, panel = 0x20b2ba;
 const rubber = 0x263749, silver = 0xc3d6dc, reflective = 0xd8f44a;
 
@@ -14,16 +17,25 @@ function joint(parent: THREE.Object3D, x = 0, y = 0, z = 0) {
   return node;
 }
 
+/** The colours of the hands a walker sees: their own avatar's. */
+export interface HandColors {
+  readonly hand: THREE.Color;
+  readonly sleeve: THREE.Color;
+}
+
+/** How light each block is beside the colour it takes, so the glove keeps its seams and pads in any colour. */
+const SHADE: Readonly<Record<number, number>> = { [ink]: 0.6, [seam]: 0.8, [rubber]: 0.72, [fabric]: 1, [panel]: 1.15, [silver]: 1.35, [reflective]: 1.5 };
+
 // A small skeletal rig drives instances of one bevelled block. Rig coordinates are
 // in half screen heights, with +Y pointing along an extended finger and +Z toward the eye.
-function glove(side: number, add: (part: THREE.Object3D, tint: number) => void) {
+function glove(side: number, add: (part: THREE.Object3D, tint: number, sleeve: boolean) => void) {
   const root = new THREE.Object3D();
   const wrist = joint(root);
   const sleeve = joint(root);
   function pad(parent: THREE.Object3D, tint: number, x: number, y: number, z: number, w: number, h: number, d: number) {
     const part = joint(parent, side * x, y, z);
     part.scale.set(w, h, d);
-    add(part, tint);
+    add(part, tint, parent === sleeve);
     return part;
   }
 
@@ -64,7 +76,7 @@ function glove(side: number, add: (part: THREE.Object3D, tint: number) => void) 
   pad(thumbTip, seam, 0, 0.054, 0.028, 0.05, 0.045, 0.019);
 
   const contact = new THREE.Vector3();
-  return (aspect: number, swing: number, bob: number, kind: Gesture, time: number, aim: THREE.Vector3) => {
+  return (aspect: number, swing: number, bob: number, kind: Gesture, time: number, aim: THREE.Vector3, away: number) => {
     const door = kind === "door";
     const approach = smoothstep(time, 0, 0.26);
     const release = door ? smoothstep(time, 0.65, 0.95) : smoothstep(time, 0.36, 0.66);
@@ -72,7 +84,7 @@ function glove(side: number, add: (part: THREE.Object3D, tint: number) => void) 
     const grasp = door ? smoothstep(time, 0.22, 0.35) * (1 - smoothstep(time, 0.51, 0.68)) : 0;
     const push = door ? smoothstep(time, 0.42, 0.65) : smoothstep(time, 0.26, 0.34);
     const turn = door ? smoothstep(time, 0.29, 0.42) * (1 - push) : 0;
-    const size = Math.min(1, aspect * 1.5) * (1 - reach * (0.09 + push * (door ? 0.16 : 0.05)));
+    const size = Math.min(1, aspect * 1.5) * lerp(1, away, reach) * (1 - reach * (0.09 + push * (door ? 0.16 : 0.05)));
     wrist.scale.setScalar(size);
     wrist.rotation.set(-0.54 + 0.06 * swing, side * 0.35, side * (0.67 + swing * 0.06 + turn * 0.39), "ZXY");
     for (const [i, finger] of fingers.entries()) {
@@ -118,20 +130,30 @@ export class WalkHands {
   readonly group = new THREE.Group();
   private readonly mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly parts: THREE.Object3D[] = [];
+  private readonly tints: { readonly tint: number; readonly sleeve: boolean }[] = [];
+  /** The walker's own colours, in place of the glove's. */
+  private readonly own: Readonly<Record<number, number>> = {};
   private readonly hands: ReturnType<typeof glove>[];
   private readonly target = new THREE.Vector3();
   private readonly aim = new THREE.Vector3();
   private kind: Gesture = "press";
   private elapsed = Infinity;
   private side = 0;
+  private away = 1;
   private phase = 0;
   private gait = 0;
+  /** The view's shape the resting hands were last posed for. NaN while they move, so the next frame poses them. */
+  private restingAspect = NaN;
 
-  constructor(scene: THREE.Scene) {
-    const colors: number[] = [];
-    this.hands = [-1, 1].map(side => glove(side, (part, tint) => {
+  /** `actorId` is whose hands these are: their gloves take the colour other walkers see them in. */
+  constructor(scene: THREE.Scene, actorId?: string) {
+    if (actorId) {
+      const accent = walkerAccent(actorId);
+      this.own = { [panel]: accent.getHex(), [fabric]: accent.multiplyScalar(.42).getHex() };
+    }
+    this.hands = [-1, 1].map(side => glove(side, (part, tint, sleeve) => {
       this.parts.push(part);
-      colors.push(tint);
+      this.tints.push({ tint, sleeve });
     }));
     const geo = new RoundedBoxGeometry(1, 1, 1, 1, 0.22);
     const normal = geo.getAttribute("normal");
@@ -141,9 +163,8 @@ export class WalkHands {
       shade.setXYZ(i, light, light, light);
     }
     geo.setAttribute("color", shade);
-    this.mesh = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: false }), colors.length);
-    const tint = new THREE.Color();
-    colors.forEach((color, i) => this.mesh.setColorAt(i, tint.setHex(color)));
+    this.mesh = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: false }), this.tints.length);
+    this.wear(null);
     this.group.name = "Walk hands";
     this.group.userData.nonPickable = this.mesh.userData.nonPickable = true;
     this.mesh.frustumCulled = false;
@@ -152,14 +173,27 @@ export class WalkHands {
     scene.add(this.group);
   }
 
+  /** Take these colours. Null: work gloves in the walker's own. */
+  wear(colors: HandColors | null): void {
+    const color = new THREE.Color();
+    for (const [i, { tint, sleeve }] of this.tints.entries()) {
+      if (colors) color.copy(sleeve ? colors.sleeve : colors.hand).multiplyScalar(SHADE[tint] ?? 1);
+      else color.setHex(this.own[tint] ?? tint);
+      this.mesh.setColorAt(i, color);
+    }
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+
   reach(kind: Gesture, target: THREE.Vector3): void {
     this.target.copy(target);
     this.kind = kind;
     this.elapsed = 0;
     this.side = 0;
+    this.restingAspect = NaN;
   }
 
-  step(camera: THREE.PerspectiveCamera, dt: number, moving: boolean): void {
+  /** Follow the camera. True when the hands themselves moved: resting hands cost nothing but their place. */
+  step(camera: THREE.PerspectiveCamera, dt: number, moving: boolean): boolean {
     camera.updateWorldMatrix(true, false);
     const depth = camera.near * 1.4;
     const height = depth / camera.projectionMatrix.elements[5];
@@ -168,7 +202,15 @@ export class WalkHands {
     camera.getWorldQuaternion(this.group.quaternion);
     this.group.scale.set(height, height, depth * DEPTH);
     this.elapsed += dt;
-    if (this.elapsed < (this.kind === "door" ? 0.95 : 0.66)) {
+    this.gait += (Number(moving) - this.gait) * (1 - Math.exp(-10 * dt));
+    if (!moving && this.gait < 1e-3) this.gait = 0;
+    const reaching = this.elapsed < (this.kind === "door" ? 0.95 : 0.66);
+    const resting = !reaching && this.gait === 0;
+    if (resting && aspect === this.restingAspect) return false;
+    this.restingAspect = resting ? aspect : NaN;
+    if (reaching) {
+      // A hand looks smaller the farther it reaches, down to the size it has on a handle two steps away.
+      this.away = clamp(HAND_HALF_HEIGHTS * camera.projectionMatrix.elements[5] / Math.max(this.target.distanceTo(camera.position), 0.01), 0.4, 1);
       this.aim.copy(this.target).project(camera);
       if (!Number.isFinite(this.aim.lengthSq()) || Math.abs(this.aim.z) > 1) {
         this.elapsed = Infinity;
@@ -179,16 +221,16 @@ export class WalkHands {
       }
     }
     if (!Number.isFinite(this.elapsed)) this.aim.set(0, 0, 0);
-    this.gait += (Number(moving) - this.gait) * (1 - Math.exp(-10 * dt));
     this.phase += this.gait * 8.6 * dt;
     const swing = Math.sin(this.phase) * this.gait;
     const bob = Math.cos(2 * this.phase) * this.gait * 0.012;
     for (const [i, hand] of this.hands.entries()) {
       const side = i ? 1 : -1;
-      hand(aspect, side * swing, bob, this.kind, this.side === side ? this.elapsed : 0, this.aim);
+      hand(aspect, side * swing, bob, this.kind, this.side === side ? this.elapsed : 0, this.aim, this.away);
     }
     this.parts.forEach((part, i) => this.mesh.setMatrixAt(i, part.matrixWorld));
     this.mesh.instanceMatrix.needsUpdate = true;
+    return true;
   }
 
   dispose(): void {

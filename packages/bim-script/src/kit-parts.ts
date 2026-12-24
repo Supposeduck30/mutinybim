@@ -1,4 +1,6 @@
 import {
+  builtinPartType,
+  avatarOf,
   BUILTIN_SERVICES,
   BUILTIN_SYSTEM_KIND_IDS,
   CLEARANCE_FACES,
@@ -40,13 +42,21 @@ import {
   type RefreshBuiltinPartTypesOptions,
   type RefreshBuiltinPartTypesResult,
   type PartConnector,
+  AVATAR_BEHAVIOR,
+  DRIVE_BEHAVIOR,
+  type PartBehavior,
+  type ModelState,
+  type PartDrive,
   type PartFeature2,
   type PartHostingMode,
   type PartModel2,
   type PartModel3,
+  type DriveKey,
   type InteractionState,
   type InteractionTrigger,
   type PartInteraction,
+  type AvatarMotionKind,
+  type PartAvatar,
   type PartPosition,
   type PartProfile,
   type PartSymbol,
@@ -1048,7 +1058,7 @@ export interface PartInteractionSpec {
   readonly id: string;
   /** What the person uses, as the prompt names it: "Panel door". */
   readonly name: string;
-  /** `use`: they face it and press E. `stand`: their feet come down on it. `signal`: a part with the same link value was used. */
+  /** `use`: they face it and press E. `stand`: their feet come down on it. `signal`: a part with the same link value was used. `climb`: they walk into it and climb it. */
   readonly trigger: InteractionTrigger;
   /** The one body this is about. Absent: any of the part. */
   readonly body?: string;
@@ -1061,6 +1071,72 @@ export interface PartInteractionSpec {
   readonly bounce?: Length;
   /** The text parameter whose value links it to other parts. */
   readonly signal?: string;
+}
+
+/** How a person drives a part while walking (`PartBuilder.drive`). */
+export interface PartDriveSpec {
+  /** What they get on, as the prompt names it: "Forklift". */
+  readonly name: string;
+  /** The top of the seat, in the part's own frame. */
+  readonly seat: { readonly x?: Length; readonly y?: Length; readonly z: Length };
+  /** Which way is forward, degrees counterclockwise from the part's x axis. Default 90, along its y axis. */
+  readonly forwardDeg?: number;
+  /** How far it goes in a second at full speed. */
+  readonly topSpeed: Length;
+  /** Speed gained each second, as a distance: 2.5 m is 2.5 m/s². */
+  readonly acceleration: Length;
+  /** Degrees it turns in a second at full lock. */
+  readonly turnDegPerSec: number;
+  /** It turns where it stands, as tracks do. Default: it steers only while it rolls. */
+  readonly turnsInPlace?: boolean;
+  /** False: it only goes forward. Default: it reverses, at half its top speed. */
+  readonly reverses?: boolean;
+  /** Joints that extra keys move, each between its parameter's own min and max. */
+  readonly controls?: readonly {
+    /** "Forks", "Boom". */
+    readonly name: string;
+    /** The instance parameter it moves. */
+    readonly param: string;
+    /** How far it moves in a second: a length, or a plain number of degrees for an angle. */
+    readonly perSecond: Length;
+    /** The key that raises it and the key that lowers it. Default: R and F, then T and G, U and J. A walk needs W, A, S, D, E, Q, C and H. */
+    readonly keys?: readonly [DriveKey, DriveKey];
+  }[];
+}
+
+function fixedMm(value: Length, what: string): number {
+  const out = mm(value, what);
+  if (typeof out !== "number") throw new PartBuildError(`${what} is a fixed value, not a parameter.`);
+  return out;
+}
+
+/** A part type someone in a walk is to wear, checked: `what` begins the refusal. */
+export function wornTypeId(model: Pick<ModelState, "elements">, typeId: string, what: string): string {
+  const type = model.elements[typeId];
+  const definition = type?.kind === "part_type" ? type.definition : builtinPartType(typeId)?.definition;
+  if (!definition) throw new ScriptRunError(`${what}: no part type "${typeId}" in what this script reads. Read it, save it first (parts.define), or use a built-in one.`);
+  if (!avatarOf(definition)) throw new ScriptRunError(`${what}: "${typeId}" can't be worn. Give the type an avatar (PartBuilder.avatar).`);
+  return typeId;
+}
+
+/** How a part moves when a person wears it while walking (`PartBuilder.avatar`). */
+export interface PartAvatarSpec {
+  /** The wearer's eyes above the part's base. Absent: 1650 mm. */
+  readonly eyeHeight?: Length;
+  /** An angle parameter that follows the wearer's look, up positive. */
+  readonly look?: string;
+  /** Colours of the hands the wearer sees in front of them, as materials: `#ffd21f` or one the model has. */
+  readonly hands?: { readonly hand: string; readonly sleeve?: string };
+  /** What it does, by when. Each is one pose held, or several gone through in order and round again. Absent: it glides. */
+  readonly motions?: readonly {
+    /** `still`: always, under the others. `walk`, `crouch`, `air` (a jump or a flight). `use`: over them all while the wearer reaches for something, so name only the arm. */
+    readonly when: AvatarMotionKind;
+    readonly poses: readonly { readonly name?: string; readonly values: Readonly<Record<string, number>> }[];
+    /** One time round, by the clock. */
+    readonly seconds?: number;
+    /** One time round, by the ground covered. */
+    readonly stride?: Length;
+  }[];
 }
 
 export class PartBuilder {
@@ -1079,6 +1155,7 @@ export class PartBuilder {
   private tableCurves: PartTypeDefinition["curves"];
   private readonly positions: PartPosition[] = [];
   private interactions: PartInteraction[] | undefined;
+  private readonly behaviors = new Map<string, PartBehavior>();
   private readonly datumFrames: NonNullable<PartTypeDefinition["datumFrames"]> = [];
   private envelope: { readonly length: Dim; readonly width: Dim; readonly height: Dim; readonly x: Dim; readonly y: Dim; readonly base: Dim } | null = null;
   private counter = 0;
@@ -1120,9 +1197,63 @@ export class PartBuilder {
     return this;
   }
 
+  /**
+   * A person can get on and drive the part while walking through the model:
+   * E gets on and off, W A S D drives, Space brakes, and `controls` move its
+   * joints with other keys. It needs a `mechanism`. Each body meets the
+   * building as a box around it, so give forks or a bucket a body of its own.
+   * Driving never edits the model; leaving the walk puts the part back.
+   */
+  drive(spec: PartDriveSpec): this {
+    const { seat, topSpeed, acceleration, controls, ...stored } = spec;
+    const drive: PartDrive = {
+      ...stored,
+      seat: { x: fixedMm(seat.x ?? 0, "Seat x"), y: fixedMm(seat.y ?? 0, "Seat y"), z: fixedMm(seat.z, "Seat height") },
+      topSpeedMmPerSec: fixedMm(topSpeed, "Top speed"),
+      accelerationMmPerSec2: fixedMm(acceleration, "Acceleration"),
+      ...(controls ? {
+        controls: controls.map(({ keys, perSecond, ...control }) => ({ ...control, perSecond: fixedMm(perSecond, `${control.name} speed`), ...(keys ? { keys: [...keys] } : {}) })),
+      } : {}),
+    };
+    return this.behavior({ kind: DRIVE_BEHAVIOR.kind, ...drive });
+  }
+
   /** Nobody can use this part while walking, whatever positions it has. */
   still(): this {
     this.interactions = [];
+    return this;
+  }
+
+  /**
+   * Lets a person wear the part while walking with others. It faces +x and
+   * stands on its base at its origin. Poses set the part's joints, so give it
+   * a `mechanism` first; without motions it glides. Give features plain
+   * colours (`material: "#ffd21f"`) and it looks the same in every model.
+   */
+  avatar(spec: PartAvatarSpec = {}): this {
+    const { eyeHeight, look, hands, motions } = spec;
+    const avatar: PartAvatar = {
+      ...(eyeHeight !== undefined ? { eyeHeightMm: fixed(eyeHeight, "Eye height") } : {}),
+      ...(look !== undefined ? { look } : {}),
+      ...(hands ? { hands: { ...hands } } : {}),
+      ...(motions ? {
+        motions: motions.map(({ stride, poses, ...motion }) => ({
+          ...motion,
+          poses: poses.map(({ values, ...pose }) => ({ ...pose, values: { ...values } })),
+          ...(stride !== undefined ? { strideMm: fixed(stride, "Stride") } : {}),
+        })),
+      } : {}),
+    };
+    return this.behavior({ kind: AVATAR_BEHAVIOR.kind, ...avatar });
+  }
+
+  /**
+   * What an add-on's `PART_BEHAVIOR_POINT` row lets a part do, as plain data:
+   * its `kind` is `<pack>.<name>`. `drive` and `avatar` are the built-in ones.
+   * One of each kind; saying it again replaces it.
+   */
+  behavior(spec: PartBehavior): this {
+    this.behaviors.set(spec.kind, spec);
     return this;
   }
 
@@ -2117,6 +2248,7 @@ export class PartBuilder {
       ...(this.clearances.length > 0 ? { clearances: [...this.clearances] } : {}),
       ...(this.positions.length > 0 ? { positions: [...this.positions] } : {}),
       ...(this.interactions ? { interactions: [...this.interactions] } : {}),
+      ...(this.behaviors.size > 0 ? { behaviors: [...this.behaviors.values()] } : {}),
       ...(this.datumFrames.length > 0 ? { datumFrames: [...this.datumFrames] } : {}),
     });
   };

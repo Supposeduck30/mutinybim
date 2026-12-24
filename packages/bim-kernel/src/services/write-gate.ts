@@ -14,6 +14,7 @@ import { BUILTIN_LIBRARY_VERSION } from "../library/builtin";
 import { GEOMETRY_SOLID_PROGRAM_2_FEATURE } from "../part-model/schema-2";
 import { GEOMETRY_PART_MECHANISM_1_FEATURE, isPartModel3, isSolidProgramModel } from "../part-model/schema-3";
 import { PARTS_POSITION_VALUES_FEATURE } from "../part-model/clearance";
+import { PARTS_BEHAVIORS_FEATURE } from "../part-model/behaviors";
 import { PARTS_INTERACTIONS_FEATURE } from "../part-model/interactions";
 
 /**
@@ -278,6 +279,12 @@ const PART_FEATURE_GATES: readonly PartFeatureGate[] = [
     needed: (d) => d.interactions !== undefined,
     unchanged: (n, p) => sameJson(p.interactions, n.interactions),
     cant: "doesn't store what people can do with a part while walking",
+  },
+  {
+    feature: PARTS_BEHAVIORS_FEATURE,
+    needed: (d) => d.behaviors !== undefined,
+    unchanged: (n, p) => sameJson(p.behaviors, n.behaviors),
+    cant: "doesn't store what a part does while people walk, such as being driven or worn",
   },
 ];
 

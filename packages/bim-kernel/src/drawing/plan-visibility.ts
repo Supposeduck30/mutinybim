@@ -8,8 +8,9 @@ import { disciplineCovers } from "../disciplines/registry";
 import { lengthText, unitSystemOf } from "../display-units";
 import { resolveViewElement } from "../documents";
 import { viewLevelNames } from "../levels";
+import { PART_CATEGORY_CLASSES } from "../registry/builtin";
 import { DEFAULT_PARTITION, type BimElement, type ModelState, type ViewElement } from "../types";
-import { organizationDisplay, planCutHeightMm, planHeightRangeExcludes } from "./view-visibility";
+import { organizationDisplay, planCutHeightMm, planHeightRangeExcludes, standsAboveCut } from "./view-visibility";
 import { planTagAnnotationFilter, planTagDrawn, planToneResolver, planAutoTopDescription, planCutLeavesOut, planElements, planHeightRange, planReachRange, leftOutOfDisciplineView, visibleViewLevelElements } from "./views";
 
 /**
@@ -50,7 +51,7 @@ export interface PlanVisibilityTag {
 }
 
 export interface PlanVisibilityFinding {
-  readonly code: "view_range_unset" | "view_has_no_level" | "discipline_unset" | "other_discipline_drawn" | "other_level_reaches_in" | "overhead_framing_left_out" | "tags_on_hidden_elements";
+  readonly code: "view_range_unset" | "view_has_no_level" | "discipline_unset" | "other_discipline_drawn" | "other_level_reaches_in" | "overhead_framing_left_out" | "overhead_parts_drawn" | "tags_on_hidden_elements";
   readonly severity: "setting" | "info";
   readonly message: string;
   /** The view setting that changes it. */
@@ -156,7 +157,7 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
   const overhead = elements.flatMap((e) => {
     const found = e.reason === "above the cut plane" ? model.elements[e.id] : undefined;
     const el = found && inCrop?.(found) !== false && shownAs(found).visible ? found : undefined;
-    const own = el && classesHiddenAboveCut().get(elementClass(model.elements, el) ?? "");
+    const own = el && classesHiddenAboveCut().framing.get(elementClass(model.elements, el) ?? "");
     return own ? [own] : [];
   });
   if (overhead.length > 0) {
@@ -169,6 +170,21 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
       severity: "setting",
       message: `${n} framing member${n === 1 ? " stands" : "s stand"} wholly above this plan's ${length(planCutHeightMm(view))} cut, so the plan leaves ${n === 1 ? "it" : "them"} out. Plans of the framing's own discipline keep it.`,
       fix: `To show it here, set showReferenceDisciplines to ${JSON.stringify(list)}. ${listed ? "That also prints the framing's sizes, and shows its discipline's section and elevation marks." : "The plan keeps its section and elevation marks, and also prints the labels of other disciplines' beams, columns, walls, slabs and footings."}`,
+    });
+  }
+  const covers = [...classesHiddenAboveCut().covers];
+  const above = view.viewType === "floor_plan" && props.level && covers.length > 0 ? standsAboveCut(model, view) : null;
+  // Only a generic model nobody classed: a part of any other category overhead belongs on the plan.
+  const unclassed = above ? elements.filter((e) => {
+    const el = e.drawn && e.kind === "part" ? model.elements[e.id] : undefined;
+    return el !== undefined && elementClass(model.elements, el) === PART_CATEGORY_CLASSES.generic && above(el);
+  }).length : 0;
+  if (unclassed > 0) {
+    findings.push({
+      code: "overhead_parts_drawn",
+      severity: "info",
+      message: `${unclassed} generic part${unclassed === 1 ? " stands" : "s stand"} wholly above this plan's ${length(planCutHeightMm(view))} cut and still draw${unclassed === 1 ? "s" : ""}: nothing says what ${unclassed === 1 ? "it is" : "they are"}.`,
+      fix: `If ${unclassed === 1 ? "it goes" : "they go"} with what covers the building, give ${unclassed === 1 ? "it" : "them"} the class ${covers.join(" or ")} (equipment.setClass), and every plan cut below leaves ${unclassed === 1 ? "it" : "them"} out.`,
     });
   }
   if (suppressed > 0) {

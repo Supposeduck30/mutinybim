@@ -29,6 +29,10 @@ export const presenceSchema = z.object({
       x: z.number().min(-1e8).max(1e8), y: z.number().min(-1e8).max(1e8), z: z.number().min(-1e8).max(1e8),
       yaw: z.number().min(-Math.PI).max(Math.PI), pitch: z.number().min(-Math.PI / 2).max(Math.PI / 2),
       eyeHeight: z.number().min(0.1).max(4),
+      // Dressing. One this peer can't read costs the dressing, never the position.
+      stance: z.enum(["crouch", "air"]).optional().catch(undefined),
+      /** The part type this person wears, by id: never its shape. A reader whose model has no such type draws its own default. */
+      avatar: z.string().min(1).max(200).optional().catch(undefined),
       action: walkInteractionSchema.optional(),
     }).optional() }),
     z.object({

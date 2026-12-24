@@ -196,6 +196,9 @@ function keepIndexOf(reuse: ProposalCheckReuse): void {
   while (indexed.length > CHECK_INDEXES_KEPT) indexed.shift()?.releaseIndex();
 }
 
+/** The branch was saved while its checks ran. */
+class BranchMoved extends Error {}
+
 /** Main or the branch can move while the checks run. Read again this often before asking the person to. */
 const PREVIEW_READS = 3;
 
@@ -459,21 +462,32 @@ export class HostedMerges {
     });
     let current = await read();
     for (let reads = 1; ; reads += 1) {
-      const checks = await this.checksOf(current.preview, current.removedOpeningHostIds);
+      const checks = await this.checksOf(current.preview, current.removedOpeningHostIds).catch((err: unknown) => {
+        if (err instanceof BranchMoved) return null;
+        throw err;
+      });
       // The checks pause for other work, saves included. Never show an older target's conflicts, or checks of a
       // superseded branch head, as current. A second read is short: the checks of an unchanged branch are kept.
       const latest = await read();
-      if (headsKey(latest.preview) === headsKey(current.preview)) return { preview: latest.preview, checks };
+      if (checks && headsKey(latest.preview) === headsKey(current.preview)) return { preview: latest.preview, checks };
       if (reads === PREVIEW_READS) throw stale();
       current = latest;
     }
   }
 
   private async checksOf(preview: Preview, removedOpeningHostIds?: readonly string[]) {
-    const head = await this.sourceHead(preview);
-    const checks = await mergeProposalChecksAsync(this.sharedHead(head), preview.parts.flatMap(p => p.elementIds), { comparison: preview, removedOpeningHostIds, reuse: this.checkReuse });
-    keepIndexOf(this.checkReuse);
-    return checks;
+    const source = await (await this.models.host(this.modelId)).open(branchModelId(this.modelId, preview.branchId));
+    if (!source) throw unavailable();
+    // A save on the branch ends these checks at their next pause: nobody can use an answer about the head before it.
+    const moved = new AbortController();
+    const stop = source.sequencer.onCommit(() => moved.abort(new BranchMoved()));
+    try {
+      const head = await this.sourceHead(preview);
+      return await mergeProposalChecksAsync(this.sharedHead(head), preview.parts.flatMap(p => p.elementIds), { comparison: preview, removedOpeningHostIds, reuse: this.checkReuse }, moved.signal);
+    } finally {
+      stop();
+      keepIndexOf(this.checkReuse);
+    }
   }
 
   /** A head without anyone's private notes: what every reader's checks run on. */

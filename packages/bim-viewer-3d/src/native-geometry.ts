@@ -56,7 +56,9 @@ import {
   type PartCategory,
   type PartInstance,
   type PhaseStanding,
+  type PartTypeDefinition,
   type PartTypeElement,
+  type PartDrawnMesh,
   type PartVisualAsset,
   type Partition,
   type Profile,
@@ -82,6 +84,8 @@ import {
   fittingsShowingFinishOf,
   instanceMaterial,
   materialOf,
+  MATERIAL_ID_KEY,
+  GROUND_BODY,
   resolveElementFaceMaterials,
   resolveElementSurfaceMaterial,
   type ClassSolidPart,
@@ -413,6 +417,30 @@ export function partBodySolids(part: PartInstance, rules: ElevationRules, model:
     const solid = localMeshToSceneSolid(mesh, part, floor, materialId ? { ...base, materialId } : base);
     return finishedSolids(part, [solid], model).map((finished) => ({ bodyId, solid: finished }));
   }));
+}
+
+/** One body of a part type in one finish, in the part's own frame (millimetres, Z up), drawn as its joints leave it at 0. */
+export interface PartTypeMesh {
+  readonly bodyId: string;
+  readonly group: RenderGroup;
+  readonly materialId?: string;
+  readonly mesh: PartDrawnMesh["mesh"];
+}
+
+/** A part type body by body, for a host that draws it where no part stands. Empty before the geometry engine or a body's file has loaded. */
+export function partTypeMeshes(definition: PartTypeDefinition, modelId: ModelState["modelId"]): PartTypeMesh[] {
+  if (!definition.model || !partModelReady(definition)) return [];
+  const group = PART_GROUP[definition.category];
+  const own = definition.typeValues[MATERIAL_ID_KEY] ?? definition.typeValues.material_id;
+  return withModelPacks(modelId, () => {
+    const drawn = partDrawnMeshes(definition);
+    const still = drawn.length > 0 ? [] : partMaterialMeshes(definition).map((m) => ({ ...m, bodyId: GROUND_BODY }));
+    return [...drawn, ...still].map(({ bodyId, material, mesh }) => {
+      const finish = material ?? (typeof own === "string" && own ? own : undefined);
+      const materialId = finish ? (materialOf(finish)?.id ?? finish) : undefined;
+      return { bodyId, group, mesh, ...(materialId ? { materialId } : {}) };
+    });
+  });
 }
 
 /** A library fitting as sheet metal: its body triangulated, in scene metres around its insertion point. */

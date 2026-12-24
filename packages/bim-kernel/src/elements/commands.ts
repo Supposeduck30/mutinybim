@@ -11,7 +11,7 @@ import { kindRowOf } from "../kinds/rows";
 import { sectionOutlineBox } from "./member-section";
 import { catalogueSectionOf, incompatibleSection, memberCatalogues } from "./member-catalogue";
 import { componentHeightRefusal, keepsOwnHeight, roundedComponentHeightMm, storedComponentHeightMm } from "./component-box";
-import { withPackParameters } from "../fields/pack-parameters";
+import { withPackParameters, yieldingValueRefusal } from "../fields/pack-parameters";
 import { PACK_PARAMETER_KEY, PARAM_TEXT_DEFAULT_MAX, PARAM_TEXT_LONG_MAX, PARTS_LONG_TEXT_VALUES_FEATURE, PARTS_PACK_VALUES_FEATURE } from "../parts";
 import { KEYNOTE_FIELD } from "../annotation/keynotes";
 import { isKernelMaterialValueKey, validateKernelMaterialValue } from "../materials";
@@ -1105,7 +1105,19 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
         break;
       }
       case "set_element_type": {
-        const targets = core();
+        // The building kinds, and add-on kinds whose row says how a type resizes them (a roof).
+        const addOn: BimElement[] = [];
+        const targets: CoreElement[] = [];
+        for (const id of ids) {
+          const el = reader.get(asElementId(id));
+          if (isCoreElement(el)) {
+            writable(el);
+            targets.push(el);
+          } else if (el.kind.includes(".") && kindRowOf(el.kind)?.applyTypeSize) {
+            if (!elementCoreWritable()) refuse("invalid_value", `${id} ${OLDER_SERVER}`, [el.id]);
+            addOn.push(el);
+          } else refuse("wrong_kind", `${id} is a ${el.kind.replace(/_/g, " ")}; types are for walls, slabs, openings, rooms, grids, columns, beams, components and add-on kinds that take a type, such as roofs`, [el.id]);
+        }
         let adopted: string | null = null;
         if (command.typeId !== null) {
           const existing = reader.find(asElementId(command.typeId));
@@ -1124,11 +1136,15 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
           }
           const type = found;
           if (!type) refuse("element_not_found", `${command.typeId} isn't a type in this model`);
+          const firstAddOn = addOn[0];
+          if (firstAddOn && type.kind !== "element_type") refuse("invalid_value", `${command.typeId} isn't a shared element type, so ${firstAddOn.id} can't take it`, [firstAddOn.id]);
           const self = targets.find((t) => t.id === type.id);
           if (self) refuse("invalid_value", `${coreElementName(self)} can't be its own type`, [type.id]);
           if (type.kind === "element_type" && type.forKinds) {
             const wrong = targets.find((t) => !type.forKinds?.includes(t.kind));
             if (wrong) refuse("invalid_value", `${type.name} is a type for ${type.forKinds.map((k) => `${k}s`).join(" and ")}; ${coreElementName(wrong)} is a ${wrong.kind}`, [wrong.id]);
+            const wrongAddOn = addOn.find((t) => !type.forKinds?.includes(t.kind));
+            if (wrongAddOn) refuse("invalid_value", `${type.name} is a type for ${type.forKinds.map((k) => `${k}s`).join(" and ")}; ${wrongAddOn.id} is a ${wrongAddOn.kind}`, [wrongAddOn.id]);
           }
         }
         // Every typed core kind takes its new type's name and stated drawn size (as creating an element of that type would).
@@ -1139,6 +1155,14 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
         let resizedWalls = 0;
         let wallThicknessMm: number | undefined;
         let resizedOther = 0;
+        for (const el of addOn) {
+          const oldTypeId = (el as { readonly typeId?: string }).typeId;
+          const resized = command.typeId !== null && drawnSize && oldTypeId !== command.typeId ? kindRowOf(el.kind)?.applyTypeSize?.(el, drawnSize) : undefined;
+          if (resized && resized !== el) resizedOther++;
+          const { typeId: _old, ...rest } = (resized ?? el) as BimElement & { readonly typeId?: string };
+          working[el.id] = (command.typeId === null ? rest : { ...rest, typeId: command.typeId }) as BimElement;
+          touched.push(el.id);
+        }
         for (const el of targets) {
           const base = current(el);
           if (command.typeId === null) {
@@ -1169,7 +1193,7 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
             : totalResized > 0
               ? `; resized ${plural(totalResized, "element")} to match`
               : "";
-        summary = command.typeId === null ? `Cleared the type of ${plural(targets.length, "element")}` : `Set the type of ${plural(targets.length, "element")}${resizedWords}${adopted ? `. ${adopted}` : ""}`;
+        summary = command.typeId === null ? `Cleared the type of ${plural(targets.length + addOn.length, "element")}` : `Set the type of ${plural(targets.length + addOn.length, "element")}${resizedWords}${adopted ? `. ${adopted}` : ""}`;
         break;
       }
       case "set_element_values": {
@@ -1200,6 +1224,8 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
             }
             merged[k] = applyTextReplaces(cur, ops, `${el.id}.${k}`, [el.id]);
           }
+          const why = yieldingValueRefusal(isCoreElement(el) || isClassifiedElement(el) ? elementName(el) : el.id, existingValues, merged);
+          if (why) refuse("invalid_value", why, [el.id]);
           return merged;
         };
         let redrawn = 0;

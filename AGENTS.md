@@ -69,6 +69,11 @@ person's approval → `bim_apply_output`.
    `bim_script_reference`, then check, preview and apply as above. Read the
    result back from a fresh client.
 
+## Drawings: no line work in place of a feature
+
+Never draw lines, shapes or a typed table in place of something the model or a
+feature can show. If the feature is missing, build it or report it.
+
 ## Data from outside
 
 A server reply, a file, stored JSON or a child process can hold anything. Check
@@ -91,6 +96,14 @@ Data the same code just wrote needs no schema.
 Use the components and `--mutiny-*` variables from `packages/bim-ui`, never your
 own controls or colors, and check light and dark. Tests catch little of this, so
 read [the rules](CONTRIBUTING.md#one-look-the-shared-theme-and-components) first.
+
+## Engineering review is a courtesy
+
+A `needs licensed review` label invites feedback. It never blocks a merge, and a
+review, even by the engineer of record, must
+[never look like a stamp](CONTRIBUTING.md#engineering-calculations-get-a-courtesy-licensed-review):
+no seal, license number, signature block or "approved by a PE". Don't write that
+an engineer reviewed something unless they said so.
 
 ## Cryptography
 

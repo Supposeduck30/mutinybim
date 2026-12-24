@@ -2,7 +2,7 @@
 import {
   connectorRoleOf, elementsOfKind, isLiveElement, leafSpaceIndex, linksOf, orderedPartSections, partNode, runNeighbours,
   spaceAreaM2, spaceAt, zoneSpaceIds, zonesServedBy,
-  type ElementId, type ModelState, type PartConnector, type PartInstance, type PartTypeDefinition,
+  type ElementId, type ModelState, type PartConnector, type PartInstance, type PartTypeDefinition, type ServiceLink,
 } from "@permitzip/bim-kernel";
 import { readHvacProductData } from "@permitzip/bim-pack-thermal";
 import { convert, to } from "@permitzip/bim-units";
@@ -222,6 +222,67 @@ function traceExhaust(elements: ModelState["elements"], fanId: string) {
   const discharge = def.connectors.some(c => c.domain === "duct" && c.systemKind === "exhaust_air" && c.flowDirection === "out")
     ? traceTerminals(elements, part, def, "exhaust_air", reads, true) : null;
   return { reads, outlets, connectedCfm: discharge && (!discharge.complete || !discharge.terminals.size) ? null : connectedCfm };
+}
+
+export interface SupplyOutlets {
+  readonly outlets: ReturnType<typeof terminalFlows>["outlets"];
+  readonly reads: ReadonlySet<ElementId>;
+}
+
+const supplyOutlets = new WeakMap<ModelState["elements"], Map<string, SupplyOutlets>>();
+
+/** Every link that says a unit supplies something, by the unit. */
+const supplyLinks = new WeakMap<ModelState["elements"], ReadonlyMap<string, readonly ServiceLink[]>>();
+function supplyLinksOf(elements: ModelState["elements"], sourceId: string): readonly ServiceLink[] {
+  let bySource = supplyLinks.get(elements);
+  if (!bySource) {
+    const found = new Map<string, ServiceLink[]>();
+    for (const link of elementsOfKind(elements, "service_link")) {
+      const source = elements[link.source.elementId];
+      const type = source?.kind === "part" ? elements[source.typeId] : undefined;
+      const port = type?.kind === "part_type" ? type.definition.connectors.find(c => c.id === link.source.port) : undefined;
+      if (!isLiveElement(link) || port?.domain !== "duct" || port.systemKind !== "supply_air") continue;
+      found.set(link.source.elementId, [...(found.get(link.source.elementId) ?? []), link]);
+    }
+    supplyLinks.set(elements, (bySource = found));
+  }
+  return bySource.get(sourceId) ?? [];
+}
+
+/** Diffusers a unit is said to supply without a drawn duct. */
+function linkedOutlets(elements: ModelState["elements"], unitId: string, drawn: ReadonlySet<string>, reads: Set<ElementId>) {
+  const terminals = new Map<ElementId, PartInstance>();
+  const visited = new Set<string>();
+  for (const link of supplyLinksOf(elements, unitId)) {
+    reads.add(link.id);
+    for (const { elementId } of link.members) {
+      const member = elements[elementId];
+      const type = member?.kind === "part" ? elements[member.typeId] : undefined;
+      if (member?.kind !== "part" || !isLiveElement(member) || type?.kind !== "part_type" || type.definition.category !== "air_terminal") continue;
+      if (drawn.has(member.id)) continue;
+      reads.add(member.id).add(member.typeId);
+      terminals.set(member.id, member);
+      for (const c of type.definition.connectors) if (c.domain === "duct" && c.systemKind === "supply_air") visited.add(partNode(member.id, c.id));
+    }
+  }
+  return terminalFlows(elements, { kind: "supply_air", visited, terminals, complete: true }).outlets;
+}
+
+/** The supply diffusers a unit's ducts or links reach, each with its room and airflow. One trace per unit and model state. */
+export function supplyOutletsOf(elements: ModelState["elements"], unitId: string): SupplyOutlets {
+  let units = supplyOutlets.get(elements);
+  if (!units) supplyOutlets.set(elements, (units = new Map<string, SupplyOutlets>()));
+  const kept = units.get(unitId);
+  if (kept) return kept;
+  const part = elements[unitId];
+  const type = part?.kind === "part" ? elements[part.typeId] : undefined;
+  const reads = new Set<ElementId>();
+  const trace = part?.kind === "part" && isLiveElement(part) && type?.kind === "part_type" ? traceTerminals(elements, part, type.definition, "supply_air", reads) : null;
+  const ducted = trace ? terminalFlows(elements, trace).outlets : [];
+  const linked = linkedOutlets(elements, unitId, new Set(ducted.map(o => o.id)), reads);
+  const found: SupplyOutlets = { outlets: [...ducted, ...linked], reads };
+  units.set(unitId, found);
+  return found;
 }
 
 const exhaustPaths = new WeakMap<ModelState["elements"], Map<string, ReturnType<typeof traceExhaust>>>();
