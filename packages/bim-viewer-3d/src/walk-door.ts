@@ -80,8 +80,13 @@ export class WalkDoor {
   private readonly motions: ((fraction: number) => void)[] = [];
   private readonly fittings: Piece[];
 
-  /** `fittings`: what other parts draw in the opening, placed in the scene. What is on the leaf swings with it. */
-  constructor(scene: THREE.Scene, spec: WalkDoorSpec, solids: readonly Solid[], material: (solid: Solid) => THREE.Material, fittings: readonly THREE.Mesh[] = []) {
+  private readonly collider?: THREE.Mesh;
+
+  /** Fittings are other parts drawn in the opening. Pieces on the leaf swing with it. */
+  constructor(
+    scene: THREE.Scene, spec: WalkDoorSpec, solids: readonly Solid[], material: (solid: Solid) => THREE.Material,
+    fittings: readonly THREE.Mesh[] = [], collision?: { root: THREE.Group; id: string },
+  ) {
     const along = direction(spec.along);
     const normal = up.clone().cross(along);
     const axes = new THREE.Matrix4().makeBasis(along, up, normal);
@@ -93,7 +98,8 @@ export class WalkDoor {
     const head = opening.max.y;
     const moving = all.filter(p => p.bounds.max.y < head - MM);
     this.fittings = fittingPieces(fittings, project);
-    for (const piece of [...all, ...this.fittings]) this.group.add(piece.mesh);
+    const piecesInOpening = [...all, ...this.fittings];
+    for (const piece of piecesInOpening) this.group.add(piece.mesh);
     const track = all.at(-1)?.bounds;
     const panel = all.at(-5)?.bounds;
     if (spec.sectional && panel && track) {
@@ -139,6 +145,21 @@ export class WalkDoor {
       obj.castShadow = obj.receiveShadow = true;
     });
     scene.add(this.group);
+    if (collision && all.length) {
+      // Keep one conservative entry for the entire swing or lift. Its exact ray hits
+      // use the same transformed prisms as the display, including during the reach delay.
+      const box = new THREE.Box3().setFromObject(this.group);
+      const geometry = new THREE.BufferGeometry();
+      geometry.boundingBox = box.expandByScalar(box.getSize(new THREE.Vector3()).length());
+      geometry.boundingSphere = geometry.boundingBox.getBoundingSphere(new THREE.Sphere());
+      const collider = new THREE.Mesh(geometry, this.hardware);
+      for (const { mesh } of piecesInOpening) mesh.userData.walkDoorId = collision.id;
+      collider.raycast = (ray, hits) => {
+        for (const { mesh } of piecesInOpening) mesh.raycast(ray, hits);
+      };
+      this.collider = collider;
+      collision.root.add(collider);
+    }
   }
 
   private mount(parts: Piece[], origin: THREE.Vector3): THREE.Group {
@@ -219,6 +240,7 @@ export class WalkDoor {
   step(openFraction: number): void {
     const t = THREE.MathUtils.clamp(openFraction, 0, 1);
     for (const motion of this.motions) motion(t);
+    if (this.collider) this.group.updateMatrixWorld(true);
   }
 
   handle(camera: THREE.Vector3): THREE.Vector3 {
@@ -236,6 +258,8 @@ export class WalkDoor {
   }
 
   dispose(): void {
+    this.collider?.removeFromParent();
+    this.collider?.geometry.dispose();
     this.group.removeFromParent();
     this.group.traverse(obj => { if (isMesh(obj)) obj.geometry.dispose(); });
     this.hardware.dispose();

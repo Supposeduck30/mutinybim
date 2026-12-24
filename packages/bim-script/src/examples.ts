@@ -254,8 +254,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Preview one water pipe through S-101 pad F2B and one below it. Only the first pipe should clash. Discard the trial pipes.",
     topics: ["footing clash", "pipe through footing", "pipe below footing", "pad clash", "foundation clash", "S-101", "F2B", "checks.clashReport"] },
   { name: "plan-visibility-explainer", title: "Why a plan draws what it draws",
-    builds: "Draws a column and two braces on Level 1 (one raised to 24 ft), a structure foundation plan with a bounded view range (cut 600 mm, bottom -1500 mm, top 1200 mm) and a tag on each brace, then reads documents.planVisibility: the raised brace and its tag are left off because they lie above the view range, and the report names the view setting that changes each result. A power plan of the same bay leaves the raised brace out because it is above the 4 ft cut, and the report says how to show it.",
-    topics: ["plan visibility", "view range", "foundation plan", "roof bracing on foundation plan", "tags on hidden elements", "annotation visibility", "view top", "cut height", "documents.planVisibility", "documents.planView", "why is it drawn", "discipline halftone", "overhead framing", "beams above the cut", "showReferenceDisciplines"] },
+    builds: "Draws a column and two braces on Level 1 (one raised to 24 ft), a structure foundation plan with a bounded view range (cut 600 mm, bottom -1500 mm, top 1200 mm) and a tag on each brace, then reads documents.planVisibility: the raised brace and its tag are left off because they lie above the view range, and the report names the view setting that changes each result. A power plan of the same bay leaves the raised brace out because it is above the 4 ft cut, and the report says how to show it. A gutter drawn as a part above that cut draws until equipment.setClass makes it a roof part (arch.roof_part).",
+    topics: ["plan visibility", "view range", "foundation plan", "roof bracing on foundation plan", "tags on hidden elements", "annotation visibility", "view top", "cut height", "documents.planVisibility", "documents.planView", "why is it drawn", "discipline halftone", "overhead framing", "beams above the cut", "showReferenceDisciplines", "equipment.setClass", "arch.roof_part", "gutter above the cut"] },
   { name: "footing-concrete-volume", title: "Footing concrete volume",
     builds: "Draws a 5 x 5 ft pad footing 24 in. thick, a 30 ft strip footing 2 ft wide and 12 in. thick (classId struct.footing) and a strip footing with no thickness, then puts a footing concrete schedule (thickness and qto.volume on struct.footing, in cubic yards, with a total) in the model and reads it back. Every footing is drawn and measured from its stated thickness; a pad without one assumes 18 in.; the strip footing with none has no body and a blank volume, not zero. A footing imported from IFC comes in with its file's depth as its thickness.",
     topics: ["footing", "strip footing", "wall footing", "pad footing", "concrete volume", "cubic yards", "CY", "qto.volume", "footing schedule", "struct.footing", "struct.footing_thickness_mm", "footing thickness", "imported footing", "IFC footing", "IfcFooting", "takeoff", "building.footing", "documents.schedule", "scheduleRows"] },
@@ -945,6 +945,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["individual wire radius", "switch leg", "chamfered wire", "reset wire radius", "documents.setWireChamferRadius"],
   },
   {
+    name: "switched-lighting",
+    title: "Power lines to switched lights",
+    builds: "On Showcase E-102, show or hide duplicate circuit lines to switched lights. Keep switch legs, switch-to-switch feeds and lighting home runs. Fixture loads stay on the same circuit.",
+    fixture: "showcase",
+    topics: ["switched lighting", "switch to switch", "branch power", "switch legs", "documents.setCircuitGraphics", "showSwitchedFixturePower"],
+  },
+  {
     name: "lighting-control-symbols",
     title: "Check lighting control symbols",
     builds: "Checks lighting controls for missing plan symbols and lists available starter types. See the switches, dimmers and occupancy sensors on Showcase E-102.",
@@ -1547,6 +1554,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall layers", "layer lines", "layer joints", "wall assembly drawing", "wall section", "enlarged plan", "detail level", "fine detail", "cavity wall", "exterior side", "rendering.setLayerSet"],
   },
   {
+    name: "hide-levels",
+    title: "Hide a level in one elevation",
+    builds: "Two elevations of one wall. The first draws every level; the second hides the joist bearing level with documents.setView and hideElements, so its line and head are gone from that view alone.",
+    topics: ["level line", "level head", "hide level", "hide a level in one section", "hideElements", "section", "elevation", "datum"],
+  },
+  {
     name: "duct-under-sloped-ceiling",
     title: "A duct out through the low end of a sloped ceiling",
     builds: "An 18 x 10 in. supply duct level under a ceiling that falls 1 1/2 in. per ft. checks.clashReport with types: [\"ceiling\"] measures it over its whole length and width and names the worst place, 10 1/2 in. through at the low end. Moved down under the low end, it is clear. A second one goes out through an opening and is clear where it is.",
@@ -1709,6 +1722,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Ceilings and framing that come out of the building",
     builds: "Draws a 24 x 16 ft room under a shed roof with three mistakes: a flat ceiling that comes out of the low side of the roof, a truss drawn as a part that runs 1'-8\" out past the brick, and a tray through the high end of a wall whose top follows the roof. The hard clash check reports all three (ceiling-through-roof and clash-hard); ending the ceiling at the slope, moving the truss inside the brick and sliding the tray over the wall's low end clears them.",
     topics: ["ceiling through roof", "ceiling above roof", "ceiling pokes out", "ceiling-through-roof", "truss through roof", "truss through wall", "truss through brick", "rafter", "framing through cladding", "building envelope", "shell", "sloped wall top", "stepped wall", "part over a low wall", "struct.framing_part", "hard clash", "clash", "clashes", "checks.clashes", "sloped roof"],
+  },
+  {
+    name: "indoor-deck-envelope",
+    title: "Which slabs and doors stand between a room and the outdoors",
+    builds: "Draws a 40 x 24 ft hall open to a gable roof, with two low rooms at one end, a deck over them and a door into each. The envelope check reports nothing: the deck and the doors are indoors. A slab laid over the whole hall closes it off from the roof, and the check asks for its thermal data as an attic floor; a layer set clears it. With showcase on, it reads the same check on Showcase A-205.",
+    topics: ["envelope-missing-thermal-data", "envelope", "thermal envelope", "exterior slab", "interior deck", "mezzanine", "deck in a hall", "tall hall", "attic", "attic floor", "ceiling under attic", "exterior door", "interior door", "u-factor", "layer set", "material.layer_set", "outdoors"],
   },
   {
     name: "wall-top-structure-gap",
@@ -1956,6 +1975,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sequence of operation", "sequence of operations", "SOO", "controls", "BAS", "rooftop unit", "electric heat", "hot gas reheat", "economizer", "barometric relief", "demand control ventilation", "exhaust interlock", "air balance", "alarms", "commissioning", "BA-102", "BA-103"],
   },
   {
+    name: "unit-operating-model",
+    title: "How a two-stage rooftop unit runs, with what is missing and what disagrees",
+    builds: "A synthetic two-stage rooftop unit with subcooling, hot gas reheat, an economizer and electric heat, its published capacity table and a sequence of operation. Reads its operating model (thermal.unitOperatingModel): each mode with airflows and capacity, and each control setting with where it came from. One time is left out and one humidity setpoint disagrees on purpose; both are reported, then set right by a script edit. Sheet BA-107 prints the modes and settings live.",
+    topics: ["operating model", "operating modes", "rooftop unit", "two-stage", "stage-up delay", "minimum run time", "thermostat differential", "humidity setpoint", "hot gas reheat", "subcooling", "economizer high limit", "night setpoint", "sequence of operation", "EnergyPlus", "unitOperatingModel", "BA-107", "BA-206"],
+  },
+  {
     name: "path-of-travel",
     title: "Path of travel from every seat of a full dining room",
     builds: "A 12 m by 8 m dining room with eight four-seat tables, a host stand and two 36 in. exit doors, routed from every seat to the nearest exit for a 36 in. body narrowing to 32 in. in a doorway (building.pathOfTravel): empty, then full, with each seated guest kept clear as a zone 19 in. out from the table's edge. Empty, every seat has a route; full, the side seats between tables and the back row's north seats are shut in. Reports each route's length, the 75 ft limit, the narrowest width and what bounds it, and puts the full room's routes on sheet A-901. A layout check, not a code determination: needs licensed review.",
@@ -1966,6 +1991,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Line-of-sight study for rooftop equipment",
     builds: "A one-story building with a 3'-0\" parapet, a rooftop unit and an exhaust fan, tested from three eye-level viewpoints at 5'-6\" (sightlines.study): hidden, partly visible or visible, the share of sample lines seen, the screen the critical sightline grazes and the clearance at the equipment's top. Saves an eye-level view from each viewpoint, cuts two sightline sections with the eye, the line over the parapet and the clearance dimension, and puts them on sheet A-801 with a verdict table.",
     topics: ["line of sight", "sightline", "sight line", "visibility", "screening", "rooftop equipment", "rooftop unit", "parapet", "screen wall", "hidden from the street", "viewpoint", "eye level", "eye height", "zoning", "planning review", "exhaust discharge", "sightline section", "perspective view"],
+  },
+  {
+    name: "roof-opening",
+    title: "Typed roof with a courtyard opening",
+    builds: "Cuts a rectangular hole out of a sloping roof and changes its assembly from R1 to R2 while keeping the opening.",
+    topics: ["roof opening", "roof holes", "roof type", "assembly", "courtyard", "retype a roof", "architecture"],
   },
   {
     name: "roof-drains",

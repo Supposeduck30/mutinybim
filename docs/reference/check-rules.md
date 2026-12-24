@@ -108,7 +108,7 @@ Built in.
 | `envelope-non-convex-space` | warning | 1 | `default`, `coordination`, `issue` | none | A space footprint has non-convex (reflex) corners that require splitting or FullExterior solar distribution |
 | `envelope-unclosed-space` | warning | 1 | `default`, `coordination`, `issue` | none | A space has no closed boundary outline for thermal or building-envelope analysis |
 | `envelope-missing-space-height` | info | 1 | `default`, `coordination`, `issue` | none | A space has no ceiling or slab-to-slab height and no building story above it to infer vertical bounds |
-| `envelope-missing-thermal-data` | warning | 1 | `default`, `coordination`, `issue` | none | An exterior wall, ground/top slab, or exterior opening is missing typed thermal assembly data |
+| `envelope-missing-thermal-data` | warning | 2 | `default`, `coordination`, `issue` | none | An exterior wall, ground/top slab, or exterior opening is missing typed thermal assembly data |
 | `envelope-opening-geometry` | error | 1 | `default`, `coordination`, `issue` | none | A hosted opening extends outside its host wall bounds or overlaps a sibling opening on the same wall |
 | `envelope-missing-thermal-zone` | info | 1 | `default`, `coordination`, `issue` | none | A space is unassigned to any thermal zone or lacks a pinned SpaceUseRef inside a thermal zone |
 | `wall-junction-target` | warning | 2 | `default`, `coordination`, `issue` | none | A wall's explicitly bound top target is missing |
@@ -159,8 +159,8 @@ From an add-on.
 | `load-voltage-mismatch` | warning | 1 | `default`, `issue` | none | A power load whose panel can't serve its voltage or poles |
 | `feeder-raceway` | warning | 1 | `default`, `issue` | [`minimumTradeSizeIn`](#feeder-raceway) | Feeder raceway missing, inconsistent with the schedule or unverified |
 | `fire-alarm-connectivity` | warning | 1 | `default`, `issue` | none | A fire-alarm device with no circuit, an empty or broken circuit, a missing panel or type, or a device on a circuit type it does not accept. Model integrity only: no spacing, capacity or code check |
-| `photometrics-normal-illuminance` | warning | 1 | `default`, `issue` | none | Space normal illuminance or LPD fails IES / ASHRAE 90.1 target |
-| `photometrics-egress-compliance` | error | 1 | `default`, `issue` | none | Egress path fails NFPA 101 §7.9.2.1 / IBC §1008.3.5 emergency lighting criteria |
+| `photometrics-normal-illuminance` | warning | 2 | `default`, `issue` | none | Space normal illuminance or LPD fails IES / ASHRAE 90.1 target |
+| `photometrics-egress-compliance` | error | 2 | `default`, `issue` | none | Egress path fails NFPA 101 §7.9.2.1 / IBC §1008.3.5 emergency lighting criteria |
 | `electrical.site_spill_light` | warning | 1 | `default`, `issue` | none | Exterior site lighting exceeds property-line spill light limit (IES/IDA MLO) |
 
 ## placement

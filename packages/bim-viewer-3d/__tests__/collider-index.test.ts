@@ -96,6 +96,8 @@ describe("walk colliders", () => {
     const moved = resolveHorizontalSlide(new THREE.Vector3(0, 1.65, 0.6), new THREE.Vector3(0, 0, -0.5), [root], 0.32, index);
     expect(moved.x).toBeGreaterThan(0.1);
     expect(moved.x + moved.z).toBeCloseTo(0, 1);
+    const unindexed = resolveHorizontalSlide(new THREE.Vector3(0, 1.65, 0.6), new THREE.Vector3(0, 0, -0.5), [root], 0.32);
+    expect(unindexed.distanceTo(moved)).toBeLessThan(1e-6);
   });
 
   it("holds a walker up on a slab wider than the index used to accept", () => {
@@ -127,18 +129,21 @@ describe("walk colliders", () => {
     floor.position.set(n * 2.5, -0.1, n * 2.5);
     const root = new THREE.Group().add(storey(n), floor);
     const camera = new THREE.PerspectiveCamera();
-    camera.position.set(152, 1.65, 152);
+    // Follow the aligned doorways between x=153.8 and x=154.9 so all three runs keep moving.
+    camera.position.set(154.35, 1.65, 152);
     const walk = new GameWalkController();
     walk.start(camera, null, () => [root]);
     const time = () => {
+      const startZ = camera.position.z;
       const from = performance.now();
       window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyW" }));
       for (let i = 0; i < 100; i++) walk.step(1 / 60);
-      return (performance.now() - from) / 100;
+      const frameMs = (performance.now() - from) / 100;
+      expect(startZ - camera.position.z).toBeGreaterThan(4);
+      return frameMs;
     };
     // The best of three passes a busy machine. One mesh per storey took over 60 ms a frame.
     expect(Math.min(time(), time(), time())).toBeLessThan(4);
-    expect(camera.position.distanceTo(new THREE.Vector3(152, 1.65, 152))).toBeGreaterThan(0.5);
     walk.stop();
   });
 });

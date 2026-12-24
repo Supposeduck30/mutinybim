@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { GAME_WALK_HELP } from '@permitzip/bim-viewer-3d/startup'
 import { Button } from '@permitzip/bim-ui'
 import { typingInField } from './input/typing-in-field'
 
@@ -42,21 +43,21 @@ export function WalkControls({ flying }: { readonly flying: boolean }) {
     <>
       {!hidden && (
         <>
-          <span><strong>WASD / Arrows</strong> Move</span>
+          <span><strong>{GAME_WALK_HELP.move}</strong> Move</span>
           <span><strong>Move pointer or swipe</strong> Look</span>
           <span><strong>Click</strong> Lock cursor</span>
           <span><strong>Pinch</strong> Zoom</span>
           <span><strong>Wheel</strong> Speed</span>
           {flying ? (
-            <span role="status"><strong>Flying</strong> · Look up or down as you move forward · Shift boost · Space rise · Q descend · Double-tap Space to land</span>
+            <span role="status"><strong>Flying</strong> · Look up or down as you move forward · {GAME_WALK_HELP.flight}</span>
           ) : (
             <>
-              <span><strong>Space</strong> Jump · Double-tap to fly</span>
-              <span><strong>Shift</strong> Sprint</span>
+              <span><strong>{GAME_WALK_HELP.jump}</strong> Jump · Double-tap to fly</span>
+              <span><strong>{GAME_WALK_HELP.sprint}</strong> Sprint</span>
             </>
           )}
           <span><strong>E</strong> Use</span>
-          <span><strong>C</strong> Crouch</span>
+          <span><strong>{GAME_WALK_HELP.crouch}</strong> Crouch</span>
           <span><strong>Esc</strong> Exit</span>
         </>
       )}

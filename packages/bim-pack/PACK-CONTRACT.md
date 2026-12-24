@@ -634,7 +634,8 @@ Round 13 wave 0. Every point is trade-neutral: the kernel names no building kind
   bump: a row without it behaves as before) marks a cover, such as a roof or the trim along it: a floor plan leaves a
   record out when its whole `solid` is above the cut plane, and a ceiling plan when it is overhead.
   A class's `hiddenAboveCut` (additive too, inherited by subclasses) marks framing: a floor plan of
-  another discipline leaves out a member that is wholly above its cut.
+  another discipline leaves out a member that is wholly above its cut. The value `"every_plan"` marks a
+  cover instead, for parts that go with the roof: every plan leaves it out, as it does such a kind.
 - Spaces: `bounds.kind = "bounded"` (seed, derived outline and boundary, stored so bare readers
   show the area; `spaces:bounded`); `space_separator` records (`spaces:separators`); `parentId` on
   spaces and zones, read through `parentOf`, `childrenOf`, `ancestorsOf`, `nestingRefusal` and
