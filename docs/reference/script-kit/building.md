@@ -767,7 +767,7 @@ Topics: roof type, roof assembly, typed roofs, roof types, retype a roof, archit
 <details><summary>Example script</summary>
 
 ```ts
-/** Run locally with `npm run example -- typed-roof`. */
+/** Run locally with `npm run example -- roof-opening`. */
 import { building, defineScript, units } from "@permitzip/bim-script";
 
 const { mm } = units;
@@ -778,7 +778,7 @@ export default defineScript({
   reads: { levels: true, kinds: ["architecture.roof", "element_type"] },
   parameters: {},
   run(ctx) {
-    ctx.note({ publicNote: "Keep the courtyard open as the roof changes from assembly R1 to R2." });
+    ctx.note({ publicNote: "Cut a curb opening, and keep it and the courtyard open as the roof changes from assembly R1 to R2." });
     const level = building.level(ctx, { name: "Courtyard roof", elevation: mm(5000), buildingStory: false });
     const r1 = building.roofType(ctx, { id: "courtyard-r1", name: "R1", thickness: mm(180) });
     const r2 = building.roofType(ctx, { id: "courtyard-r2", name: "R2", thickness: mm(240), values: { "architecture.assembly_name": "R2 insulated deck" } });
@@ -787,9 +787,16 @@ export default defineScript({
       points: [at(0, 0), at(10000, 0), at(10000, 8000), at(0, 8000)],
       holes: [[at(4000, 3000), at(6000, 3000), at(6000, 5000), at(4000, 5000)]],
     });
+    // An opening for a rooftop curb, 1 in clear all round. Its sides are plumb and its size is level, as the curb is.
+    building.roofOpening(ctx, { roof, center: at(8000, 1500), width: units.in(50), depth: units.in(38) });
     building.setType(ctx, roof, r2);
-    const covered = (x: number) => building.surfacesAt(ctx, { level, at: at(x, 4000) }).roof !== null;
-    ctx.report("Roof coverage", { courtyardOpen: !covered(5000), deckPresent: covered(2000) });
+    const covered = (x: number) => building.surfacesAt(ctx, { level, at: at(x, 4000) }).roof?.source;
+    const courtyard = covered(5000);
+    const deck = covered(2000);
+    ctx.report("Roof coverage", {
+      courtyardOpen: courtyard?.kind !== "element" || courtyard.id !== roof,
+      deckPresent: deck?.kind === "element" && deck.id === roof,
+    });
   },
 });
 ```
@@ -3761,63 +3768,36 @@ Topics: roof opening, roof penetration, duct through roof, pipe through roof, ve
 <details><summary>Example script</summary>
 
 ```ts
-// SPDX-License-Identifier: Apache-2.0
-/**
- * Openings through a pitched roof: a 40 x 24 ft gable roof at 4 in 12, a
- * 20 x 14 in duct that rises through its south slope and an open 4 ft
- * skylight curb that comes up through its ridge. The clash check reports
- * both while the roof is whole. `building.roofOpening` then cuts an opening
- * round each, 1 in clear all round, and the check is quiet.
- *
- * An opening is plumb and its size is given in plan. It may cross the ridge,
- * and `building.planArea` and the roof's `qto.area` are less every opening.
- *
- * Run it: `npm run example -- roof-openings`.
- */
-import { building, checks, defineScript, equipment, parts, routes, units } from "@permitzip/bim-script";
+/** Run locally with `npm run example -- roof-opening`. */
+import { building, defineScript, units } from "@permitzip/bim-script";
 
-const ft = units.ft;
-const inch = units.in;
-// Far outside the Showcase campus and the other examples.
-const at = (x: number, y: number) => ({ x: ft(2100 + x), y: ft(-1100 + y) });
+const { mm } = units;
+const at = (x: number, y: number) => ({ x: mm(x + 80000), y: mm(y) });
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["architecture.roof", "part", "part_type", "run_segment", "run_fitting"] },
+  reads: { levels: true, kinds: ["architecture.roof", "element_type"] },
   parameters: {},
   run(ctx) {
-    ctx.note({ publicNote: "Cut a gable roof round a duct and a skylight curb, and compare the clash check before and after." });
-    const level = building.level(ctx, { name: "Roof openings example", elevation: ft(12) });
+    ctx.note({ publicNote: "Cut a curb opening, and keep it and the courtyard open as the roof changes from assembly R1 to R2." });
+    const level = building.level(ctx, { name: "Courtyard roof", elevation: mm(5000), buildingStory: false });
+    const r1 = building.roofType(ctx, { id: "courtyard-r1", name: "R1", thickness: mm(180) });
+    const r2 = building.roofType(ctx, { id: "courtyard-r2", name: "R2", thickness: mm(240), values: { "architecture.assembly_name": "R2 insulated deck" } });
     const roof = building.roof(ctx, {
-      level, form: "gable", slopeRise: 4 / 12, slopeDirectionDeg: 90, thickness: inch(10),
-      points: [at(0, 0), at(40, 0), at(40, 24), at(0, 24)],
+      id: "courtyard-roof", level, typeId: r1, slopeRise: 0.02, slopeDirectionDeg: 90,
+      points: [at(0, 0), at(10000, 0), at(10000, 8000), at(0, 8000)],
+      holes: [[at(4000, 3000), at(6000, 3000), at(6000, 5000), at(4000, 5000)]],
     });
-
-    // The duct rises 6 ft south of the ridge, where the roof's underside is 2 ft over the level.
-    const duct = routes.along(ctx, {
-      id: "roof-duct", level, domain: "duct", size: routes.rect(inch(14), inch(20)),
-      system: { id: "roof-duct-supply", kind: "supply_air", name: "Roof duct supply" },
-      height: ft(0), points: [at(8, 6), { ...at(8, 6), height: ft(6) }],
-    }).segment(1);
-
-    // A hollow curb under the ridge: its bottom is 1 ft 6 in below the roof's underside there.
-    const curb = parts.part("Skylight curb", { type: "48 x 48 in, open", category: "generic" });
-    curb.box({ length: inch(48), width: inch(48), height: ft(3.5) });
-    curb.box({ length: inch(44), width: inch(44), height: ft(3.5) }, { cut: true });
-    ctx.edit({ type: "save_part_types", label: "Skylight curb", types: [{ typeId: "example.skylight-curb", definition: curb.build() }] });
-    const skylight = equipment.place(ctx, { level, type: "example.skylight-curb", at: at(20, 12), height: ft(2.5), mark: "SK-1" }).id;
-
-    const clashes = () => checks.clashes(ctx, { ids: [roof], involving: true, types: ["hard", "soft"] }).map((f) => f.message);
-    ctx.report("Clashes with the roof whole", clashes());
-    building.roofOpening(ctx, { roof, center: at(8, 6), width: inch(22), depth: inch(16) });
-    building.roofOpening(ctx, { roof, center: at(20, 12), width: inch(50), depth: inch(50) });
-    ctx.report("Clashes with the openings cut", clashes());
-
-    const area = building.planArea(ctx, roof);
-    const sf = (m: typeof area.netArea) => Math.round(units.in_(m, "ft2") * 100) / 100;
-    ctx.report("Roof area", { grossSf: sf(area.grossArea), openingsSf: sf(area.holesArea), netSf: sf(area.netArea) });
-    ctx.report("Cut round", [duct, skylight]);
-    ctx.label("A gable roof with openings for a duct and a skylight");
+    // An opening for a rooftop curb, 1 in clear all round. Its sides are plumb and its size is level, as the curb is.
+    building.roofOpening(ctx, { roof, center: at(8000, 1500), width: units.in(50), depth: units.in(38) });
+    building.setType(ctx, roof, r2);
+    const covered = (x: number) => building.surfacesAt(ctx, { level, at: at(x, 4000) }).roof?.source;
+    const courtyard = covered(5000);
+    const deck = covered(2000);
+    ctx.report("Roof coverage", {
+      courtyardOpen: courtyard?.kind !== "element" || courtyard.id !== roof,
+      deckPresent: deck?.kind === "element" && deck.id === roof,
+    });
   },
 });
 ```

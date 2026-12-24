@@ -915,6 +915,8 @@ export function roofFaceAt(r: RoofRecord, elements: Elements, p: Vec2): FacePair
 interface StoredRoofSurface {
   readonly roof: RoofRecord;
   readonly geometry: RoofFaceGeometry;
+  /** The facets with the roof's own openings cut out of them. */
+  readonly openFacets: readonly (readonly Vec2[])[];
 }
 
 // Revisions reuse untouched immutable records. Levels remain a separate lookup in the caller's elements.
@@ -925,9 +927,14 @@ function storedRoofSurface(el: BimElement): StoredRoofSurface | null {
   if (cached !== undefined) return cached;
   const roof = asRoof(el);
   let geometry: RoofFaceGeometry | undefined;
+  let openFacets: RoofFaceGeometry["facets"] | undefined;
   const surface: StoredRoofSurface | null = roof && {
     roof,
     get geometry() { return geometry ??= roofFaceGeometry(roof); },
+    get openFacets() {
+      const holes = roof.holes;
+      return openFacets ??= holes?.length ? this.geometry.facets.flatMap((facet) => roofBlocks(facet, holes)) : this.geometry.facets;
+    },
   };
   storedRoofSurfaces.set(el, surface);
   return surface;
@@ -942,9 +949,10 @@ export const ROOF_SURFACE_FACE_ROW: SurfaceFaceRow = {
     const r = storedRoofSurface(el)?.roof;
     return r && r.outline.length >= 3 ? r.outline : null;
   },
-  planarFacets(el) {
+  planarFacets(el, _elements, whole) {
     const surface = storedRoofSurface(el);
-    return surface && surface.roof.outline.length >= 3 ? surface.geometry.facets : null;
+    if (!surface || surface.roof.outline.length < 3) return null;
+    return whole ? surface.geometry.facets : surface.openFacets;
   },
   faceAt(el, elements, p) {
     const surface = storedRoofSurface(el);

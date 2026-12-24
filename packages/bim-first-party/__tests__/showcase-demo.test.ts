@@ -683,16 +683,16 @@ describe("createShowcaseDemoModel", () => {
     expect(engine.check({ config: DEFAULT_LINT_CONFIG })).toEqual([]);
   });
 
-  it("draws the East Studio roof at its roof type's thickness", () => {
-    expect(model.elements["roof-east-flat"]).toMatchObject({ typeId: "type-roof-flat-concrete", thicknessMm: Math.round(8 * 25.4) });
-    expect(model.elements["roof-east-flat"]).not.toHaveProperty("size");
-  });
-
   it("prints the pitch of each plane falling to the RTU-1 sump on the East Studio roof on A-102", () => {
     const sheet = buildSheetSceneFor(model, "sheet-a102", { projectName: "Showcase" });
     const svg = sceneToSvg(sheet);
     const pitches = [...svg.matchAll(/>(\d+(?:\.\d+)?)%<\/text>/g)].map((m) => m[1]).sort();
     expect(pitches).toEqual(["2", "2.19", "2.19", "3.07"]);
+  });
+
+  it("draws the East Studio roof at its roof type's thickness with an opening through two of its slopes", () => {
+    expect(model.elements["roof-east-flat"]).toMatchObject({ typeId: "type-roof-flat-concrete", thicknessMm: Math.round(8 * 25.4), holes: [expect.any(Array)] });
+    expect(model.elements["roof-east-flat"]).not.toHaveProperty("size");
   });
 
   it("binds the U-stair at the south edge of the Level 2 opening on A-102", () => {

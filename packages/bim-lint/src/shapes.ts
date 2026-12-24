@@ -705,7 +705,7 @@ export function roofRegions(elements: Elements, el: BimElement, part: "material"
   const row = surfaceFaceRow(el.kind);
   if (row?.role !== "roof") return null;
   const outer = row.footprint(el, elements);
-  const facets = row.planarFacets?.(el, elements);
+  const facets = row.planarFacets?.(el, elements, part === "openings");
   if (!outer || !facets?.length) return null;
   const holes = planHostHoles(elements, el);
   const footprint = part === "material" ? areaConvexPieces(outer, holes) : holes.flatMap((hole) => areaConvexPieces(hole));

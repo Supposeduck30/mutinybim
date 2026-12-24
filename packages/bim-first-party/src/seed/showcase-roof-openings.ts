@@ -161,7 +161,7 @@ export function showcaseRoofOpeningsSheet(ids: readonly string[]): readonly Comm
         { runs: [{ text: "1. Plan: four openings. The ridge line stops at the skylight and carries on past it." }] },
         { runs: [{ text: "2. Sections: each duct and curb comes up through its opening with 1 in clear, so the clash check has no finding for it." }] },
         { runs: [{ text: "3. Schedule: the roof's plan and surface areas are less its openings. Its type, R-1, gives it its 10 in thickness." }] },
-        { runs: [{ text: "Run it: building.roofOpening(ctx, { roof, center, width, depth }) cuts a roof already drawn. In the editor: Architecture, Roof opening. The roof-openings example checks a duct and a curb before and after their openings are cut. building.roofType makes a type and building.setType changes a roof to it: the openings stay." }] },
+        { runs: [{ text: "Run it: building.roofOpening(ctx, { roof, center, width, depth }) cuts a roof already drawn. In the editor: Architecture, Roof opening. The roof-opening example does both. building.roofType makes a type and building.setType changes a roof to it: the openings stay." }] },
       ],
     },
   ];

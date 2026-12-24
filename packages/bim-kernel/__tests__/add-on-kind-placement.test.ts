@@ -281,7 +281,7 @@ describe("set_element_placement on an add-on kind", () => {
     expect(measuredPlanRings(element(m.head, roof.elementId))?.netAreaMm2).toBe(20_000_000);
   });
 
-  it.each(["gable", "hip"])("cuts a %s roof on create and on a move, and refuses a span direction without affecting slab placement", (form) => {
+  it.each(["gable", "hip"])("keeps holes in a %s roof, refuses a span direction and leaves slab placement alone", (form) => {
     const m = twoLevels();
     const outline = [{ x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 5000, y: 4000 }, { x: 0, y: 4000 }];
     const holes = [[{ x: 500, y: 500 }, { x: 1500, y: 500 }, { x: 1500, y: 1500 }, { x: 500, y: 1500 }]];

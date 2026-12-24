@@ -1790,7 +1790,7 @@ export default defineScript({
     name: "building.roofType",
     summary: "Make a shared roof assembly (an `element_type` for `architecture.roof`) and return its id. Pass it as `typeId` to building.roof, or to building.setType to retype a roof: the roof takes the type's thickness and inherits its values, and keeps its slopes and openings. Clearing the type keeps the thickness.",
     signature: "roofType(ctx: ScriptContext, spec: RoofTypeSpec): string",
-    example: kitExampleSource("typed-roof"),
+    example: kitExampleSource("roof-opening"),
     topics: ["roof type", "roof assembly", "typed roofs", "roof types", "retype a roof", "architecture"],
   },
   {
@@ -2398,7 +2398,7 @@ export default defineScript({
     name: "building.roofOpening",
     summary: "Cut a through-hole in an existing roof (flat, shed, gable or hip) for a duct, curb, hatch or skylight. The sides are plumb and the size is level, as a curb is measured, not along the slope: give a center in plan and either a clear diameter or axis-aligned width and depth. It may cross a ridge. Preserves the slope and prior cuts and returns the roof id. The roof and the deck slab under it are separate: cut the slab with `building.floorOpening`. A move carries the openings. To move or close one, send `set_element_placement` with the roof's outline and the `holes` to keep. The clash check reports a run, or a curb that starts below the roof, where no opening clears it.",
     signature: "roofOpening(ctx: ScriptContext, spec: RoofOpeningSpec): string",
-    example: kitExampleSource("roof-openings"),
+    example: kitExampleSource("roof-opening"),
     topics: ["roof opening", "roof penetration", "duct through roof", "pipe through roof", "vent through roof", "roof curb", "skylight opening", "roof hatch", "cut roof", "gable opening", "hip opening"],
   },
   {

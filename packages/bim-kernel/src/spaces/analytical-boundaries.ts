@@ -611,7 +611,6 @@ function triangulateCcwIndices(pts: readonly Vec2[]): Array<readonly [number, nu
   return tris;
 }
 
-/** Area-weighted centroid of a simple polygon, falling back to an interior ear centroid for concave shapes. */
 /** `interiorPointOfOutline`, moved off an opening in the roof there: one opening doesn't unroof the whole room. */
 function roofedPointOfOutline(model: ModelState, outline: readonly Vec2[]): Vec2 {
   const middle = interiorPointOfOutline(outline);
@@ -620,6 +619,7 @@ function roofedPointOfOutline(model: ModelState, outline: readonly Vec2[]): Vec2
   return toward.find((p) => containsPoint(outline, p) && !underRoofOpening(model, p)) ?? middle;
 }
 
+/** Area-weighted centroid of a simple polygon, falling back to an interior ear centroid for concave shapes. */
 function interiorPointOfOutline(outline: readonly Vec2[]): Vec2 {
   const ccw = normalizeCcwOutline(outline);
   if (ccw.length === 0) return outline[0] ?? { x: 0, y: 0 };
