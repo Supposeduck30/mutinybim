@@ -84,6 +84,7 @@ export default defineScript({
   reads: { levels: true },
   parameters: {},
   run(ctx) {
+    // Omit segments for a CFM lookup or whole-system sizing. An empty list is refused.
     const sized = mechanical.sizeDucts(ctx, { cfm: 1600, shape: "rect", holdHeight: units.in(12), frictionInPer100Ft: 0.08 });
     const pick = sized.segments[0]?.suggested;
     if (pick) routes.along(ctx, { level: "L1", domain: "duct", size: pick, system: { id: "sa-1", kind: "supply_air", name: "Supply Air" }, height: units.ft(10), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }] });

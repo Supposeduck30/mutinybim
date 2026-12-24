@@ -80,7 +80,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.setTextStyle`](#documentssettextstyle): Updates an existing model-wide Text Type (size, font family, bold/italic/uppercase, opaque background mask, color, or default drawing roles).
 - [`documents.deleteTextStyle`](#documentsdeletetextstyle): Deletes a model-wide Text Type by id.
 - [`documents.flipWireArc`](#documentsflipwirearc): Flips (or explicitly sets) which side an automatic circuit or switch-leg arc bows toward on a plan view.
-- [`documents.setCircuitGraphics`](#documentssetcircuitgraphics): Sets a plan view's circuit and switch-leg drawing style (`showCircuits: false` makes a dedicated controls schematic plan), home runs, switch-leg letters, and ANSI/NECA 100 wire hash marks (`home_runs`, `home_runs_and_switch_legs`, or `all_runs`) while keeping existing wire waypoints and home-run offsets intact.
+- [`documents.setCircuitGraphics`](#documentssetcircuitgraphics): By default, switch legs serve lights with a visible wall control on the same branch.
 - [`documents.setSwitchLegLabelOffset`](#documentssetswitchleglabeloffset): Repositions (or resets with `null`) one lowercase switch-leg letter (`"a"`, `"b"`) relative to its device anchor on a plan view.
 - [`documents.setMwbcGroup`](#documentssetmwbcgroup): Groups (or splits with `null`) branch circuits on the same panel into a shared-neutral Multi-Wire Branch Circuit (MWBC, NEC 210.4) drawn as one multi-arrowhead combined home run with shared neutral hash marks.
 - [`documents.setWireChamferRadius`](#documentssetwirechamferradius): Overrides the corner radius of one chamfered wire span in positive paper mm.
@@ -2688,13 +2688,13 @@ export default defineScript({
 
 ## documents.setCircuitGraphics
 
-Sets a plan view's circuit and switch-leg drawing style (`showCircuits: false` makes a dedicated controls schematic plan), home runs, switch-leg letters, and ANSI/NECA 100 wire hash marks (`home_runs`, `home_runs_and_switch_legs`, or `all_runs`) while keeping existing wire waypoints and home-run offsets intact. With `style: "chamfered"`, set `chamferRadiusMm` to a positive radius in paper mm for rounded wire corners. Short legs limit the radius. Pass null to restore automatic rounding.
+By default, switch legs serve lights with a visible wall control on the same branch. Solid lines connect switches and unswitched loads. Use `showSwitchedFixturePower: true` to draw both lines to switched lights. Use `showCircuits: false, homeRuns: true` for home runs without branch lines or numbers. Sets style, leg letters and ANSI/NECA 100 wire hash marks (`home_runs`, `home_runs_and_switch_legs`, or `all_runs`) while keeping existing wire waypoints and home-run offsets intact. With `style: "chamfered"`, set `chamferRadiusMm` to a positive radius in paper mm for rounded wire corners. Short legs limit the radius. Pass null to restore automatic rounding.
 
 ```ts
 setCircuitGraphics(ctx: ScriptContext, viewRef: string, settings: CircuitGraphicsSettingsSpec): void
 ```
 
-Topics: circuit graphics, wire style, chamfered wire, wire corner radius, rounded wire corners, hash marks, tick marks, switch legs, home runs, controls plan
+Topics: circuit graphics, wire style, chamfered wire, wire corner radius, rounded wire corners, hash marks, tick marks, switch legs, home runs, controls plan, switched lighting, branch power lines, switched fixture power, showSwitchedFixturePower, home runs only
 
 <details><summary>Example script</summary>
 
@@ -2707,7 +2707,7 @@ export default defineScript({
   run(ctx) {
     const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
     const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plan", scale: 48 });
-    documents.setCircuitGraphics(ctx, plan, { style: "chamfered", chamferRadiusMm: 1.5, showCircuits: true, homeRuns: true, switchLegs: true, switchLegLabels: true, hashMarks: "hots_neutral_ground", hashMarksOn: "home_runs_and_switch_legs" });
+    documents.setCircuitGraphics(ctx, plan, { style: "chamfered", chamferRadiusMm: 1.5, showCircuits: true, showSwitchedFixturePower: false, homeRuns: true, switchLegs: true, switchLegLabels: true, hashMarks: "hots_neutral_ground", hashMarksOn: "home_runs_and_switch_legs" });
   },
 });
 ```

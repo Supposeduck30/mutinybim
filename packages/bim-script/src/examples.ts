@@ -945,6 +945,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["individual wire radius", "switch leg", "chamfered wire", "reset wire radius", "documents.setWireChamferRadius"],
   },
   {
+    name: "switched-lighting",
+    title: "Power lines to switched lights",
+    builds: "On Showcase E-102, show or hide duplicate circuit lines to switched lights. Keep switch legs, switch-to-switch feeds and lighting home runs. Fixture loads stay on the same circuit.",
+    fixture: "showcase",
+    topics: ["switched lighting", "switch to switch", "branch power", "switch legs", "documents.setCircuitGraphics", "showSwitchedFixturePower"],
+  },
+  {
     name: "lighting-control-symbols",
     title: "Check lighting control symbols",
     builds: "Checks lighting controls for missing plan symbols and lists available starter types. See the switches, dimmers and occupancy sensors on Showcase E-102.",

@@ -13253,6 +13253,42 @@ export default defineScript({
 });
 ```
 
+## Power lines to switched lights
+
+On Showcase E-102, show or hide duplicate circuit lines to switched lights. Keep switch legs, switch-to-switch feeds and lighting home runs. Fixture loads stay on the same circuit.
+
+Run it: `npm run example -- switched-lighting --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/switched-lighting.ts`](../../packages/bim-script/examples/switched-lighting.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Run with npm run example -- switched-lighting --showcase
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["view"] },
+  parameters: {
+    showCircuits: { type: "boolean", label: "Branch power lines", default: true },
+    showSwitchedFixturePower: { type: "boolean", label: "Power lines to switched lights", default: true },
+  },
+  run(ctx, { showCircuits, showSwitchedFixturePower }) {
+    const plan = "view-elec-ctrl";
+    if (!ctx.model.find(plan)) {
+      ctx.report("No edits", "Open Showcase to try the lighting controls on E-102.");
+      return;
+    }
+    // Home runs stay visible even if you hide all branch lines.
+    const label = !showCircuits ? "Show home runs and switch legs only"
+      : showSwitchedFixturePower ? "Show power lines to switched lights" : "Show only switch legs at switched lights";
+    ctx.note({ publicNote: label });
+    documents.setCircuitGraphics(ctx, plan, {
+      showCircuits, homeRuns: true, switchLegs: true, showSwitchedFixturePower,
+    });
+    ctx.label(label);
+  },
+});
+```
+
 ## Check lighting control symbols
 
 Checks lighting controls for missing plan symbols and lists available starter types. See the switches, dimmers and occupancy sensors on Showcase E-102.
