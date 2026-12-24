@@ -268,6 +268,7 @@ import {
   showcaseDuctPressureSheet,
   showcaseDuctPressureValues,
 } from "./showcase-duct-pressure-parts";
+import { FABRIC_DUCT_GROUP, FABRIC_DUCT_SYSTEM, showcaseFabricDuctRuns, showcaseFabricDuctSheet } from "./showcase-fabric-duct";
 import { LINED_RETURN_GROUP, LINED_RETURN_SYSTEMS, showcaseLinedReturnRuns, showcaseLinedReturnSheet } from "./showcase-lined-return-sound";
 import { SHORT_TAKEOFF_SYSTEM, showcaseShortTakeoffRuns, showcaseShortTakeoffSheet } from "./showcase-short-takeoff";
 import { showcaseCrossBusLineup } from "./showcase-cross-bus";
@@ -388,6 +389,7 @@ const STANDALONE_AIR_SYSTEMS = [
   AIRFLOW_SYSTEM,
   DUCT_PRESSURE_SYSTEM,
   ...LINED_RETURN_SYSTEMS,
+  FABRIC_DUCT_SYSTEM,
   NECK_SWAP_SYSTEM,
   TYPICAL_FLOOR_SYSTEM,
   REJOIN_SYSTEM,
@@ -4389,6 +4391,7 @@ function buildShowcase(modelId: string): ModelState {
                 AIRFLOW_GROUP,
                 DUCT_PRESSURE_GROUP,
                 LINED_RETURN_GROUP,
+                FABRIC_DUCT_GROUP,
                 NECK_SWAP_GROUP,
                 REGISTER_DETAIL_GROUP,
                 SMALL_AIR_TERMINALS_GROUP,
@@ -9362,6 +9365,11 @@ function buildShowcase(modelId: string): ModelState {
   // noise left in the office and the speech carried between the offices, read live from the ducts drawn.
   m = runCmds(m, showcaseLinedReturnRuns());
   m = runCmds(m, showcaseLinedReturnSheet(m));
+
+  // M-406: a fabric duct whose outlets, static pressure and throw are worked out along its length, with its
+  // airflow on the duct run and its static pressure in the fan's external static pressure.
+  m = runCmds(m, showcaseFabricDuctRuns(m));
+  m = runCmds(m, showcaseFabricDuctSheet(m));
 
   // Sheet A-1090: a line-of-sight study of the rooftop equipment from the street, computed last so every
   // screen, tree and building in the Showcase stands between the eye and the equipment.

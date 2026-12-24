@@ -120,8 +120,11 @@ by address and the person signs in; there is no key to paste.
   the same grant and read the original result. Access is checked again.
   This applies to the native Web assistant, not CLI grants or linked servers.
   The running app retains up to 256 pending-call results for up to 24 hours.
-  A restart clears this memory. Check the model before retrying after a
-  restart, a new sign-in or a long delay.
+  A restart clears this memory. The same call then finds its save in the
+  model's last 300 revisions and answers with the revision and what changed,
+  without the first answer's clash check. An apply that also wrote files or
+  ran an analysis isn't found this way. Check the model before retrying one
+  of those, or after a new sign-in or a long delay.
 - **Its name.** The assistant's changes, and the editor's list of who is
   here, carry the name it registered with ("Claude", "ChatGPT"), marked as an
   agent.
