@@ -120,6 +120,33 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   });
 
+  it.each(["spec reference census", "missing spec section", "stale table of contents", "do all cited spec numbers exist", "audit specification references for handoff"])("spec-reference-census: find the census helper for '%s'", (query) => {
+    expect(searchReference(query, 3).map((hit) => hit.name)).toContain("documents.censusSpecReferences");
+  });
+
+  it("spec-reference-census: compares complete, partial and stale TOCs without editing the model", async () => {
+    const { report, steps, model } = await run("spec-reference-census");
+    expect(steps).toBe(0);
+    expect(model.revision).toBe(0);
+    expect(report?.map((row) => row.value)).toMatchObject([
+      {
+        status: "missing_sections",
+        reference: { effectiveCoverage: "complete", revision: "R2" },
+        summary: { foundCount: 1, missingCount: 1, notAssessedCount: 0, duplicateVariantCount: 1 },
+      },
+      {
+        status: "not_assessed",
+        reference: { effectiveCoverage: "partial", revision: "R2" },
+        summary: { foundCount: 1, missingCount: 0, notAssessedCount: 1 },
+      },
+      {
+        status: "not_assessed",
+        reference: { effectiveCoverage: "stale", revision: "R1" },
+        summary: { foundCount: 1, missingCount: 0, notAssessedCount: 1 },
+      },
+    ]);
+  });
+
   it("passage-widths identifies the 900 mm door as the limiting modeled section", async () => {
     const { report } = await run("passage-widths");
     expect(report?.[0]?.value).toMatchObject({

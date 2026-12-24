@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { GAME_WALK_HELP } from '@permitzip/bim-viewer-3d/startup'
 import { Button } from '@permitzip/bim-ui'
+import { WALK_LETTERS, type WalkProfile } from '@permitzip/bim-kernel'
 import { typingInField } from './input/typing-in-field'
 
 const HIDDEN_KEY = 'mutiny.walk.controls-hidden'
@@ -16,7 +17,9 @@ function wasHidden(): boolean {
 }
 
 /** The walk keys, which a person can put away and call back with H. The choice is kept in this browser. */
-export function WalkControls({ flying }: { readonly flying: boolean }) {
+export function WalkControls({ flying, abilities }: { readonly flying: boolean; /** What the open view's walkers may do. Absent: everything. */ readonly abilities?: WalkProfile['abilities'] }) {
+  const { fly = true, sprint = true, jump = true, climb = true, changeSpeed = true } = abilities ?? {}
+  const space = [jump && (climb ? 'Jump, or climb what you walk into' : 'Jump'), fly && 'Double-tap to fly'].filter(Boolean).join(' · ')
   const [hidden, setHidden] = useState(wasHidden)
   const toggle = useCallback(() => {
     setHidden(!hidden)
@@ -30,7 +33,7 @@ export function WalkControls({ flying }: { readonly flying: boolean }) {
   useEffect(() => {
     // Ahead of the editor's own shortcuts, which use H for a wall's height.
     const onKey = (e: KeyboardEvent) => {
-      if (e.code !== 'KeyH' || e.repeat || e.metaKey || e.ctrlKey || e.altKey || typingInField(e.target)) return
+      if (e.code !== `Key${WALK_LETTERS.help}` || e.repeat || e.metaKey || e.ctrlKey || e.altKey || typingInField(e.target)) return
       e.preventDefault()
       e.stopImmediatePropagation()
       toggle()
@@ -47,16 +50,16 @@ export function WalkControls({ flying }: { readonly flying: boolean }) {
           <span><strong>Move pointer or swipe</strong> Look</span>
           <span><strong>Click</strong> Lock cursor</span>
           <span><strong>Pinch</strong> Zoom</span>
-          <span><strong>Wheel</strong> Speed</span>
+          {changeSpeed && <span><strong>Wheel</strong> Speed</span>}
           {flying ? (
-            <span role="status"><strong>Flying</strong> · Look up or down as you move forward · {GAME_WALK_HELP.flight}</span>
+            <span role="status"><strong>Flying</strong> · Look up or down as you move forward · {sprint ? GAME_WALK_HELP.flight : GAME_WALK_HELP.glide}</span>
           ) : (
             <>
-              <span><strong>{GAME_WALK_HELP.jump}</strong> Jump · Double-tap to fly</span>
-              <span><strong>{GAME_WALK_HELP.sprint}</strong> Sprint</span>
+              {space && <span><strong>{GAME_WALK_HELP.jump}</strong> {space}</span>}
+              {sprint && <span><strong>{GAME_WALK_HELP.sprint}</strong> Sprint</span>}
             </>
           )}
-          <span><strong>E</strong> Use</span>
+          <span><strong>{WALK_LETTERS.up}</strong> Use</span>
           <span><strong>{GAME_WALK_HELP.crouch}</strong> Crouch</span>
           <span><strong>Esc</strong> Exit</span>
         </>
@@ -72,7 +75,7 @@ export function WalkControls({ flying }: { readonly flying: boolean }) {
         }}
         data-testid="walk-controls-toggle"
       >
-        <strong>H</strong> {hidden ? 'Controls' : 'Hide'}
+        <strong>{WALK_LETTERS.help}</strong> {hidden ? 'Controls' : 'Hide'}
       </Button>
     </>
   )
