@@ -224,10 +224,14 @@ export function parseAnnualEnergyResults(
         warnings.push("Failed to parse JSON annual energy output string; attempting CSV fallback.");
         tabularCsv = rawOutputs;
       }
-    } else if (/Date\/Time/i.test(trimmed) && /\[J\]|\[kWh\]/i.test(trimmed)) {
-      meterCsv = rawOutputs;
     } else {
-      tabularCsv = rawOutputs;
+      // A tabular report can mention Date/Time later. Only inspect the CSV header.
+      const [date, ...meters] = splitCsvLine(trimmed.split(/\r?\n/, 1)[0] ?? "");
+      if (date?.toLowerCase() === "date/time" && meters.some((h) => /\[(?:J|Joules?|kWh|MJ|GJ|kBtu|MWh)\]/i.test(h))) {
+        meterCsv = rawOutputs;
+      } else {
+        tabularCsv = rawOutputs;
+      }
     }
   } else if (isPlainRecord(rawOutputs)) {
     if ("summaryJson" in rawOutputs || "tabularCsv" in rawOutputs || "meterCsv" in rawOutputs) {
