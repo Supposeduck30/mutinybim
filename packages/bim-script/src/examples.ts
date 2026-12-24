@@ -1711,6 +1711,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ceiling through roof", "ceiling above roof", "ceiling pokes out", "ceiling-through-roof", "truss through roof", "truss through wall", "truss through brick", "rafter", "framing through cladding", "building envelope", "shell", "sloped wall top", "stepped wall", "part over a low wall", "struct.framing_part", "hard clash", "clash", "clashes", "checks.clashes", "sloped roof"],
   },
   {
+    name: "indoor-deck-envelope",
+    title: "Which slabs and doors stand between a room and the outdoors",
+    builds: "Draws a 40 x 24 ft hall open to a gable roof, with two low rooms at one end, a deck over them and a door into each. The envelope check reports nothing: the deck and the doors are indoors. A slab laid over the whole hall closes it off from the roof, and the check asks for its thermal data as an attic floor; a layer set clears it. With showcase on, it reads the same check on Showcase A-205.",
+    topics: ["envelope-missing-thermal-data", "envelope", "thermal envelope", "exterior slab", "interior deck", "mezzanine", "deck in a hall", "tall hall", "attic", "attic floor", "ceiling under attic", "exterior door", "interior door", "u-factor", "layer set", "material.layer_set", "outdoors"],
+  },
+  {
     name: "wall-top-structure-gap",
     title: "Walls whose top stops short of the slab or roof over them",
     builds: "Ties three partitions to Level 2, 10 in. under it: reports the 2 in. slot under an 8 in. slab and the 10 in. slot under a flat roof, leaves the wall under a double tee alone, then attaches both tops to the structure above.",

@@ -415,6 +415,34 @@ describe("walk mode teleportCamera (#903)", () => {
     expect(perspective.position.z).toBeCloseTo(eye.z, 3);
     viewer.setGameWalk(false);
   });
+
+  const hall = { l1: { id: "l1", kind: "level", name: "L1", elevationMm: 0 }, hall: { id: "hall", kind: "space", number: "", name: "Hall", levelId: "l1", bounds: { kind: "outline", outline: [{ x: 0, y: 0 }, { x: 12000, y: 0 }, { x: 12000, y: 8000 }, { x: 0, y: 8000 }] } } };
+
+  it("walks straight into the building from a bird's-eye view", () => {
+    const { viewer, perspective, gameWalk } = viewerRig(makeFloorMesh(12, 8, 6, 0, -4));
+    Object.assign(viewer, { solidsById: new Map(), hiddenElements: new Set(), lastAuthored: { accepted: { elements: hall }, view: { elements: hall } } });
+    perspective.position.set(30, 25, 30);
+    viewer.enterWalk(0);
+    expect(viewer.gameWalking()).toBe(true);
+    for (let i = 0; i < 30; i++) gameWalk.step(1 / 30);
+    expect(perspective.position.x).toBeGreaterThan(3);
+    expect(perspective.position.x).toBeLessThan(9);
+    expect(perspective.position.z).toBeCloseTo(-4, 0);
+    expect(perspective.position.y).toBeLessThan(2);
+    viewer.setGameWalk(false);
+  });
+
+  it("starts where you already stand, on an upper floor too", () => {
+    const { viewer, perspective } = viewerRig(makeFloorMesh(12, 8, 6, 0, -4));
+    const upper = makeFloorMesh(12, 8, 6, 8, -4);
+    viewer["nativeRoot"].add(upper);
+    Object.assign(viewer, { solidsById: new Map(), hiddenElements: new Set(), lastAuthored: { accepted: { elements: hall }, view: { elements: hall } } });
+    perspective.position.set(2, 9.7, -2);
+    viewer.enterWalk();
+    expect(perspective.position.x).toBeCloseTo(2, 3);
+    expect(perspective.position.y).toBeGreaterThan(9);
+    viewer.setGameWalk(false);
+  });
 });
 
 it("keeps operated doors and scripted movers independent without rebuilding the static index", () => {

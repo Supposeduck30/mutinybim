@@ -129,7 +129,7 @@ import { fieldBlockTextBlock, type FrozenBlocks } from "../blocks/sheet-block";
 import { renderFieldBlock } from "../blocks/render";
 import type { PartInstance } from "../types";
 import type { Ceiling } from "../ceilings/types";
-import { ceilingForm, ceilingGrid, ceilingHeightAtPoint, ceilingRole, ceilingSlope, isOpenToStructure, TILE_2FT_MM, TILE_4FT_MM } from "../ceilings";
+import { ceilingForm, ceilingGrid, ceilingHeightText, ceilingSlope, isOpenToStructure, TILE_2FT_MM, TILE_4FT_MM } from "../ceilings";
 import { openingSillMm } from "../hosting/rows";
 
 /**
@@ -904,12 +904,17 @@ function seedPartLabelObstacles(
       takenPartBoxes.add({ min: { x: c.x - halfW, y: c.y - halfH }, max: { x: c.x + halfW, y: c.y + halfH }, words: true });
     } else if (el.kind === "space" && roomsVisible) {
       seedSpace(el);
-    } else if (el.kind === "ceiling" && view.viewType === "ceiling_plan" && ceilingLabels && !taggedHere.has(el.id) && el.outline.length >= 3 && shownAs(el).visible) {
-      // A reflected ceiling plan prints each ceiling's height at its middle, on the baseline, masked.
+    } else if (el.kind === "ceiling" && view.viewType === "ceiling_plan" && el.outline.length >= 3 && shownAs(el).visible) {
+      // A reflected ceiling plan prints each ceiling's height at its middle, on the baseline, masked, and a slope's arrow and rise under it. A tag stands in for the height only.
       const at = centroidOf(el.outline);
       if (!inside(p, at)) continue;
-      const halfW = (paperTextWidth(ceilingPlanLabel(el, at, unitSystemOf(model)), 2.5) / 2 + 0.5) * frame.scale;
-      takenPartBoxes.add({ min: { x: at.x - halfW, y: at.y - 0.5 * frame.scale }, max: { x: at.x + halfW, y: at.y + 3 * frame.scale }, words: true });
+      if (ceilingLabels && !taggedHere.has(el.id)) {
+        const { x, y } = modelToPaper(frame, at);
+        const halfW = paperTextWidth(ceilingHeightText(el, unitSystemOf(model)), CEILING_TEXT_MM) / 2 + 0.5;
+        takenPartBoxes.add({ ...paperBoxInModel(frame, { min: { x: x - halfW, y: y - 3 }, max: { x: x + halfW, y: y + 0.5 } }), words: true });
+      }
+      const mark = ceilingSlopeMark(el, frame);
+      if (mark) takenPartBoxes.add({ ...paperBoxInModel(frame, mark.box), words: true });
     }
   }
   // A space belongs to every level by its partition ("*"), so the level's elements leave it out: take the
@@ -921,10 +926,7 @@ function seedPartLabelObstacles(
   for (const item of viewTags) {
     const box = tagItemBox(model, view, item, p.toPaper);
     if (!box) continue;
-    const corners = [box.min, { x: box.max.x, y: box.min.y }, box.max, { x: box.min.x, y: box.max.y }].map((q) => paperToModel(frame, q));
-    const xs = corners.map((q) => q.x);
-    const ys = corners.map((q) => q.y);
-    takenPartBoxes.add({ min: { x: Math.min(...xs), y: Math.min(...ys) }, max: { x: Math.max(...xs), y: Math.max(...ys) }, words: true });
+    takenPartBoxes.add({ ...paperBoxInModel(frame, box), words: true });
   }
 }
 
@@ -1535,7 +1537,7 @@ function drawPlan(
         break;
       case "ceiling":
         // Looking up: a ceiling draws in a ceiling plan only (a floor plan's cut is below it).
-        if (ceiling) drawCeilingOnPlan(p, el, look.lineWeights.projection ?? "medium", tone, model, tagsShown && !taggedHere.has(el.id));
+        if (ceiling) drawCeilingOnPlan(p, frame, el, look.lineWeights.projection ?? "medium", tone, model, tagsShown && !taggedHere.has(el.id));
         else if (body && !fillsFaces(display.style)) bodies.pop();
         break;
       default:
@@ -1911,12 +1913,12 @@ function drawPlanConnections(
 }
 
 /**
- * A ceiling in a ceiling plan: its outline and openings, and its height at the
- * middle ("9'-0\"", a cloud or soffit by its role, "OPEN TO STRUCTURE"). A
- * sloped plane adds an arrow up its slope with the rise ("UP 3 IN 12"). A
+ * A ceiling in a ceiling plan: its outline and openings, and at the middle its
+ * height (`ceilingHeightText`). A sloped plane adds, under that, an arrow up
+ * its slope and under the arrow the rise ("UP 3 IN 12"). A
  * cloud and exposed structure draw dashed: they are not a closed lid.
  */
-function drawCeilingOnPlan(p: Painter, c: Ceiling, pen: Pen, tone: Tone, model?: ModelState, showLabel = true): void {
+function drawCeilingOnPlan(p: Painter, frame: ViewFrame, c: Ceiling, pen: Pen, tone: Tone, model?: ModelState, showLabel = true): void {
   if (c.outline.length < 3) return;
   const form = isOpenToStructure(c) ? "open_to_structure" : ceilingForm(c);
   const dash = form === "cloud" || form === "open_to_structure" ? [3, 1.5] : undefined;
@@ -1976,21 +1978,48 @@ function drawCeilingOnPlan(p: Painter, c: Ceiling, pen: Pen, tone: Tone, model?:
     }
   }
   const mid = centroidOf(c.outline);
-  if (showLabel) textIn(p, mid, ceilingPlanLabel(c, mid, model ? unitSystemOf(model) : "imperial"), 2.5, "middle", tone, { mask: true });
+  if (showLabel) textIn(p, mid, ceilingHeightText(c, model ? unitSystemOf(model) : "imperial"), CEILING_TEXT_MM, "middle", tone, { mask: true });
+  const mark = ceilingSlopeMark(c, frame);
+  if (!mark) return;
+  for (const [a, b] of mark.lines) lineIn(p, paperToModel(frame, a), paperToModel(frame, b), "thin", tone);
+  textIn(p, paperToModel(frame, mark.riseAt), mark.rise, SLOPE_TEXT_MM, "middle", tone);
+}
+
+const CEILING_TEXT_MM = 2.5;
+const SLOPE_ARROW_MM = 12;
+/** Between the height and the slope arrow, and the arrow and its rise: the arrowhead reaches 1 mm to each side. */
+const SLOPE_ARROW_GAP_MM = 2;
+const SLOPE_TEXT_MM = 2;
+
+/** A sloped ceiling's arrow, pointing up its slope, and its rise, on paper: down the sheet from the height, whichever way the plan is turned. `box` holds both. */
+function ceilingSlopeMark(c: Ceiling, frame: ViewFrame): { readonly lines: readonly (readonly [Vec2, Vec2])[]; readonly rise: string; readonly riseAt: Vec2; readonly box: Rect } | null {
   const slope = ceilingSlope(c);
-  if (!slope) return;
-  const a = (slope.directionDeg * Math.PI) / 180;
-  const dir = { x: Math.cos(a), y: Math.sin(a) };
-  const len = 12 * p.scale;
-  const from = add(mid, scale(dir, -len / 2 - 4 * p.scale));
-  const to = add(from, scale(dir, len));
-  lineIn(p, from, to, "thin", tone);
-  const back = scale(dir, -1.5 * p.scale);
-  const side = scale(perp(dir), 1 * p.scale);
-  lineIn(p, to, add(add(to, back), side), "thin", tone);
-  lineIn(p, to, sub(add(to, back), side), "thin", tone);
-  const rise = Math.round(Math.abs(slope.pitch) * 12 * 10) / 10;
-  textIn(p, add(to, scale(dir, 2 * p.scale)), `${slope.pitch > 0 ? "UP" : "DOWN"} ${rise} IN 12`, 2, "middle", tone);
+  if (!slope) return null;
+  const at = modelToPaper(frame, centroidOf(c.outline));
+  const a = ((slope.directionDeg + (frame.rotationDeg ?? 0)) * Math.PI) / 180;
+  const dir = { x: Math.cos(a), y: -Math.sin(a) };
+  const half = (Math.abs(dir.y) * SLOPE_ARROW_MM) / 2;
+  const centre = { x: at.x, y: at.y + SLOPE_ARROW_GAP_MM + half };
+  const from = sub(centre, scale(dir, SLOPE_ARROW_MM / 2));
+  const to = add(centre, scale(dir, SLOPE_ARROW_MM / 2));
+  const back = sub(to, scale(dir, 1.5));
+  const rise = `${slope.pitch > 0 ? "UP" : "DOWN"} ${Math.round(Math.abs(slope.pitch) * 12 * 10) / 10} IN 12`;
+  const riseAt = { x: at.x, y: at.y + 2 * SLOPE_ARROW_GAP_MM + 2 * half + SLOPE_TEXT_MM };
+  const halfW = Math.max((Math.abs(dir.x) * SLOPE_ARROW_MM) / 2 + 1, paperTextWidth(rise, SLOPE_TEXT_MM) / 2 + 0.5);
+  return {
+    lines: [[from, to], [to, add(back, perp(dir))], [to, sub(back, perp(dir))]],
+    rise,
+    riseAt,
+    box: { min: { x: at.x - halfW, y: at.y + SLOPE_ARROW_GAP_MM - 1 }, max: { x: at.x + halfW, y: riseAt.y + 0.5 } },
+  };
+}
+
+/** The model box around a rectangle on paper: the frame part marks and run labels are placed in. */
+function paperBoxInModel(frame: ViewFrame, box: Rect): Rect {
+  const corners = [box.min, { x: box.max.x, y: box.min.y }, box.max, { x: box.min.x, y: box.max.y }].map((q) => paperToModel(frame, q));
+  const xs = corners.map((q) => q.x);
+  const ys = corners.map((q) => q.y);
+  return { min: { x: Math.min(...xs), y: Math.min(...ys) }, max: { x: Math.max(...xs), y: Math.max(...ys) } };
 }
 
 /** Paper spacing of the water symbol: rows 3 mm apart, 3 mm dashes every 9 mm, alternate rows offset half a step. */
@@ -2095,19 +2124,6 @@ function polyScanIntersections(poly: readonly Vec2[], axis: "x" | "y", coord: nu
   }
   hits.sort((a, b) => a - b);
   return hits;
-}
-
-/** A ceiling's words on a ceiling plan, its height in the model's units. The drawing and its pick target must agree. */
-function ceilingPlanLabel(c: Ceiling, at: Vec2, units: UnitSystem): string {
-  if (isOpenToStructure(c)) return "OPEN TO STRUCTURE";
-  const role = ceilingRole(c);
-  const height = ceilingHeightAtPoint(c, at);
-  return `${role.id === "ceiling" ? "" : `${role.label.toUpperCase()} `}${units === "metric" ? lengthText(height, units) : ftInPlan(height)}`;
-}
-
-function ftInPlan(mm: number): string {
-  const totalIn = Math.round(Math.abs(mm) / 25.4);
-  return `${mm < 0 ? "-" : ""}${Math.floor(totalIn / 12)}'-${totalIn % 12}"`;
 }
 
 /** Drawing, label obstacles, picking and Print Proof must agree on the same
@@ -5131,7 +5147,7 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
       pushHit(el.id, text, centroidOf(el.outline), rs?.textSizeMm ?? 2.5, "auto", false);
     } else if (el.kind === "ceiling" && ceilingView && el.outline.length >= 3) {
       const mid = centroidOf(el.outline);
-      pushHit(el.id, ceilingPlanLabel(el, mid, unitSystemOf(model)), mid, 2.5, "mark", false);
+      pushHit(el.id, ceilingHeightText(el, unitSystemOf(model)), mid, 2.5, "mark", false);
     }
   }
   return hits;

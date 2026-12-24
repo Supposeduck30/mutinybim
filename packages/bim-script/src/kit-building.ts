@@ -117,6 +117,7 @@ import {
   type AssetDesignBasis,
   type Ceiling,
   type CeilingGrid,
+  type BimElement,
   type Command,
   type FloorRoomCoverage,
   type GroupAssignmentReview,
@@ -154,7 +155,8 @@ import {
 import { activePackSet } from "@permitzip/bim-kernel/packs";
 import {
   DOOR_OPERATION_KEY, DOOR_POCKET_KEY, POCKET_OPERATIONS, newCasedOpeningValues, GLAZED_LEAF_KEY, GLAZING_DIVIDERS_KEY,
-  encodeGlazingDividers, isCurtainWall, mullionValues, readGlazingDividers, resolveDoorOperation, type GlazingDividers, type MullionSettings,
+  BOTTOM_RAIL_KEY, bottomRailMm, bottomRailProblem, doorBottomRailMm, doorBottomRailProblem, encodeGlazingDividers,
+  hasBottomRail, isCurtainWall, mullionValues, readGlazingDividers, resolveDoorOperation, type GlazingDividers, type MullionSettings,
 } from "@permitzip/bim-pack-architecture";
 import { STRUCT_STEM_WALL_CLASS, STRUCT_WALL_CLASS, WALL_FC_KEY, WALL_MARK_KEY, WALL_MATERIAL_ID, WALL_REINF_NOTES_KEY, type SupportStatus, N_PER_KIP, straightBarMat, type RebarMatSpec, FOOTING_OUTLINE_KEY, outlineProblem, outlineText, BLOCKOUTS_KEY, blockoutsProblem, doubleTeeOfWidth, encodeBlockouts, isPrecastSection, memberSectionById, parseBlockouts, parseHssDesignation, precastSectionOf, SECTION_DEFINITION_KEY, sectionDefinitionText, sectionProblem, statedSectionNamed, STRUCTURAL_MATERIAL, type Blockout, type MemberSection, type PrecastSection, type WideFlangeDefinition } from "@permitzip/bim-pack-structural";
 import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
@@ -943,6 +945,8 @@ export interface DoorSpec extends OpeningSpec {
   readonly glazedLeaf?: boolean;
   /** Opaque bars across a glazed leaf. Positions are fractions of the clear opening from the bottom and wall-start edges. */
   readonly glazingDividers?: GlazingDividers;
+  /** Height of the rail under the glass of a glazed or sliding door. Left out: the door type's, else 120 mm. */
+  readonly bottomRail?: Measure;
   /** Door operation type (IFC4 enum or alias, e.g. `"SINGLE_SWING_RIGHT"`, `"DOUBLE_DOOR_SINGLE_SWING"`, `"SLIDING_TO_LEFT"`, `"ROLLINGUP"`, `"REVOLVING"`, `"SWING_FIXED_LEFT"`, or `"double"`, `"overhead"`). */
   readonly operation?: DoorOperation;
   /** Convenience hinge side (`"left"` or `"right"`): picks `SINGLE_SWING_LEFT` / `SINGLE_SWING_RIGHT` when `operation` is omitted, or swaps left/right on a handed operation. */
@@ -1058,8 +1062,8 @@ function requireGlazedSwing(glazed: unknown, operation: unknown): void {
   }
 }
 
-function checkInheritedDividers(value: unknown, width: number, height: number): void {
-  if (value !== undefined && !readGlazingDividers(value, width, height)) {
+function checkInheritedDividers(value: unknown, width: number, height: number, rail: number): void {
+  if (value !== undefined && !readGlazingDividers(value, width, height, rail)) {
     throw new Error("The type's dividers do not fit this door. Set new positions or use {} for a single pane.");
   }
 }
@@ -1069,7 +1073,22 @@ function glazedDoor(ctx: ScriptContext, doorId: string) {
   if (door.kind !== "opening" || door.openingType !== "door") throw new Error(`${doorId} is not a door.`);
   return onWorking(ctx, "building.glazingDividers", ({ elements }) => {
     requireGlazedSwing(elementTypeValue(elements, door, GLAZED_LEAF_KEY), resolveDoorOperation(door, elements));
-    return { width: door.width, height: door.height, source: elementValueSource(elements, door, GLAZING_DIVIDERS_KEY) };
+    return { width: door.width, height: door.height, rail: doorBottomRailMm(door, elements), source: elementValueSource(elements, door, GLAZING_DIVIDERS_KEY) };
+  });
+}
+
+/** A new door's own bottom rail, mm. Throws, in words, when the door has none or can't hold it. */
+function newBottomRail(ctx: ScriptContext, spec: DoorSpec, bottomRail: Measure, height: number, glazed: unknown, operation: string): number {
+  return onWorking(ctx, "building.door", (model) => {
+    const host = model.elements[spec.wall];
+    const op = operation.trim().toUpperCase();
+    const slides = op.includes("SLIDING") && !spec.pocket;
+    const swings = op.includes("SWING") && (typeof glazed === "boolean" ? glazed : !!host && isCurtainWall(host, model.elements));
+    if (!slides && !swings) throw new Error("Use bottomRail on a door with a glazed leaf, or a sliding door. Set glazedLeaf to true, or leave bottomRail out.");
+    const rail = mm(bottomRail, "Bottom rail height");
+    const problem = bottomRailProblem(rail, height, unitSystemOf(model));
+    if (problem) throw new Error(problem);
+    return rail;
   });
 }
 
@@ -1096,7 +1115,8 @@ function resolveDoorSpecValues(ctx: ScriptContext, spec: DoorSpec): { readonly v
   }
   if (spec.glazedLeaf !== undefined) extra[GLAZED_LEAF_KEY] = spec.glazedLeaf;
   if (spec.values?.[GLAZING_DIVIDERS_KEY] !== undefined) throw new Error("Set glazingDividers directly on the door so its panes can be checked.");
-  if (spec.glazingDividers !== undefined || spec.typeId !== undefined) {
+  if (spec.values?.[BOTTOM_RAIL_KEY] !== undefined) throw new Error("Set bottomRail directly on the door so it can be checked.");
+  if (spec.glazingDividers !== undefined || spec.bottomRail !== undefined || spec.typeId !== undefined) {
     // Match create_hosted's size precedence before staging the single door edit.
     const type = onWorking(ctx, "building.door", ({ elements }) => {
       if (!spec.typeId) return null;
@@ -1107,13 +1127,17 @@ function resolveDoorSpecValues(ctx: ScriptContext, spec: DoorSpec): { readonly v
     const glazed = effective(GLAZED_LEAF_KEY);
     const operation = effective(DOOR_OPERATION_KEY);
     const inherited = type?.values?.[GLAZING_DIVIDERS_KEY];
+    const height = spec.height ? mm(spec.height, "Height") : type?.size?.heightMm ?? 2134;
+    if (spec.bottomRail !== undefined) {
+      extra[BOTTOM_RAIL_KEY] = newBottomRail(ctx, spec, spec.bottomRail, height, glazed, String(operation ?? "SINGLE_SWING_LEFT"));
+    }
+    const rail = bottomRailMm(effective(BOTTOM_RAIL_KEY), height);
     if (spec.glazingDividers !== undefined || (inherited !== undefined && isGlazedSwing(glazed, operation))) {
       requireGlazedSwing(glazed, operation);
       const width = spec.width ? mm(spec.width, "Width") : type?.size?.widthMm;
-      const height = spec.height ? mm(spec.height, "Height") : type?.size?.heightMm ?? 2134;
       if (width === undefined) throw new Error("Give the door's width or use a sized door type.");
-      if (spec.glazingDividers === undefined) checkInheritedDividers(inherited, width, height);
-      else extra[GLAZING_DIVIDERS_KEY] = encodeGlazingDividers(spec.glazingDividers, width, height, onWorking(ctx, "building.door", unitSystemOf));
+      if (spec.glazingDividers === undefined) checkInheritedDividers(inherited, width, height, rail);
+      else extra[GLAZING_DIVIDERS_KEY] = encodeGlazingDividers(spec.glazingDividers, width, height, onWorking(ctx, "building.door", unitSystemOf), rail);
     }
   }
   const swingUpper = spec.swing ? spec.swing.toUpperCase() : undefined;
@@ -1464,7 +1488,7 @@ const OPENING_KEYS = {
 const CASED_OPENING_OPTIONS = knownOptionKeys<CasedOpeningSpec>(OPENING_KEYS);
 const DOOR_OPTIONS = knownOptionKeys<DoorSpec>({
   ...OPENING_KEYS, operation: true, hinge: true, swing: true,
-  handing: true, fireRating: true, pocket: true, glazedLeaf: true, glazingDividers: true,
+  handing: true, fireRating: true, pocket: true, glazedLeaf: true, glazingDividers: true, bottomRail: true,
 });
 const SECTIONAL_DOOR_OPTIONS = knownOptionKeys<SectionalDoorSpec>({
   ...OPENING_KEYS, newTypeId: true, trackRadiusIn: true, liftType: true, highLift: true,
@@ -3778,15 +3802,55 @@ export const building = {
   },
   /** Read the effective layout, including type values. A single pane returns {}. */
   glazingDividers(ctx: ScriptContext, doorId: string): GlazingDividers {
-    const { width, height, source } = glazedDoor(ctx, doorId);
-    return readGlazingDividers(source.value, width, height) ?? {};
+    const { width, height, rail, source } = glazedDoor(ctx, doorId);
+    return readGlazingDividers(source.value, width, height, rail) ?? {};
   },
   /** Replace the layout, use {} for one pane, or reset to the door type with null. */
   setGlazingDividers(ctx: ScriptContext, doorId: string, layout: GlazingDividers | null): void {
-    const { width, height, source } = glazedDoor(ctx, doorId);
-    if (layout === null) checkInheritedDividers(source.typeValue, width, height);
-    const value = layout === null ? null : encodeGlazingDividers(layout, width, height, onWorking(ctx, "building.setGlazingDividers", unitSystemOf));
+    const { width, height, rail, source } = glazedDoor(ctx, doorId);
+    if (layout === null) checkInheritedDividers(source.typeValue, width, height, rail);
+    const value = layout === null ? null : encodeGlazingDividers(layout, width, height, onWorking(ctx, "building.setGlazingDividers", unitSystemOf), rail);
     ctx.edit({ type: "set_element_values", elementIds: [doorId], values: { [GLAZING_DIVIDERS_KEY]: value } });
+  },
+  /** The height of the rail under a glazed or sliding door's glass, mm, as drawn: the door's own, else its type's, else 120 mm. */
+  bottomRail(ctx: ScriptContext, doorId: string): number {
+    const door = ctx.model.get(doorId);
+    return onWorking(ctx, "building.bottomRail", ({ elements }) => {
+      if (door.kind !== "opening" || door.openingType !== "door" || !hasBottomRail(door, elements)) throw new Error(`${doorId} is not a door with a glazed leaf, or a sliding door.`);
+      return doorBottomRailMm(door, elements);
+    });
+  },
+  /**
+   * Set the height of the rail under the glass on doors, door types (every door of the type follows, unless it has its
+   * own) or both. null clears it: a door follows its type again, and a type goes back to 120 mm.
+   */
+  setBottomRail(ctx: ScriptContext, ids: string | readonly string[], height: Measure | null): void {
+    const elementIds = typeof ids === "string" ? [ids] : [...ids];
+    const rail = height === null ? null : mm(height, "Bottom rail height");
+    onWorking(ctx, "building.setBottomRail", (model) => {
+      const units = unitSystemOf(model);
+      const refuse = (id: string, problem: string | null) => {
+        if (problem) throw new ScriptRunError(`"${id}": ${problem}`);
+      };
+      const checkDoor = (door: BimElement, railMm: number) => refuse(door.id, doorBottomRailProblem(door, model.elements, railMm, units));
+      for (const id of elementIds) {
+        const el = model.elements[id];
+        if (!el) throw new ScriptRunError(`"${id}" isn't in the script's model. Check the id, and include "opening" or "element_type" in reads.kinds.`);
+        if (el.kind !== "element_type") {
+          // Clearing is always allowed on a door whose leaf is solid now.
+          if (rail !== null) checkDoor(el, rail);
+          else if (el.kind === "opening" && hasBottomRail(el, model.elements)) checkDoor(el, bottomRailMm(elementValueSource(model.elements, el, BOTTOM_RAIL_KEY).typeValue, el.height));
+          continue;
+        }
+        if (el.forKinds && !el.forKinds.includes("opening")) throw new ScriptRunError(`"${id}" is not a door type.`);
+        if (rail !== null) refuse(id, bottomRailProblem(rail, elementTypeSize(el)?.heightMm, units));
+        for (const door of Object.values(model.elements)) {
+          if (door.kind !== "opening" || door.typeId !== id || !hasBottomRail(door, model.elements)) continue;
+          if (elementValueSource(model.elements, door, BOTTOM_RAIL_KEY).from !== "instance") checkDoor(door, rail ?? bottomRailMm(undefined, door.height));
+        }
+      }
+    });
+    if (elementIds.length > 0) editElementValues(ctx, elementIds, { [BOTTOM_RAIL_KEY]: rail });
   },
   /** Create a typed sectional door with generic headroom, backroom, sideroom and operator service zones; return its id. */
   sectionalDoor(ctx: ScriptContext, spec: SectionalDoorSpec): string {
