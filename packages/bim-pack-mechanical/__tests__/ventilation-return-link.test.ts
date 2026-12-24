@@ -38,6 +38,9 @@ const TYPES = [
   partType("t-mouth", "air_terminal", [port("room", "supply_air", "out", { openAsDesigned: true })]),
   // Supply and return in one frame: the link's connector says which it carries.
   partType("t-combined", "air_terminal", [port("neck", "supply_air", "in", { flow: { param: "airflow" } }), port("face", "return_air", "out")]),
+  // A neck above the ceiling and the open face below it, both supply air.
+  partType("t-faced", "air_terminal", [port("neck", "supply_air", "in", { flow: { param: "airflow" } }), port("room", "supply_air", "out", { openAsDesigned: true })]),
+  partType("t-two-necks", "air_terminal", [port("a", "supply_air", "in", { flow: 200 }), port("b", "supply_air", "in", { flow: 100 })]),
 ];
 
 const room = (id: string, name: string, useId: string, x: number, widthFt: number, occupants: number): BimElement => {
@@ -95,6 +98,18 @@ describe("a return grille on a link from a unit's supply port", () => {
     const { outlets, reads } = supplyOutletsOf(m.elements, "rtu-1");
     expect(outlets.map((o) => o.id)).toEqual(["sd-1", "sd-2"]);
     expect([...reads]).toEqual(expect.arrayContaining(["lk-1", "rg-1", "t-return", "wm-1"]));
+  });
+
+  it("credits only the neck a link names", () => {
+    const flowOf = (typeId: string, ...at: string[]) => {
+      const m = model(part("sd-9", typeId, 24, { airflow: 400 }), link("lk-9", "rtu-1", at.map((c) => ["sd-9", c] as const)));
+      return supplyOutletsOf(m.elements, "rtu-1").outlets.find((o) => o.id === "sd-9")?.cfm;
+    };
+    expect(flowOf("t-faced", "neck")).toBeCloseTo(400, 6);
+    // Linked at the open face: the neck's 400 cfm isn't known to come from this unit.
+    expect(flowOf("t-faced", "room")).toBeNull();
+    expect(flowOf("t-two-necks", "a")).toBeNull();
+    expect(flowOf("t-two-necks", "a", "b")).toBeCloseTo(300, 6);
   });
 
   it("a supply diffuser on the link with no airflow still leaves the share unknown, and is named", () => {

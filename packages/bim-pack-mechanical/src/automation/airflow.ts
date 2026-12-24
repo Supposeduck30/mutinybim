@@ -267,7 +267,8 @@ function linkedOutlets(elements: ModelState["elements"], unitId: string, drawn: 
       const linkedAt = type.definition.connectors.find(c => c.id === connector);
       if (necks.length === 0 || (linkedAt?.domain === "duct" && linkedAt.systemKind !== "supply_air")) continue;
       terminals.set(member.id, member);
-      for (const c of necks) visited.add(partNode(member.id, c.id));
+      // Only the neck the link names carries this air. Another neck, or a link to the room side, leaves the airflow unknown.
+      if (linkedAt && necks.includes(linkedAt)) visited.add(partNode(member.id, linkedAt.id));
     }
   }
   return terminalFlows(elements, { kind: "supply_air", visited, terminals, complete: true }).outlets;
