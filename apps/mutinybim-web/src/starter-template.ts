@@ -15,14 +15,14 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { buildShowcaseTemplate, adoptShowcaseTemplate, type ShowcaseTemplate } from "@permitzip/bim-first-party/seed";
 
-const FORMAT = "mutinybim-web/starter-template@1";
+const FORMAT = "mutinybim-web/starter-template@2";
 const REPO = fileURLToPath(new URL("../../..", import.meta.url));
 
 interface TemplateHeader {
   readonly format: typeof FORMAT;
   /** `sourcesDigest()` of the code that built it. */
   readonly sources: string;
-  /** Digest of the model text after this line. */
+  /** Digest of the mesh files and the model text after this line. */
   readonly contents: string;
   readonly revision: number;
   readonly elements: number;
@@ -45,6 +45,10 @@ const modelEnvelope = z.looseObject({
 
 const sha384 = (data: string | Uint8Array) => `sha384:${createHash("sha384").update(data).digest("hex")}`;
 
+// Check the complete list before adoption. Loading each supplied file cannot detect a missing file.
+const templateDigest = (contents: string, meshFiles: TemplateHeader["meshFiles"]) =>
+  `sha384:${createHash("sha384").update(JSON.stringify(meshFiles)).update("\n").update(contents).digest("hex")}`;
+
 /** One digest over the lock file and every package source file, by path and content: the code and libraries a starter is built by. */
 export function sourcesDigest(root = REPO): string {
   const hash = createHash("sha384");
@@ -65,13 +69,14 @@ export function sourcesDigest(root = REPO): string {
 /** Write a template to `file`. The rename means a reader never sees half of one. */
 export function writeStarterTemplate(file: string, template: ShowcaseTemplate = buildShowcaseTemplate(), sources = sourcesDigest()): void {
   const model = modelEnvelope.parse(JSON.parse(template.contents));
+  const meshFiles = template.meshFiles.map(([digest, bytes]) => [digest, Buffer.from(bytes).toString("base64")] as const);
   const header: TemplateHeader = {
     format: FORMAT,
     sources,
-    contents: sha384(template.contents),
+    contents: templateDigest(template.contents, meshFiles),
     revision: model.revision,
     elements: Object.keys(model.elements).length,
-    meshFiles: template.meshFiles.map(([digest, bytes]) => [digest, Buffer.from(bytes).toString("base64")]),
+    meshFiles,
   };
   const partial = `${file}.${process.pid}`;
   writeFileSync(partial, `${JSON.stringify(templateHeader.parse(header))}\n${template.contents}`);
@@ -86,7 +91,7 @@ export function readStarterTemplate(file: string, sources = sourcesDigest()): Sh
   const header = templateHeader.parse(JSON.parse(text.slice(0, end)));
   if (header.sources !== sources) throw new Error("it was built by other code");
   const contents = text.slice(end + 1);
-  if (header.contents !== sha384(contents)) throw new Error("its contents don't match their digest");
+  if (header.contents !== templateDigest(contents, header.meshFiles)) throw new Error("its contents don't match their digest");
   const model = modelEnvelope.parse(JSON.parse(contents));
   if (model.revision !== header.revision || Object.keys(model.elements).length !== header.elements) throw new Error("its model isn't the one its first line describes");
   return { contents, meshFiles: header.meshFiles.map(([digest, bytes]) => [digest, Buffer.from(bytes, "base64")]) };

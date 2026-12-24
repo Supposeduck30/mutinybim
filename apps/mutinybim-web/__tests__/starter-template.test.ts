@@ -60,6 +60,17 @@ test("a start builds the starter when the stored one can't be used", () => {
 });
 
 const change = (to: (text: string) => string) => { writeStarterTemplate(file, kept()); writeFileSync(file, to(readFileSync(file, "utf8"))); };
+test("a missing mesh file forces a fresh build before the starter is adopted", () => {
+  change((text) => {
+    const end = text.indexOf("\n");
+    const header: unknown = JSON.parse(text.slice(0, end));
+    if (!header || typeof header !== "object") throw new Error("Missing header");
+    return JSON.stringify({ ...header, meshFiles: [] }) + text.slice(end);
+  });
+  expect(start()).toMatchObject({ name: "Built", builds: 1, meshLoaded: false });
+  expect(warned.mock.calls[0][1].why).toMatch(/digest/);
+});
+
 test.each<[string, () => void, RegExp]>([
   ["is missing", () => undefined, /ENOENT/],
   ["was built by other code", () => writeStarterTemplate(file, kept(), "sha384:other"), /other code/],
