@@ -161,6 +161,33 @@ describe("openings and the shape of a roof", () => {
     expect(ridges(open).map(([a, b]) => [a!.x, b!.x].sort((p, q) => p - q)).sort((p, q) => p[0]! - q[0]!).map((x) => x.map(Math.round))).toEqual([[0, 4500], [5500, 10_000]]);
   });
 
+  it("keeps every hole a saved roof or slab has, however many scripts cut it, and refuses one over another", async () => {
+    const empty: ModelState = { modelId: "saved", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    const corners = [point(0, 0), point(12_000, 0), point(12_000, 9000), point(0, 9000)];
+    const saved = await script(empty, (ctx) => {
+      const level = building.level(ctx, { id: "L1", name: "Shed", elevation: units.mm(0) });
+      building.roof(ctx, { id: "roof", level, form: "gable", slopeRise: 1 / 12, slopeDirectionDeg: 90, baseOffset: units.mm(3658), thickness: units.mm(51), points: corners });
+      building.floor(ctx, { id: "slab", level, thickness: units.mm(150), points: corners });
+    });
+    const hole = (x: number) => ({ center: point(x, 2400), width: units.mm(1200), depth: units.mm(1200) });
+    const both = (model: ModelState, ...at: readonly number[]) => script(model, (ctx) => {
+      for (const x of at) {
+        building.roofOpening(ctx, { roof: "roof", ...hole(x) });
+        building.floorOpening(ctx, { floor: "slab", ...hole(x) });
+      }
+    });
+    const lefts = (model: ModelState, id: string) => planRings(model.elements[id]!)?.holes.map((ring) => Math.min(...ring.map((q) => q.x)));
+    // Two calls in one script, then a third by a later script.
+    const three = await both(await both(saved, 3000, 6000), 9000);
+    expect([lefts(three, "roof"), lefts(three, "slab")]).toEqual([[2400, 5400, 8400], [2400, 5400, 8400]]);
+    const { holes: _holes, ...roof } = asRoof(three.elements.roof!) ?? {};
+    expect(roof).toEqual(asRoof(saved.elements.roof!));
+    for (const cutAgain of [
+      script(three, (ctx) => { building.roofOpening(ctx, { roof: "roof", ...hole(3500) }); }),
+      script(three, (ctx) => { building.floorOpening(ctx, { floor: "slab", ...hole(3500) }); }),
+    ]) await expect(cutAgain).rejects.toThrow(/holes 1 and 4 overlap/);
+  });
+
   it("says which of the two cuts takes a slab and which a roof, and keeps an opening inside the roof", async () => {
     const model = await drawn("flat");
     const at = { center: point(500, 500), width: units.mm(200), depth: units.mm(200) };
