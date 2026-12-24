@@ -76,9 +76,9 @@ export function showcaseHungPanels(): readonly Command[] {
     ...PURLINS.map((elementId, i): Command => {
       const x = Math.floor(i / 2) * PITCH_FT + (i % 2 ? 22 : -22) / 12;
       return {
-        type: "create_element", elementId, kind: "beam", levelId: "L1", placement: { kind: "line", start: at(x, -4), end: at(x, 4) },
+        type: "create_element", elementId, kind: "beam", classId: "struct.beam_steel", levelId: "L1", placement: { kind: "line", start: at(x, -4), end: at(x, 4) },
         size: { widthMm: mm(PURLIN_IN.width), depthMm: mm(PURLIN_IN.depth) }, baseOffsetMm: Math.ceil((housingTopFt + WIRE_FT + PURLIN_IN.depth / 12) * FT),
-        label: "W8x10", values: { mark: `P-${i + 1}`, "struct.section": "W8x10" },
+        label: "W8x10", values: { mark: `PUR-${i + 1}`, "struct.section": "W8x10" },
       };
     }),
     {
