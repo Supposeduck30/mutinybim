@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { showcaseTable } from "./showcase-table";
 import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
-import { partDefinition, type Command, type ElementId, type ModelState, type ParamDef, type Vec2 } from "@permitzip/bim-kernel";
+import { partDefinition, type Command, type ElementId, type ModelState, type ParamDef, type PartConnector, type Vec2 } from "@permitzip/bim-kernel";
 import { spaceUseCatalog, spaceUseRateTargets } from "@permitzip/bim-library";
 import { EZ_COOLING_KEY, EZ_COOLING_REASON_KEY, EZ_HEATING_KEY, EZ_HEATING_REASON_KEY, evaluateMultiZoneSystemFromModel, OCCUPANT_DIVERSITY_KEY, OCCUPANT_DIVERSITY_REASON_KEY, ventilationTableLines, ventilationTableOf, type MultiZoneVentilationResult } from "@permitzip/bim-pack-mechanical";
 import { resolveSpaceInternalLoads } from "@permitzip/bim-pack-thermal";
@@ -43,6 +43,10 @@ const rect = (xFt: number, yFt: number, wFt: number, dFt: number): Vec2[] => [pt
  * gym's airflow left out. The rooms' Voz add up to 2,318 cfm, but with D = 0.8
  * and Ev the system needs 2,306, so 2,310 is enough and 2,200 is not.
  *
+ * "Two units in the gym" adds RTU-S2 to another copy, with one 1,250 cfm
+ * diffuser in the gym, and its ceiling return grille on the same link. The
+ * grille supplies nothing, so RTU-S1 brings 5,000 of 6,250 cfm, 80%.
+ *
  * The table of a firm's uses gives the rooms uses from a made-up firm's code table and
  * reads what their loads take by default (`library-use-loads` example).
  */
@@ -61,14 +65,14 @@ const { sheetId, levelId, unitId, fanId, spaces, zones } = SCHOOL_VENTILATION;
 const airflow = (name: string, label: string): ParamDef => ({ name, label, kind: "number", unit: "cfm", min: 0 });
 
 /** A plain box that states its airflows: enough for a zone to be served by it and for the air balance to read it. */
-const statedAirflowType = (typeName: string, size: [number, number, number], params: readonly ParamDef[], category: "generic" | "mechanical_equipment" | "air_terminal" = "generic") =>
+const statedAirflowType = (typeName: string, size: [number, number, number], params: readonly ParamDef[], category: "generic" | "mechanical_equipment" | "air_terminal" = "generic", connectors: PartConnector[] = []) =>
   partDefinition("School ventilation study", {
     typeName,
     category,
     typeParams: [],
     typeValues: {},
     instanceParams: [...params],
-    connectors: [],
+    connectors,
     geometry: [{ kind: "box", center: [0, 0, size[2] / 2], size }],
     symbol: [{ kind: "rect", center: [0, 0], size: [size[0], size[1]] }],
     tagFields: ["mark"],
@@ -149,6 +153,24 @@ export function schoolOneZoneStudy(asDrawn: ModelState, run: SeedRunner, outdoor
   ]);
 }
 
+const duct = (id: string, label: string, systemKind: string, flowDirection: "in" | "out", more: Partial<PartConnector> = {}): PartConnector => ({ id, label, domain: "duct", systemKind, position: [0, 0, 0], direction: [0, 0, 1], shape: "round", diameter: 12 * 25.4, flowDirection, ...more });
+const [unit2Id, link2Id] = ["m306-rtu-s2", "m306-rtu-s2-air"] as const;
+const ducted = {
+  unit: statedAirflowType("Rooftop unit · supply port", [2400, 1500, 1200], [airflow("supply_cfm", "Supply airflow"), airflow("outdoor_cfm", "Outdoor airflow")], "mechanical_equipment", [duct("supply", "Supply", "supply_air", "out"), duct("return", "Return", "return_air", "in")]),
+  diffuser: statedAirflowType("Supply diffuser · neck", [600, 600, 200], [airflow("airflow", "Airflow")], "air_terminal", [duct("neck", "Neck", "supply_air", "in", { flow: { param: "airflow" } })]),
+  grille: statedAirflowType("Return grille · open to the ceiling", [600, 600, 200], [], "air_terminal", [duct("face", "Open to the ceiling", "return_air", "out", { openAsDesigned: true })]),
+};
+
+/** The study with a second unit in the gym. One link from its supply port holds its diffuser there and its ceiling return grille. */
+export function schoolSharedGymStudy(asDrawn: ModelState, run: SeedRunner): ModelState {
+  return run(asDrawn, [
+    { type: "place_part", partId: unit2Id, typeId: "showcase:school-ventilation-ducted-unit@1", partType: ducted.unit, levelId, position: pt(200, 25), mark: "RTU-S2", values: { supply_cfm: 1250, outdoor_cfm: 400 } },
+    { type: "place_part", partId: "m306-sd-s2", typeId: "showcase:school-ventilation-ducted-diffuser@1", partType: ducted.diffuser, levelId, position: pt(180, 20), offsetMm: 2743, mark: "SD-S2", values: { airflow: 1250 } },
+    { type: "place_part", partId: "m306-rg-s2", typeId: "showcase:school-ventilation-return-grille@1", partType: ducted.grille, levelId, position: pt(180, 35), offsetMm: 2743, mark: "RG-S2" },
+    { type: "create_service_link", linkId: link2Id, adapter: "mechanical", sourceId: unit2Id, sourcePort: "supply", members: [{ elementId: "m306-sd-s2", connector: "neck" }, { elementId: "m306-rg-s2", connector: "face" }], description: "RTU-S2 air to and from the gym" },
+  ]);
+}
+
 const cfm = (value: number | null | undefined): string => (value === null || value === undefined ? "—" : `${Math.round(value).toLocaleString("en-US")} cfm`);
 const multiZone = (model: ModelState): MultiZoneVentilationResult => evaluateMultiZoneSystemFromModel(model.elements, unitId as ElementId, { standard: "imc" });
 
@@ -213,6 +235,7 @@ export function showcaseSchoolVentilationSheet(model: ModelState, run: SeedRunne
     return cite ? `${cite.code} ${cite.edition ?? ""} ${cite.clause}`.replace(/\s+/g, " ") : "";
   };
   const before = multiZone(asDrawn);
+  const sharedGym = multiZone(schoolSharedGymStudy(asDrawn, run));
   const after = multiZone(fanRaised);
   const note = (key: string, y: number, title: string, lines: readonly string[]): Command => ({
     type: "create_text_note",
@@ -266,5 +289,10 @@ export function showcaseSchoolVentilationSheet(model: ModelState, run: SeedRunne
       ...oneZone.map(({ label, lines }) => (lines.find((line) => line.startsWith("School · One zone | ")) ?? "").replace(/^School · One zone/, label)),
     ]),
     note("one-zone-why", 467, "HOW THE NEED WAS FOUND", oneZone.filter((_, i) => i !== 1).map(({ label, lines }) => `${label}: ${lines.find((line) => line.startsWith("RTU-S1 serves ")) ?? ""}`)),
+    note("shared-gym", 506, "TWO UNITS IN THE GYM", [
+      "RTU-S2 is added with one 1,250 cfm diffuser in the gym. Its ceiling return grille is on the same supply link and supplies nothing, so it doesn't count.",
+      ...(sharedGym.zoningNotes ?? []),
+      `RTU-S1 outdoor air: ${cfm(sharedGym.unitOutdoorAirCfm)} against a required intake of ${cfm(sharedGym.votCfm)} (${sharedGym.unitComparison}).`,
+    ]),
   ];
 }

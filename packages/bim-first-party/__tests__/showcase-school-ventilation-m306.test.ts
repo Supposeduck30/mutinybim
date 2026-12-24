@@ -90,6 +90,12 @@ describe("Showcase M-306 school ventilation by space use", () => {
     expect(sheet).toContain("the supply airflow of S103 GYM isn't stated");
   });
 
+  it("splits the gym between two units, and doesn't count the second one's ceiling return grille as supply", () => {
+    // Gym 1,600 × 5,000 / 6,250 = 1,280 cfm. Vou = 338 + 380 + 1,280 = 1,998; Xs = 0.27; classroom Zp 0.3756, Ev 0.8944; 2,234 cfm.
+    expect(sheet).toContain("S103 GYM is shared with RTU-S2. RTU-S1 brings 80% of the supply air there");
+    expect(sheet).toContain("RTU-S1 outdoor air: 3,000 cfm against a required intake of 2,234 cfm (meets).");
+  });
+
   it("fits the sheet", () => {
     expect(sheet).toContain("M-306");
     const { counts } = sheetProof(model, S.sheetId, { projectName: "Showcase" });

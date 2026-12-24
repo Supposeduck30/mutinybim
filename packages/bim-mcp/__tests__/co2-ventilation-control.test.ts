@@ -8,7 +8,7 @@
 import { resolve } from "node:path";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel, SHOWCASE_CO2_RUN } from "@permitzip/bim-first-party/seed";
-import { asElementId, elementsOfKind, evaluateFigure, occupancyOf, type ModelState, type PartTypeElement, type Space } from "@permitzip/bim-kernel";
+import { asElementId, builtinPartType, elementsOfKind, evaluateFigure, occupancyOf, type BimElement, type ModelState, type PartTypeElement, type Space } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import {
   AnalyticalDesignDaySolver, compileModelToEpJson, savedVentilation, UNIT_VENTILATION_CHART_ID, readVentilationResult, validateEpJsonDocument, VENTILATION_NEED_NOTE, VentilationControlRefusal, ventilationCommands,
@@ -298,6 +298,28 @@ describe("CO2 and outdoor airflow control", () => {
     expect(validateEpJsonDocument(scheduled.epJson).errors).toEqual([]);
     const gymRates = Object.entries((scheduled.epJson as Doc)["DesignSpecification:OutdoorAir"] ?? {}).filter(([name]) => name.startsWith("Ventilation_DSOA") && name.includes("G101")).map(([, d]) => Math.round(Number(d.outdoor_air_flow_per_zone) / CFM));
     expect(gymRates.sort((a, b) => a - b)).toEqual([77, 231]);
+  });
+
+  it("a ceiling return linked from a unit's supply port leaves the shares and the energy model as they were", () => {
+    const shared = withSecondUnit(model, 550);
+    const type = builtinPartType("builtin:return-grille-24@1");
+    const units = elementsOfKind(shared.elements, "part").filter((p) => p.mark === UNIT || p.mark === "RTU-G2");
+    const gymDiffuser = elementsOfKind(shared.elements, "part").find((p) => p.mark === "SG-1");
+    if (!type || !gymDiffuser || units.length !== 2) throw new Error("the shared gym isn't there");
+    const typeId = asElementId("t-return-type");
+    const base = { version: 1, authoredRev: {} } as const;
+    const returns = units.flatMap((unit): BimElement[] => {
+      const id = asElementId(`t-rg-${unit.mark}`);
+      return [
+        { ...base, id, kind: "part", typeId, levelId: gymDiffuser.levelId, position: { x: gymDiffuser.position.x, y: gymDiffuser.position.y + 1500 }, offsetMm: gymDiffuser.offsetMm, rotationDeg: 0, mark: `RG ${unit.mark}`, values: {} },
+        { ...base, id: asElementId(`t-ret-${unit.mark}`), kind: "service_link", trade: "mechanical", role: "branch", source: { elementId: unit.id, port: "sa", positions: [] }, members: [{ elementId: id, connector: "neck" }], description: "" },
+      ];
+    });
+    const linked: ModelState = { ...shared, elements: { ...shared.elements, [typeId]: { ...base, id: typeId, kind: "part_type", definition: type.definition }, ...Object.fromEntries(returns.map((el) => [el.id, el])) } };
+    const options: Partial<VentilationRunOptions> = { units: { [UNIT]: { control: "occupancy_schedule" }, "RTU-G2": { control: "occupancy_schedule" } } };
+    const [before, after] = [compile(options, shared), compile(options, linked)];
+    expect(after.ventilation?.units.map((u) => u.areaFloorM3PerS)).toEqual(before.ventilation?.units.map((u) => u.areaFloorM3PerS));
+    expect(after.epJson).toEqual(before.epJson);
   });
 
   it("keeps a shared room's whole need, and says so, when the units' shares aren't known", () => {

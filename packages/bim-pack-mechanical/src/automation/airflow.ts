@@ -249,20 +249,25 @@ function supplyLinksOf(elements: ModelState["elements"], sourceId: string): read
   return bySource.get(sourceId) ?? [];
 }
 
-/** Diffusers a unit is said to supply without a drawn duct. */
+/** Diffusers a unit is said to supply without a drawn duct. A return grille on the same link gives air to the ceiling, so it isn't one. */
 function linkedOutlets(elements: ModelState["elements"], unitId: string, drawn: ReadonlySet<string>, reads: Set<ElementId>) {
   const terminals = new Map<ElementId, PartInstance>();
   const visited = new Set<string>();
   for (const link of supplyLinksOf(elements, unitId)) {
     reads.add(link.id);
-    for (const { elementId } of link.members) {
+    for (const { elementId, connector } of link.members) {
       const member = elements[elementId];
       const type = member?.kind === "part" ? elements[member.typeId] : undefined;
       if (member?.kind !== "part" || !isLiveElement(member) || type?.kind !== "part_type" || type.definition.category !== "air_terminal") continue;
       if (drawn.has(member.id)) continue;
       reads.add(member.id).add(member.typeId);
+      // Only a neck that takes supply air in makes a terminal a supply outlet. Many diffusers' necks state no direction.
+      const necks = type.definition.connectors.filter(c => c.domain === "duct" && c.systemKind === "supply_air" && c.flowDirection !== "out" && connectorRoleOf(elements, member, c.id) === "load");
+      // One air link can carry supply and return, and each member's connector says which.
+      const linkedAt = type.definition.connectors.find(c => c.id === connector);
+      if (necks.length === 0 || (linkedAt?.domain === "duct" && linkedAt.systemKind !== "supply_air")) continue;
       terminals.set(member.id, member);
-      for (const c of type.definition.connectors) if (c.domain === "duct" && c.systemKind === "supply_air") visited.add(partNode(member.id, c.id));
+      for (const c of necks) visited.add(partNode(member.id, c.id));
     }
   }
   return terminalFlows(elements, { kind: "supply_air", visited, terminals, complete: true }).outlets;

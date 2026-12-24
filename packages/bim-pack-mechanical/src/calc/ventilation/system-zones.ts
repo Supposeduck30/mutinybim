@@ -41,6 +41,8 @@ const SAME_CFM = 1;
 interface RoomShare {
   readonly share: number;
   readonly cfm: number | null;
+  /** Why the unit's supply air there isn't known, in words. */
+  readonly why: string | null;
   /** Another unit brings it outdoor air too. */
   readonly shared: boolean;
 }
@@ -160,18 +162,27 @@ export function systemZonesOf(input: SystemZonesInput): SystemZones {
   const labelOf = (s: Space): string => readOf(s.id)?.label ?? s.id;
   const inRoom = (space: Space, at: ElementId | null): boolean => at !== null && (at === space.id || leaves(space.id).includes(at));
 
-  /** The unit's supply air to one room: its own diffusers there, or a zone of its own that holds only that room. Null: not known. */
-  const supplyTo = (source: BimElement, space: Space): number | null => {
+  /** The unit's supply air to one room: its own diffusers there, or a zone of its own that holds only that room. Null: not known, and why. */
+  const supplyTo = (source: BimElement, space: Space): Pick<RoomShare, "cfm" | "why"> => {
     const traced = source.kind === "part" ? supplyOutletsOf(elements, source.id) : null;
     const mine = traced?.outlets.filter((o) => inRoom(space, o.spaceId)) ?? [];
-    // A diffuser two units blow through is neither one's alone.
-    if (mine.length > 0) return mine.every((o) => o.cfm !== null && o.cfm > 0 && (feedersOf(elements, o.id)?.size ?? 1) === 1) ? mine.reduce((a, o) => a + (o.cfm ?? 0), 0) : null;
+    if (mine.length > 0) {
+      const marks = (found: typeof mine): string => list(found.map((o) => o.mark));
+      const silent = mine.filter((o) => o.cfm === null || o.cfm <= 0);
+      // A diffuser two units blow through is neither one's alone.
+      const joint = mine.filter((o) => (feedersOf(elements, o.id)?.size ?? 1) !== 1);
+      const why = [
+        ...(silent.length > 0 ? [`${marks(silent)} ${silent.length === 1 ? "has" : "have"} no usable supply airflow`] : []),
+        ...(joint.length > 0 ? [`more than one unit supplies ${marks(joint)}`] : []),
+      ].join(", and ");
+      return why === "" ? { cfm: mine.reduce((a, o) => a + (o.cfm ?? 0), 0), why: null } : { cfm: null, why };
+    }
     for (const z of zonesOfSpace(elements, space.id)) {
       if (z.servedBy !== source.id || spacesOfZone(elements, z.id).length !== 1) continue;
       const stated = input.statedCfm(z.id);
-      if (stated !== null && stated > 0) return stated;
+      if (stated !== null && stated > 0) return { cfm: stated, why: null };
     }
-    return null;
+    return { cfm: null, why: `${markOf(source)} has no supply diffuser there` };
   };
   /** True unless the model says the source has no outdoor air. */
   const bringsOutdoorAir = (source: BimElement): boolean => {
@@ -199,20 +210,20 @@ export function systemZonesOf(input: SystemZonesInput): SystemZones {
       for (const source of sourcesInRoom(elements, at) ?? []) if (source.id !== unitId) others.set(source.id, source);
     }
     const sharing = unit ? [...others.values()].filter(bringsOutdoorAir) : [];
-    let answer: RoomShare = { share: 1, cfm: null, shared: false };
+    let answer: RoomShare = { share: 1, cfm: null, why: null, shared: false };
     if (unit && sharing.length > 0) {
       const flows = [unit, ...sharing].map((source) => supplyTo(source, space));
-      const total = flows.reduce<number | null>((a, f) => (a === null || f === null ? null : a + f), 0);
-      const mine = flows[0] ?? null;
+      const total = flows.reduce<number | null>((a, f) => (a === null || f.cfm === null ? null : a + f.cfm), 0);
+      const { cfm: mine, why } = flows[0] ?? { cfm: null, why: null };
       const who = list(sharing.map(markOf));
       const mixed = new Set([unit, ...sharing].map(allOutdoorAir)).size > 1;
       if (mine !== null && total !== null && !mixed) {
-        answer = { share: mine / total, cfm: mine, shared: true };
+        answer = { share: mine / total, cfm: mine, why, shared: true };
         notes.push(`${labelOf(space)} is shared with ${who}. ${markOf(unit)} brings ${Math.round((mine / total) * 1000) / 10}% of the supply air there, so that part of the room's outdoor air is counted for it.`);
       } else {
         countedWhole = true;
-        answer = { share: 1, cfm: mine, shared: true };
-        notes.push(`${labelOf(space)} gets outdoor air from ${who} too. Its whole need is counted for ${markOf(unit)}, because ${mixed ? "one of them is an outdoor air unit, and supply airflow doesn't say how they divide it" : "the model doesn't say how much of the supply air there each one brings"}.`);
+        answer = { share: 1, cfm: mine, why, shared: true };
+        notes.push(`${labelOf(space)} gets outdoor air from ${who} too. Its whole need is counted for ${markOf(unit)}, because ${mixed ? "one of them is an outdoor air unit, and supply airflow doesn't say how they divide it" : `the model doesn't say how much of the supply air there each one brings: ${[...new Set(flows.flatMap((f) => f.why ?? []))].join("; ")}`}.`);
       }
     }
     shares.set(space.id, answer);
@@ -285,8 +296,9 @@ export function systemZonesOf(input: SystemZonesInput): SystemZones {
     }
     const total = [...facts, ...others].reduce((a, f) => a + (f.supplyCfm ?? 0), 0);
     const stated = input.statedCfm(zone.id);
+    const reasons = [...new Set(unstated.flatMap((f) => shareOf(f.space).why ?? []))];
     const why = unstated.length > 0
-      ? `the supply airflow of ${list(unstated.map((f) => labelOf(f.space)))} isn't stated. Place supply diffusers with their airflow in each room`
+      ? `the supply airflow of ${list(unstated.map((f) => labelOf(f.space)))} isn't stated${reasons.length > 0 ? ` (${reasons.join("; ")})` : ""}. Place supply diffusers with their airflow in each room`
       : stated !== null && Math.abs(stated - total) > SAME_CFM * (facts.length + others.length)
         ? "the zone's own supply airflow and its rooms' diffusers don't add up to the same number. Make them agree"
         : input.statesWholeZone(zone)
