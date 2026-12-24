@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { branchModelId, forkState, ForkHistoryError, modelChange, projectModelForAudience, summarizeChangeset, timedWork } from "@permitzip/bim-kernel";
+import { branchModelId, elementCount, forkState, ForkHistoryError, modelChange, projectModelForAudience, summarizeChangeset, timedWork } from "@permitzip/bim-kernel";
 import type { InMemoryBranchHost, PullCommit, PullRequestAction, PullRequestView } from "@permitzip/bim-sync";
 import { MergeRefusal, stale, unavailable } from "./hosted-pull-access";
 
@@ -19,7 +19,7 @@ export async function readReview(host: InMemoryBranchHost, modelId: string, pull
       const head = await served.sequencer.head();
       try {
         const changes = head.revision === revision ? [] : await served.store.changesSince(revision);
-        return timedWork("rebuild a saved revision", Object.keys(head.elements).length, () => projectModelForAudience(forkState(head, revision, changes)));
+        return timedWork("rebuild a saved revision", elementCount(head.elements), () => projectModelForAudience(forkState(head, revision, changes)));
       } catch (error) {
         if (error instanceof ForkHistoryError) throw new MergeRefusal(409, "This saved revision is no longer available.");
         throw error;

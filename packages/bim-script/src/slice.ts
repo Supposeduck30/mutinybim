@@ -50,6 +50,7 @@ import {
   type PartTypeDefinition,
   type Revision,
   meshFileIdsOf,
+  elementCount,
   timedWork,
 } from "@permitzip/bim-kernel";
 import { activePackSet, installedFirstPartyPacks, modelPackSet, modelStatePackSet, withModelStatePacks, withPackSet } from "@permitzip/bim-kernel/packs";
@@ -471,7 +472,7 @@ export function sliceModel(
   library: Readonly<Record<string, PartTypeDefinition>> = {},
   options: SliceModelOptions = {},
 ): ModelSlice {
-  return timedWork("pick a script's records", Object.keys(model.elements).length, () => sliceNow(model, reads, selection, features, library, options));
+  return timedWork("pick a script's records", elementCount(model.elements), () => sliceNow(model, reads, selection, features, library, options));
 }
 
 function sliceNow(

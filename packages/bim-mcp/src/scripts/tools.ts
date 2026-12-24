@@ -1460,7 +1460,7 @@ async function checked(
   const discardStep = output.kind === "edits" && output.batches.length === 1 ? discardOfBatch(output.batches[0]!) : null;
   if (discardStep && run.branchBase && !run.branchBase.ok) return { refused: run.branchBase.reason, kernel_code: "invalid_value", element_ids: [...discardStep.ids] };
   const branchBase = run.branchBase?.ok ? run.branchBase.base : undefined;
-  const check = timedWork("apply a script's edits", Object.keys(run.head.elements).length, () => checkScriptOutput(run.head, output, {
+  const check = timedWork("apply a script's edits", elementCount(run.head.elements), () => checkScriptOutput(run.head, output, {
     features: run.slice.features,
     slice: run.slice,
     ...(branchBase ? { branchBase } : {}),

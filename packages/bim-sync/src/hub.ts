@@ -825,7 +825,7 @@ export class SyncHub {
     const sliceStarted = performance.now();
     this.modelId = head.modelId;
     this.wirePacks = modelStatePackSet(head);
-    const records = Object.keys(head.elements).length;
+    const records = elementCount(head.elements);
     const model = timedWork("pick what a session may read", records, () => this.lowerModelFor(conn.id, sliceModel(head, interest)));
     const unreadable = this.unreadableRecords(conn.id, elementValues(model.elements));
     if (unreadable) return this.revoke(conn.id, unreadable);
