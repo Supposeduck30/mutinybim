@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
+import { timedWork } from "@permitzip/bim-kernel";
 import { RUNNER_CONTRACT, type DiscoveryRequest, type ScriptRunRequest, type ScriptRunResult } from "@permitzip/bim-script";
 import { RUNNER_RESULT_SCHEMA, toDiscoveryResult, toScriptRunResult } from "@permitzip/bim-script-runner/result";
 import { MAX_MACHINE_CLOCK_SKEW_MS, mac, reasonOf, sameMac, secretIssue, sha384, signingSecret, sizeWords, sleep } from "./signing";
@@ -660,7 +661,8 @@ export function scriptMachineRunner(options: ScriptMachineClientOptions): Script
     const forget = () => {
       void call("DELETE", path, null, 5_000).catch(() => {});
     };
-    const body = await gzipAsync(Buffer.from(JSON.stringify(wireOf(request)), "utf8"));
+    const wire = timedWork("write a script's model", undefined, () => Buffer.from(JSON.stringify(wireOf(request)), "utf8"));
+    const body = await gzipAsync(wire);
     if (body.length > SCRIPT_MACHINE_LIMITS.maxBodyBytes) {
       return refused(`The model slice is too large to send to the script machine: ${sizeWords(body.length)} packed, and it takes at most ${sizeWords(SCRIPT_MACHINE_LIMITS.maxBodyBytes)}. Nothing was run. Read less of the model in one script (a level, a zone or a selection).`, startedAt);
     }

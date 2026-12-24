@@ -23,6 +23,7 @@ import {
   type Interest,
   type ModelState,
   type PartTypeDefinition,
+  timedWork,
 } from "@permitzip/bim-kernel";
 import { activePackSet, modelPackSet, modelStatePackSet, withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import { agentOnBehalfOf } from "./agent-principal";
@@ -824,7 +825,8 @@ export class SyncHub {
     const sliceStarted = performance.now();
     this.modelId = head.modelId;
     this.wirePacks = modelStatePackSet(head);
-    const model = this.lowerModelFor(conn.id, sliceModel(head, interest));
+    const records = Object.keys(head.elements).length;
+    const model = timedWork("pick what a session may read", records, () => this.lowerModelFor(conn.id, sliceModel(head, interest)));
     const unreadable = this.unreadableRecords(conn.id, elementValues(model.elements));
     if (unreadable) return this.revoke(conn.id, unreadable);
     const serializeStarted = performance.now();
@@ -833,10 +835,10 @@ export class SyncHub {
     const principal = this.principals.get(conn.id);
     const protocol = this.wantsSavedSnapshot(conn)
       ? { ...this.protocol, features: [...this.protocol.features, PROTOCOL_FEATURES.savedSnapshotReceipts] } : this.protocol;
-    const data = JSON.stringify({ type: "welcome", model, ...(interest ? { interest } : {}), durableRevision, protocol,
+    const data = timedWork("write a whole model", records, () => JSON.stringify({ type: "welcome", model, ...(interest ? { interest } : {}), durableRevision, protocol,
       ...(principal?.canonicalActor ? { actor: principal.canonicalActor } : {}),
       ...visibleAccess(principal, this.peers.get(conn.id)),
-      ...(branch ? { branch } : {}) } satisfies ServerMessage);
+      ...(branch ? { branch } : {}) } satisfies ServerMessage));
     const sent = performance.now();
     let sentLength = data.length;
     if (data.length > WELCOME_PART_CHARS && peerHas(this.peers.get(conn.id), PROTOCOL_FEATURES.welcomeParts)) {

@@ -16,6 +16,7 @@ import { connectorEndsTable, type ConnectorEndsTable } from "./kinds/ends";
 import { hostedAt, type HostedAt } from "./kinds/hosted";
 import { storedField } from "./kinds";
 import { finishSteps, type Steps } from "./steps";
+import { timedWork } from "./work-clock";
 import { elementSlots, elementsOfKind } from "./store";
 import { instancesOfChangedPartTypes } from "./elements/types";
 import { asElementId, type BimElement, type Connection, type ElementId, type ModelState, type PartInstance, type Profile } from "./types";
@@ -259,7 +260,7 @@ function spacingIssues(model: ModelState, hostId: ElementId, taps: readonly { id
  * (prediction), on the sequencer (commit) and in workers.
  */
 export function validateModel(model: ModelState): ValidationIssue[] {
-  return finishSteps(validateModelSteps(model));
+  return timedWork("model checks", Object.keys(model.elements).length, () => finishSteps(validateModelSteps(model)));
 }
 
 /** `validateModel`, one connection or element a step. */

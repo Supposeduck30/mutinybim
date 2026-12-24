@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import postcss from "postcss";
 import { WebSocketServer, type WebSocket } from "ws";
-import { parseAgentSubject, parseBranchModelId } from "@permitzip/bim-kernel";
+import { parseAgentSubject, parseBranchModelId, timedWork } from "@permitzip/bim-kernel";
 import { createDefaultThermalAnalysisRunner, RenderJobError, renderServiceRenderer, resolveThermalWorkerEnv, scriptMachineRunner, TOOL_FAMILIES, type PresentationRenderer, type RenderServiceClientOptions, type ScriptMachineClientOptions } from "@permitzip/bim-mcp";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import {
@@ -50,6 +50,7 @@ import { withoutInternalNotesOnWire } from "./internal-note-wire";
 import { NotePublication } from "./note-publication";
 import { openSupabaseStore } from "./db-supabase";
 import { createThermalWorkerFetch } from "./thermal-fetch";
+import { messagesNamed, startRequest } from "./loop-delay";
 import { esc, formatWhen, setWaitingApprovals, type Flash } from "./ui";
 import { DEFAULT_STARTER, type ModelStore, isStarterKind, previewOfStarter, summarize } from "./models";
 import { createLocalWebStorage, type WebModelHub, type WebModels, type WebStorage, type WebStorageFactory } from "./web-storage";
@@ -2723,7 +2724,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   }
   const server = createServer((req, res) => {
     if (closing) { res.destroy(); return; }
-    track(requestWithSession(req, res).catch(async (err: unknown) => {
+    const answered = startRequest(req);
+    track(requestWithSession(req, res).finally(answered).catch(async (err: unknown) => {
       if (err instanceof Refusal) {
         const user = await sessionUser(req).catch(() => null);
         if ((req.url ?? "").startsWith("/api/")) return json(res, err.status, { error: err.words });
@@ -2937,7 +2939,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         // Existing view and edit grants do not distinguish internal staff from
         // outside reviewers. Until a grant explicitly names an internal team,
         // only the model owner receives private note fields on this transport.
-        endpoint.send(withoutInternalNotesOnWire(data, entry?.access === "owner"));
+        endpoint.send(timedWork("hold back private notes", undefined, () => withoutInternalNotesOnWire(data, entry?.access === "owner")));
       },
     };
     let joined: WebModelHub | null = null;
@@ -3068,7 +3070,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   }
 
   const attach: AttachModel = (person, actorId, modelFromUrl, endpoint, savedSnapshotReceipts) =>
-    attachConnection(person, actorId, modelFromUrl, endpoint, savedSnapshotReceipts, { kind: "assistant" });
+    messagesNamed(attachConnection(person, actorId, modelFromUrl, endpoint, savedSnapshotReceipts, { kind: "assistant" }));
 
   const { scripts: hostedScripts, dispose: disposeScripts } = options.scripts ? { scripts: options.scripts, dispose: undefined } : scriptsFor(config);
   const renderer = renderMachineFor(config);
@@ -3118,7 +3120,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       }
     };
     const viaAgentKey = auth.kind === "agentKey";
-    const attachment = attachConnection(
+    const attachment = messagesNamed(attachConnection(
       person,
       person.id,
       modelFromUrl,
@@ -3126,7 +3128,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       viaAgentKey ? true : undefined,
       auth,
       clearHelloTimer,
-    );
+    ));
     const left = Promise.withResolvers<void>();
     track(left.promise);
     let sessionFailed = false;

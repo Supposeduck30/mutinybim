@@ -4,7 +4,7 @@ import { cappedElementIds, stringifyToolJson } from "../answers";
 import { createHash, randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { withTypeInstances, DEFAULT_SETTINGS, DISCARD_ON_MAIN, GLOBAL_LEVEL, branchApprovalsOf, MAIN_LINE_ID, MAX_EDIT_BATCH_STEPS, assistantSelectionContextSchema, branchAcceptsEdits, commandSchema, parseBranchModelId, modelSetupHostPacks, canonicalJson, checkAssistantSelection, draftElements, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, HOST_VOID_POINT, hostedIds, inInterest, isDeterminationRecord, orphanedMarkups, markupOwnerWarning, elementsOfKind, partitionOf, recordsOfKinds, renameLevelReferences, slabCutKinds, summarizeMergeConflicts, surfaceBoundPlacement, withUpgradePolicy, type AssistantSelectionContext, type BimElement, type BranchBase, type BranchRef, type Command, type LinkedSurfaceSource, type MergeConflict, type ModelState } from "@permitzip/bim-kernel";
+import { withTypeInstances, DEFAULT_SETTINGS, DISCARD_ON_MAIN, GLOBAL_LEVEL, branchApprovalsOf, MAIN_LINE_ID, MAX_EDIT_BATCH_STEPS, assistantSelectionContextSchema, branchAcceptsEdits, commandSchema, parseBranchModelId, modelSetupHostPacks, canonicalJson, checkAssistantSelection, draftElements, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, HOST_VOID_POINT, hostedIds, inInterest, isDeterminationRecord, orphanedMarkups, markupOwnerWarning, elementsOfKind, partitionOf, recordsOfKinds, renameLevelReferences, slabCutKinds, summarizeMergeConflicts, surfaceBoundPlacement, timedWork, withUpgradePolicy, type AssistantSelectionContext, type BimElement, type BranchBase, type BranchRef, type Command, type LinkedSurfaceSource, type MergeConflict, type ModelState } from "@permitzip/bim-kernel";
 import { renderNeedsLinked3d } from "./render-images";
 import { contentHashOf, makeItem, scriptItemSchema, scriptReadsSchema, type ScriptItem, type ScriptReads } from "@permitzip/bim-library";
 import { installedFirstPartyPacks, activePackSet, PackSet, withModelStatePacks, withPackSet } from "@permitzip/bim-kernel/packs";
@@ -1460,7 +1460,7 @@ async function checked(
   const discardStep = output.kind === "edits" && output.batches.length === 1 ? discardOfBatch(output.batches[0]!) : null;
   if (discardStep && run.branchBase && !run.branchBase.ok) return { refused: run.branchBase.reason, kernel_code: "invalid_value", element_ids: [...discardStep.ids] };
   const branchBase = run.branchBase?.ok ? run.branchBase.base : undefined;
-  const check = checkScriptOutput(run.head, output, {
+  const check = timedWork("apply a script's edits", Object.keys(run.head.elements).length, () => checkScriptOutput(run.head, output, {
     features: run.slice.features,
     slice: run.slice,
     ...(branchBase ? { branchBase } : {}),
@@ -1488,7 +1488,7 @@ async function checked(
           },
         }
       : {}),
-  });
+  }));
   if (output.kind === "part_types") return { output, check, change: partTypesChange(output), hash: outputHash(output) };
   if (output.kind === "branch_action") {
     const change = branchActionChange(output);
@@ -1514,7 +1514,7 @@ async function checked(
     const linkedForClashes = await resolveClashLinkedSources();
     clashes = await oneClashCheckAtATime(() => inTurns(clashReportSteps(model, clashOptions, [], run.head, linkedForClashes), signal));
   }
-  const change = withModelStatePacks(run.head, () => editsChange(run.head, output, run.slice, branchBase));
+  const change = timedWork("describe a script's edits", undefined, () => withModelStatePacks(run.head, () => editsChange(run.head, output, run.slice, branchBase)));
   if ("refused" in change) return change;
   // What the discard puts back, by id (#1335): restored elements keep their original ids.
   const reported = discardStep && "after" in change ? withDiscardReport(output, run.head, change.after, change.changedIds, branchBase) : output;
@@ -1530,7 +1530,7 @@ async function checked(
   // WS-6 low-token governance impacts: surface impacted prior decisions & linked detail views on preview.
   let governance: ScriptImpactReport | undefined;
   try {
-    const gov = analyzeScriptOutputImpacts(run.head, output, run.slice.features);
+    const gov = timedWork("find what a script's edits affect", undefined, () => analyzeScriptOutputImpacts(run.head, output, run.slice.features));
     if (gov.decisionImpacts.length > 0 || gov.detailImpacts.length > 0) governance = gov;
   } catch {
     // Non-fatal preview enrichment.
@@ -2781,7 +2781,7 @@ function verificationAfterSave(
       if ("durable" in readback && !(readback.durable >= saved.revision)) return unavailable("The read has not confirmed that revision durable.");
       // Linked models are outside the save: one read serves the before and after clash checks.
       // An edit no clash rule reads (a sheet title, a note) needs neither them nor a clash check.
-      const diff = landedDiff(preview.base, after);
+      const diff = timedWork("compare a save with its preview", undefined, () => landedDiff(preview.base, after));
       let linked: readonly LinkedSurfaceSource[] | undefined;
       let linkedNote: string | undefined;
       if (helpers.linkedSurfaces && landedNeedsClashCheck(preview.base, after, diff)) {
