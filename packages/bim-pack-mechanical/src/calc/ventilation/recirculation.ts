@@ -6,13 +6,21 @@ import type { VentilationCite } from "./kernel-seam";
  * make up only a small share, or none, of a supply airstream that also serves
  * other rooms. Air that stays among rooms of that kind is not limited.
  *
- * This is a screen, not a duct-by-duct trace. For each limit it takes the supply
- * air delivered to the zones holding such rooms, subtracts their exhaust, and
- * compares what is left with the unit's whole supply airstream. Credit only modeled exhaust in zones
- * dedicated to the group, capped at that zone's own supply. Required exhaust
- * is a design target, never evidence of an exhaust path. A shared zone cannot
- * attribute its exhaust to a particular room. Count its full supply as a
- * possible return.
+ * This is a screen, not a duct-by-duct trace. For each limit it takes the unit's
+ * supply air to the ventilation zones holding such rooms, subtracts their
+ * exhaust, and compares what is left with the unit's whole supply airstream.
+ * The zones are the ones the outdoor air calculation uses (`system-zones.ts`).
+ *
+ * A room that is a zone of its own takes its own supply air, and is credited
+ * only with exhaust drawn for it alone: grilles standing in it whose ducts reach
+ * a fan and the fan's discharge, or a fan drawn for its zone. The credit is capped
+ * at the room's supply. Of a room several units supply, each unit counts its
+ * own supply air and that share of the exhaust. Required exhaust is a design
+ * target, never evidence of an exhaust path.
+ *
+ * Rooms that have to be counted together can't have exhaust pinned to one of
+ * them. If any of them is free to recirculate, their whole supply counts as a
+ * possible return, with no credit, and `notes` says why.
  */
 
 export interface RecirculationSpace {
@@ -34,6 +42,8 @@ export interface RecirculationZone {
   /** Exhaust drawn for this zone alone (fans and grilles in it), cfm; null when none is drawn or it isn't known. */
   readonly drawnExhaustCfm?: number | null;
   readonly spaces: readonly RecirculationSpace[];
+  /** What was credited here, or why nothing was, in full sentences. */
+  readonly notes?: readonly string[];
 }
 
 export interface RecirculationCheckInput {
@@ -43,6 +53,8 @@ export interface RecirculationCheckInput {
   /** The unit's outdoor air, cfm; null when not stated. */
   readonly unitOutdoorAirCfm: number | null;
   readonly zones: readonly RecirculationZone[];
+  /** What the check doesn't cover, such as a lower fan speed, in full sentences. */
+  readonly notCovered?: readonly string[];
 }
 
 export interface RecirculationGroup {
@@ -132,15 +144,16 @@ export function checkRecirculation(input: RecirculationCheckInput): Recirculatio
     const who = list(spaces.map((s) => s.label));
     const where = list(zones.map((z) => z.name));
     const counted = `${cfm(suppliedCfm)} supplied to ${where}, less ${cfm(exhaustCfm)} of credited exhaust, against ${cfm(input.systemSupplyCfm)} of supply`;
+    const more = [...new Set([...zones.flatMap((z) => z.notes ?? []), ...(input.notCovered ?? [])])].map((n) => ` ${n}`).join("");
     if (within) {
-      steps.push({ label: STEP_LABEL, detail: `${input.systemLabel}: at most ${pct(share)} of its supply air can be air from ${who} (${counted}); the limit is ${pct(fraction)}.`, cite: groupCites });
+      steps.push({ label: STEP_LABEL, detail: `${input.systemLabel}: at most ${pct(share)} of its supply air can be air from ${who} (${counted}); the limit is ${pct(fraction)}.${more}`, cite: groupCites });
       continue;
     }
     const message =
       fraction === 0
         ? `${input.systemLabel}: no air from ${who} may be recirculated to other rooms, but ${cfm(returnedCfm)} of it can return to the unit (${counted}). Exhaust all the air supplied to these rooms, or serve them from a unit of their own.`
         : `${input.systemLabel}: up to ${pct(share)} of its supply air can be air recirculated from ${who}; the limit is ${pct(fraction)} (${counted}). Exhaust more of the air supplied to these rooms, or serve them from a unit of their own.`;
-    issues.push({ severity: "warning", message, cite: groupCites });
+    issues.push({ severity: "warning", message: message + more, cite: groupCites });
   }
   return { status: issues.length > 0 ? "over" : "within", groups, steps, issues };
 }

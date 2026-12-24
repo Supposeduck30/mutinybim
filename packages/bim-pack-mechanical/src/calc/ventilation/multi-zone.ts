@@ -20,7 +20,6 @@ import {
   type Space,
   type Zone,
 } from "@permitzip/bim-kernel";
-import { pressurizationOf } from "../../balance/pressurization";
 import { AIRFLOW_KEY } from "../../kinds";
 import { OCCUPANT_DIVERSITY_KEY, storedOccupantDiversity } from "../../fields/ventilation-inputs";
 import {
@@ -35,8 +34,9 @@ import {
 } from "./kernel-seam";
 import { occupancyIssues } from "./occupancy-issues";
 import { fedByOthers, systemZonesOf, type SystemZones } from "./system-zones";
-import { checkRecirculation, type RecirculationCheck, type RecirculationZone } from "./recirculation";
-import { useRowCite, type VentilationUseRow } from "./space";
+import type { RecirculationCheck } from "./recirculation";
+import { unitRecirculation } from "./recirculation-model";
+import type { VentilationUseRow } from "./space";
 import { EZ_RANGE, standardCite, ventilationCite, VENTILATION_STANDARDS } from "./standards";
 
 /**
@@ -1581,40 +1581,12 @@ function solveSystem(
   const result = counts.length > 0 ? { ...solved, issues: [...solved.issues, ...counts] } : solved;
   // The use rows (and so their recirculation limits) are the first-party engine's; another pack's reader has none to read.
   if (!isEngine(reader) || result.zones.length === 0) return result;
-  const drawn = modelZonesOf(result.zones, servedZones);
-  if (!drawn.some((z) => spacesOfZone(elements, z.zone.id).some((sp) => reader.useRowOf(sp)?.recirculation))) return result;
-  // Exhaust drawn for one zone alone: a fan shared by several zones isn't split between them, so it counts for none.
-  const drawnExhaust = new Map<string, number>();
-  for (const c of pressurizationOf(elements).contributors) {
-    const zoneId = c.zoneIds.length === 1 ? c.zoneIds[0] : undefined;
-    if (c.role !== "exhaust" || c.value === null || zoneId === undefined) continue;
-    drawnExhaust.set(zoneId, (drawnExhaust.get(zoneId) ?? 0) + to(c.value, "cfm"));
-  }
-  const recirculation = checkRecirculation({
-    systemLabel: unitMark,
+  const recirculation = unitRecirculation({
+    elements, reader, standard, unit, unitMark, zones: servedZones, zoned, unitOutdoorAirCfm,
+    supplyCfm: new Map(result.zones.map((z) => [z.zoneId, z.primaryAirflowVpzCfm] as const)),
     systemSupplyCfm: result.vpsCfm,
-    unitOutdoorAirCfm,
-    zones: drawn.map(({ zone, supplyCfm: zoneSupplyCfm }): RecirculationZone => ({
-      zoneId: zone.id,
-      name: zone.name,
-      supplyCfm: zoneSupplyCfm,
-      drawnExhaustCfm: drawnExhaust.get(zone.id) ?? null,
-      spaces: spacesOfZone(elements, zone.id).map((sp) => {
-        const limit = reader.useRowOf(sp)?.recirculation;
-        const read = limit ? reader.space(elements, sp.id) : null;
-        // The exhaust the governing standard asks for, else the one the library's own citation gives.
-        const exhaust = read ? (read.standards[standard].exhaust ?? Object.values(read.standards).find((r) => r.exhaust !== null)?.exhaust ?? null) : null;
-        return {
-          spaceId: sp.id,
-          label: read?.label ?? sp.id,
-          useName: read?.useName ?? null,
-          limit: limit ? { maxSupplyFraction: limit.maxSupplyFraction, cite: useRowCite(limit.cite) } : null,
-          requiredExhaustCfm: exhaust === null ? null : to(exhaust, "cfm"),
-        };
-      }),
-    })),
   });
-  if (recirculation.steps.length === 0 && recirculation.issues.length === 0) return result;
+  if (!recirculation || (recirculation.steps.length === 0 && recirculation.issues.length === 0)) return result;
   return {
     ...result,
     recirculation,

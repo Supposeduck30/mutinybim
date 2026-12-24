@@ -7,6 +7,7 @@ import {
 import { readHvacProductData } from "@permitzip/bim-pack-thermal";
 import { convert, to } from "@permitzip/bim-units";
 import { resolveAirTerminalFlow } from "../air-terminal-flow";
+import { partAirOf } from "../balance/pressurization";
 import { returnOpensToPlenum } from "../units/unit-description";
 
 const cfm = (m3s: number | undefined) => m3s === undefined ? null : convert(m3s, "m3/s", "cfm");
@@ -218,8 +219,8 @@ function traceExhaust(elements: ModelState["elements"], fanId: string) {
   const def = type.definition;
   const inlet = traceTerminals(elements, part, def, "exhaust_air", reads);
   const { outlets, connectedCfm } = terminalFlows(elements, inlet);
-  // Integral roof fans can have only an intake. Follow any actual discharge to its end.
-  const discharge = def.connectors.some(c => c.domain === "duct" && c.systemKind === "exhaust_air" && c.flowDirection === "out")
+  // Integral roof fans can have only an intake, or an outlet that is open as designed. Follow any other discharge to its end.
+  const discharge = def.connectors.some(c => c.domain === "duct" && c.systemKind === "exhaust_air" && c.flowDirection === "out" && !(c.openAsDesigned && !part.links?.[c.id]))
     ? traceTerminals(elements, part, def, "exhaust_air", reads, true) : null;
   return { reads, outlets, connectedCfm: discharge && (!discharge.complete || !discharge.terminals.size) ? null : connectedCfm };
 }
@@ -294,6 +295,70 @@ export function exhaustPathOf(elements: ModelState["elements"], fanId: string) {
   let path = paths.get(fanId);
   if (!path) paths.set(fanId, (path = traceExhaust(elements, fanId)));
   return path;
+}
+
+export interface RoomExhaust {
+  /** What the counted grilles take from the room, cfm. */
+  readonly cfm: number;
+  /** The fans that take it, each with its grilles in the room. */
+  readonly by: readonly { readonly fanId: ElementId; readonly fan: string; readonly cfm: number; readonly grilles: readonly string[] }[];
+  /** Exhaust grilles in the room that aren't counted, and why, in words. */
+  readonly uncounted: readonly string[];
+}
+
+const roomExhausts = new WeakMap<ModelState["elements"], ReadonlyMap<ElementId, RoomExhaust>>();
+
+/**
+ * The exhaust drawn for each room by itself: the grilles standing in it whose ducts reach a fan and the fan's
+ * discharge, at their own airflow. A grille with no airflow, no fan or a path with a gap counts for nothing, and so
+ * do the grilles of a fan that states less than they add up to.
+ */
+export function exhaustByRoom(elements: ModelState["elements"]): ReadonlyMap<ElementId, RoomExhaust> {
+  const kept = roomExhausts.get(elements);
+  if (kept) return kept;
+  const rooms = new Map<ElementId, { cfm: number; by: RoomExhaust["by"][number][]; uncounted: string[] }>();
+  const roomOf = (id: ElementId) => {
+    let room = rooms.get(id);
+    if (!room) rooms.set(id, (room = { cfm: 0, by: [], uncounted: [] }));
+    return room;
+  };
+  const exhausts = (def: PartTypeDefinition, more: (c: PartConnector) => boolean) => def.connectors.some(c => c.domain === "duct" && c.systemKind === "exhaust_air" && more(c));
+  const reached = new Set<ElementId>();
+  const parts = elementsOfKind(elements, "part").flatMap(part => {
+    const type = isLiveElement(part) ? elements[part.typeId] : undefined;
+    return type?.kind === "part_type" ? [{ part, def: type.definition }] : [];
+  });
+  for (const { part, def } of parts) {
+    if (def.category !== "mechanical_equipment" || !exhausts(def, c => c.flowDirection === "in")) continue;
+    const { outlets, connectedCfm } = exhaustPathOf(elements, part.id);
+    const fan = part.mark || part.id;
+    const air = partAirOf(elements, part);
+    const rated = air?.role === "exhaust" ? air.cfm : null;
+    const byRoom = new Map<ElementId, typeof outlets>();
+    for (const o of outlets) {
+      reached.add(o.id);
+      if (o.spaceId !== null) byRoom.set(o.spaceId, [...(byRoom.get(o.spaceId) ?? []), o]);
+    }
+    for (const [spaceId, found] of byRoom) {
+      const room = roomOf(spaceId);
+      const silent = found.filter(o => o.cfm === null);
+      if (silent.length > 0) room.uncounted.push(`${silent.map(o => o.mark).join(", ")} ${silent.length === 1 ? "has" : "have"} no usable exhaust airflow`);
+      else if (connectedCfm === null) room.uncounted.push(`the path from ${found.map(o => o.mark).join(", ")} through ${fan} to its discharge isn't complete`);
+      else if (rated !== null && rated + 0.5 < connectedCfm) room.uncounted.push(`${fan} states ${Math.round(rated)} cfm and its grilles add up to ${Math.round(connectedCfm)} cfm`);
+      else {
+        const taken = found.reduce((a, o) => a + (o.cfm ?? 0), 0);
+        room.cfm += taken;
+        room.by.push({ fanId: part.id, fan, cfm: taken, grilles: found.map(o => o.mark) });
+      }
+    }
+  }
+  for (const { part, def } of parts) {
+    if (def.category !== "air_terminal" || reached.has(part.id) || !exhausts(def, c => connectorRoleOf(elements, part, c.id) === "load")) continue;
+    const room = spaceAt(elements, part.levelId, part.position);
+    if (room && isLiveElement(room)) roomOf(room.id).uncounted.push(`${part.mark || part.id} isn't connected to an exhaust fan`);
+  }
+  roomExhausts.set(elements, rooms);
+  return rooms;
 }
 
 export function exhaustIssue(path: ReturnType<typeof exhaustPathOf>, rated: number | null, spaces: ReadonlySet<string>) {

@@ -54,6 +54,8 @@ describe("Showcase M-306 school ventilation by space use", () => {
   it("prints the recirculation check with the required exhaust and with the fan raised", () => {
     expect(sheet).toContain("With EF-S1 at 700 cfm, the exhaust the use requires: RTU-S1: up to 10.8% of its supply air can be air recirculated from S102 ART ROOM; the limit is 10%");
     expect(sheet).toContain("With EF-S1 raised to 900 cfm: RTU-S1: within the limit. Up to 8.1% of its supply air can be air recirculated from the art room (1,500 cfm supplied, less 900 cfm of exhaust); the limit is 10%.");
+    // One zone, three rooms: the art room keeps its own 1,500 cfm of supply and its own two grilles, 2 × 450 cfm. 600 / 7,400 = 8.1%.
+    expect(sheet).toContain("two grilles in the art room: RTU-S1: at most 8.1% of its supply air can be air from S102 ART ROOM (1,500 cfm supplied to S102 ART ROOM, less 900 cfm of credited exhaust, against 7,400 cfm of supply); the limit is 10%. EF-S2 takes 900 cfm from S102 ART ROOM through EG-S1 and EG-S2.");
     expect(sheet).toContain("RTU-S1 outdoor air: 3,000 cfm against a required intake of 2,472 cfm (meets).");
   });
 
