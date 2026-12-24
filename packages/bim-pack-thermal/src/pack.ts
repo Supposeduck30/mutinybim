@@ -28,8 +28,11 @@ export const THERMAL_PACK: Pack = definePack(THERMAL_MANIFEST, [
   contribute(EXPORT_TARGET_POINT, [THERMAL_EPJSON_EXPORT_TARGET]),
 ]);
 
-/** The points other packs answer a unit's CO2 settings and occupant diversity at; pass to `runPackConformance` as `points`. */
+/** The points other packs answer a unit's control settings and occupant diversity at; pass to `runPackConformance` as `points`. */
 export const THERMAL_POINTS: readonly KnownPoint[] = [
-  declaredPoint(SEQUENCE_VENTILATION_POINT, (items) => items.flatMap((r) => (typeof r.read === "function" ? [] : [`sequence CO2 reader ${r.id} has no read`]))),
+  declaredPoint(SEQUENCE_VENTILATION_POINT, (items) => items.flatMap((r) => [
+    ...(typeof r.read === "function" ? [] : [`sequence settings reader ${r.id} has no read`]),
+    ...(r.controls === undefined || typeof r.controls === "function" ? [] : [`sequence settings reader ${r.id} has a controls that isn't a function`]),
+  ])),
   declaredPoint(OCCUPANT_DIVERSITY_POINT, (items) => items.flatMap((r) => (typeof r.read === "function" ? [] : [`occupant diversity reader ${r.id} has no read`]))),
 ];

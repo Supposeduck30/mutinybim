@@ -18,7 +18,7 @@ import { dimAffine } from "./part-model/affine";
 import { float32Ulp } from "./part-model/resolve-common";
 import type { PartModel3 } from "./part-model/schema-3";
 import type { PartSweep } from "./part-model/clearance";
-import type { UnitSystem } from "./display-units";
+import { lengthText, type UnitSystem } from "./display-units";
 import { canonicalJson } from "./canonical";
 import { PARAM_TEXT_DEFAULT_MAX, PARAM_TEXT_LONG_MAX } from "./text-limits";
 import { clearanceZoneIssues, clearanceZonesSchema, partPositionIssues, partPositionsSchema } from "./part-model/clearance";
@@ -31,6 +31,8 @@ import { BUILTIN_CONNECTOR_IDS, BUILTIN_SYSTEM_KIND_IDS } from "./services/built
 import { isRegistryIdShape, REGISTRY_ID_MAX_LENGTH, REGISTRY_ID_PATTERN } from "./ids";
 import { GEOMETRY_PART_MECHANISM_1_FEATURE, partModelSchemaVersion } from "./part-model/schema-3";
 import { PARTS_POSITION_VALUES_FEATURE } from "./part-model/clearance";
+import { partBehaviorIssues, partBehaviorsSchema } from "./part-model/behavior-point";
+import { PARTS_BEHAVIORS_FEATURE, type PartBehaviorSubject } from "./part-model/behaviors";
 import { PARTS_INTERACTIONS_FEATURE, partInteractionsSchema } from "./part-model/interactions";
 import { PARTS_SECTIONS_FEATURE, partSectionCurveRefSchema, partSectionIssues, partSectionLinkSchema, partSectionLinksIssues, partSectionSchema } from "./part-model/sections";
 import { PARTS_SCHEMATIC_FEATURE, partSchematicIssues, partSchematicSchema } from "./part-model/schematic";
@@ -586,6 +588,8 @@ export const partTypeDefinitionSchema = z.object({
   positions: partPositionsSchema.optional(),
   /** What a person can do with the part while walking through the model (`parts:interactions_1`, part-model/interactions.ts). An empty list: nothing. */
   interactions: partInteractionsSchema.optional(),
+  /** What else it does while someone walks through the model, one entry a kind: be driven, be worn, or what an add-on adds (`parts:behaviors_1`, part-model/behaviors.ts). */
+  behaviors: partBehaviorsSchema.optional(),
   /** Ordered internal sections / sub-components along a flow or assembly path (`parts:sections_1`). */
   sections: z.array(partSectionSchema).max(64).optional(),
   /** Directed internal links between external connectors and internal section ports (`parts:schematic_1`). */
@@ -769,6 +773,7 @@ export function partTypeIssues(def: PartTypeDefinition, units?: UnitSystem): Par
   issues.push(...partPositionIssues(def.positions));
   issues.push(...positionMotionIssues(def, issues.length === 0, units));
   issues.push(...interactionIssues(def, issues.length === 0, units));
+  issues.push(...partBehaviorIssues(def, behaviorSubject(def, issues.length === 0, units)));
   for (const f of def.tagFields) {
     if (f !== "mark" && f !== "type_mark" && f !== "type_name" && !names.has(f)) issues.push({ field: f, message: `Tag field ${f} is not a parameter` });
   }
@@ -894,13 +899,14 @@ function interactionIssues(def: PartTypeDefinition, pose: boolean, units: UnitSy
   if (!def.interactions) return issues;
   const model = def.model && isPartModel3(def.model) ? def.model : null;
   const bodies = new Set(model ? [GROUND_BODY, ...model.bodies.map((b) => b.id)] : []);
+  const problem = model && pose ? poseProblem(def, model, units) : null;
   const seen = new Set<string>();
   for (const i of def.interactions) {
     const at = `interactions.${i.id}`;
     if (seen.has(i.id)) issues.push({ field: at, message: `Interaction ${i.id} is defined twice` });
     seen.add(i.id);
     if (i.body !== undefined && !bodies.has(i.body)) issues.push({ field: `${at}.body`, message: `${i.name} names the body ${i.body}, which the part doesn't have${bodies.size > 0 ? ` (it has ${[...bodies].join(", ")})` : "; give the part bodies and joints"}` });
-    if (!i.states && i.bounceMm === undefined && i.signal === undefined) issues.push({ field: at, message: `${i.name} does nothing; give it states to move between, a bounce or a signal` });
+    if (!i.states && i.bounceMm === undefined && i.signal === undefined && i.trigger !== "climb") issues.push({ field: at, message: `${i.name} does nothing; give it states to move between, a bounce or a signal` });
     if (i.bounceMm !== undefined && i.trigger !== "stand") issues.push({ field: `${at}.bounceMm`, message: `${i.name} throws a person standing on it, so its trigger is stand` });
     if (i.returnAfterSeconds !== undefined && !i.states) issues.push({ field: `${at}.returnAfterSeconds`, message: `${i.name} has no states to go back to` });
     if (i.trigger === "signal" && (i.signal === undefined || !i.states)) issues.push({ field: `${at}.signal`, message: `${i.name} answers a signal, so it names the signal parameter and the states it moves between` });
@@ -913,21 +919,48 @@ function interactionIssues(def: PartTypeDefinition, pose: boolean, units: UnitSy
       continue;
     }
     for (const s of i.states ?? []) {
-      const field = `${at}.states`;
-      const named = Object.keys(s.values);
-      const redraws = named.find((name) => modelShapeParams(def).has(name));
-      if (redraws !== undefined) {
-        issues.push({ field, message: `${i.name}, ${s.name}: ${redraws} changes a body's drawn shape rather than only moving its joints; a state sets joint parameters` });
-        continue;
-      }
-      const bad = instanceValueIssues(def, s.values).filter((issue) => named.includes(issue.field));
-      for (const issue of bad) issues.push({ field, message: `${i.name}, ${s.name}: ${issue.message}` });
-      if (!pose || bad.length > 0 || !model) continue;
-      const first = resolvePartModel(model, (d) => resolveDim(def, s.values, d), { units }).issues[0];
-      if (first) issues.push({ field, message: `${i.name}, ${s.name}: the part can't be put there: ${first.message}` });
+      issues.push(...jointPoseIssues(def, s.values, `${at}.states`, `${i.name}, ${s.name}`, problem));
     }
   }
   return issues;
+}
+
+/** Why the part can't stand at values that only move its joints, asked again and again: its solids are read once, on the first. */
+function poseProblem(def: PartTypeDefinition, model: PartModel3, units: UnitSystem | undefined): (values: Readonly<Record<string, ParamValue>>) => string | undefined {
+  let prepared: ReturnType<typeof preparePartModel3> | undefined;
+  return (values) => {
+    prepared ??= preparePartModel3(model, (d) => resolveDim(def, {}, d), { units });
+    return posePreparedPartModel3(prepared, (d) => resolveDim(def, values, d), { units }, false).issues[0]?.message;
+  };
+}
+
+/** Whether a placed part can stand at these values, and get there by its joints alone. `at` says which pose this is; `problem` is null when the type has other issues to fix first. */
+function jointPoseIssues(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, field: string, at: string, problem: ReturnType<typeof poseProblem> | null): PartIssue[] {
+  const named = Object.keys(values);
+  const redraws = named.find((name) => modelShapeParams(def).has(name));
+  if (redraws !== undefined) return [{ field, message: `${at}: ${redraws} changes a body's drawn shape rather than only moving its joints; a state sets joint parameters` }];
+  const bad = instanceValueIssues(def, values).filter((issue) => named.includes(issue.field));
+  if (bad.length > 0) return bad.map((issue) => ({ field, message: `${at}: ${issue.message}` }));
+  const why = problem?.(values);
+  return why ? [{ field, message: `${at}: the part can't be put there: ${why}` }] : [];
+}
+
+/** The part type as its behaviours' checks ask about it. `pose` as for `interactionIssues`. */
+function behaviorSubject(def: PartTypeDefinition, pose: boolean, units: UnitSystem | undefined): PartBehaviorSubject {
+  const model = def.model && isPartModel3(def.model) ? def.model : null;
+  const problem = model && pose ? poseProblem(def, model, units) : null;
+  return {
+    definition: def,
+    moves: model !== null,
+    redraws: (param) => modelShapeParams(def).has(param),
+    standsAt: (values, field, what) => jointPoseIssues(def, values, field, what, problem),
+    spanMm: () => {
+      if (!pose || !def.model) return null;
+      const bounds = resolvePartModel(def.model, (d) => resolveDim(def, {}, d), { units }).featureBounds;
+      return Math.max(0, ...[0, 1, 2].map((k) => Math.max(...bounds.map((b) => b.max[k] ?? 0)) - Math.min(...bounds.map((b) => b.min[k] ?? 0))));
+    },
+    length: (mm) => lengthText(mm, units),
+  };
 }
 
 /** A part taken through a sweep: every tested state, and the box its bodies pass through. */
@@ -1992,6 +2025,7 @@ export function partTypeProtocolFeatures(def: PartTypeDefinition): string[] {
   if (def.model && partModelSchemaVersion(def.model) === 3) out.push(GEOMETRY_PART_MECHANISM_1_FEATURE);
   if (def.positions?.some((p) => p.values !== undefined || p.sweep !== undefined)) out.push(PARTS_POSITION_VALUES_FEATURE);
   if (def.interactions) out.push(PARTS_INTERACTIONS_FEATURE);
+  if (def.behaviors) out.push(PARTS_BEHAVIORS_FEATURE);
   if ((def.sections && def.sections.length > 0) || (def.curves && Object.keys(def.curves).length > 0) || def.scheduleKey) {
     out.push(PARTS_SECTIONS_FEATURE);
   }

@@ -14,7 +14,7 @@ const at = (x: number, y: number) => ({ x: origin.x + x, y: origin.y + y });
 const STEEL = "architecture.charcoal_metal";
 const PANEL = "electrical.switchgear_ansi61";
 
-interface Piece {
+export interface Piece {
   readonly id: string;
   /** Plan corners, or a diameter about the part's own centre. */
   readonly plan: readonly [number, number, number, number] | number;
@@ -23,7 +23,7 @@ interface Piece {
 }
 
 /** The pieces, extruded up from the base, as the solid half of a part that moves. */
-function pieces(all: readonly Piece[]): Pick<PartModel3, "sketches" | "profiles" | "features"> {
+export function pieces(all: readonly Piece[]): Pick<PartModel3, "sketches" | "profiles" | "features"> {
   return {
     sketches: all.map(({ id, plan }) => typeof plan === "number"
       ? {

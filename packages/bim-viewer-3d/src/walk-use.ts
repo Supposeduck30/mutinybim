@@ -2,13 +2,15 @@ import * as THREE from "three";
 import type { WalkDoorSpec } from "./walk-door";
 import { fitsOpening, type DoorOpening } from "./walk-fittings";
 import type { Solid } from "./native-geometry";
-import { elementsOfKind, playInteractions, type ModelState, type BimElement, type ElementId } from "@permitzip/bim-kernel";
+import { driveOf, elementsOfKind, playInteractions, type ModelState, type BimElement, type ElementId, WALK_LETTERS } from "@permitzip/bim-kernel";
 import type { WalkInteraction, WalkPose } from "./walk-together";
 import { WalkHands } from "./walk-hands";
 import { WalkThermostat } from "./walk-thermostat";
 import type { WalkDoor } from "./walk-door";
 import type { WalkPartUse, WalkPrompt } from "./walk-play";
 import { nearestWalkPoint, NOTICE_M, WalkMarkers, WalkNear, type WalkUsable } from "./walk-near";
+
+const USE_CODE = `Key${WALK_LETTERS.up}`;
 
 export interface WalkTarget extends WalkUsable {
   id: ElementId;
@@ -32,6 +34,10 @@ interface Motion {
 export interface WalkParts {
   facing(): WalkPrompt | null;
   use(): WalkPartUse | null;
+  /** What they are at the wheel of. A click there is a look round, not a way off. */
+  driving?(): string | null;
+  /** They drove it off, so it is not where the model has it. */
+  driven?(id: string): boolean;
   receive(id: string, interactionId: string, state: number, eye: THREE.Vector3): boolean;
 }
 
@@ -100,6 +106,8 @@ export class WalkUse {
   private elapsed = 0;
   private cooldown = 0;
   private hint = "";
+  /** A reading or target changed, so the panel in front of the walker did too. */
+  private changed = false;
   private previous = new THREE.Vector3();
   pending?: WalkInteraction;
 
@@ -133,9 +141,11 @@ export class WalkUse {
 
   private focus() {
     const part = this.parts?.facing();
+    const before = this.target;
     this.target = part ? undefined : findWalkTarget(this.targets.within(this.camera.position, REACH), this.camera, this.clear, this.readyAt);
     const t = this.target;
     this.ready = part?.partId ?? t?.id;
+    if (t !== before) this.changed = true;
     const message = part ? `${part.action} · ${part.name}` : !t ? "" : t.kind === "door"
       ? (this.doors.get(t.id)?.goal ? "Close door" : "Open door")
       : "Adjust " + t.mark + " · − / + · Walk simulation";
@@ -147,11 +157,11 @@ export class WalkUse {
     if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest("input,select,textarea,button,[role=textbox]"))) return;
     const code = event.code;
     const delta = code === "Minus" || code === "NumpadSubtract" ? -1 : code === "Equal" || code === "NumpadAdd" ? 1 : 0;
-    if ((code === "KeyE" || delta) && this.activate(delta)) event.preventDefault();
+    if ((code === USE_CODE || delta) && this.activate(delta)) event.preventDefault();
   };
 
   private click = (event: MouseEvent) => {
-    if (event.button !== 0 || document.pointerLockElement !== this.canvas) return;
+    if (event.button !== 0 || document.pointerLockElement !== this.canvas || this.parts?.driving?.()) return;
     if (this.activate(0)) {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -161,7 +171,8 @@ export class WalkUse {
   private activate(delta: number): boolean {
     const used = delta ? null : this.parts?.use();
     if (used) {
-      const { prompt, state } = used;
+      const { prompt, state, local } = used;
+      if (local) return true;
       this.hands.reach("press", prompt.at);
       this.pending = { kind: "part", id: prompt.partId, use: prompt.interactionId, value: state, seq: ++this.sent };
       return true;
@@ -196,6 +207,7 @@ export class WalkUse {
       if (!Number.isInteger(action.value) || action.value < 60 || action.value > 85) return false;
       if (local) this.hands.reach("press", this.panel.button(delta || this.panel.aim(this.camera)));
       this.readings.set(t.id, action.value);
+      this.changed = true;
       return true;
     }
     let motion = this.doors.get(t.id);
@@ -212,19 +224,20 @@ export class WalkUse {
     return true;
   }
 
-  step(dt: number) {
+  /** Advance one frame. True when something drawn changed. */
+  step(dt: number): boolean {
     const moving = this.camera.position.distanceToSquared(this.previous) > 1e-7;
     this.previous.copy(this.camera.position);
-    this.hands.step(this.camera, dt, moving);
+    if (this.hands.step(this.camera, dt, moving)) this.changed = true;
     this.cooldown = Math.max(0, this.cooldown - dt);
     this.elapsed += dt;
     if (this.elapsed >= .09) {
       this.elapsed = 0;
       this.focus();
       const eye = this.camera.position;
-      this.markers.notice(this.targets.within(eye, NOTICE_M).filter(t => t.visible()), eye);
+      this.markers.notice(this.targets.within(eye, NOTICE_M).filter(t => t.visible() && !this.parts?.driven?.(t.id)), eye);
     }
-    this.markers.step(this.camera.position, this.ready, this.target?.span ? this.readyAt : undefined);
+    if (this.markers.step(this.camera.position, this.ready, this.target?.span ? this.readyAt : undefined)) this.changed = true;
     for (const [id, m] of this.doors) {
       if (m.delay > 0) {
         m.delay -= dt;
@@ -238,12 +251,17 @@ export class WalkUse {
       if (m.goal !== m.fraction) {
         m.fraction = THREE.MathUtils.clamp(m.fraction + (m.goal ? dt : -dt) / .52, 0, 1);
         m.door.step(THREE.MathUtils.smoothstep(m.fraction, 0, 1));
+        this.changed = true;
       }
       if (!m.fraction && !m.goal) {
         m.restore();
         this.doors.delete(id);
+        this.changed = true;
       }
     }
+    const { changed } = this;
+    this.changed = false;
+    return changed;
   }
 
   private showPanel(t: WalkTarget) {
@@ -332,6 +350,6 @@ export function walkTargets(
 /** How a walker uses parts of this type, null when they can't. */
 function useOf(type: BimElement | undefined): "part" | "thermostat" | null {
   if (type?.kind !== "part_type") return null;
-  if (playInteractions(type.definition).some(i => i.trigger === "use")) return "part";
+  if (driveOf(type.definition) || playInteractions(type.definition).some(i => i.trigger === "use")) return "part";
   return /\bthermostat\b/i.test([type.id, type.definition.familyName, type.definition.typeName].join(" ")) ? "thermostat" : null;
 }

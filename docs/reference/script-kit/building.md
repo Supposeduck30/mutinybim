@@ -3789,7 +3789,7 @@ Cut a through-hole in an existing floor slab. Supply a plan center and either a 
 floorOpening(ctx: ScriptContext, spec: FloorOpeningSpec): string
 ```
 
-Topics: opening, sleeve, penetration, floor opening, slab hole, core drill, riser, pipe through floor, floor penetration, cut slab
+Topics: set_element_placement, holes, opening, sleeve, penetration, floor opening, slab hole, core drill, riser, pipe through floor, floor penetration, cut slab
 
 <details><summary>Example script</summary>
 
@@ -3817,7 +3817,7 @@ Cut a through-hole in an existing roof (flat, shed, gable or hip) for a duct, cu
 roofOpening(ctx: ScriptContext, spec: RoofOpeningSpec): string
 ```
 
-Topics: roof opening, roof penetration, duct through roof, pipe through roof, vent through roof, roof curb, skylight opening, roof hatch, cut roof, gable opening, hip opening
+Topics: set_element_placement, holes, roof opening, roof penetration, duct through roof, pipe through roof, vent through roof, roof curb, skylight opening, roof hatch, cut roof, gable opening, hip opening
 
 <details><summary>Example script</summary>
 

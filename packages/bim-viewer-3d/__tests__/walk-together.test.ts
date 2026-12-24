@@ -4,6 +4,8 @@ import { GameWalkController } from "../src/game-walk";
 import { WalkTogether } from "../src/walk-together";
 import { WalkHands } from "../src/walk-hands";
 
+const headHeight = (body: THREE.Object3D) => new THREE.Box3().setFromObject(body).max.y;
+
 it("moves from the floor between updates, wraps turns, snaps teleports, and retires stale peers", () => {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera();
@@ -16,11 +18,13 @@ it("moves from the floor between updates, wraps turns, snaps teleports, and reti
   const body = share.group.children[0]!;
   expect(body.position.toArray()).toEqual([1, 3, -8]);
   share.receive("peer", { ...person, pose: { ...pose, x: 2, yaw: -3.14, eyeHeight: 1.15 } }, 100);
+  const standing = headHeight(body);
   share.step(controller, camera, .016, 116);
   expect(body.position.x).toBeGreaterThan(1);
   expect(body.position.x).toBeLessThan(2);
   expect(body.rotation.y).toBeGreaterThan(3.14);
-  expect(body.scale.y).toBeLessThan(1);
+  // Lower eyes bend the knees, so a peer that sends no stance still crouches.
+  expect(headHeight(body)).toBeLessThan(standing);
   expect(count).toHaveBeenCalledTimes(1);
   share.receive("peer", { ...person, pose: { ...pose, x: 20 } }, 200);
   share.step(controller, camera, .016, 216);
@@ -114,6 +118,9 @@ it.each(["door", "thermostat", "part"] as const)("shows one visible reach for a 
   const body = share.group.children[0]!;
   const hand = body.getObjectByName("Right glove")!;
   const atRest = hand.getWorldPosition(new THREE.Vector3());
+  // They breathe, so rest is where someone who used nothing holds their hand.
+  share.receive("two", { ...person, id: "b", pose }, 0);
+  const idle = share.group.children[1]!.getObjectByName("Right glove")!;
   share.receive("one", person, 100);
   share.step(controller, camera, .3, 300);
   const extended = hand.getWorldPosition(new THREE.Vector3());
@@ -121,7 +128,7 @@ it.each(["door", "thermostat", "part"] as const)("shows one visible reach for a 
   expect(extended.y).toBeGreaterThan(atRest.y + .2);
   share.receive("one", press, 320);
   for (let i = 1; i <= 7; i++) share.step(controller, camera, .1, 300 + 100 * i);
-  expect(hand.getWorldPosition(new THREE.Vector3()).distanceTo(atRest)).toBeLessThan(.001);
+  expect(hand.getWorldPosition(new THREE.Vector3()).distanceTo(idle.getWorldPosition(new THREE.Vector3()))).toBeLessThan(.001);
   share.dispose();
 });
 
@@ -133,7 +140,7 @@ it("matches both first-person gloves to the shell and hands that other walkers s
   for (const id of ["walker-1", "guest-57"]) {
     share.receive("one", { id, name: "Avery", pose }, 0);
     const body = share.group.children[0]!;
-    const shell = body.children[0];
+    const shell = body.getObjectByName("Vest");
     if (!(shell instanceof THREE.Mesh) || !(shell.material instanceof THREE.MeshStandardMaterial)) throw new Error("Missing avatar shell");
     const accent = shell.material.color.getHex();
     palette.add(accent);

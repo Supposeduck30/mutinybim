@@ -16,6 +16,7 @@ import { activePackSet, defineExtensionPoint } from "@permitzip/bim-pack/runtime
 import { convert, to } from "@permitzip/bim-units";
 import { ENERGY_CODE_PARAMS } from "./energy-code-data";
 import { CFM_TO_M3S, HVAC_RATING_PARAMS } from "./epjson/hvac-product-data";
+import type { SequenceControlSetting } from "./unit-controls";
 
 /**
  * How a unit sets its outdoor airflow, for the energy model: read from the
@@ -101,6 +102,8 @@ export interface SequenceVentilationSettings {
   readonly airflowM3PerS: number | null;
   /** Names of the settings that hold no number. */
   readonly blank: readonly string[];
+  /** Settings with text that can't be read as a number, with why: `is "5,,5", which can't be read as a number`. */
+  readonly unreadable?: readonly { readonly name: string; readonly problem: string }[];
   /** The records read. */
   readonly recordIds: readonly ElementId[];
 }
@@ -109,15 +112,27 @@ export interface SequenceVentilationReader {
   readonly id: string;
   /** Null: the unit's sequence says nothing about CO2 control. */
   read(elements: Elements, unitId: ElementId): SequenceVentilationSettings | null;
+  /**
+   * The unit control settings its sequence states: thermostat differentials,
+   * stage delays, compressor times, humidity, economizer and night setpoints.
+   * Null: the unit has no such settings. A reader from before this was added
+   * leaves it out, and its CO2 settings are read as before.
+   */
+  controls?(elements: Elements, unitId: ElementId): readonly SequenceControlSetting[] | null;
 }
 
-/** Who reads a unit's CO2 settings from its sequence of operation: the Mechanical pack. The last row is in force. */
+/** Who reads a unit's settings from its sequence of operation: the Mechanical pack. The last row is in force. */
 export const SEQUENCE_VENTILATION_POINT = defineExtensionPoint<SequenceVentilationReader>({
   id: "thermal.sequence_ventilation",
   version: 1,
-  label: "Sequence CO2 settings",
+  label: "Unit settings from a sequence of operation",
   idOf: (r) => r.id,
 });
+
+/** The control settings a unit's sequence of operation states, from the last reader that answers them. Empty when none does. */
+export function sequenceControlSettings(elements: Elements, unitId: ElementId): readonly SequenceControlSetting[] {
+  return activePackSet().items(SEQUENCE_VENTILATION_POINT).filter((r) => r.controls !== undefined).at(-1)?.controls?.(elements, unitId) ?? [];
+}
 
 /** A unit's stated occupant diversity: the most people it serves at once over the sum of its rooms' people. */
 export interface OccupantDiversityReader {
@@ -288,6 +303,7 @@ export function readVentilationControl(elements: Elements, unitId: ElementId, ro
     const base = flow(HVAC_RATING_PARAMS.outdoorAirCfm);
     const missing = [
       ...sequence.blank.map((b) => `the setting "${b}" has no number`),
+      ...(sequence.unreadable ?? []).map((u) => `the setting "${u.name}" ${u.problem}`),
       ...(sequence.place === null ? ["no CO2 sensor is placed for it"] : []),
       ...(base === undefined ? [`the unit states no outdoor airflow (${HVAC_RATING_PARAMS.outdoorAirCfm})`] : []),
     ];

@@ -52,6 +52,18 @@ test("dots come up as the walker gets close, and the one in reach shows its key 
   expect(scene.children).toHaveLength(0);
 });
 
+test("asks for a drawing only while a marker moves, fades, comes or goes", () => {
+  const marks = new WalkMarkers(new THREE.Scene());
+  marks.notice([thing("far", 0.5, -5.2), thing("near", 0.5, -2.5)], eye);
+  const step = (at = eye, ready?: string) => marks.step(at, ready);
+  expect([step(), step()]).toEqual([true, false]);
+  const closer = eye.clone().setZ(-0.8);
+  expect([step(closer), step(closer)]).toEqual([true, false]);
+  expect([step(closer, "near"), step(closer, "near")]).toEqual([true, false]);
+  marks.notice([], eye);
+  expect([step(closer, "near"), step(closer, "near")]).toEqual([true, false]);
+});
+
 test("finds a rotated opening past its center cell and places one marker at the reachable end", () => {
   const door = { ...thing("wide", 0, 4.1), span: { along: new THREE.Vector3(0, 0, 1), half: 1.8288 } };
   const near = new WalkNear([door]);

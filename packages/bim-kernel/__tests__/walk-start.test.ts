@@ -63,6 +63,35 @@ describe("where a walk starts", () => {
     expect(walkStart(model(...levels, space("closet", "l1", closet)), { place: 7 })?.at).toEqual(walkStart(model(...levels, space("closet", "l1", closet)))?.at);
   });
 
+  it("is the floor being looked at when no room stands on it", () => {
+    const hall = space("hall", "l1", rect(0, 0, 9000, 6000));
+    const m = model(...levels, hall, slab("floor", rect(-1000, -1000, 20000, 8000)), slab("warehouse", rect(60000, 0, 20000, 15000)));
+    expect(walkStart(m, { near: { x: 62000, y: 2000 } })).toMatchObject({ elementId: "warehouse", at: { x: 70000 } });
+    // Beside the hall, on the floor it stands on: the hall, not a spot that may be inside a wall.
+    expect(walkStart(m, { near: { x: 15000, y: 3000 } })?.elementId).toBe("hall");
+  });
+
+  it("stays inside the open view's crop", () => {
+    const m = model(...levels, space("hall", "l1", rect(0, 0, 40000, 6000)), space("office", "l1", rect(50000, 0, 4000, 4000)), slab("floor", rect(-1000, -1000, 60000, 9000)));
+    expect(walkStart(m, { drawnAt: ({ x }) => x > 45000 })?.elementId).toBe("office");
+    expect(walkStart(m, { drawnAt: () => false })).toBeNull();
+    // The crop keeps one end of the hall: everyone starts in that end, wherever they looked.
+    for (const near of [{ x: 3000, y: 2000 }, { x: 30000, y: 2000 }, undefined]) {
+      for (let place = 0; place < 8; place++) {
+        const start = walkStart(m, { ...(near ? { near } : {}), place, drawnAt: ({ x }) => x < 5000 });
+        expect(start?.elementId).toBe("hall");
+        expect(start?.at.x).toBeLessThan(5000);
+      }
+    }
+  });
+
+  it("starts on the level a cropped view shows", () => {
+    const m = model(...levels, space("hall", "l1", rect(0, 0, 9000, 6000)), space("attic", "l2", rect(0, 0, 9000, 6000)), space("cellar", "b1", rect(0, 0, 9000, 6000)));
+    expect(walkStart(m, { drawnAt: (_at, z) => z >= 4000 })).toMatchObject({ elementId: "attic", floorMm: 4000 });
+    expect(walkStart(m, { drawnAt: (_at, z) => z < 0 })).toMatchObject({ elementId: "cellar", floorMm: -3000 });
+    expect(walkStart(m, { drawnAt: () => true })?.elementId).toBe("hall");
+  });
+
   it("falls back to the floors, and to nothing in an empty model", () => {
     expect(walkStart(model(...levels, slab("pad", rect(0, 0, 9000, 6000))))).toMatchObject({ elementId: "pad" });
     expect(walkStart(model(...levels))).toBeNull();

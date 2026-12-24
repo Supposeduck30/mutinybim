@@ -45,6 +45,11 @@ function saved(changedIds: readonly ElementId[], summary?: readonly string[]): A
 }
 
 describe("editResultBody: a large apply answers in a few KB with the true counts", () => {
+  it("a saved change that couldn't be read back is never called nothing", () => {
+    const body = editResultBody({ ...saved([]), changesUnread: true } as AgentEditResult, "demo");
+    expect(body.message).toBe("Saved as Rev 2. What it changed couldn't be read back. Read the model before sending this again.");
+  });
+
   it("a small apply answers exactly as before", () => {
     const body = editResultBody(saved(["wall-1", "wall-2"] as ElementId[], ["Add walls: 1 step", "Drew 2 walls on Level 1"]), "demo");
     expect(body).toEqual({
