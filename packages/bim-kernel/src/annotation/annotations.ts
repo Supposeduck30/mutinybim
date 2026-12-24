@@ -19,6 +19,8 @@ import type { BimElement, ElementId, ModelSettings, ModelState, Vec2, ViewElemen
 import { DEFAULT_UNIT_SYSTEM, elevationText, paperLengthText, quantityText, roundedMark, unitSystemOf, type UnitSystem } from "../display-units";
 import { querySurfaceElevation } from "../placement/terrain-query";
 import { organizationOf, resolveTextStyle, type TagLeaderEnd, type TagStyleBox, type TagStyleCategory, type TagStyleUnits } from "../organization/model";
+import { fieldProviderRegistry } from "../fields/providers";
+import { directClassesOf } from "../registry/recognition";
 import { fieldPaths, fieldText, isListedFieldPath, isRelationshipField, isResolvableFieldPath } from "../fields/resolver";
 import { fillTemplate, parseFieldTemplate, type TemplatePart } from "../fields/template";
 import { elbowLeaderPath, elbowLeaderSegments } from "./elbow-leader";
@@ -1172,6 +1174,14 @@ export function tagFieldValue(model: Pick<ModelState, "elements"> & { readonly s
     }
   }
   if (name === "mark") return mark;
+  // Use the same registered type reader as the opening schedule, including after a type swap.
+  if (name === "type" && el.kind === "opening") {
+    const registry = fieldProviderRegistry();
+    for (const id of directClassesOf(registry, model.elements, el)) {
+      const read = registry.field(id, "type")?.read;
+      if (read) return String(read(el, { elements: model.elements }) ?? "");
+    }
+  }
   if (name === "type") return "typeName" in el && typeof el.typeName === "string" ? el.typeName : "";
   // A value an add-on-owned kind keeps, by the name its tag field uses (its add-on's row).
   if (isAddOnRecord(el)) {
