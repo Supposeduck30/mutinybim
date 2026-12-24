@@ -121,10 +121,23 @@ function changedWords(ids: readonly string[], total: number): string {
   return `${ids.slice(0, MESSAGE_CHANGED_IDS).join(", ")} … and ${total - MESSAGE_CHANGED_IDS} more (${total} in all)`;
 }
 
-/** A save can change settings or connections without writing any element records. */
-function savedChanges(result: Saved, ids: readonly string[], total: number): string {
+/** Everything a save changed: elements, then settings and connections, which have no element id of their own. */
+function allChangedWords(result: Saved, changed: ReturnType<typeof sampleIds>): string {
+  const { changedSettings, changedConnections } = result;
+  const more = [
+    changedSettings && `model settings${changedSettings.length ? ` (${changedSettings.join(", ")})` : ""}`,
+    changedConnections?.made ? `${changedConnections.made} connection${changedConnections.made === 1 ? "" : "s"} made` : undefined,
+    changedConnections?.cut ? `${changedConnections.cut} connection${changedConnections.cut === 1 ? "" : "s"} cut` : undefined,
+  ].filter(Boolean);
+  return changed.total === 0 && more.length ? more.join("; ") : [changedWords(changed.ids, changed.total), ...more].join("; ");
+}
+
+/** Older save results may have confirmed writes but no settings or connection summary. */
+function savedChanges(result: Saved, changed: ReturnType<typeof sampleIds>): string {
   if (result.changesUnread) return "What it changed couldn't be read back. Read the model before sending this again.";
-  if (total > 0) return `Changed: ${changedWords(ids, total)}.`;
+  if (changed.total || result.changedSettings || result.changedConnections?.made || result.changedConnections?.cut) {
+    return `Changed: ${allChangedWords(result, changed)}.`;
+  }
   const writes = result.confirmedWrites;
   const connections = writes && (writes.addedConnectionIds.length > 0 || writes.removedConnectionIds.length > 0);
   if (writes?.modelSettingsChanged) return connections ? "Model settings and connections changed." : "Model settings changed.";
@@ -137,7 +150,7 @@ function savedLine(result: Saved, changed = sampleIds(result.changedIds), info =
   const said = n !== undefined
     ? ` See summary (${n} original line${n === 1 ? "" : "s"}${info.summaryTruncated ? ", truncated" : ""}).`
     : info.summary.length ? ` ${info.summary.join(". ")}.` : "";
-  return `Saved as Rev ${result.revision}${result.rebased ? " (applied on top of newer changes that did not overlap)" : ""}. ${savedChanges(result, changed.ids, changed.total)}${said}${openIssuesLine(result.openIssues)}`;
+  return `Saved as Rev ${result.revision}${result.rebased ? " (applied on top of newer changes that did not overlap)" : ""}. ${savedChanges(result, changed)}${said}${openIssuesLine(result.openIssues)}`;
 }
 
 /** Plain-language line an agent (and the tool card) can repeat verbatim. */

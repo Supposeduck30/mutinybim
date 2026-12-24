@@ -8,6 +8,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 - [`documents.componentCatalogDigest`](#documentscomponentcatalogdigest): Pin one retained component catalog.
 - [`documents.reviewComponentRatings`](#documentsreviewcomponentratings): Compare exactly matching variant and measured conditions.
+- [`documents.censusSpecReferences`](#documentscensusspecreferences): Census section references in a spec_sheet against a table of contents with explicit coverage (complete, partial or stale) and freshness checks.
 - [`documents.gridHeads`](#documentsgridheads): Controls how a plan prints its grid heads (the bubbles).
 - [`documents.componentFootprints`](#documentscomponentfootprints): Shows or hides the outlines of furniture and casework (`building.furniture`) in one floor plan.
 - [`documents.structuralAnnotation`](#documentsstructuralannotation): Sets a plan view's structural annotation: `notation` (`"compact"` prints each steel beam and column with the compact key; `"legacy"` keeps the earlier labels) and `references`, the engineer's reference tops of steel.
@@ -281,6 +282,76 @@ export default defineScript({
       conditions: { ...conditions, ambient: { value: -20, unit: "degC" } }, metrics: ["heating_output"],
     });
     ctx.report("Outside the tested extent", colder);
+  },
+});
+```
+
+</details>
+
+## documents.censusSpecReferences
+
+Census section references in a spec_sheet against a table of contents with explicit coverage (complete, partial or stale) and freshness checks. Compares structured codes ignoring spacing, dashes and ASCII case. Scans headings and paragraphs for six digits in pairs (08 71 00), standalone compact codes (087100), or compact codes introduced by Section, Sec., §, per, see or match. Lists can use commas, slashes, semicolons, “and” or “or”. Supports up to two dot suffixes of 1–4 digits each. Preserves raw codes and UTF-16 offsets. Split sheets exceeding 10,000 citations. Absence is missing only when the TOC is complete and fresh; otherwise it is not_assessed.
+
+```ts
+censusSpecReferences(spec: SpecSheetTableSpec, toc: SpecTableOfContents, specSource?: SpecSourceMeta): SpecReferenceCensusReport
+```
+
+Topics: specification, spec references, spec census, spec sheet, table of contents, missing spec section, incomplete toc, partial toc, stale toc, source completeness, section code, csi, normalize section code, duplicate spec reference, cited spec numbers, audit specification references, owner handoff, handoff
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// npm run example -- spec-reference-census
+import { defineScript, documents, type SpecSheetTableSpec, type SpecTableOfContents } from "@permitzip/bim-script";
+
+const spec: SpecSheetTableSpec = {
+  kind: "spec_sheet",
+  title: "Synthetic Handoff Specification Extract",
+  columns: 2,
+  widthMm: 420,
+  sections: [
+    {
+      code: "08 71 00",
+      heading: "Door Hardware",
+      paragraphs: [
+        "Coordinate keying and closers with Section 087100 and submit paint sample schedule per 09 91 00.",
+      ],
+    },
+  ],
+};
+
+const specSource = {
+  id: "synth-spec-extract",
+  revision: "R2",
+  digest: "sha512:" + "c".repeat(128),
+};
+
+const completeToc: SpecTableOfContents = {
+  id: "synth-toc",
+  revision: "R2",
+  digest: "sha512:" + "a".repeat(128),
+  coverage: "complete",
+  coverageNote: "Complete synthetic table of contents manifest.",
+  entries: [{ code: "08 71 00", title: "Door Hardware", anchor: "toc:p1:r1" }],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.report("Complete fresh TOC", documents.censusSpecReferences(spec, completeToc, specSource));
+    ctx.report("Partial TOC", documents.censusSpecReferences(spec, {
+      ...completeToc,
+      coverage: "partial",
+      coverageNote: "Division 09 pages omitted from export.",
+    }, specSource));
+    ctx.report("Stale TOC", documents.censusSpecReferences(spec, {
+      ...completeToc,
+      revision: "R1",
+      expectedRevision: "R2",
+    }, specSource));
   },
 });
 ```

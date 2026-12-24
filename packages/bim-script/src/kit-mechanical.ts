@@ -78,6 +78,7 @@ import { airLinkMembers, isAirSource } from "./link-members";
 import { onCompleteWorking, onWorking, requireWholeRuns, sliceOf, withWorkingEdits } from "./working";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { ductAcoustics, roomCrosstalk, type DuctAcousticsResult, type DuctAcousticsSpec, type RoomCrosstalkResult, type RoomCrosstalkSpec } from "./kit-duct-acoustics";
+import { fabricDuct, fabricDuctOutlets, type FabricDuctOutletsResult, type FabricDuctOutletsSpec, type FabricDuctResult, type FabricDuctSpec } from "./kit-fabric-duct";
 import { indoorAirQuality, saveIndoorAirQualityDesign, type IndoorAirQualityReport, type IndoorAirQualitySpec } from "./kit-indoor-air-quality";
 import { unitFlows, type UnitFlowsOptions, type UnitFlowsReport } from "./kit-unit-flow";
 
@@ -791,7 +792,10 @@ export interface VentilationMultiZoneResult {
   readonly occupantDiversity: { readonly value: number; readonly stored: number; readonly reason: string; readonly used: boolean } | null;
   /** The system for cooling and for heating supply, and which one the result is. Null when no served space stores an Ez. */
   readonly supplyCases: { readonly cooling: VentilationSupplyCase; readonly heating: VentilationSupplyCase; readonly governing: "cooling" | "heating" } | null;
+  /** The unit's outdoor air against the need with cool supply air: "meets", "short", or "unknown" with the reason in `issues`. */
   readonly unitComparison: string;
+  /** Model mode: which rooms were counted as ventilation zones of their own, and what part of a room other units supply too was counted. */
+  readonly zoningNotes: readonly string[];
   readonly conflicts: readonly string[];
   /**
    * Model mode (`unitId`): whether air from rooms that must be exhausted (art rooms, science labs, locker rooms, shops)
@@ -2514,6 +2518,22 @@ export const mechanical = {
   },
 
   /**
+   * The airflow out of every outlet of a fabric duct, the static pressure
+   * along it, throw and air speed. With `part`, the placed duct takes the
+   * airflow (up its run), the static pressure it needs (into the fan's
+   * external static) and the results its schedule prints. Needs
+   * `mech.fabric_duct_airflow` in reads.calc.
+   */
+  fabricDuct(ctx: ScriptContext, spec: FabricDuctSpec): FabricDuctResult {
+    return withWorkingEdits(ctx, "mechanical.fabricDuct", () => fabricDuct(ctx, spec, mechanical));
+  },
+
+  /** How many outlets, or what size, pass the airflow at a static pressure. Needs `mech.fabric_duct_outlets` in reads.calc. */
+  fabricDuctOutlets(ctx: ScriptContext, spec: FabricDuctOutletsSpec): FabricDuctOutletsResult {
+    return fabricDuctOutlets(ctx, spec);
+  },
+
+  /**
    * Computes multi-zone ASHRAE 62.1-2019 §6.2.5 / Normative Appendix A (or IMC) system
    * ventilation efficiency `Ev`, critical zone, and required outdoor air intake `Vot = Vou / Ev`,
    * surfacing serving-unit capacity checks and schedule conflicts.
@@ -2564,6 +2584,7 @@ export const mechanical = {
         occupantDiversity: null,
         supplyCases: null,
         unitComparison: "unknown",
+        zoningNotes: [],
         conflicts: [],
         recirculation: null,
         issues: [{ severity: "error", message: res.reason }],
@@ -2574,6 +2595,7 @@ export const mechanical = {
     const val = (k: string) => res.run.values.find((v) => v.key === k)?.value ?? null;
     const detailRec = asRecord(res.run.detail);
     const conflicts = Array.isArray(detailRec?.conflicts) ? detailRec.conflicts.filter((c): c is string => typeof c === "string") : [];
+    const zoningNotes = Array.isArray(detailRec?.zoningNotes) ? detailRec.zoningNotes.filter((n): n is string => typeof n === "string") : [];
     const recirc = asRecord(detailRec?.recirculation);
     const recirculation: VentilationRecirculationCheck | null =
       recirc && (recirc.status === "not_applicable" || recirc.status === "within" || recirc.status === "over") && Array.isArray(recirc.groups)
@@ -2597,6 +2619,7 @@ export const mechanical = {
           : null,
       supplyCases: cooling && heating && (governing === "cooling" || governing === "heating") ? { cooling, heating, governing } : null,
       unitComparison: typeof val("unit_comparison") === "string" ? (val("unit_comparison") as string) : "unknown",
+      zoningNotes,
       conflicts,
       recirculation,
       issues: res.run.issues.map((i) => ({ severity: i.severity, message: i.message })),

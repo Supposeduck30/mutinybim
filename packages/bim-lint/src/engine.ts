@@ -3,7 +3,7 @@ import { withDefaultModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { REACH_ZONE_RULES } from "./clearance-reach";
 import { aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/convex";
 import { IndexState, pointInPolygon, surfaceHoldsUp, type BodyRecord, type Surface } from "./index-state";
-import { findingId, rulesFor, type RuleContext, type RuleDef } from "./rules/registry";
+import { findingId, ruleNotChecked, rulesFor, type RuleContext, type RuleDef, type RuleNotChecked } from "./rules/registry";
 import { effectiveLintConfig, ruleSettingSources, severitySetBy } from "./settings";
 import { activeLintRules } from "./rules";
 import { elementName, elementShape, isSweptElbow, openingVoidBox } from "./shapes";
@@ -99,6 +99,8 @@ export interface RuleAvailability {
   readonly title: string;
   readonly available: boolean;
   readonly reason: string | null;
+  /** What it runs but can't judge, because the model doesn't say enough. Absent: nothing. */
+  readonly notChecked?: RuleNotChecked;
 }
 
 const DOC_KINDS = new Set(["view", "sheet", "viewport", "drawing_item"]);
@@ -565,7 +567,8 @@ export class LintEngine {
       const config = model ? effectiveLintConfig(model, given) : given;
       return rulesFor(this.rules, config).map((r) => {
         const reason = model && r.available ? r.available({ model, linked: this.linkedFor(config), hasNativeCeilings: this.state?.hasNativeCeilings() ?? false }) : null;
-        return { rule: r.id, pack: r.pack, title: r.title, available: reason === null, reason };
+        const skipped = model && reason === null ? ruleNotChecked(r, model) : null;
+        return { rule: r.id, pack: r.pack, title: r.title, available: reason === null, reason, ...(skipped ? { notChecked: skipped } : {}) };
       });
     });
   }

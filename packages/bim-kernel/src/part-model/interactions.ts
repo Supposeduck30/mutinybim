@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_WALKER_BODY } from "../walk/body";
 import { isRegistryIdShape } from "../ids";
 import { PARAM_NAME } from "../part-dim";
 import type { ParamValue } from "../types";
@@ -24,10 +25,11 @@ export const PARTS_INTERACTIONS_FEATURE = "parts:interactions_1";
 /**
  * What sets an interaction off. `use`: a person faces it within reach and
  * presses the use key. `stand`: a person's feet come down on it. `signal`:
- * another part's interaction with the same signal value. Open: a reader keeps
+ * another part's interaction with the same signal value. `climb`: a person
+ * walking into it climbs it. Open: a reader keeps
  * a trigger it doesn't know and never fires it.
  */
-export const INTERACTION_TRIGGERS = ["use", "stand", "signal"] as const;
+export const INTERACTION_TRIGGERS = ["use", "stand", "signal", "climb"] as const;
 export type InteractionTrigger = (typeof INTERACTION_TRIGGERS)[number] | (string & {});
 
 export const DEFAULT_INTERACTION_SECONDS = 0.4;
@@ -110,7 +112,7 @@ export function interactionAction(interaction: PartInteraction, stateIndex: numb
   return next ? (next.action ?? next.name) : null;
 }
 
-/** The speed, metres per second, that carries a person `bounceMm` up under standard gravity. */
-export function bounceSpeedMps(bounceMm: number): number {
-  return Math.sqrt(2 * 9.80665 * (bounceMm / 1000));
+/** The speed, metres per second, that carries a person `bounceMm` up under the gravity they walk in. */
+export function bounceSpeedMps(bounceMm: number, gravityMmPerSec2: number = DEFAULT_WALKER_BODY.gravityMmPerSec2): number {
+  return Math.sqrt(2 * gravityMmPerSec2 * bounceMm) / 1000;
 }

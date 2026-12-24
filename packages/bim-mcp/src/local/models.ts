@@ -1,7 +1,7 @@
 import { branchModelId, type Interest } from "@permitzip/bim-kernel";
 import { AgentSession, PROTOCOL_FEATURES, agentActor } from "@permitzip/bim-sync";
 import { editResultBody, explain, failure, text } from "../answers";
-import { editIdempotencyKey, type ResolveBimCaller } from "../caller";
+import { editIdempotencyKey, savedApplyKey, type ResolveBimCaller } from "../caller";
 import { approvalIoFromRequest, type ApprovalGate } from "../approvals";
 import { withAreaSessionVia, interestOf } from "../area";
 import {
@@ -117,7 +117,7 @@ export function localModelAccess(options: LocalModelAccessOptions): ModelAccess 
             if (norm.branch_start !== undefined && norm.branch_start !== branchStart) {
               return text({ status: "stale_preview", code: "branch_rebased", message: BRANCH_REBASED, current_revision: s.revision(), nothing_changed: true, model_id: sessionModelId });
             }
-            const idempotencyKey = editIdempotencyKey(options.runId, tool, { model_id: sessionModelId, args: editArgs, ...(branchStart ? { branch_start: branchStart } : {}) }, base);
+            const idempotencyKey = norm.save_key ? savedApplyKey(norm.save_key, sessionModelId, branchStart) : editIdempotencyKey(options.runId, tool, { model_id: sessionModelId, args: editArgs, ...(branchStart ? { branch_start: branchStart } : {}) }, base);
             const built = build(s.model(), idempotencyKey);
             if (!built.ok) {
               if (built.code) return { ...text({ status: "refused", code: built.code, message: built.message, element_ids: built.elementIds ?? [], model_id: sessionModelId }), isError: true };

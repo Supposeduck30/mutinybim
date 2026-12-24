@@ -130,7 +130,7 @@ import { renderFieldBlock } from "../blocks/render";
 import type { PartInstance } from "../types";
 import type { Ceiling } from "../ceilings/types";
 import { ceilingForm, ceilingGrid, ceilingHeightText, ceilingSlope, isOpenToStructure, TILE_2FT_MM, TILE_4FT_MM } from "../ceilings";
-import { openingSillMm } from "../hosting/rows";
+import { openingDirection, openingSillMm } from "../hosting/rows";
 
 /**
  * Drawing views and sheets from the model's view, sheet, viewport and drawing
@@ -1312,13 +1312,13 @@ function drawPlan(
         break;
       }
       case "opening": {
-        const half = el.width / 2;
         if (openingTagsShown && !taggedHere.has(el.id)) {
           const from = p.prims.length;
           textIn(p, el.position, el.mark, 2, "middle", tone);
           for (let i = from; i < p.prims.length; i++) openingMarks.push(i);
         }
-        lineIn(p, add(el.position, { x: -half, y: 0 }), add(el.position, { x: half, y: 0 }), "thin", tone);
+        const jamb = scale(openingDirection(el, model.elements), el.width / 2);
+        lineIn(p, sub(el.position, jamb), add(el.position, jamb), "thin", tone);
         break;
       }
       case "room": {
