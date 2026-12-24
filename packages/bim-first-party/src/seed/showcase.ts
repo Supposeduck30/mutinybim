@@ -195,7 +195,7 @@ import { showcaseSpaceRegionReview } from "./showcase-space-region";
 import { showcaseAcoustics } from "./showcase-acoustics";
 import { showcaseReceivingHall } from "./showcase-receiving-hall";
 import { showcaseSavedSliderSheet } from "./showcase-saved-slider";
-import { showcasePlayablePartsSheet } from "./showcase-playable-parts";
+import { EXCLUDE_PLAYABLE_PARTS, showcasePlayablePartsSheet } from "./showcase-playable-parts";
 import { showcasePlenumRooftopSheet } from "./showcase-plenum-rooftop";
 import { showcaseSchoolVentilationSheet } from "./showcase-school-ventilation";
 import { showcaseIndoorAirQualitySheet } from "./showcase-indoor-air-quality";
@@ -3691,6 +3691,8 @@ function buildShowcase(modelId: string): ModelState {
         section: { start: pt(-4 * FT, 11.5 * FT), end: pt(W_ALL + 4 * FT, 11.5 * FT), depthMm: Math.round(18 * FT), direction: 1, referencingViewId: "view-plan-l1", showInDisciplines: ["architecture"] },
       },
     },
+    // The top of the east parapet, picked in the section and tied to no element. The site's ground also lies under these numbers read as a plan position.
+    { type: "add_drawing_item", itemId: "spot-a201-parapet", ownerId: "view-sec-ew", shape: "dimension", points: [pt(W_ALL + 4 * FT, 15 * FT), pt(W_ALL + 5.5 * FT, 17 * FT)], dim: { kind: "spot_elevation", offsetMm: 0 } },
     {
       type: "create_view",
       viewId: "view-sec-ns",
@@ -3806,7 +3808,7 @@ function buildShowcase(modelId: string): ModelState {
         // One face, nominal inches. D104 has two 96 in jambs and a 42 in head, or 19.5 ft. Round in feet and display in project units.
         { id: "trim", kind: "formula", heading: "EST. TRIM", expression: "round(2 * round({height}, 1 in) + round({width}, 1 in), 1 ft)", precision: { kind: "decimals", digits: 2 } },
       ],
-      filters: [...DOOR_SCHEDULE.filters, EXCLUDE_RENOVATION_PHASES, EXCLUDE_STOREFRONT],
+      filters: [...DOOR_SCHEDULE.filters, EXCLUDE_RENOVATION_PHASES, EXCLUDE_STOREFRONT, EXCLUDE_PLAYABLE_PARTS],
     } } },
     { type: "create_view", viewId: "view-sched-windows", name: "Window Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: { ...WINDOW_SCHEDULE, filters: [...WINDOW_SCHEDULE.filters, EXCLUDE_STOREFRONT] } } },
     { type: "create_view", viewId: "view-sched-walls", name: "Wall Type Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: {
@@ -3962,11 +3964,13 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_view", viewId: "view-sec-print-cloud", name: "Print 105 finish", viewType: "section",
       crop: { min: pt(0, 1700), max: pt(2400, 3900) },
       props: { scale: 24, levelRightExtMm: 3, discipline: "architecture", section: { start: pt(14500, 7300), end: pt(17000, 7300), depthMm: 200, direction: 1 } } },
+    { type: "add_drawing_item", itemId: "spot-print-cloud", ownerId: "view-sec-print-cloud", shape: "dimension", points: [pt(1200, 2700), pt(900, 3000)], dim: { kind: "spot_elevation", refs: [{ elementId: "clg-print-cloud", anchor: "center" }], offsetMm: 0 } },
     { type: "create_sheet", sheetId: "sheet-a201", number: "A-201", name: "BUILDING SECTIONS", discipline: "architecture", group: "Architectural", sortOrder: 201 },
     { type: "create_text_note", itemId: "note-print-cloud", ownerId: "sheet-a201", at: { x: 65, y: 245 }, width: 120, textSize: 2.8,
       paragraphs: [
         { runs: [{ text: "PRINT 105   |   HOSTED FINISH", bold: true }] },
         { runs: [{ text: "1800 mm cut at 2700 mm above Level 1." }] },
+        { runs: [{ text: "Its elevation prints to 1/16 in., as a level head's does." }] },
         { runs: [{ text: "Finish only. Supports require separate design." }] },
         { runs: [{ text: "Run hosted-finish for an isolated review." }] },
       ] },

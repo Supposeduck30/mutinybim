@@ -5536,7 +5536,7 @@ export interface SheetLayoutItemBox {
 /** The size a view prints at, paper mm; scale null for a live diagram or schedule (it prints at its own size). placed.box: its printed frame on its sheet. */
 export interface PrintedSize {
   readonly viewId: string; readonly widthMm: number; readonly heightMm: number; readonly scale: number | null;
-  readonly placed: { readonly viewportId: string; readonly sheetId: string; readonly box: { readonly xMm: number; readonly yMm: number; readonly widthMm: number; readonly heightMm: number } } | null;
+  readonly placed: { readonly viewportId: string; readonly sheetId: string; readonly printBoxes: readonly SheetLayoutItemBox["box"][]; readonly box: { readonly xMm: number; readonly yMm: number; readonly widthMm: number; readonly heightMm: number } } | null;
 }
 export interface SheetLayoutInspection {
   readonly sheetId: string; readonly sheetNumber: string; readonly paper: { readonly widthMm: number; readonly heightMm: number };

@@ -86,7 +86,7 @@ export function showcaseStorefront(): readonly Command[] {
     },
     { type: "place_viewport", viewportId: "vp-a1111-storefront-plan", sheetId, viewId: planId, center: { x: 125, y: 105 }, scale: 48, title: "none" },
     { type: "place_viewport", viewportId: "vp-a1111-storefront-elevation", sheetId, viewId: elevationId, center: { x: 125, y: 200 }, scale: 48 },
-    { type: "place_viewport", viewportId: "vp-a1111-storefront-section", sheetId, viewId: sectionId, center: { x: 285, y: 200 }, scale: 48 },
+    { type: "place_viewport", viewportId: "vp-a1111-storefront-section", sheetId, viewId: sectionId, center: { x: 285, y: 200 }, scale: 48, titleOffsetMm: { x: -20, y: 0 } },
     { type: "place_viewport", viewportId: "vp-a1111-storefront", sheetId, viewId, center: { x: 285, y: 92 }, scale: 75 },
   ];
 }

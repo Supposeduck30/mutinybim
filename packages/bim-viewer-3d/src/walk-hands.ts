@@ -5,6 +5,8 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 type Gesture = "door" | "press";
 const { smoothstep, lerp, clamp } = THREE.MathUtils;
 const DEPTH = 0.18;
+/** A 0.19 m hand over the rig's 0.4 half screen heights: its true size at 1 m, before the lens. */
+const HAND_HALF_HEIGHTS = 0.475;
 const ink = 0x142235, seam = 0x394f63;
 const rubber = 0x263749, silver = 0xc3d6dc, reflective = 0xd8f44a;
 
@@ -65,7 +67,7 @@ function glove(side: number, panel: number, fabric: number, add: (part: THREE.Ob
   pad(thumbTip, seam, 0, 0.054, 0.028, 0.05, 0.045, 0.019);
 
   const contact = new THREE.Vector3();
-  return (aspect: number, swing: number, bob: number, kind: Gesture, time: number, aim: THREE.Vector3) => {
+  return (aspect: number, swing: number, bob: number, kind: Gesture, time: number, aim: THREE.Vector3, away: number) => {
     const door = kind === "door";
     const approach = smoothstep(time, 0, 0.26);
     const release = door ? smoothstep(time, 0.65, 0.95) : smoothstep(time, 0.36, 0.66);
@@ -73,7 +75,7 @@ function glove(side: number, panel: number, fabric: number, add: (part: THREE.Ob
     const grasp = door ? smoothstep(time, 0.22, 0.35) * (1 - smoothstep(time, 0.51, 0.68)) : 0;
     const push = door ? smoothstep(time, 0.42, 0.65) : smoothstep(time, 0.26, 0.34);
     const turn = door ? smoothstep(time, 0.29, 0.42) * (1 - push) : 0;
-    const size = Math.min(1, aspect * 1.5) * (1 - reach * (0.09 + push * (door ? 0.16 : 0.05)));
+    const size = Math.min(1, aspect * 1.5) * lerp(1, away, reach) * (1 - reach * (0.09 + push * (door ? 0.16 : 0.05)));
     wrist.scale.setScalar(size);
     wrist.rotation.set(-0.54 + 0.06 * swing, side * 0.35, side * (0.67 + swing * 0.06 + turn * 0.39), "ZXY");
     for (const [i, finger] of fingers.entries()) {
@@ -125,6 +127,7 @@ export class WalkHands {
   private kind: Gesture = "press";
   private elapsed = Infinity;
   private side = 0;
+  private away = 1;
   private phase = 0;
   private gait = 0;
 
@@ -173,6 +176,8 @@ export class WalkHands {
     this.group.scale.set(height, height, depth * DEPTH);
     this.elapsed += dt;
     if (this.elapsed < (this.kind === "door" ? 0.95 : 0.66)) {
+      // A hand looks smaller the farther it reaches, down to the size it has on a handle two steps away.
+      this.away = clamp(HAND_HALF_HEIGHTS * camera.projectionMatrix.elements[5] / Math.max(this.target.distanceTo(camera.position), 0.01), 0.4, 1);
       this.aim.copy(this.target).project(camera);
       if (!Number.isFinite(this.aim.lengthSq()) || Math.abs(this.aim.z) > 1) {
         this.elapsed = Infinity;
@@ -189,7 +194,7 @@ export class WalkHands {
     const bob = Math.cos(2 * this.phase) * this.gait * 0.012;
     for (const [i, hand] of this.hands.entries()) {
       const side = i ? 1 : -1;
-      hand(aspect, side * swing, bob, this.kind, this.side === side ? this.elapsed : 0, this.aim);
+      hand(aspect, side * swing, bob, this.kind, this.side === side ? this.elapsed : 0, this.aim, this.away);
     }
     this.parts.forEach((part, i) => this.mesh.setMatrixAt(i, part.matrixWorld));
     this.mesh.instanceMatrix.needsUpdate = true;

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { beamTopZ, clipSegment, lengthText, type Beam, type BimElement, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { beamTopZ, clipSegment, elevationText, lengthText, type Beam, type BimElement, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import { camberInchesText } from "./tag-fields";
 
 /**
@@ -172,5 +172,5 @@ export function relativeOffsetText(offset: TosOffset, unitSystem: "imperial" | "
 export function referenceElevationText(model: Pick<ModelState, "elements">, ref: TosReference, unitSystem: "imperial" | "metric"): string | null {
   const mm = referenceElevationMm(model.elements, ref);
   if (mm === null) return null;
-  return lengthText(mm, unitSystem);
+  return elevationText(mm, unitSystem);
 }
