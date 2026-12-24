@@ -31,11 +31,12 @@ import { draftBaseRevision, drawnPartItemId, type LibraryPartTypeEntry } from '.
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../../ui/alert-dialog'
 import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
+import { Checkbox } from '../../ui/checkbox'
 import { MutinyIcon, ScrollStrip, useStudioAppearance } from '@permitzip/bim-ui'
 import { cn } from '../../ui/cn'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../ui/dialog'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '../../ui/empty'
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '../../ui/field'
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from '../../ui/field'
 import { Input } from '../../ui/input'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '../../ui/item'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
@@ -1032,12 +1033,22 @@ function FeatureProperties({ unit, draft, selected, params, canEdit, edit, onRem
         </Field>
         <Field>
           <FieldLabel>Makes</FieldLabel>
-          <ToggleGroup type="single" variant="outline" size="sm" value={feature.operation} onValueChange={(v) => v && edit((d) => updateFeature(d, feature.id, (f) => ({ ...f, operation: v as typeof f.operation })))} disabled={!canEdit}>
+          <ToggleGroup type="single" variant="outline" size="sm" value={feature.operation} onValueChange={(v) => v && edit((d) => updateFeature(d, feature.id, (f) => ({ ...f, operation: v as typeof f.operation, ...(v !== 'join' && { support: undefined }) })))} disabled={!canEdit}>
             <ToggleGroupItem value="join">Solid</ToggleGroupItem>
             <ToggleGroupItem value="cut">Void</ToggleGroupItem>
             <ToggleGroupItem value="intersect">Overlap only</ToggleGroupItem>
           </ToggleGroup>
         </Field>
+        {feature.operation === 'join' && (
+          <Field orientation="horizontal">
+            <Checkbox id="pe-f-support" checked={feature.support === true} disabled={!canEdit}
+              onCheckedChange={(v) => edit((d) => updateFeature(d, feature.id, (f) => ({ ...f, support: v === true || undefined })))} />
+            <FieldContent>
+              <FieldLabel htmlFor="pe-f-support" className="font-normal">Only holds the part up</FieldLabel>
+              <FieldDescription className="text-xs">For hanger wires, rods and brackets. Clearance zones measure from the rest of the part.</FieldDescription>
+            </FieldContent>
+          </Field>
+        )}
         {feature.kind === 'extrude' ? (
           <>
             <DimField unit={unit} id="pe-f-start" label="Starts at (along the sketch's normal)" value={feature.start} params={params} disabled={!canEdit} onChange={(dim) => edit((d) => updateFeature(d, feature.id, (f) => (f.kind === 'extrude' ? { ...f, start: dim } : f)))} />

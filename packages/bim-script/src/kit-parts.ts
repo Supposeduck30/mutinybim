@@ -357,7 +357,7 @@ export class Profile {
 
 /** Only the body options of a wider spec (a box's `at` also carries its position). */
 function bodyOpts(o: BodyOptions | undefined): BodyOptions {
-  return { ...(o?.cut ? { cut: true } : {}), ...(o?.show ? { show: o.show } : {}), ...(o?.material ? { material: o.material } : {}), ...(o?.id ? { id: o.id } : {}) };
+  return { ...(o?.cut ? { cut: true } : {}), ...(o?.show ? { show: o.show } : {}), ...(o?.material ? { material: o.material } : {}), ...(o?.id ? { id: o.id } : {}), ...(o?.support !== undefined ? { support: o.support } : {}) };
 }
 
 function centerOf(c: readonly [Length, Length] | undefined): [Dim, Dim] {
@@ -467,6 +467,8 @@ export interface BodyOptions {
   readonly material?: string;
   /** Its id, to pattern or mirror it later (absent: f1, f2, …). */
   readonly id?: string;
+  /** Holds the part up (a hanger wire, rod or bracket): clearance zones are measured from the other bodies. Patterns and mirrors of it are supports too. */
+  readonly support?: boolean;
 }
 
 export type PathSegment = { readonly straight: Length } | { readonly bend: { readonly radius: Length; readonly angle: number; readonly turn: "left" | "right" } };
@@ -554,6 +556,7 @@ const PART_BODY_OPTIONS = knownOptionKeys<BodyOptions>({
   show: true,
   material: true,
   id: true,
+  support: true,
 });
 
 type ParameterOptions = {
@@ -797,6 +800,7 @@ const PART_EXTRUDE_OPTIONS = knownOptionKeys<{
   show: true,
   material: true,
   id: true,
+  support: true,
 });
 
 const PART_CUT_OPTIONS = knownOptionKeys<{
@@ -804,7 +808,7 @@ const PART_CUT_OPTIONS = knownOptionKeys<{
   readonly at?: Length;
   readonly from?: Length;
   readonly to: Length;
-} & Omit<BodyOptions, "cut">>({
+} & Omit<BodyOptions, "cut" | "support">>({
   on: true,
   at: true,
   from: true,
@@ -830,6 +834,7 @@ const PART_REVOLVE_OPTIONS = knownOptionKeys<{
   show: true,
   material: true,
   id: true,
+  support: true,
 });
 
 const PART_LOFT_SECTION_OPTIONS = knownOptionKeys<{
@@ -864,6 +869,7 @@ const PART_BOX_AT_OPTIONS = knownOptionKeys<{
   show: true,
   material: true,
   id: true,
+  support: true,
 });
 
 const PART_CYLINDER_SPEC_OPTIONS = knownOptionKeys<{
@@ -892,6 +898,7 @@ const PART_CYLINDER_AT_OPTIONS = knownOptionKeys<{
   show: true,
   material: true,
   id: true,
+  support: true,
 });
 
 const PART_TRANSITION_OPTIONS = knownOptionKeys<{
@@ -914,6 +921,7 @@ const PART_TRANSITION_OPTIONS = knownOptionKeys<{
   show: true,
   material: true,
   id: true,
+  support: true,
 });
 
 const PART_IMPORT_BODY_AT_OPTIONS = knownOptionKeys<{
@@ -1552,7 +1560,9 @@ export class PartBuilder {
   private readonly base = (o: BodyOptions, fallbackName: string) => {
     const id = o.id ?? this.nextId("f");
     if (!/^[A-Za-z][A-Za-z0-9_-]{0,47}$/.test(id)) throw new PartBuildError(`Body id ${id}: start with a letter; letters, digits, - and _.`);
-    return { id, name: fallbackName, operation: o.cut ? ("cut" as const) : ("join" as const), ...(o.show ? { visibility: [...o.show] } : {}), ...(o.material ? { material: o.material } : {}) };
+    if (o.support !== undefined && typeof o.support !== "boolean") throw new PartBuildError(`Body ${id}: support is true or false (got ${describeInvalidValue(o.support)}).`);
+    if (o.support && o.cut) throw new PartBuildError(`Body ${id} is a cut, so it can't be a support: mark the bodies that hold the part up.`);
+    return { id, name: fallbackName, operation: o.cut ? ("cut" as const) : ("join" as const), ...(o.show ? { visibility: [...o.show] } : {}), ...(o.material ? { material: o.material } : {}), ...(o.support ? { support: true } : {}) };
   };
 
   private readonly setEnvelope = (e: NonNullable<PartBuilder["envelope"]>): void => {
@@ -1583,7 +1593,7 @@ export class PartBuilder {
   }
 
   /** `extrude` that removes material: openings, recesses, holes through a casing. */
-  cut(profile: Profile, spec: { readonly on?: View; readonly at?: Length; readonly from?: Length; readonly to: Length } & Omit<BodyOptions, "cut">): this {
+  cut(profile: Profile, spec: { readonly on?: View; readonly at?: Length; readonly from?: Length; readonly to: Length } & Omit<BodyOptions, "cut" | "support">): this {
     assertKnownOptions(spec, PART_CUT_OPTIONS, "PartBuilder.cut");
     return this.extrude(profile, { ...spec, cut: true });
   }

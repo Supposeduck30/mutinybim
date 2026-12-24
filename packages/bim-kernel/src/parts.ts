@@ -5,7 +5,7 @@ import type { ClassId, ParameterDef } from "./registry/types";
 import type { Discipline, ParamValue, PartInstance, PartTypeElement, Vec2 } from "./types";
 import { dimSchema, PARAM_NAME, type Dim } from "./part-dim";
 import { evaluateFormula, FormulaError, formulaNames, parseFormula, PARTS_FORMULA_INVERSE_TRIG_FEATURE, usesInverseTrig } from "./part-model/formula";
-import { featureMaterials, modelDims, resolvePartModel } from "./part-model/resolve";
+import { featureMaterials, modelDims, resolvePartModel, supportFeatures } from "./part-model/resolve";
 import { apply, boxCorners, modelDims2 } from "./part-model/resolve-2";
 import { posePreparedPartModel3, preparePartModel3, resolvePartModel3 } from "./part-model/resolve-3";
 import type { DetailLevel } from "./part-model/schema";
@@ -236,12 +236,14 @@ export function paramStorageConversion(p: ParamDef): { readonly kind: Kind; read
 const dim3Schema = z.tuple([dimSchema, dimSchema, dimSchema]);
 const dim2Schema = z.tuple([dimSchema, dimSchema]);
 const primitiveMaterialSchema = z.string().trim().min(1).max(120).optional();
+/** Holds the part up (a hanger wire, rod or bracket): `clearanceBounds` leaves it out. */
+const primitiveSupportSchema = z.boolean().optional();
 
 export const primitiveSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("box"), center: dim3Schema, size: dim3Schema, material: primitiveMaterialSchema }),
-  z.object({ kind: z.literal("cylinder"), center: dim3Schema, radius: dimSchema, height: dimSchema, axis: z.enum(["x", "y", "z"]), material: primitiveMaterialSchema }),
+  z.object({ kind: z.literal("box"), center: dim3Schema, size: dim3Schema, material: primitiveMaterialSchema, support: primitiveSupportSchema }),
+  z.object({ kind: z.literal("cylinder"), center: dim3Schema, radius: dimSchema, height: dimSchema, axis: z.enum(["x", "y", "z"]), material: primitiveMaterialSchema, support: primitiveSupportSchema }),
   /** A plan profile pushed up from `z` by `height`. */
-  z.object({ kind: z.literal("extrusion"), profile: z.array(dim2Schema).min(3).max(64), z: dimSchema, height: dimSchema, material: primitiveMaterialSchema }),
+  z.object({ kind: z.literal("extrusion"), profile: z.array(dim2Schema).min(3).max(64), z: dimSchema, height: dimSchema, material: primitiveMaterialSchema, support: primitiveSupportSchema }),
   /**
    * An outline pushed along its own direction `axis` (a railing's level or sloped rail, a raked baluster): as
    * `extrusion` in the frame whose z is `axis`, whose x (`orientedExtrusionFrame`) is level and square across it (+x
@@ -254,6 +256,7 @@ export const primitiveSchema = z.discriminatedUnion("kind", [
     height: dimSchema,
     axis: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]).refine((v) => Math.hypot(...v) > 1e-9, "axis must have a direction"),
     material: primitiveMaterialSchema,
+    support: primitiveSupportSchema,
   }),
 ]);
 export type PartPrimitive = z.infer<typeof primitiveSchema>;
@@ -554,6 +557,9 @@ export const PART_GEOMETRY_LIMIT = 256;
 export const LEGACY_PART_GEOMETRY_LIMIT = 64;
 export const PARTS_EXTENDED_GEOMETRY_FEATURE = "parts:extended_geometry";
 
+/** The protocol feature for a solid marked `support` (left out of the box clearance zones are measured from). A peer without it drops the mark. */
+export const PARTS_SUPPORT_SOLIDS_FEATURE = "parts:support_solids_1";
+
 export const partTypeDefinitionSchema = z.object({
   familyName: z.string().min(1).max(200),
   typeName: z.string().min(1).max(200),
@@ -712,6 +718,24 @@ export function checkParamValue(def: ParamDef, value: ParamValue): string | null
   }
 }
 
+/** Whether any solid is marked as a support. */
+export function marksSupports(def: PartTypeDefinition): boolean {
+  return def.geometry.some((p) => p.support) || Boolean(def.model?.features.some((f) => "support" in f && f.support));
+}
+
+/** Supports that leave clearance zones nothing to measure from, or that aren't solids. */
+function supportIssues(def: PartTypeDefinition): PartIssue[] {
+  const issues: PartIssue[] = [];
+  const solids: boolean[] = def.model ? [] : def.geometry.map((p) => p.support === true);
+  for (const f of def.model?.features ?? []) {
+    if (!("operation" in f)) continue;
+    if (f.operation === "join") solids.push(f.support === true);
+    else if (f.support) issues.push({ field: f.id, message: `"${f.name}" removes material, so it can't be a support; mark the solids that hold the part up` });
+  }
+  if (solids.length > 0 && solids.every(Boolean)) issues.push({ field: "geometry", message: "Every solid is marked as a support, so clearance zones have nothing to measure from; leave the part's body unmarked" });
+  return issues;
+}
+
 /** Everything wrong with a type definition, beyond its JSON shape. Empty when it is usable. */
 /** Why a part type can't be saved, in plain words; lengths in `units` (the model's, `unitSystemOf`), feet and inches without one. */
 export function partTypeIssues(def: PartTypeDefinition, units?: UnitSystem): PartIssue[] {
@@ -765,6 +789,7 @@ export function partTypeIssues(def: PartTypeDefinition, units?: UnitSystem): Par
   if (!def.model && def.symbol.length === 0) issues.push({ field: "symbol", message: "The part has no plan symbol" });
   if (def.model?.planDisplay === "symbol" && def.symbol.length === 0 && !(isSolidProgramModel(def.model) && def.model.symbols.some((s) => s.view === "plan"))) issues.push({ field: "symbol", message: "Plans show only the symbol, but the part has no symbol lines" });
   if (def.model && issues.length === 0) issues.push(...modelIssues(def, units));
+  issues.push(...supportIssues(def));
   issues.push(...clearanceZoneIssues(def.clearances));
   issues.push(...partPositionIssues(def.positions));
   issues.push(...positionMotionIssues(def, issues.length === 0, units));
@@ -1431,7 +1456,8 @@ export function resolveDim(def: PartTypeDefinition, values: Readonly<Record<stri
 
 export type Vec3 = readonly [number, number, number];
 
-export type ResolvedPrimitive =
+/** `support`: the solid holds the part up, so clearance zones aren't measured from it (`clearanceBounds`). */
+export type ResolvedPrimitive = { readonly support?: true } & (
   | { readonly kind: "box"; readonly center: Vec3; readonly size: Vec3; readonly material?: string }
   | { readonly kind: "cylinder"; readonly center: Vec3; readonly radius: number; readonly height: number; readonly axis: "x" | "y" | "z"; readonly material?: string }
   | { readonly kind: "extrusion"; readonly profile: readonly Vec2[]; readonly z: number; readonly height: number; readonly material?: string }
@@ -1440,7 +1466,8 @@ export type ResolvedPrimitive =
    * `mountedGeometry`, for an upright extrusion stood on its side; never stored. Its own kind (and field names), so
    * every reader says how it draws one instead of drawing it upright by mistake.
    */
-  | { readonly kind: "lying_extrusion"; readonly section: readonly LyingPoint[]; readonly x: number; readonly length: number; readonly frame?: PrimitiveFrame; readonly material?: string };
+  | { readonly kind: "lying_extrusion"; readonly section: readonly LyingPoint[]; readonly x: number; readonly length: number; readonly frame?: PrimitiveFrame; readonly material?: string }
+);
 
 /**
  * A turn of a solid about the part's own point (`lying_extrusion.frame`): the part's point for the solid's own
@@ -1572,6 +1599,7 @@ export interface ResolvedConnector {
 export function resolveGeometry(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}): ResolvedPrimitive[] {
   if (def.model) {
     const { forId } = featureMaterials(def.model);
+    const supports = supportFeatures(def.model);
     return resolvePartModel(def.model, (d) => resolveDim(def, values, d)).featureBounds.map((b): ResolvedPrimitive => {
       const material = forId(b.id);
       return {
@@ -1579,13 +1607,14 @@ export function resolveGeometry(def: PartTypeDefinition, values: Readonly<Record
         center: [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2],
         size: [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]],
         ...(material ? { material } : {}),
+        ...(supports.has(b.id) ? { support: true as const } : {}),
       };
     });
   }
   const r = (d: Dim) => resolveDim(def, values, d);
   const v3 = (t: readonly [Dim, Dim, Dim]): Vec3 => [r(t[0]), r(t[1]), r(t[2])];
   return def.geometry.map((p): ResolvedPrimitive => {
-    const mat = p.material !== undefined ? { material: p.material } : {};
+    const mat = { ...(p.material !== undefined ? { material: p.material } : {}), ...(p.support ? { support: true as const } : {}) };
     if (p.kind === "box") return { kind: "box", center: v3(p.center), size: v3(p.size), ...mat };
     if (p.kind === "cylinder") return { kind: "cylinder", center: v3(p.center), radius: r(p.radius), height: r(p.height), axis: p.axis, ...mat };
     const profile = p.profile.map(([x, y]) => ({ x: r(x), y: r(y) }));
@@ -1857,6 +1886,18 @@ export function localBounds(prims: readonly ResolvedPrimitive[]): LocalBox {
   return { min: [min[0] ?? 0, min[1] ?? 0, min[2] ?? 0], max: [max[0] ?? 0, max[1] ?? 0, max[2] ?? 0] };
 }
 
+/**
+ * The part's box as its clearance zones measure it: every solid but its
+ * supports (hanger wires, rods and brackets marked `support`), so a zone on
+ * the top of a hung part starts at its housing and not at the structure its
+ * wires reach. A part with no supports marked, or nothing else to measure,
+ * gives its whole box (`localBounds`). Pass what `resolveGeometry` answers.
+ */
+export function clearanceBounds(prims: readonly ResolvedPrimitive[]): LocalBox {
+  const body = prims.filter((p) => !p.support);
+  return localBounds(body.length > 0 ? body : prims);
+}
+
 /** Local plan point → world plan point for a placed part. */
 export function partToWorld(part: Pick<PartInstance, "position" | "rotationDeg">, local: Vec2): Vec2 {
   const q = rotatePlanVector(local, part.rotationDeg);
@@ -1992,6 +2033,7 @@ export function partTypeProtocolFeatures(def: PartTypeDefinition): string[] {
   if (def.model && partModelSchemaVersion(def.model) === 3) out.push(GEOMETRY_PART_MECHANISM_1_FEATURE);
   if (def.positions?.some((p) => p.values !== undefined || p.sweep !== undefined)) out.push(PARTS_POSITION_VALUES_FEATURE);
   if (def.interactions) out.push(PARTS_INTERACTIONS_FEATURE);
+  if (marksSupports(def)) out.push(PARTS_SUPPORT_SOLIDS_FEATURE);
   if ((def.sections && def.sections.length > 0) || (def.curves && Object.keys(def.curves).length > 0) || def.scheduleKey) {
     out.push(PARTS_SECTIONS_FEATURE);
   }

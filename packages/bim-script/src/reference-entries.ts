@@ -1411,7 +1411,7 @@ export default defineScript({
   },
   {
     name: "PartBuilder.box",
-    summary: "A box standing on the base. The first body is the part's envelope: connectors go on its faces.",
+    summary: "A box standing on the base. The first body is the part's envelope: connectors go on its faces. `support: true` marks a solid that only holds the part up, so clearance zones don't measure from it (PartBuilder.clearance).",
     signature: "box(size: { length: Length; width: Length; height: Length }, at?: { x?: Length; y?: Length; base?: Length } & BodyOptions): PartBuilder",
     example: part(`${BOX}\n    b.box({ length: units.in(6), width: units.in(6), height: units.in(4) }, { base: units.in(12) });\n    ctx.parts.define("acme.box.24", b.build());`),
     topics: ["box", "casing", "cabinet", "rooftop unit", "panel", "body"],
@@ -1566,10 +1566,10 @@ export default defineScript({
   },
   {
     name: "PartBuilder.clearance",
-    summary: "Keep space clear at one face. Width and height normally follow the face. A signed offset slides the zone. On a top face, fromFloor starts at the floor. Add depthFromFace to measure depth above the part top. Limit upward zones at structure or a suspended ceiling, record a citation and choose whether to exclude all solids or only foreign systems. Purposes include service_access, combustible, economizer_access, working_space, keep_out, dedicated_space and mechanical.airflow (airflow with the mechanical add-on).",
+    summary: "Keep space clear at one face. The zone starts at the part's body. When a part models its own hanger wires, rods or brackets, give those solids `support: true` (any body option): zones then start at the housing, not at the structure the wires reach, and sections draw them there. Supports still draw and clash. See hung-panel-clearance. Width and height normally follow the face. A signed offset slides the zone. On a top face, fromFloor starts at the floor. Add depthFromFace to measure depth above the part top. Limit upward zones at structure or a suspended ceiling, record a citation and choose whether to exclude all solids or only foreign systems. Purposes include service_access, combustible, economizer_access, working_space, keep_out, dedicated_space and mechanical.airflow (airflow with the mechanical add-on).",
     signature: "clearance(zone: { id: string; name: string; purpose: string; face: Face; depth: Length; width?: Length; height?: Length; offset?: Length; fromFloor?: boolean; depthFromFace?: boolean; excludes?: \"solid\" | \"foreign_systems\"; toStructure?: boolean; endsAtSuspendedCeiling?: boolean; cite?: string; basis?: { code: \"nec_110_26\"; edition: \"2020\" | \"2023\"; voltageToGround: number; condition: 1 | 2 | 3; depthMultiplier?: number } }): PartBuilder",
-    example: part(`${BOX}\n    b.clearance({ id: "service", name: "Service", purpose: "service_access", face: "front", depth: units.in(36), width: v.width, offset: units.in(-2) });\n    ctx.parts.define("acme.box.24", b.build());`),
-    topics: ["clearance", "service access", "working space", "keep clear", "airflow"],
+    example: part(`${BOX}\n    b.clearance({ id: "service", name: "Service", purpose: "service_access", face: "front", depth: units.in(36), width: v.width, offset: units.in(-2) });\n    // Hung on two wires up to the framing: the space over it starts at the box, not at the wire tops.\n    b.instanceParam("wire", { label: "Wire height", kind: "length", default: units.ft(4) });\n    for (const x of [-8, 8]) b.cylinder({ diameter: units.in(0.25), length: { param: "wire" } }, { x: units.in(x), base: units.in(12), support: true });\n    b.clearance({ id: "wiring", name: "Wiring space", purpose: "service_access", face: "top", depth: units.in(6) });\n    ctx.parts.define("acme.box.24", b.build());`),
+    topics: ["clearance", "service access", "working space", "keep clear", "airflow", "support", "hanger wire", "hanger rod", "hung panel", "suspended", "false clearance finding"],
   },
   {
     name: "PartBuilder.connectorAt",

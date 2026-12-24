@@ -1553,6 +1553,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sloped ceiling", "duct through ceiling", "duct above ceiling", "duct under ceiling", "ceiling clearance", "duct-ceiling-clearance", "soffit", "stepped ceiling", "ceiling opening", "vaulted ceiling", "worst place", "clash"],
   },
   {
+    name: "hung-panel-clearance",
+    title: "Space above a panel that hangs on its own wires",
+    builds: "A 24 x 48 in. ceiling panel on four modeled hanger wires, each marked support: true, with 6 in. to keep clear above it for wiring. The zone starts at the housing: two purlins at the wire tops, 10 ft over it, are no finding, and a 12 x 10 in. duct 2 in. above the housing is one until it moves up. A section draws the zone at the housing.",
+    topics: ["hanger wire", "hanger rod", "support", "hung panel", "suspended equipment", "ceiling panel", "radiant panel", "clearance", "clearance-intrusion", "wiring space", "false finding", "PartBuilder.clearance"],
+  },
+  {
     name: "wall-stud-space",
     title: "Posts and pipes inside a stud wall",
     builds: "A 2x6 wall whose layer set marks its stud layer with studSpace: true. The hard clash check leaves a post and a pipe that fit between the studs' faces alone, and says how far a deeper post and an off-centre pipe stand into which layer. A smaller post and a pipe moved 1 in. clear both.",

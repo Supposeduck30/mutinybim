@@ -5,6 +5,7 @@ import { SHELL_CROSSINGS_GROUP } from "./showcase-shell-crossings";
 import { STUD_SPACE_GROUP } from "./showcase-stud-space";
 import { EXCLUDE_PLAYABLE_PARTS } from "./showcase-playable-parts";
 import { CEILING_CLEARANCE_GROUP } from "./showcase-ceiling-clearance";
+import { HUNG_PANELS_GROUP } from "./showcase-hung-panels";
 import { EXCLUDE_PAD_STUDIES } from "./showcase-pad-footing";
 import { CEILING_PLAN_HEADERS_GROUP } from "./showcase-ceiling-plan-headers";
 import { FURNITURE_PLANS_GROUP } from "./showcase-furniture-plans";
@@ -40,6 +41,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     FURNITURE_PLANS_GROUP,
     CEILING_PLAN_HEADERS_GROUP,
     CEILING_CLEARANCE_GROUP,
+    HUNG_PANELS_GROUP,
     ...EXCLUDE_PAD_STUDIES.map((filter) => filter.value),
     STEM_WALLS_GROUP,
     EXCLUDE_RISER_DATUM.value,

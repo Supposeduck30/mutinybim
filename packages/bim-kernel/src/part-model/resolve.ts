@@ -37,6 +37,12 @@ export function featureMaterials(model: AnyPartModel) {
   };
 }
 
+/** Whether a resolved solid (by its `featureBounds` id) comes from a feature marked `support`; a pattern's or mirror's copies follow the feature they repeat. */
+export function supportFeatures(model: AnyPartModel): { has(id: string): boolean } {
+  const ids = new Set(model.features.flatMap((f) => ("support" in f && f.support ? [f.id] : [])));
+  return { has: (id) => ids.size > 0 && ids.has(id.split("~", 1)[0] ?? id) };
+}
+
 export function featureShows(feature: PartFeature, detail: DetailLevel): boolean {
   return !feature.visibility || feature.visibility.includes(detail);
 }

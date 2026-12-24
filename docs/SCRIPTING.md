@@ -435,6 +435,18 @@ b.clearance({
 ctx.parts.define("cabinet", b.build());
 ```
 
+A zone starts at the part's body. When the part models what it hangs on,
+select each wire, rod or bracket and check **Only holds the part up**. In a
+script, give that solid `support: true`. Zones then start at the rest of the
+part, and sections draw them there. Supports still draw and still clash.
+
+```ts
+b.cylinder({ diameter: units.in(0.25), length: { param: "wire" } }, { base: units.in(3), support: true });
+```
+
+`npm run example -- hung-panel-clearance` hangs a panel 10 ft under two purlins
+and checks the 6 in. above it.
+
 Imported bodies store a content reference. A local OBJ, GLB or glTF supplies
 geometry for the current tab. Keep the original file for reopening on a
 different machine or after refresh unless your host supplies the same body.

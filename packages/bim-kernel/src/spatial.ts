@@ -6,7 +6,7 @@ import { carryHostedIndex } from "./qto/hosted";
 import { planGapsOf } from "./hosting/voids";
 import { viewFloorMm } from "./levels";
 import { footprintOverOpening, inSlabOpening, slabTop, type FootprintOverOpening } from "./placement/slab-top";
-import { localBounds, paramValue, partFootprint, partSweep, resolveDim, resolveGeometry, resolveSymbol, type PartTypeDefinition } from "./parts";
+import { clearanceBounds, localBounds, paramValue, partFootprint, partSweep, resolveDim, resolveGeometry, resolveSymbol, type PartTypeDefinition } from "./parts";
 import { placeClearance, resolveClearances, resolvePositionEnvelopes, type ClearanceFace, type PlacedClearance, type ResolvedEnvelope } from "./part-model/clearance";
 import type { Dim } from "./part-dim";
 import { mountPoint } from "./part-mount";
@@ -943,19 +943,22 @@ function sweptEnvelopes(def: PartTypeDefinition, part: PartInstance, drawnBox: {
   return out;
 }
 
-/** A placed part's clearance zones in the world (type zones with its overrides, then the envelopes of its current and travel positions, drawn or swept). Obstacle lint can request only the swept envelopes. */
+/** A placed part's clearance zones in the world (type zones with its overrides, then the envelopes of its current and travel positions, drawn or swept), measured from the part's body without its supports (`clearanceBounds`). Obstacle lint can request only the swept envelopes. */
 export function partClearances(model: ModelState, part: PartInstance, scope: "all" | "swept" = "all"): PlacedClearance[] {
   if (part.planned !== undefined) return [];
   const type = model.elements[part.typeId];
   if (type?.kind !== "part_type") return [];
   const def = type.definition;
   if (!def.clearances?.length && !part.clearances && !def.positions?.length) return [];
-  const box = localBounds(resolveGeometry(def, part.values));
+  const solids = resolveGeometry(def, part.values);
+  const box = clearanceBounds(solids);
+  // A travel's sweep covers every solid, supports too, so its face is told against the whole part.
+  const whole = localBounds(solids);
   const dim = (d: Dim) => resolveDim(def, part.values, d);
-  const zones = scope === "swept" ? sweptEnvelopes(def, part, box) : [
+  const zones = scope === "swept" ? sweptEnvelopes(def, part, whole) : [
     ...resolveClearances(def.clearances, part.clearances, box, dim).map((z) => autoShiftClearanceForWalls(model, part, box, z)),
     ...resolvePositionEnvelopes(def.positions, part.positionId, box, dim, (name) => paramValue(def, part.values, name)),
-    ...sweptEnvelopes(def, part, box),
+    ...sweptEnvelopes(def, part, whole),
   ];
   if (zones.length === 0) return [];
   const base = partBaseMm(model, part);
