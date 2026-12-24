@@ -1392,3 +1392,12 @@ printing. Check the returned linked plan count and print notes. Section and 3D
 viewports print native geometry only. Keep the original sheet and linked
 sources for coordination. The legacy single-sheet pack tool stores a local
 file and does not use this route.
+
+## Guest walkthroughs
+
+In the hosted editor, the owner can choose **Copy guest link** on Main and paste the URL in a meeting chat. Use **End link** to close it for everyone. A new link then captures a new revision. Guests enter a display name, use WASD or the arrow keys, and move the mouse to look. Holding it near any edge keeps turning. Double-tap Space to fly. Audio stays on the call.
+
+- Anyone with the link can enter. Names and avatar positions are visible to others in the room. Names are self-reported. Do not use them to identify someone for approvals.
+- The link shares **all exportable Main geometry**, including areas hidden by view settings. It does not follow later edits. The export omits source element and material names, model IDs, notes, uploads and linked IFC files. Like any downloaded 3D geometry, it can be saved by recipients. Ending access cannot erase copies.
+- The first saved walkthrough camera is used when possible. Give a 3D view the ID `guest-start` to override it, for example with `rendering.walkthroughPreset`. Preparing a camera never publishes the model.
+- One host process holds the room for two hours or until ended. A restart closes all rooms. Multi-instance hosting needs shared room storage or routing to the same host. Each room supports 32 concurrent visitors. The host limits snapshots to one million triangles or 64 MiB per building, with 128 MiB total.

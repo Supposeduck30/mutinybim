@@ -200,7 +200,7 @@ function sweepHorizontalRays(
         const worldNormal = new THREE.Vector3();
         if (hit.face) {
           let world = hit.object.matrixWorld;
-          if (maxStepY !== undefined && hit.instanceId !== undefined && isInstancedMesh(hit.object)) {
+          if (hit.instanceId !== undefined && isInstancedMesh(hit.object)) {
             hit.object.getMatrixAt(hit.instanceId, SHARED_INSTANCE_WORLD);
             world = SHARED_INSTANCE_WORLD.premultiply(world);
           }
@@ -479,9 +479,19 @@ export class GameWalkController {
     this.groundSettled = false;
   }
 
+  private partMovers: readonly THREE.Mesh[] = [];
+  private doorMovers: readonly THREE.Mesh[] = [];
+
+  /** A scripted part can start or stop moving while a door is in use. */
+  setDoorMovers(doors: readonly THREE.Mesh[]): void {
+    this.doorMovers = doors;
+    this.spatialIndex.setMovers([...this.partMovers, ...doors]);
+  }
+
   /** Parts now moving, tested where they are on every probe (`ColliderSpatialIndex.setMovers`). */
   setMovers(movers: readonly THREE.Mesh[]): void {
-    this.spatialIndex.setMovers(movers);
+    this.partMovers = movers;
+    this.spatialIndex.setMovers(this.doorMovers.length ? [...movers, ...this.doorMovers] : movers);
   }
 
   /** The floor under the walker may have moved: look again, even if they stand still. */
@@ -740,7 +750,8 @@ export class GameWalkController {
     this.onExit = null;
     this.onSpeedStep = null;
     this.spatialIndex.clear();
-    this.spatialIndex.setMovers([]);
+    this.doorMovers = [];
+    this.setMovers([]);
     this.collidersDirty = true;
     this.groundSettled = false;
 

@@ -666,13 +666,13 @@ export default defineScript({
 
 ## rendering.walkthroughPreset
 
-Creates a saved realistic eye-level walkthrough 3D view centered inside a room or space (default 1.68 m eye height) ready for first-person Game Walk. For Walk together, give each person a separate saved view using opposite startOffset distances [east, north]. Check for obstacles. Each person opts into live avatars in Walk on the same branch. For a checkpoint game, course takes 2 to 32 labeled offsets from the room interior point, a radius (0.2–5 m, default 0.8) and an optional NPC guide (0.1–8 m/s, default 1.4). Check that straight segments are clear. Each player starts fresh on entering Walk. Optional walkProfile sets probe bands above the floor and a maximum step. Samples can miss thin obstacles.
+Creates a saved realistic eye-level walkthrough 3D view centered inside a room or space (default 1.68 m eye height) ready for first-person Game Walk. Set id to "guest-start" to choose the camera for new hosted guest links. Saving the view grants no access. For Walk together, give each person a separate saved view using opposite startOffset distances [east, north]. Check for obstacles. Each person opts into live avatars in Walk on the same branch. For a checkpoint game, course takes 2 to 32 labeled offsets from the room interior point, a radius (0.2–5 m, default 0.8) and an optional NPC guide (0.1–8 m/s, default 1.4). Check that straight segments are clear. Each player starts fresh on entering Walk. Optional walkProfile sets probe bands above the floor and a maximum step. Samples can miss thin obstacles.
 
 ```ts
 walkthroughPreset(ctx: ScriptContext, spec: RenderingWalkthroughPresetSpec): string
 ```
 
-Topics: rendering, walkthrough, game walk, walk together, shared walk, multiplayer, avatars, NPC, guide, checkpoint, walk course, game, startOffset, low body, walk profile, probe bands, step height, walkProfile, maxStep, first-person, camera, interior, realistic
+Topics: rendering, walkthrough, guest link, guest-start, game walk, walk together, shared walk, multiplayer, avatars, NPC, guide, checkpoint, walk course, game, startOffset, low body, walk profile, probe bands, step height, walkProfile, maxStep, first-person, camera, interior, realistic
 
 <details><summary>Example script</summary>
 
@@ -696,7 +696,7 @@ export default defineScript({
         { label: "Exit", offset: [units.m(2), units.m(1)] },
       ] },
     });
-    const partner = rendering.walkthroughPreset(ctx, { roomId, name: "Walkthrough east", startOffset: [units.m(2), units.m(0)], lookDirectionDeg: 180 });
+    const partner = rendering.walkthroughPreset(ctx, { id: "guest-start", roomId, name: "Walkthrough east", startOffset: [units.m(2), units.m(0)], lookDirectionDeg: 180 });
     ctx.report("Walk together", { viewId, partner });
   },
 });

@@ -144,6 +144,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Network adapters | 1 |
 | Network couplings | 3 |
 | Occupant density tables | 1 |
+| Occupant diversity | 1 |
 | Outdoor-air readers | 1 |
 | Pack reads | 13 |
 | Parameter sets | 6 |

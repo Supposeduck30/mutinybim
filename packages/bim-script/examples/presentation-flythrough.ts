@@ -63,7 +63,7 @@ export default defineScript({
 
     // Open one view per person on the same branch, then choose Walk together.
     const partnerWalk = rendering.walkthroughPreset(ctx, {
-      roomId: deck, name: "Walkthrough - Deck partner", startOffset: [units.m(-4), units.m(0)], lookDirectionDeg: 0,
+      id: "guest-start", roomId: deck, name: "Walkthrough - Deck partner", startOffset: [units.m(-4), units.m(0)], lookDirectionDeg: 0,
       course: {
         radius: units.m(0.8),
         guide: { name: "Deck guide", speedMps: 1.4 },

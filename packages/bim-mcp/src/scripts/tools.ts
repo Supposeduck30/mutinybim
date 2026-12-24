@@ -2732,29 +2732,22 @@ function callerLeft(helpers: ScriptToolHost, extra: unknown): AbortSignal | unde
   return cancelled && hungUp ? AbortSignal.any([cancelled, hungUp]) : cancelled ?? hungUp;
 }
 
-/** Runs what it is given one at a time, in the order asked. */
-function oneAtATime(): <T>(work: () => Promise<T>) => Promise<T> {
-  let last: Promise<unknown> = Promise.resolve();
-  return (work) => {
-    const mine = last.then(work);
-    last = mine.catch(() => undefined);
-    return mine;
-  };
+/** A preview and a check after a save both index the whole model. Hold only one such index at a time in this process. */
+let lastClashCheck: Promise<unknown> = Promise.resolve();
+export function oneClashCheckAtATime<T>(work: () => Promise<T>): Promise<T> {
+  const mine = lastClashCheck.then(work);
+  lastClashCheck = mine.catch(() => undefined);
+  return mine;
 }
-
-/** Each clash check of a preview indexes the whole model, so this process holds one such index at a time, whoever asked. */
-const oneClashCheckAtATime = oneAtATime();
-
-const landedChecks = oneAtATime();
 
 /**
  * Checks after a save index the whole model, so this process runs one at a
  * time, whoever saved. Waiting counts toward a check's time limit: in a rush
  * of saves the later ones still compare what landed, and say what they left out.
  */
-function oneLandedCheckAtATime<T>(check: (endsAt: number) => Promise<T>): Promise<T> {
+export function oneLandedCheckAtATime<T>(check: (endsAt: number) => Promise<T>): Promise<T> {
   const endsAt = performance.now() + LANDED_FINDINGS_MS;
-  return landedChecks(() => check(endsAt));
+  return oneClashCheckAtATime(() => check(endsAt));
 }
 
 /**

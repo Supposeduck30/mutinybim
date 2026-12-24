@@ -8663,6 +8663,8 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "Open the saved 3D Walkthrough [Low body] view. Follow Scout to both checkpoints with W. The body stops before the first riser. Press Escape to leave the walk." }] },
         { runs: [{ text: "WALK TOGETHER", bold: true }] },
         { runs: [{ text: "On the same branch, enter Walk and choose Walk together below the speed slider. Start a few steps apart to see each other. Esc ends sharing." }] },
+        { runs: [{ text: "GUEST WALKTHROUGH", bold: true }] },
+        { runs: [{ text: "In hosted Main, the owner can copy a guest link. Enter a name to start at Reception. Use arrow keys or WASD. Hold the cursor near any edge to keep looking that way." }] },
         { runs: [{ text: "WALK PROFILE", bold: true }] },
         { runs: [{ text: "The lowest ray passes just above the allowed step. Higher rays sample the body up to just below eye level. A thin ledge can fit between rays." }] },
         { runs: [{ text: "Use rendering.walkthroughPreset in BIMScript to set the eye height, probe bands and maximum step for another room. This is a navigation preview only." }] },

@@ -5,6 +5,7 @@ import { doorLeafSweeps } from "@permitzip/bim-pack-architecture";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { elementSolids } from "../src/native-geometry";
 import { WalkDoor } from "../src/walk-door";
+import { ColliderSpatialIndex, resolveHorizontalSlide } from "../src/game-walk";
 
 installFirstPartyAddOns();
 
@@ -24,14 +25,39 @@ function fixture(operation: string, glazed = false, side: 1 | -1 = 1, sectional 
   const scene = new THREE.Scene();
   const metal = new THREE.MeshBasicMaterial();
   const glass = new THREE.MeshBasicMaterial();
-  const walk = new WalkDoor(scene, { operation, sectional, sweeps, along: { x: 1, y: 0 } }, solids, s => s.group === "glazing" ? glass : metal);
+  const collisions = new THREE.Group();
+  const walk = new WalkDoor(scene, { operation, sectional, sweeps, along: { x: 1, y: 0 } }, solids,
+    s => s.group === "glazing" ? glass : metal, [], { root: collisions, id: "d" });
   const hit = (x: number, y = 1.4) => {
     scene.updateMatrixWorld(true);
     return new THREE.Raycaster(new THREE.Vector3(x, y, 1), new THREE.Vector3(0, 0, -1), 0, 1.2)
       .intersectObject(walk.group, true)[0]?.object;
   };
-  return { scene, walk, metal, glass, hit };
+  return { scene, walk, metal, glass, hit, collisions };
 }
+
+it("blocks passage during the reach delay, then follows the leaf without reindexing the building", () => {
+  const { walk, collisions } = fixture("SINGLE_SWING_LEFT");
+  const index = new ColliderSpatialIndex();
+  index.setMovers(collisions.children.filter((child): child is THREE.Mesh => child instanceof THREE.Mesh));
+  const travel = () => resolveHorizontalSlide(
+    new THREE.Vector3(3, 1.65, 1), new THREE.Vector3(0, 0, -2), [collisions], .32, index,
+  ).z;
+  const cross = () => new THREE.Raycaster(new THREE.Vector3(3, 1.4, -1), new THREE.Vector3(-1, 0, 0), 0, 1.2)
+    .intersectObjects(index.query(3, -1, 1.2), false)[0];
+  try {
+    // The authored mesh is already hidden and the first animation step has yet to run.
+    expect(travel()).toBeGreaterThan(-1);
+    expect(cross()).toBeUndefined();
+    walk.step(1);
+    expect(travel()).toBeCloseTo(-2);
+    expect(cross()?.object.userData.walkDoorId).toBe("d");
+    walk.step(0);
+    expect(travel()).toBeGreaterThan(-1);
+    expect(cross()).toBeUndefined();
+  } finally { walk.dispose(); }
+  expect(collisions.children).toHaveLength(0);
+});
 
 it.each(["SINGLE_SWING_LEFT", "SINGLE_SWING_RIGHT"])("opens and closes %s on its own hinge, retaining both jambs and the head", operation => {
   const { scene, walk, metal, hit } = fixture(operation);

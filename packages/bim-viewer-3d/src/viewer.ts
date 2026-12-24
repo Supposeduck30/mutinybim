@@ -459,6 +459,7 @@ export class ModelViewer3D {
   private gameWalkOn = false;
   private together: WalkTogether | null = null;
   private walkUse?: WalkUse;
+  private readonly walkDoorColliders = new THREE.Group();
   private resolveWalkDoor?: ResolveWalkDoor;
   private courseRun: WalkCourseRun | null = null;
 
@@ -2912,6 +2913,8 @@ export class ModelViewer3D {
 
   /** The element a native hit belongs to: an instance's, a batch triangle's owner, or the mesh's own. */
   private hitElementId(h: THREE.Intersection): string | null {
+    const doorId: unknown = h.object.userData.walkDoorId;
+    if (typeof doorId === "string") return doorId;
     if (isInstancedMesh(h.object)) return this.instanceLookup.get(h.object)?.[h.instanceId ?? -1] ?? null;
     if (h.object.userData.positionPreview === true) {
       const previewId: unknown = h.object.userData.elementId;
@@ -3791,12 +3794,15 @@ export class ModelViewer3D {
       (id, spec, body, opening) => {
         const restore = this.hidePartForPreview(id);
         if (!restore.length) return null;
-        const door = new WalkDoor(this.scene, spec, body, s => this.material(s.group, s.tint, s.materialId), this.takeFittings(id, opening, restore));
-        // The collider index already skips what is hidden, so a door opens without reading the building again.
+        const door = new WalkDoor(this.scene, spec, body, s => this.material(s.group, s.tint, s.materialId),
+          this.takeFittings(id, opening, restore), { root: this.walkDoorColliders, id });
         const indexed = this.gameWalk.colliderBuild();
+        const updateDoors = () => this.gameWalk.setDoorMovers(this.walkDoorColliders.children.filter((child): child is THREE.Mesh => child instanceof THREE.Mesh));
+        updateDoors();
         this.invalidateShadows();
         return { door, restore: () => {
           door.dispose();
+          updateDoors();
           for (const show of restore) show();
           // Indexed again while the door was open, so the closed leaf isn't in it.
           if (this.gameWalk.colliderBuild() !== indexed) this.gameWalk.invalidateColliders();
