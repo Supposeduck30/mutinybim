@@ -225,7 +225,7 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.ventilationResult",
-    summary: "Read the saved CO2 and outdoor airflow of a unit, or the CO2 of a room, from an EnergyPlus run with `ventilation` and `writeback: true`. Each design day has `values` and `hours`. A unit's `values` hold its least, most and mean outdoor airflow, the most its rooms need, hours short of that, hours set by the minimum, free cooling or exhaust, and its sensor against the most crowded room where they differ most. A room's hold its CO2 peak, the clock hour of it and the hours above the run's limit, and the same for the other contaminant. A null value is explained in `reasons`. `status` says when the model changed after the run. Ask for a run with `ventilation: { outdoorCo2Ppm, co2LimitPpm, contaminant, units }`. A unit's control comes from its type (`PartBuilder.ventilationControl`) or its sequence of operation settings, and `units` tries another by mark or id for one run. A CO2 control with no settings, a sensor nobody placed and a unit without an air loop are refused in words. The contaminant's source, outdoor level and limit are inputs. None is built in. Needs licensed review.",
+    summary: "Read the saved CO2 and outdoor airflow of a unit, or the CO2 of a room, from an EnergyPlus run with `ventilation` and `writeback: true`. Each design day has `values` and `hours`. A unit's `values` hold its least, most and mean outdoor airflow, the most its rooms need, hours short of that, hours set by the minimum, free cooling or exhaust, and its sensor against the most crowded room where they differ most. A room's hold its CO2 peak, the clock hour of it and the hours above the run's limit, and the same for the other contaminant. What the rooms need is for the people the run has in them at each step, at each room's Ez for the cool or warm air supplied then. A room that two units bring outdoor air to is split by the supply air each brings, or counted whole for both with a note when the model doesn't say. It uses no occupant diversity (D) and no system ventilation efficiency (Ev), so hours short are not a finding under the code: `mechanical.ventilationMultiZone` works out the code's outdoor air intake. A null value is explained in `reasons`. `status` says when the model changed after the run. Ask for a run with `ventilation: { outdoorCo2Ppm, co2LimitPpm, contaminant, units }`. A unit's control comes from its type (`PartBuilder.ventilationControl`) or its sequence of operation settings, and `units` tries another by mark or id for one run. A CO2 control with no settings, a sensor nobody placed and a unit without an air loop are refused in words. The contaminant's source, outdoor level and limit are inputs. None is built in. Needs licensed review.",
     topics: ["thermal", "energyplus", "CO2", "carbon dioxide", "ppm", "demand control ventilation", "DCV", "return air sensor", "room CO2 sensor", "outdoor air", "ventilation", "indoor air quality", "IAQ procedure", "contaminant", "formaldehyde", "hours above limit", "saved result", "runEnergyPlus"],
     searchPhrases: ["simulate demand controlled ventilation", "co2 level in a room over the day", "does the return sensor see the crowded room", "outdoor air reset on co2", "simulate a contaminant in energyplus", "energyplus iaq procedure"],
     signature: "ventilationResult(ctx: ScriptContext, unitOrRoom: string | { id: string }): SavedVentilation",
@@ -1852,7 +1852,7 @@ export interface PlanVisibilityTag {
 }
 
 export interface PlanVisibilityFinding {
-  readonly code: "view_range_unset" | "view_has_no_level" | "discipline_unset" | "other_discipline_drawn" | "other_level_reaches_in" | "overhead_framing_left_out" | "tags_on_hidden_elements";
+  readonly code: "view_range_unset" | "view_has_no_level" | "discipline_unset" | "other_discipline_drawn" | "other_level_reaches_in" | "overhead_framing_left_out" | "overhead_parts_drawn" | "tags_on_hidden_elements";
   readonly severity: "setting" | "info";
   readonly message: string;
   /** The view setting that changes it. */
@@ -3851,7 +3851,7 @@ export interface MullionSpec { readonly spacing?: Measure | null; readonly width
 export interface GlazingDividers { readonly horizontal?: readonly number[]; readonly vertical?: readonly number[] }
 export interface WideFlangeSpec { readonly name: string; readonly depth: Measure; readonly flangeWidth: Measure; readonly webThickness: Measure; readonly flangeThickness: Measure; readonly weight: Measure; readonly area?: Measure; readonly ix?: Measure; readonly sx?: Measure; readonly source: string }
 export interface BeamBlockout { readonly along: Measure; readonly side: "left" | "right"; readonly length: Measure; readonly depth: Measure }
-export interface DoorSpec extends OpeningSpec { operation?: DoorOperation; hinge?: "left" | "right"; swing?: DoorSwing; handing?: DoorHanding; fireRating?: string; pocket?: boolean; glazedLeaf?: boolean; glazingDividers?: GlazingDividers }
+export interface DoorSpec extends OpeningSpec { operation?: DoorOperation; hinge?: "left" | "right"; swing?: DoorSwing; handing?: DoorHanding; fireRating?: string; pocket?: boolean; glazedLeaf?: boolean; glazingDividers?: GlazingDividers; bottomRail?: Measure }
 export interface SectionalDoorSpec extends OpeningSpec { newTypeId?: string; trackRadiusIn: 12 | 15; liftType: "standard" | "high_lift"; highLift?: Measure; sections?: number; operator?: "trolley" | "jackshaft"; operatorSide?: "left" | "right" }
 export interface WindowSpec extends OpeningSpec { partitioning?: WindowPartitioning }
 export type PassageSection = { readonly kind: "space_section"; readonly space: string; readonly from: PlanPoint; readonly to: PlanPoint } | { readonly kind: "door_opening"; readonly opening: string };
@@ -8072,6 +8072,8 @@ export interface HvacEquipmentRow {
   /** "AirLoopHVAC:UnitarySystem", "ZoneHVAC:PackagedTerminalAirConditioner", … */
   readonly systemObject?: string; readonly systemName?: string; readonly airLoopName?: string;
   readonly terminals?: readonly { readonly zoneName: string; readonly object: string; readonly name: string; readonly airflow: HvacSizingRow }[];
+  /** Supply airflow the model states for a zone on its air loop, m³/s, by zone name. */
+  readonly zoneSupplyM3PerS?: Readonly<Record<string, number>>;
   readonly controlZone?: string; readonly controlZoneBasis?: "thermostat" | "largest_design_cooling_load" | "largest_floor_area" | "only_zone"; readonly controlZoneDetail?: string;
   readonly heating?: { readonly type: HvacRatings["heating"]; readonly from: string };
   readonly sizing?: { readonly coolingCapacity?: HvacSizingRow; readonly heatingCapacity?: HvacSizingRow; readonly airflow: HvacSizingRow; readonly coolingEfficiency?: HvacSizingRow; readonly heatingEfficiency?: HvacSizingRow };
@@ -8130,11 +8132,13 @@ export interface CompiledUnitVentilation {
   /** Where the control was read. */
   readonly from: string;
   readonly minimumM3PerS: number | null; readonly maximumM3PerS: number | null;
-  /** What the rooms' floor area needs. The control never asks for less. */
+  /** What the rooms' floor area needs with cool supply air. The control never asks for less. */
   readonly areaFloorM3PerS: number | null;
+  /** The same with warm supply air, when a room's Ez differs between the two. */
+  readonly areaFloorWarmM3PerS?: number;
   readonly lowPpm: number | null; readonly highPpm: number | null; readonly contaminantSetpointPpm: number | null;
   readonly sensorZoneNames: readonly string[];
-  readonly rooms: readonly { readonly spaceId: string; readonly zoneName: string; readonly label: string; readonly perPersonM3PerS: number; readonly areaM3PerS: number; readonly standardLabel: string }[];
+  readonly rooms: readonly { readonly spaceId: string; readonly zoneName: string; readonly label: string; readonly perPersonM3PerS: number; readonly areaM3PerS: number; /** How many times as much it needs with warm supply air. */ readonly warmSupplyFactor?: number; /** The part of its need counted for this unit. */ readonly share: number; readonly thermostatZoneName: string; readonly standardLabel: string }[];
   readonly notes: readonly string[];
 }
 export interface CompiledVentilation {
@@ -9152,6 +9156,8 @@ export function referenceMarkdown(): string {
     "Workflow: reference → write → check → run (preview) → Approve.",
     "",
     "A namespace function takes the script context first, as its signature below says: `rendering.setSiteContext(ctx, spec)`, `building.wall(ctx, spec)`. The bound form `rendering(ctx).setSiteContext(spec)` takes ctx once, up front. A call that leaves ctx out is flagged by the check and stopped in the run.",
+    "",
+    "For a guest walkthrough, save an arrival camera with `rendering.walkthroughPreset(ctx, { id: 'guest-start', roomId })`. Only the owner can create or end links in the hosted editor.",
     "",
     "## Start here: whole example scripts",
     "",

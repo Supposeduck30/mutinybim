@@ -188,6 +188,7 @@ const MAX_JOINED_FITTINGS = 32;
 function joinedRunMaterial(elements: Elements, fitting: RunFitting, packSet: PackSet): MaterialDef | null {
   const seen = new Set<string>([fitting.id]);
   const open = [fitting];
+  let fittingCount = 1;
   let shared: MaterialDef | null = null;
   for (let f = open.pop(); f !== undefined; f = open.pop()) {
     for (let i = f.host ? -1 : 0; i < f.ports.length; i++) {
@@ -197,7 +198,8 @@ function joinedRunMaterial(elements: Elements, fitting: RunFitting, packSet: Pac
       seen.add(el.id);
       const ref = instanceMaterialId(el);
       if (ref === null) {
-        if (el.kind === "run_segment" || seen.size > MAX_JOINED_FITTINGS) return null;
+        if (el.kind === "run_segment" || fittingCount >= MAX_JOINED_FITTINGS) return null;
+        fittingCount += 1;
         open.push(el);
         continue;
       }

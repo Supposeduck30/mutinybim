@@ -119,13 +119,30 @@ export const SEQUENCE_VENTILATION_POINT = defineExtensionPoint<SequenceVentilati
   idOf: (r) => r.id,
 });
 
+/** A unit's stated occupant diversity: the most people it serves at once over the sum of its rooms' people. */
+export interface OccupantDiversityReader {
+  readonly id: string;
+  /** Null: none is stored on the unit. */
+  read(elements: Elements, unitId: ElementId): { readonly value: number; readonly reason: string } | null;
+}
+
+/** Who reads the occupant diversity (D) stored on a unit: the Mechanical pack. The last row is in force. */
+export const OCCUPANT_DIVERSITY_POINT = defineExtensionPoint<OccupantDiversityReader>({
+  id: "thermal.occupant_diversity",
+  version: 1,
+  label: "Occupant diversity",
+  idOf: (r) => r.id,
+});
+
 export interface RoomOutdoorAirRates {
   readonly spaceId: ElementId;
   readonly label: string;
-  /** Rp / Ez, m³/s for each person. */
+  /** Rp / Ez, m³/s for each person, with the Ez for cool supply air. */
   readonly perPersonM3PerS: number;
-  /** Ra · Az / Ez, m³/s: what the room needs with nobody in it. */
+  /** Ra · Az / Ez, m³/s: what the room needs with nobody in it, with the Ez for cool supply air. */
   readonly areaM3PerS: number;
+  /** Ez with cool supply air over Ez with warm: how many times as much the room needs with warm supply air. Absent: the same. */
+  readonly warmSupplyFactor?: number;
   /** "IMC 2021". */
   readonly standardLabel: string;
 }
@@ -140,7 +157,9 @@ export function roomOutdoorAirRates(elements: Elements, spaceId: ElementId): Roo
   const governing = result?.standards[result.governing.standard];
   if (!result || !governing) return { problem: `${label} has no outdoor air result.` };
   if (governing.status === "not_required") return { spaceId, label, perPersonM3PerS: 0, areaM3PerS: 0, standardLabel: governing.label };
-  const ez = to(governing.ez.value, "1");
+  // `governing.ez` is the worse of the two supply cases, for a whole year. A run has one kind of supply air at a time.
+  const ez = governing.ezCases?.cooling.ez ?? to(governing.ez.value, "1");
+  const warmSupplyFactor = governing.ezCases ? ez / governing.ezCases.heating.ez : 1;
   // `ok` means every rate the use has was read. A corridor or a storage room has one by floor area and none for people: that rate is zero.
   if (governing.status !== "ok" || result.areaM2 === null || !(ez > 0)) {
     return { problem: `${label} has no outdoor air rates: ${governing.reasons.join("; ") || "its use, area or people are missing"}.` };
@@ -150,8 +169,36 @@ export function roomOutdoorAirRates(elements: Elements, spaceId: ElementId): Roo
     label,
     perPersonM3PerS: governing.rp ? convert(to(governing.rp.value, "cfm/occ"), "cfm", "m3/s") / ez : 0,
     areaM3PerS: governing.ra ? (convert(to(governing.ra.value, "cfm/ft2"), "cfm", "m3/s") * convert(result.areaM2, "m2", "ft2")) / ez : 0,
+    ...(warmSupplyFactor === 1 ? {} : { warmSupplyFactor }),
     standardLabel: governing.label,
   };
+}
+
+/** The outdoor air one unit owes a room, m³/s: the room's need for the people in it and the air supplied, times the unit's share of the room. */
+export function roomOutdoorAirNeed(room: Pick<RoomOutdoorAirRates, "perPersonM3PerS" | "areaM3PerS" | "warmSupplyFactor"> & { readonly share: number }, people: number, warmSupply: boolean): number {
+  return room.share * (room.perPersonM3PerS * people + room.areaM3PerS) * (warmSupply ? (room.warmSupplyFactor ?? 1) : 1);
+}
+
+export interface FloorAreaBounds {
+  /** What the rooms need with nobody in them, m³/s, with cool supply air in every one. */
+  readonly cool: number;
+  /** The same with warm supply air in every room. */
+  readonly warm: number;
+  /** The most they can need at any one time. Each thermostat calls for heat by itself, so this is the larger case of each thermostat's rooms, added up. */
+  readonly most: number;
+  /** The thermostats whose rooms need more with warm supply air than with cool. */
+  readonly warmLarger: ReadonlySet<string>;
+}
+
+/** The outdoor air a unit owes its rooms' floor area, bounded over every mix of heating and cooling calls its thermostats can make. */
+export function floorAreaBounds(rooms: readonly (Parameters<typeof roomOutdoorAirNeed>[0] & { readonly thermostatZoneName: string })[]): FloorAreaBounds {
+  const cases = new Map<string, { cool: number; warm: number }>();
+  for (const r of rooms) {
+    const at = cases.get(r.thermostatZoneName) ?? { cool: 0, warm: 0 };
+    cases.set(r.thermostatZoneName, { cool: at.cool + roomOutdoorAirNeed(r, 0, false), warm: at.warm + roomOutdoorAirNeed(r, 0, true) });
+  }
+  const sum = (of: (c: { readonly cool: number; readonly warm: number }) => number): number => [...cases.values()].reduce((a, c) => a + of(c), 0);
+  return { cool: sum((c) => c.cool), warm: sum((c) => c.warm), most: sum((c) => Math.max(c.cool, c.warm)), warmLarger: new Set([...cases].flatMap(([zone, c]) => (c.warm > c.cool ? [zone] : []))) };
 }
 
 /** A unit's stated control, before the energy model checks it against the unit's air loop. */

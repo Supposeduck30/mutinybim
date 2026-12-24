@@ -41,7 +41,8 @@ export function showcaseCo2ControlSheet(): readonly Command[] {
       "Unit | CO2 sensor | Outdoor air while on, cfm | Rooms need at most, cfm | Hours short | Sensor, ppm | Worst room, ppm",
       ...units.map((u) => `${u.equipmentMark} | ${u.sensor.place === "return" ? "Return air" : "Room"} | ${cfm(u.outdoorAir.leastM3PerS)} to ${cfm(u.outdoorAir.mostM3PerS)} | ${cfm(u.required.mostM3PerS)} | ${u.required.hoursShort} | ${ppm(u.sensor.readingPpm)} | ${ppm(u.sensor.worstRoomPpm)}, ${u.sensor.worstRoom}`),
       "The sensor and worst room are read when they differ most.",
-      "The need sums the rooms' own rates. A unit serving several can need more (system ventilation efficiency, not worked out).",
+      "The need sums the rooms' own rates, for the people in the run and the air supplied then.",
+      "It has no diversity (D) or system efficiency (Ev), so hours short are not a code finding.",
     ]),
     showcaseTable(CO2_CONTROL_SHEET, "note-m315-rooms", 4, 410, 365, 345, "CO2 BY ROOM, COOLING DESIGN DAY", [
       `Room | Most people | Peak CO2, ppm | Hours above ${ppm(SHOWCASE_CO2_RUN.co2LimitPpm)} ppm`,

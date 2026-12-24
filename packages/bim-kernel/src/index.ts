@@ -11,6 +11,7 @@ export * from "./derived";
 export * from "./tree-network";
 export * from "./kinds";
 export * from "./validate";
+export { finishSteps, type Steps } from "./steps";
 export * from "./validate-state";
 export * from "./solver";
 export * from "./commands";

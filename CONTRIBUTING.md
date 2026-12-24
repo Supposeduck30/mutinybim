@@ -216,8 +216,8 @@ npx jest packages/bim-pack-civil
 ```
 
 CI runs the same checks on every pull request. It uses no secrets and calls no
-AI model. A pull request that touches the kernel, sync, viewers, editor or
-model server also runs the **Perf gate** (`npm run perf:bim:ci` and
+AI model. Changes to benchmarked packages, the model server, root dependencies
+or the benchmarks themselves also run the **Perf gate** (`npm run perf:bim:ci` and
 `npm run perf:suites`; see [docs/PERFORMANCE.md](docs/PERFORMANCE.md)), and
 every pull request runs the **proof-pack** check on its commits.
 The merge queue runs the same required checks again on the squashed commit

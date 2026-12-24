@@ -401,7 +401,7 @@ export interface WalkthroughPresetSpec {
   readonly startOffset?: readonly [Measure, Measure];
   /** Up to 16 probe heights above the floor. Obstacles between samples may be missed. */
   readonly walkProfile?: { readonly bands: readonly Measure[]; readonly maxStep: Measure };
-  /** Optional explicit view id; generated deterministically via `ctx.id("view3d")` when omitted. */
+  /** Optional view id. Use "guest-start" for the guest arrival camera. Only the owner can publish a link. */
   readonly id?: string;
   /** Target room or space element id. */
   readonly roomId?: string;

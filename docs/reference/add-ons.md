@@ -144,6 +144,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Network adapters | 1 |
 | Network couplings | 3 |
 | Occupant density tables | 1 |
+| Occupant diversity | 1 |
 | Outdoor-air readers | 1 |
 | Pack reads | 13 |
 | Parameter sets | 6 |
@@ -186,7 +187,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Assembly rating kinds | 2 |
 | Bodies by class | 6 |
 | Derived-zone rules | 1 |
-| Element classes | 14 |
+| Element classes | 15 |
 | Element kinds | 5 |
 | Field providers | 1 |
 | IFC import rules | 3 |

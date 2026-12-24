@@ -1101,7 +1101,7 @@ export default defineScript({
 
 ## mechanical.setOccupantDiversity
 
-Stores a serving unit's occupant diversity D with the reason: the most people the system serves at once over the sum of its zones' people, above 0 and at most 1. `mechanical.ventilationMultiZone` then uses it whenever a run gives no `occupantDiversityD`. It is refused without a reason; a stored value with a blank reason is not used. `null` clears it. The unit must be mechanical equipment.
+Stores a serving unit's occupant diversity D with the reason: the most people the system serves at once over the sum of its zones' people, above 0 and at most 1. `mechanical.ventilationMultiZone` then uses it whenever a run gives no `occupantDiversityD`. An EnergyPlus run with `ventilation` counts everyone it puts in the rooms and doesn't use D, and its result says so. It is refused without a reason; a stored value with a blank reason is not used. `null` clears it. The unit must be mechanical equipment.
 
 ```ts
 setOccupantDiversity(ctx: ScriptContext, unitId: string, diversity: JustifiedValue | null): void
@@ -1223,7 +1223,7 @@ export default defineScript({
 
 ## mechanical.setAirDistribution
 
-Stores a space's zone air distribution effectiveness Ez for cooling supply, heating supply or both, 0.5 to 1.2, each with its reason. The case that needs more outdoor air sets the room's outdoor air, and `mechanical.ventilationMultiZone` solves the system for both and reports the governing one. One left out keeps what is stored; nothing stored counts as 1.0. `null` clears one.
+Stores a space's zone air distribution effectiveness Ez for cooling supply, heating supply or both, 0.5 to 1.2, each with its reason. The case that needs more outdoor air sets the room's outdoor air, and `mechanical.ventilationMultiZone` solves the system for both and reports the governing one. An EnergyPlus run with `ventilation` uses the one for the air supplied at each step. One left out keeps what is stored; nothing stored counts as 1.0. `null` clears one.
 
 ```ts
 setAirDistribution(ctx: ScriptContext, spaceId: string, spec: AirDistributionSpec): void

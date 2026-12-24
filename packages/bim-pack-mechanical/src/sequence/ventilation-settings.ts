@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { asElementId, spaceOf, type BimElement } from "@permitzip/bim-kernel";
-import { CFM_TO_M3S, type SequenceVentilationReader } from "@permitzip/bim-pack-thermal";
+import { CFM_TO_M3S, type OccupantDiversityReader, type SequenceVentilationReader } from "@permitzip/bim-pack-thermal";
 import type { ResolvedControlPoint } from "../controls/resolve";
+import { storedOccupantDiversity } from "../fields/ventilation-inputs";
 import { SETTINGS, unitNames } from "./aliases";
 import { unitFactsOf, unitPointsOf } from "./unit";
 
@@ -41,5 +42,14 @@ export const SEQUENCE_VENTILATION_READER: SequenceVentilationReader = {
       blank: settings.filter((_, i) => [setpoint, release, airflow][i] === null).map((s) => s.name),
       recordIds: [...settings.flatMap((s) => (s.point ? [s.point.point.id] : [])), ...(sensor ? [sensor.point.id, ...(sensor.host ? [sensor.host.id] : [])] : [])].map((id) => asElementId(String(id))),
     };
+  },
+};
+
+/** The diversity stored on a unit (`mechanical.setOccupantDiversity`), for the words on its energy model's result. */
+export const OCCUPANT_DIVERSITY_READER: OccupantDiversityReader = {
+  id: "mechanical.occupant_diversity",
+  read(elements: Elements, unitId) {
+    const unit = elements[unitId];
+    return unit ? storedOccupantDiversity(unit) : null;
   },
 };
