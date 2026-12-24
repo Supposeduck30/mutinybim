@@ -10,7 +10,10 @@ import {
   builtinFormTemplate,
   builtinPartType,
   buildSiteImageryDrapeFromGeoBounds,
+  censusSpecReferences,
   checkUnderlayAlignment,
+  type SpecSheetTableSpec,
+  type SpecTableOfContents,
   commandIssueMessage,
   commandSchema,
   compareElementRemovals,
@@ -265,6 +268,7 @@ import {
   showcaseDuctPressureSheet,
   showcaseDuctPressureValues,
 } from "./showcase-duct-pressure-parts";
+import { FABRIC_DUCT_GROUP, FABRIC_DUCT_SYSTEM, showcaseFabricDuctRuns, showcaseFabricDuctSheet } from "./showcase-fabric-duct";
 import { LINED_RETURN_GROUP, LINED_RETURN_SYSTEMS, showcaseLinedReturnRuns, showcaseLinedReturnSheet } from "./showcase-lined-return-sound";
 import { SHORT_TAKEOFF_SYSTEM, showcaseShortTakeoffRuns, showcaseShortTakeoffSheet } from "./showcase-short-takeoff";
 import { showcaseCrossBusLineup } from "./showcase-cross-bus";
@@ -385,6 +389,7 @@ const STANDALONE_AIR_SYSTEMS = [
   AIRFLOW_SYSTEM,
   DUCT_PRESSURE_SYSTEM,
   ...LINED_RETURN_SYSTEMS,
+  FABRIC_DUCT_SYSTEM,
   NECK_SWAP_SYSTEM,
   TYPICAL_FLOOR_SYSTEM,
   REJOIN_SYSTEM,
@@ -486,6 +491,63 @@ function soffitTakeoffStudy(): Command {
         ...rows,
         "One 60 mm slat per full module across 2 m. Each run uses one 3 m piece without splices.",
         "The two pitches are alternatives for the same face. Both are excluded from the campus estimate.",
+      ].join("\n"),
+    },
+  };
+}
+
+function specReferenceCensusStudy(): Command {
+  const spec: SpecSheetTableSpec = {
+    kind: "spec_sheet",
+    title: "Synthetic Handoff Specification Extract",
+    columns: 2,
+    widthMm: 420,
+    sections: [
+      {
+        code: "08 71 00",
+        heading: "Door Hardware",
+        paragraphs: [
+          "Coordinate keying and closers with Section 087100 and submit paint sample schedule per 09 91 00.",
+        ],
+      },
+    ],
+  };
+  const completeToc: SpecTableOfContents = {
+    id: "synth-toc",
+    revision: "R2",
+    coverage: "complete",
+    entries: [{ code: "08 71 00", title: "Door Hardware", anchor: "toc:p1:r1" }],
+  };
+  const cases = [
+    ["Complete", completeToc],
+    ["Partial", { ...completeToc, coverage: "partial" as const, coverageNote: "Division 09 omitted from export." }],
+    ["Stale", { ...completeToc, revision: "R1", expectedRevision: "R2" }],
+  ] as const;
+  const rows = cases.flatMap(([label, toc]) => {
+    const report = censusSpecReferences(spec, toc, { id: "synth-spec-extract", revision: "R2" });
+    return report.rows.map((row) => [
+      label,
+      `${report.reference.revision} (${report.reference.effectiveCoverage})`,
+      row.normalizedCode,
+      row.rawCodes.join(", "),
+      row.citations.map((c) => c.anchor).join(", "),
+      row.status,
+      row.reason,
+    ].join(" | "));
+  });
+  return {
+    type: "add_field_block",
+    itemId: "blk-g026-spec-census",
+    sheetId: "sheet-g026",
+    at: { x: 45, y: 120 },
+    textSize: 2.2,
+    block: {
+      title: "SPECIFICATION REFERENCE CENSUS  /  SYNTHETIC COMPLETENESS CONTROLS",
+      graphics: { maxWidthMm: 740 },
+      template: [
+        "TOC case | Rev (eff.) | Code | Raw variants | Anchors | Status | Reason",
+        ...rows,
+        "Synthetic handoff control reusing spec_sheet. Absence is missing only for a complete, fresh TOC; partial or stale sources report not_assessed.",
       ].join("\n"),
     },
   };
@@ -4329,6 +4391,7 @@ function buildShowcase(modelId: string): ModelState {
                 AIRFLOW_GROUP,
                 DUCT_PRESSURE_GROUP,
                 LINED_RETURN_GROUP,
+                FABRIC_DUCT_GROUP,
                 NECK_SWAP_GROUP,
                 REGISTER_DETAIL_GROUP,
                 SMALL_AIR_TERMINALS_GROUP,
@@ -8997,6 +9060,7 @@ function buildShowcase(modelId: string): ModelState {
         },
       },
     },
+    specReferenceCensusStudy(),
     {
       type: "create_view",
       viewId: "sched-design-basis-static",
@@ -9301,6 +9365,11 @@ function buildShowcase(modelId: string): ModelState {
   // noise left in the office and the speech carried between the offices, read live from the ducts drawn.
   m = runCmds(m, showcaseLinedReturnRuns());
   m = runCmds(m, showcaseLinedReturnSheet(m));
+
+  // M-406: a fabric duct whose outlets, static pressure and throw are worked out along its length, with its
+  // airflow on the duct run and its static pressure in the fan's external static pressure.
+  m = runCmds(m, showcaseFabricDuctRuns(m));
+  m = runCmds(m, showcaseFabricDuctSheet(m));
 
   // Sheet A-1090: a line-of-sight study of the rooftop equipment from the street, computed last so every
   // screen, tree and building in the Showcase stands between the eye and the equipment.

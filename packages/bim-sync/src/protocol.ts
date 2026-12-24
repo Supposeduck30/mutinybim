@@ -7,17 +7,47 @@ import { mergeClientMessageSchemas, type MergeServerMessage } from "./merge/mess
 import { quantityDeltaRequestSchema, type QuantityDeltaServerMessage } from "./delta/messages";
 import { lineageClientMessageSchemas, type LineageServerMessage } from "./lineages/protocol";
 
-/** One change to the shared walkthrough, never a command to a building system. */
+/** The names a walk action had before anything could be used by any add-on. A new reader still takes them, with the limits they had. */
+const OLD_WALK_KINDS = ["door", "thermostat", "part"] as const;
+
+const walkUse = { id: z.string().trim().min(1).max(200), use: z.string().min(1).max(200), value: z.number().finite() };
+
+/** Where one thing stands, for someone who joins a walk after it was used. */
+const walkStateSchema = z.object(walkUse);
+export type WalkState = z.infer<typeof walkStateSchema>;
+export const MAX_WALK_STATES = 256;
+
+/**
+ * One use of something in a shared walk, never a command to a building
+ * system: the element, which of its uses by id, and the state or level it is
+ * now in. Whoever reads it knows that use's own limits and keeps to them.
+ *
+ * `kind` is how versions before this one named it. `walkUseMessage` writes
+ * it wherever they could have, so people on both versions see each other.
+ */
 const walkInteractionSchema = z.object({
-  id: z.string().trim().min(1).max(200),
-  kind: z.enum(["door", "thermostat", "part"]),
-  /** For a part: which of its interactions. `value` is the state it goes to. */
-  use: z.string().min(1).max(64).optional(),
-  value: z.number().finite(),
+  id: walkUse.id,
+  kind: z.enum(OLD_WALK_KINDS).optional(),
+  use: walkUse.use.optional(),
+  value: walkUse.value,
   seq: z.number().int().nonnegative(),
-}).refine(a => a.kind === "part" ? a.use !== undefined && Number.isInteger(a.value) && a.value >= 0 && a.value < 128
-  : a.kind === "door" ? a.value === 0 || a.value === 1 : a.value >= 32 && a.value <= 120);
+  /** Where its signal left everything it reaches, so hearing of it twice moves nothing twice. Absent: it reaches nothing, or the sender didn't say. */
+  reached: z.array(walkStateSchema).max(MAX_WALK_STATES).optional(),
+}).refine(a => a.kind === undefined ? a.use !== undefined : saidBefore(a.kind, a.use, a.value));
 export type WalkInteraction = z.infer<typeof walkInteractionSchema>;
+
+/** Whether the older form has room for this. */
+function saidBefore(kind: (typeof OLD_WALK_KINDS)[number], use: string | undefined, value: number): boolean {
+  if (kind === "part") return use !== undefined && use.length <= 64 && Number.isInteger(value) && value >= 0 && value < 128;
+  return kind === "door" ? value === 0 || value === 1 : value >= 32 && value <= 120;
+}
+
+/** A use as it goes to other walkers. `ofPart`: the part's own type says what it does, and wasn't given its use by an add-on. `reached`: where its signal left things; more than a message holds isn't said. */
+export function walkUseMessage(use: { readonly id: string; readonly use: string; readonly value: number; readonly seq: number }, ofPart: boolean, reached: readonly WalkState[] = []): WalkInteraction {
+  const kind = ofPart ? "part" : OLD_WALK_KINDS.find(k => k !== "part" && k === use.use);
+  const told = reached.length > 0 && reached.length <= MAX_WALK_STATES ? { reached: [...reached] } : {};
+  return kind !== undefined && saidBefore(kind, use.use, use.value) ? { kind, ...use, ...told } : { ...use, ...told };
+}
 
 /** Ephemeral activity: never persisted, never a model edit. */
 export const presenceSchema = z.object({
@@ -34,6 +64,8 @@ export const presenceSchema = z.object({
       /** The part type this person wears, by id: never its shape. A reader whose model has no such type draws its own default. */
       avatar: z.string().min(1).max(200).optional().catch(undefined),
       action: walkInteractionSchema.optional(),
+      /** Where everything used so far stands, sent when someone joins. */
+      states: z.array(walkStateSchema).max(MAX_WALK_STATES).optional(),
     }).optional() }),
     z.object({
       kind: z.literal("dragging_tap"),

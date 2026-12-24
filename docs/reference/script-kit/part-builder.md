@@ -9,7 +9,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`PartBuilder.mechanism`](#partbuildermechanism): Groups named solid features into rigid bodies and gives them fixed, revolute or prismatic joints.
 - [`PartBuilder.datumFrame`](#partbuilderdatumframe): Adds a unique part-owned point and upright yaw in local axes.
 - [`PartBuilder.position`](#partbuilderposition): Names a parked pose with instance parameter values, or a travel with an instance parameter and its sweep range.
-- [`PartBuilder.interaction`](#partbuilderinteraction): Says what a person can do with the part while walking through the model in 3D: open a door, throw a breaker, press a button, bounce on a trampoline. trigger is use (face it within 2.5 m and press E), stand (feet come down on it) signal (another part's interaction with the same link value) or climb (walk into it to climb it: a net, a climbing wall; ladders with rungs need nothing). states name 2 to 12 sets of instance parameter values that move the part's joints, so call mechanism first; each use goes to the next one. body limits it to one body, seconds is how long the move takes, returnAfterSeconds sends it back by itself, and bounce throws a person standing on it that high. signal names a text parameter: parts that share its value work together.
+- [`PartBuilder.interaction`](#partbuilderinteraction): Says what a person can do with the part while walking through the model in 3D: open a door, throw a breaker, press a button, bounce on a trampoline. trigger is use (face it within 2.5 m and press E), stand (feet come down on it), signal (another part's interaction with the same link value) or climb (walk into it to climb it: a net, a climbing wall; ladders with rungs need nothing). states name 2 to 12 sets of instance parameter values that move the part's joints, so call mechanism first; each use goes to the next one. body limits it to one body, seconds is how long the move takes, returnAfterSeconds sends it back by itself, and bounce throws a person standing on it that high. signal names a text parameter: parts that share its value work together. level turns a value up and down in place of states, delaySeconds waits before it moves, clear keeps it from going back onto a person that close, and mover hands its drawing to an add-on.
 - [`PartBuilder.drive`](#partbuilderdrive): Lets a person get on the part and drive it while walking through the model in 3D: a forklift, a scissor lift, a cart, a digger.
 - [`PartBuilder.still`](#partbuilderstill): Nobody can use the part while walking, even though it has parked positions.
 - [`PartBuilder.avatar`](#partbuilderavatar): Makes the part an avatar: anything a person can wear while walking through the model with others, such as a worker, a robot, an animal, a dragon or a mascot.
@@ -190,7 +190,7 @@ export default defineScript({
 
 ## PartBuilder.interaction
 
-Says what a person can do with the part while walking through the model in 3D: open a door, throw a breaker, press a button, bounce on a trampoline. trigger is use (face it within 2.5 m and press E), stand (feet come down on it) signal (another part's interaction with the same link value) or climb (walk into it to climb it: a net, a climbing wall; ladders with rungs need nothing). states name 2 to 12 sets of instance parameter values that move the part's joints, so call mechanism first; each use goes to the next one. body limits it to one body, seconds is how long the move takes, returnAfterSeconds sends it back by itself, and bounce throws a person standing on it that high. signal names a text parameter: parts that share its value work together. Play never edits the model, and leaving the walk puts every part back. A part with two or more parked positions that set values can be used between them without this. See playable-parts.
+Says what a person can do with the part while walking through the model in 3D: open a door, throw a breaker, press a button, bounce on a trampoline. trigger is use (face it within 2.5 m and press E), stand (feet come down on it), signal (another part's interaction with the same link value) or climb (walk into it to climb it: a net, a climbing wall; ladders with rungs need nothing). states name 2 to 12 sets of instance parameter values that move the part's joints, so call mechanism first; each use goes to the next one. body limits it to one body, seconds is how long the move takes, returnAfterSeconds sends it back by itself, and bounce throws a person standing on it that high. signal names a text parameter: parts that share its value work together. level turns a value up and down in place of states, delaySeconds waits before it moves, clear keeps it from going back onto a person that close, and mover hands its drawing to an add-on. To change a door or a placed part, use use.set. Play never edits the model, and leaving the walk puts every part back. A part with two or more parked positions that set values can be used between them without this. See playable-parts.
 
 ```ts
 interaction(spec: PartInteractionSpec): PartBuilder
@@ -1002,13 +1002,13 @@ export default defineScript({
 
 ## PartBuilder.instanceParam
 
-Declare a value per placement. Supply an optional default or a numeric formula. Lengths and limits are in millimetres, angles in degrees. A required value can start blank with showDefaultAsBlank.
+Declare a value per placement. Supply an optional default or a numeric formula. Lengths and limits are in millimetres, angles in degrees. A required value can start blank with showDefaultAsBlank. A placed part stores only the values its type declares: to add one (an asset number), declare it here, save the type again (`preserveInstanceParams` keeps placed values), then set it on one part with `ctx.edit({ type: "set_parameters", id: part.id, scope: "instance", values: { asset_id: "AHU-7" } })`.
 
 ```ts
 instanceParam(name: string, spec: { label: string; unit?: string; min?: number; max?: number; choices?: readonly string[]; required?: boolean; maxLength?: number; kind: "length" | "angle" | "number" | "material" | "text" | "choice" | "boolean"; default?: Measure | string | number | boolean; formula?: string; showDefaultAsBlank?: boolean }): PartBuilder
 ```
 
-Topics: instance parameter, per copy, panel name, property
+Topics: instance parameter, per copy, panel name, property, add instance value, add a parameter to a placed part, value the type does not declare, set_parameters, asset id
 
 <details><summary>Example script</summary>
 

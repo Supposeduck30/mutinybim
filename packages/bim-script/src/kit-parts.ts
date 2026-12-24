@@ -1064,9 +1064,19 @@ export interface PartInteractionSpec {
   readonly body?: string;
   /** Where the part goes, in order. Each use moves to the next. */
   readonly states?: InteractionState[];
+  /** A value a person turns up and down, in place of states. `param` is a parameter that moves its joints, or a new name, which moves nothing. */
+  readonly level?: { readonly param: string; readonly min: number; readonly max: number; readonly step: number; readonly start: number; readonly unit?: string };
   readonly seconds?: number;
   /** It goes back to the first state by itself, this long after arriving. */
   readonly returnAfterSeconds?: number;
+  /** It starts to move this long after it is used. */
+  readonly delaySeconds?: number;
+  /** It waits to go back to its first state while a person is this close. */
+  readonly clear?: Length;
+  /** What moves its drawing, by an add-on's id. Absent: the part's own bodies and joints. */
+  readonly mover?: string;
+  /** What that mover needs to know. */
+  readonly how?: PartInteraction["how"];
   /** Throws a person standing on it this high. */
   readonly bounce?: Length;
   /** The text parameter whose value links it to other parts. */
@@ -1190,10 +1200,12 @@ export class PartBuilder {
    * positions can be used between them without this; `still` stops that.
    */
   interaction(spec: PartInteractionSpec): this {
-    const { bounce, ...stored } = spec;
+    const { bounce, clear, ...stored } = spec;
+    const clearMm = clear === undefined ? undefined : mm(clear, "Clear distance");
+    if (clearMm !== undefined && typeof clearMm !== "number") throw new PartBuildError("A clear distance is a fixed length, not a parameter.");
     const bounceMm = bounce === undefined ? undefined : mm(bounce, "Bounce");
     if (bounceMm !== undefined && typeof bounceMm !== "number") throw new PartBuildError("A bounce is a fixed height, not a parameter.");
-    (this.interactions ??= []).push({ ...stored, ...(bounceMm !== undefined ? { bounceMm } : {}) });
+    (this.interactions ??= []).push({ ...stored, ...(bounceMm !== undefined ? { bounceMm } : {}), ...(clearMm !== undefined ? { clearMm } : {}) });
     return this;
   }
 

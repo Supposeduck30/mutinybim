@@ -480,3 +480,19 @@ it("keeps operated doors and scripted movers independent without rebuilding the 
   expect(walk.collidersNear(0, 0, 1)).toEqual([part]);
   expect(walk.colliderBuild()).toBe(initial);
 });
+
+it("keeps operated doors and scripted movers independent without rebuilding the static index", () => {
+  const walk = new GameWalkController();
+  const door = makeFloorMesh(1, 1, 0, 0, 0);
+  const part = makeFloorMesh(1, 1, 0, 0, 0);
+  const initial = walk.colliderBuild();
+  walk.setMovers([part]);
+  walk.setDoorMovers([door]);
+  expect(walk.collidersNear(0, 0, 1)).toEqual([part, door]);
+  walk.setMovers([]);
+  expect(walk.collidersNear(0, 0, 1)).toEqual([door]);
+  walk.setMovers([part]);
+  walk.setDoorMovers([]);
+  expect(walk.collidersNear(0, 0, 1)).toEqual([part]);
+  expect(walk.colliderBuild()).toBe(initial);
+});

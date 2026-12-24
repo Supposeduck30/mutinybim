@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { WalkInteraction } from "@permitzip/bim-sync";
+import { MAX_WALK_STATES, type WalkInteraction, type WalkState } from "@permitzip/bim-sync";
 import { walkerAccent } from "./walk-colors";
 import type { GameWalkController } from "./game-walk";
 import type { Wardrobe } from "./walk-avatars";
@@ -10,6 +10,7 @@ export type { WalkInteraction };
 export type WalkPose = Omit<NonNullable<ReturnType<GameWalkController["pose"]>>, "stance"> & {
   readonly stance?: "crouch" | "air" | undefined;
   readonly action?: WalkInteraction | undefined;
+  readonly states?: WalkState[] | undefined;
   /** The part type this person wears, by id (walk-avatars.ts). Absent, or not in this model: the default person. */
   readonly avatar?: string | undefined;
 };
@@ -131,6 +132,8 @@ export class WalkTogether {
   private readonly lastReceivedSeq = new Map<string, number>();
   private sent = -Infinity;
   private sampled = -Infinity;
+  /** Someone joined since the last pose: the next one says where everything used so far stands. */
+  private greet = false;
 
   readonly group = new THREE.Group();
 
@@ -142,6 +145,8 @@ export class WalkTogether {
     private receiveAction?: (action: WalkInteraction, pose: WalkPose) => void,
     private wardrobe?: Wardrobe,
     private readWorn?: () => string | undefined,
+    private readStates?: () => readonly WalkState[],
+    private receiveStates?: (states: readonly WalkState[]) => void,
   ) {
     this.group.visible = false;
     scene.add(this.group);
@@ -158,7 +163,7 @@ export class WalkTogether {
       return;
     }
     // Keep only the pose for interpolation. Never relay a peer's action to the next walker.
-    const { action, ...pose } = person.pose;
+    const { action, states, ...pose } = person.pose;
     if (peer) {
       peer.target = pose;
       peer.seen = now;
@@ -167,7 +172,9 @@ export class WalkTogether {
       this.group.add(next.root);
       this.peers.set(connection, next);
       this.count(this.peers.size);
+      this.greet = true;
     }
+    if (states) this.receiveStates?.(states);
     if (action && action.seq > (this.lastReceivedSeq.get(connection) ?? -1)) {
       this.lastReceivedSeq.set(connection, action.seq);
       this.peers.get(connection)?.reach(action.kind);
@@ -186,12 +193,15 @@ export class WalkTogether {
       // A new action wakes a stationary walker for one sample only. No heartbeat or replay.
       const pending = p ? this.readAction?.() : undefined;
       const action = pending && pending.seq > this.lastSentSeq ? pending : undefined;
-      if (p && (action || !l || p.avatar !== l.avatar || p.stance !== l.stance || now - this.sent >= 1000 || Math.hypot(p.x-l.x, p.y-l.y, p.z-l.z, p.eyeHeight-l.eyeHeight) > .002 ||
+      const states = p && this.greet ? this.readStates?.().slice(0, MAX_WALK_STATES) : undefined;
+      if (p) this.greet = false;
+      const told = states && states.length > 0 ? states : undefined;
+      if (p && (action || told || !l || p.avatar !== l.avatar || p.stance !== l.stance || now - this.sent >= 1000 || Math.hypot(p.x-l.x, p.y-l.y, p.z-l.z, p.eyeHeight-l.eyeHeight) > .002 ||
           Math.abs(p.yaw-l.yaw) + Math.abs(p.pitch-l.pitch) > .002)) {
         this.sent = now;
         this.last = p;
         if (action) this.lastSentSeq = action.seq;
-        this.publish(action ? { ...p, action } : p);
+        this.publish(action || told ? { ...p, ...(action ? { action } : {}), ...(told ? { states: told } : {}) } : p);
       }
     }
     const hadPeers = this.peers.size > 0;

@@ -33,7 +33,7 @@ import { GEOMETRY_PART_MECHANISM_1_FEATURE, partModelSchemaVersion } from "./par
 import { PARTS_POSITION_VALUES_FEATURE } from "./part-model/clearance";
 import { partBehaviorIssues, partBehaviorsSchema } from "./part-model/behavior-point";
 import { PARTS_BEHAVIORS_FEATURE, type PartBehaviorSubject } from "./part-model/behaviors";
-import { PARTS_INTERACTIONS_FEATURE, partInteractionsSchema } from "./part-model/interactions";
+import { interactionNeedsFeature2, PARTS_INTERACTIONS_2_FEATURE, PARTS_INTERACTIONS_FEATURE, partInteractionsSchema } from "./part-model/interactions";
 import { PARTS_SECTIONS_FEATURE, partSectionCurveRefSchema, partSectionIssues, partSectionLinkSchema, partSectionLinksIssues, partSectionSchema } from "./part-model/sections";
 import { PARTS_SCHEMATIC_FEATURE, partSchematicIssues, partSchematicSchema } from "./part-model/schematic";
 
@@ -906,7 +906,10 @@ function interactionIssues(def: PartTypeDefinition, pose: boolean, units: UnitSy
     if (seen.has(i.id)) issues.push({ field: at, message: `Interaction ${i.id} is defined twice` });
     seen.add(i.id);
     if (i.body !== undefined && !bodies.has(i.body)) issues.push({ field: `${at}.body`, message: `${i.name} names the body ${i.body}, which the part doesn't have${bodies.size > 0 ? ` (it has ${[...bodies].join(", ")})` : "; give the part bodies and joints"}` });
-    if (!i.states && i.bounceMm === undefined && i.signal === undefined && i.trigger !== "climb") issues.push({ field: at, message: `${i.name} does nothing; give it states to move between, a bounce or a signal` });
+    if (!i.states && !i.level && i.bounceMm === undefined && i.signal === undefined && i.trigger !== "climb") issues.push({ field: at, message: `${i.name} does nothing; give it states to move between, a level to turn, a bounce or a signal` });
+    if (i.states && i.level) issues.push({ field: `${at}.level`, message: `${i.name} has both states and a level; give it one of them` });
+    if (i.level && modelShapeParams(def).has(i.level.param)) issues.push({ field: `${at}.level`, message: `${i.name}: ${i.level.param} changes a body's drawn shape rather than only moving its joints; a level sets a joint parameter, or a name of its own` });
+    if (i.how !== undefined && i.mover === undefined) issues.push({ field: `${at}.how`, message: `${i.name} says how to move but not what moves it; name a mover` });
     if (i.bounceMm !== undefined && i.trigger !== "stand") issues.push({ field: `${at}.bounceMm`, message: `${i.name} throws a person standing on it, so its trigger is stand` });
     if (i.returnAfterSeconds !== undefined && !i.states) issues.push({ field: `${at}.returnAfterSeconds`, message: `${i.name} has no states to go back to` });
     if (i.trigger === "signal" && (i.signal === undefined || !i.states)) issues.push({ field: `${at}.signal`, message: `${i.name} answers a signal, so it names the signal parameter and the states it moves between` });
@@ -914,6 +917,8 @@ function interactionIssues(def: PartTypeDefinition, pose: boolean, units: UnitSy
       const link = [...def.instanceParams, ...def.typeParams].find((p) => p.name === i.signal);
       if (!link || (link.kind !== "text" && link.kind !== "choice")) issues.push({ field: `${at}.signal`, message: `${i.name}'s signal is ${i.signal}, which ${link ? "isn't a text parameter" : "isn't a parameter of the part"}; name a text parameter, whose value is shared by the parts that work together` });
     }
+    // Another add-on's mover draws it, so its values are that mover's and not the part's joints.
+    if (i.mover !== undefined) continue;
     if (i.states && !model) {
       issues.push({ field: `${at}.states`, message: `${i.name} moves the part, and a part moves by its bodies and joints; this part has none` });
       continue;
@@ -1530,10 +1535,24 @@ export type ResolvedSymbol =
   | ({ readonly kind: "polyline"; readonly points: readonly Vec2[]; readonly closed: boolean; readonly fill?: SymbolFill } & ResolvedSymbolCommon)
   | ({ readonly kind: "text"; readonly at: Vec2; readonly text: string; readonly heightMm: number; readonly anchor?: "start" | "middle" | "end"; readonly uprightOffset?: readonly [number, number]; readonly mask?: boolean; readonly orientation?: "upright" | "with_part" } & ResolvedSymbolCommon);
 
-/** Exact rectangular joins from the solid program emitted by PartBuilder.box.
- * Prove both the authored edges and the resolved rectangle. A chorded curve,
- * void, hidden step or pattern must never be upgraded from bounds to material. */
-export function resolvedModelBoxes(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>): ResolvedPrimitive[] | null {
+/** Every edge of the ring keeps all its other corners strictly on one side, so it is convex and never crosses itself. */
+function strictlyConvexRing(ring: readonly Vec2[]): boolean {
+  let side = 0;
+  return ring.length >= 3 && ring.every((a, i) => {
+    const next = (i + 1) % ring.length, b = ring[next];
+    return b !== undefined && ring.every((q, k) => {
+      if (k === i || k === next) return true;
+      const turn = (b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x);
+      side ||= Math.sign(turn);
+      return turn * side > 1e-6;
+    });
+  });
+}
+
+/** Exact upright joins from a solid program: a box for a rectangle square to the part (as PartBuilder.box
+ * emits), an extrusion for any other convex outline. Prove both the authored straight edges and the resolved
+ * outline. A chorded curve, void, hidden step or pattern must never be upgraded from bounds to material. */
+export function resolvedModelPrisms(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>): ResolvedPrimitive[] | null {
   const model = def.model;
   if (!model || !isPartModel2(model) || def.geometry.length || !model.features.length) return null;
   const sketches = new Map(model.sketches.map(sketch => [sketch.id, sketch]));
@@ -1541,31 +1560,30 @@ export function resolvedModelBoxes(def: PartTypeDefinition, values: Readonly<Rec
   for (const feature of model.features) {
     if (feature.kind !== "extrude" || feature.operation !== "join" || feature.visibility) return null;
     const profile = profiles.get(feature.profile);
-    if (!profile || profile.holes?.length || profile.outer.edges.length !== 4) return null;
+    if (!profile || profile.holes?.length || profile.outer.edges.length < 3) return null;
     const sketch = sketches.get(profile.sketch);
     if (!sketch || !profile.outer.edges.every(id => sketch.entities.find(e => e.id === id)?.kind === "line")) return null;
   }
   const resolved = resolvePartModel(model, d => resolveDim(def, values, d), { detail: "fine" });
   if (resolved.issues.length || resolved.unloaded?.length || resolved.program.steps.length !== model.features.length) return null;
-  const boxes: ResolvedPrimitive[] = [];
+  const prisms: ResolvedPrimitive[] = [];
   for (const { op, transform, operation } of resolved.program.steps) {
     if (operation !== "join" || transform || op.kind !== "extrude" || op.loops.length !== 1 ||
         op.frame.uAxis[0] !== 1 || op.frame.vAxis[1] !== 1 || op.frame.normal[2] !== 1 || !(op.end > op.start)) return null;
-    const loop = op.loops[0];
-    if (loop?.length !== 4) return null;
-    const [first, second, opposite, fourth] = loop;
-    if (!first || !second || !opposite || !fourth) return null;
-    const [x0, y0] = first, [x1, y1] = opposite;
-    if (x0 === x1 || y0 === y1 || ![x0, y0, x1, y1].every(Number.isFinite)) return null;
-    // The other two corners must complete this diagonal, in either winding.
-    const across = second[0] === x1 && second[1] === y0 && fourth[0] === x0 && fourth[1] === y1;
-    const along = second[0] === x0 && second[1] === y1 && fourth[0] === x1 && fourth[1] === y0;
-    if (!across && !along) return null;
     const [x, y, z] = op.frame.origin;
-    boxes.push({ kind: "box", center: [x + (x0+x1)/2, y + (y0+y1)/2, z + (op.start+op.end)/2],
+    const ring = (op.loops[0] ?? []).map(([u, v]) => ({ x: x + u, y: y + v }));
+    if (!strictlyConvexRing(ring)) return null;
+    const [first, second, opposite, fourth] = op.loops[0] ?? [];
+    if (!first || !second || !opposite) return null;
+    const [x0, y0] = first, [x1, y1] = opposite;
+    // For a rectangle, the other two corners must complete this diagonal, in either winding.
+    const across = second[0] === x1 && second[1] === y0 && fourth?.[0] === x0 && fourth[1] === y1;
+    const along = second[0] === x0 && second[1] === y1 && fourth?.[0] === x1 && fourth[1] === y0;
+    if (ring.length !== 4 || !across && !along) prisms.push({ kind: "extrusion", profile: ring, z: z + op.start, height: op.end - op.start });
+    else prisms.push({ kind: "box", center: [x + (x0+x1)/2, y + (y0+y1)/2, z + (op.start+op.end)/2],
       size: [Math.abs(x1-x0), Math.abs(y1-y0), op.end-op.start] });
   }
-  return boxes;
+  return prisms;
 }
 
 export interface ResolvedConnector {
@@ -2025,6 +2043,7 @@ export function partTypeProtocolFeatures(def: PartTypeDefinition): string[] {
   if (def.model && partModelSchemaVersion(def.model) === 3) out.push(GEOMETRY_PART_MECHANISM_1_FEATURE);
   if (def.positions?.some((p) => p.values !== undefined || p.sweep !== undefined)) out.push(PARTS_POSITION_VALUES_FEATURE);
   if (def.interactions) out.push(PARTS_INTERACTIONS_FEATURE);
+  if (def.interactions?.some(interactionNeedsFeature2)) out.push(PARTS_INTERACTIONS_2_FEATURE);
   if (def.behaviors) out.push(PARTS_BEHAVIORS_FEATURE);
   if ((def.sections && def.sections.length > 0) || (def.curves && Object.keys(def.curves).length > 0) || def.scheduleKey) {
     out.push(PARTS_SECTIONS_FEATURE);

@@ -21,6 +21,8 @@ import { positionValuesMatch, type PartPosition } from "./clearance";
 
 /** A peer that advertises this stores part types with interactions; an older one would drop them. */
 export const PARTS_INTERACTIONS_FEATURE = "parts:interactions_1";
+/** A peer that advertises this also reads a value turned up and down, a wait, a clear distance and a named mover. */
+export const PARTS_INTERACTIONS_2_FEATURE = "parts:interactions_2";
 
 /**
  * What sets an interaction off. `use`: a person faces it within reach and
@@ -49,6 +51,19 @@ export const interactionStateSchema = z.object({
 });
 export type InteractionState = z.infer<typeof interactionStateSchema>;
 
+/** A value a person turns up and down a step at a time: a dial, a reading on a wall. */
+export const interactionLevelSchema = z.object({
+  /** What it is kept under while people walk: one of the part's own parameters, which then moves its joints, or a new name, which moves nothing. */
+  param: z.string().regex(PARAM_NAME),
+  min: z.number().finite(),
+  max: z.number().finite(),
+  step: z.number().finite().positive(),
+  start: z.number().finite(),
+  /** Shown after the value: "°F". */
+  unit: z.string().trim().min(1).max(12).optional(),
+}).refine((l) => l.min < l.max && l.start >= l.min && l.start <= l.max, "min must be below max, with start between them");
+export type InteractionLevel = z.infer<typeof interactionLevelSchema>;
+
 export const partInteractionSchema = z.looseObject({
   id: z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/, "lower case letters, digits, - and _, starting with a letter (40 at most)"),
   /** What a person uses: "Front door", "Switch 3". */
@@ -58,10 +73,16 @@ export const partInteractionSchema = z.looseObject({
   body: z.string().min(1).max(48).optional(),
   /** Each use moves to the next state, and from the last back to the first. */
   states: z.array(interactionStateSchema).min(2).max(12).optional(),
+  /** Each use moves it a step, in place of `states`. */
+  level: interactionLevelSchema.optional(),
   /** How long a move takes. Absent: `DEFAULT_INTERACTION_SECONDS`. 0 is at once. */
   seconds: z.number().min(0).max(60).optional(),
   /** It goes back to the first state by itself, this long after arriving (a push button, a self-closing door). */
   returnAfterSeconds: z.number().min(0).max(600).optional(),
+  /** It starts to move this long after it is used. */
+  delaySeconds: z.number().min(0).max(60).optional(),
+  /** It waits to go back to its first state while a person is this close, millimetres. */
+  clearMm: z.number().positive().max(10_000).optional(),
   /** Throws a person standing on it this high, millimetres. */
   bounceMm: z.number().positive().max(50_000).optional(),
   /**
@@ -70,6 +91,10 @@ export const partInteractionSchema = z.looseObject({
    * state (a button and the gate it opens). An empty value links nothing.
    */
   signal: z.string().regex(PARAM_NAME).optional(),
+  /** What moves its drawing, by id (`<pack>.<name>`). Absent: the part's own bodies and joints. A viewer without that mover leaves it still. */
+  mover: z.string().refine(isRegistryIdShape, "a mover such as an add-on's <pack>.<name>").optional(),
+  /** What that mover needs to know, in its own words. The mover checks it. */
+  how: z.record(z.string().max(80), z.json()).optional(),
 });
 export type PartInteraction = z.infer<typeof partInteractionSchema>;
 
@@ -78,6 +103,11 @@ export const partInteractionsSchema = z.array(partInteractionSchema).max(MAX_INT
 interface InteractiveDefinition {
   readonly interactions?: readonly PartInteraction[] | undefined;
   readonly positions?: readonly PartPosition[] | undefined;
+}
+
+/** Whether a peer that reads only the first kind of interaction would misread this one. */
+export function interactionNeedsFeature2(i: PartInteraction): boolean {
+  return i.level !== undefined || i.delaySeconds !== undefined || i.clearMm !== undefined || i.mover !== undefined || i.how !== undefined;
 }
 
 const NONE: readonly PartInteraction[] = Object.freeze([]);

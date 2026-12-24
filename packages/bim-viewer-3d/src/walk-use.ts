@@ -1,12 +1,11 @@
 import * as THREE from "three";
-import type { WalkDoorSpec } from "./walk-door";
-import { fitsOpening, type DoorOpening } from "./walk-fittings";
 import type { Solid } from "./native-geometry";
-import { driveOf, elementsOfKind, playInteractions, type ModelState, type BimElement, type ElementId, WALK_LETTERS } from "@permitzip/bim-kernel";
+import { asElementId, PartPlay, useFraction, usePrompt, type ElementId, type ParamValue, type Usable, type UseState, WALK_LETTERS } from "@permitzip/bim-kernel";
+import { walkUseMessage, type WalkState } from "@permitzip/bim-sync";
 import type { WalkInteraction, WalkPose } from "./walk-together";
 import { WalkHands } from "./walk-hands";
-import { WalkThermostat } from "./walk-thermostat";
-import type { WalkDoor } from "./walk-door";
+import type { WalkMoverMotion, WalkReadout } from "./walk-mover-point";
+import { moverProblem, OWN_JOINTS, plainUse, walkMover } from "./walk-movers";
 import type { WalkPartUse, WalkPrompt } from "./walk-play";
 import { nearestWalkPoint, NOTICE_M, WalkMarkers, WalkNear, type WalkUsable } from "./walk-near";
 
@@ -14,34 +13,39 @@ const USE_CODE = `Key${WALK_LETTERS.up}`;
 
 export interface WalkTarget extends WalkUsable {
   id: ElementId;
-  /** A "part" is used through its own interactions (`WalkParts`); here it only gets its marker. */
-  kind: "thermostat" | "door" | "part";
+  /** What draws it moving, a mover's id. A "part" is drawn by its own joints and aimed at body by body (`WalkParts`); here it only gets its marker. */
+  kind: string;
   mark: string;
+  /** What a person does with it. Absent: whatever its mover is plainly for. */
+  use?: Usable;
+  /** Why it can't be moved here, in words. */
+  problem?: string;
   /** Whether another element is this one's own frame or hardware, so it is never in the way of it. */
   owns?: (solids: readonly Solid[]) => boolean;
-  open?: () => { door: WalkDoor; restore: () => void } | null;
+  open?: () => { door: Omit<WalkMoverMotion, "dispose">; restore: () => void } | null;
 }
 
-interface Motion {
-  door: WalkDoor;
-  restore: () => void;
-  goal: number;
-  fraction: number;
-  delay: number;
-}
+type Motion = NonNullable<ReturnType<NonNullable<WalkTarget["open"]>>>;
 
-/** Parts whose own definition says how they are used (walk-play.ts). What the walker looks straight at comes first. */
+/** Things a person aims at body by body (walk-play.ts). What the walker looks straight at comes first. */
 export interface WalkParts {
+  /** Where everything people used stands. Absent: this keeps its own. */
+  readonly play?: PartPlay;
   facing(): WalkPrompt | null;
-  use(): WalkPartUse | null;
+  /** Use what the walker faces; `delta` turns a level that many steps. */
+  use(delta?: number): WalkPartUse | null;
   /** What they are at the wheel of. A click there is a look round, not a way off. */
   driving?(): string | null;
   /** They drove it off, so it is not where the model has it. */
   driven?(id: string): boolean;
-  receive(id: string, interactionId: string, state: number, eye: THREE.Vector3): boolean;
+  receive(id: string, interactionId: string, state: number, eye: THREE.Vector3, reached?: readonly UseState[]): boolean;
 }
 
 const REACH = 2.4;
+
+const useOf = (t: WalkTarget): Usable | undefined => t.use ?? plainUse(t.kind);
+/** A thing only a signal works has no key and no marker. */
+const byHand = (t: WalkTarget) => t.use === undefined || t.use.trigger === "use";
 
 type SightLine = (target: WalkTarget, at: THREE.Vector3) => boolean;
 
@@ -69,7 +73,7 @@ export function findWalkTarget(targets: Iterable<WalkTarget>, camera: THREE.Pers
   let score = Infinity;
   let best: WalkTarget | undefined;
   for (const t of targets) {
-    if (t.kind === "part") continue;
+    if (t.kind === OWN_JOINTS || !byHand(t)) continue;
     const at = aimedPoint(t, camera.position, forward, aim);
     if (!at) continue;
     offset.subVectors(at, camera.position);
@@ -78,7 +82,7 @@ export function findWalkTarget(targets: Iterable<WalkTarget>, camera: THREE.Pers
     const depth = forward.dot(offset);
     if (depth < .08) continue;
     const miss = offset.addScaledVector(forward, -depth).length();
-    if (miss > (t.kind === "door" ? .8 : .28)) continue;
+    if (miss > (useOf(t)?.aim?.missMm ?? 0) / 1000) continue;
     const cost = miss + distance * .08;
     if (cost < score && t.visible() && clear(t, at)) {
       readyAt?.copy(at);
@@ -92,11 +96,12 @@ export function findWalkTarget(targets: Iterable<WalkTarget>, camera: THREE.Pers
 /** Walk-only simulation. No command or model changes. */
 export class WalkUse {
   readonly hands: WalkHands;
-  private readonly panel: WalkThermostat;
-  private doors = new Map<string, Motion>();
-  private readings = new Map<string, number>();
+  private readonly readouts = new Map<string, WalkReadout>();
+  /** The drawings taken over while they are away from where the model has them. */
+  private readonly motions = new Map<string, Motion>();
   private targets = new WalkNear<WalkTarget>();
   private readonly markers: WalkMarkers;
+  private readonly own?: PartPlay;
   private target?: WalkTarget;
   /** The one thing the use key works now. */
   private ready?: string;
@@ -112,7 +117,7 @@ export class WalkUse {
   pending?: WalkInteraction;
 
   constructor(
-    scene: THREE.Scene,
+    private scene: THREE.Scene,
     private camera: THREE.PerspectiveCamera,
     private canvas: HTMLCanvasElement,
     private clear: SightLine,
@@ -122,21 +127,35 @@ export class WalkUse {
   ) {
     this.hands = new WalkHands(scene, actorId);
     this.hands.group.visible = false;
-    this.panel = new WalkThermostat(scene);
     this.markers = new WalkMarkers(scene);
     this.markers.root.visible = false;
     this.previous.copy(camera.position);
+    if (!parts?.play) {
+      this.own = new PartPlay((id) => {
+        const t = this.targets.get(id);
+        const use = t && useOf(t);
+        return use ? { uses: [use], values: {} } : null;
+      }, () => []);
+    }
     window.addEventListener("keydown", this.key);
     canvas.addEventListener("mousedown", this.click, true);
   }
 
+  private get play(): PartPlay {
+    const play = this.parts?.play ?? this.own;
+    if (!play) throw new Error("A walk keeps its play from start to end");
+    return play;
+  }
+
   setTargets(targets: WalkTarget[]) {
-    for (const motion of this.doors.values()) motion.restore();
-    this.doors.clear();
+    for (const motion of this.motions.values()) motion.restore();
+    this.motions.clear();
     this.target = undefined;
     this.targets = new WalkNear(targets);
     this.markers.notice([], this.camera.position);
     this.elapsed = 1;
+    // Drawn again after an edit: what was open still is.
+    if (targets.length > 0) for (const id of this.play.usedIds()) if (!this.play.atHome(id)) this.move(id, this.play.valuesOf(id));
   }
 
   private focus() {
@@ -144,11 +163,13 @@ export class WalkUse {
     const before = this.target;
     this.target = part ? undefined : findWalkTarget(this.targets.within(this.camera.position, REACH), this.camera, this.clear, this.readyAt);
     const t = this.target;
+    const use = t && useOf(t);
     this.ready = part?.partId ?? t?.id;
     if (t !== before) this.changed = true;
-    const message = part ? `${part.action} · ${part.name}` : !t ? "" : t.kind === "door"
-      ? (this.doors.get(t.id)?.goal ? "Close door" : "Open door")
-      : "Adjust " + t.mark + " · − / + · Walk simulation";
+    const problem = this.targets.get(this.ready ?? "")?.problem;
+    const message = problem ? problem
+      : part ? part.text ?? `${part.action} · ${part.name}`
+      : t && use ? usePrompt(use, this.play.valueOf(t.id, use), t.mark) : "";
     if (message !== this.hint) this.report(this.hint = message);
   }
 
@@ -169,59 +190,113 @@ export class WalkUse {
   };
 
   private activate(delta: number): boolean {
-    const used = delta ? null : this.parts?.use();
+    const faced = this.parts?.facing();
+    if (faced && this.targets.get(faced.partId)?.problem) return false;
+    const used = delta ? this.parts?.use(delta) : this.parts?.use();
     if (used) {
       const { prompt, state, local } = used;
       if (local) return true;
       this.hands.reach("press", prompt.at);
-      this.pending = { kind: "part", id: prompt.partId, use: prompt.interactionId, value: state, seq: ++this.sent };
+      this.pending = walkUseMessage({ id: prompt.partId, use: prompt.interactionId, value: state, seq: ++this.sent }, !prompt.contributed, this.reached(prompt.partId, prompt.interactionId));
       return true;
     }
     this.focus();
     const t = this.target;
-    if (!t || this.cooldown > 0 || (delta && t.kind === "door")) return false;
-    if (t.kind === "thermostat") this.showPanel(t);
-    const value = t.kind === "door" ? Number(!this.doors.get(t.id)?.goal)
-      : THREE.MathUtils.clamp((this.readings.get(t.id) ?? 72) + (delta || this.panel.aim(this.camera)), 60, 85);
-    const action = { kind: t.kind, id: t.id, value, seq: ++this.sent };
-    if (!this.apply(t, action, true, delta)) return false;
-    this.pending = action;
-    this.cooldown = t.kind === "door" ? .98 : .65;
+    const use = t && useOf(t);
+    if (!t || !use || t.problem || this.cooldown > 0 || (delta && !use.level)) return false;
+    const readout = this.readout(t);
+    if (readout) this.showReadout(t, readout);
+    const step = delta || readout?.aim(this.camera) || 1;
+    const now = this.play.valueOf(t.id, use);
+    const value = use.level ? now + step * use.level.step : (now + 1) % (use.states?.length ?? 1);
+    if (!this.apply(t, use, value, "used")) return false;
+    const motion = this.motions.get(t.id);
+    if (readout) this.hands.reach("press", readout.button(step));
+    else this.hands.reach(walkMover(t.kind)?.reach ?? "press", motion?.door.handle?.(this.camera.position) ?? t.point);
+    // The same thing again only once it has arrived.
+    this.cooldown = use.level ? .65 : Math.min(.98, (use.delaySeconds ?? 0) + (use.seconds ?? 0) + .04);
+    this.pending = walkUseMessage({ id: t.id, use: use.id, value: this.play.valueOf(t.id, use), seq: ++this.sent }, false, this.reached(t.id, use.id));
     return true;
   }
 
   receive(action: WalkInteraction, pose: WalkPose) {
     const eye = new THREE.Vector3(pose.x, pose.y + pose.eyeHeight, pose.z);
-    if (action.kind === "part") {
-      if (action.use !== undefined) this.parts?.receive(action.id, action.use, action.value, eye);
+    const t = this.targets.get(action.id);
+    const use = t && useOf(t);
+    // An older version sends what it was as `kind`: the same word the use has.
+    const id = action.use ?? action.kind;
+    const reached = action.reached?.map(({ id: element, use: reachedUse, value }) => ({ element, use: reachedUse, value }));
+    if (!t || !use?.aim || t.kind === OWN_JOINTS) {
+      if (action.use !== undefined) this.parts?.receive(action.id, action.use, action.value, eye, reached);
       return;
     }
-    const t = this.targets.get(action.id);
-    if (!t || t.kind !== action.kind || !t.visible()) return;
+    if (use.id !== id || !byHand(t) || t.problem || !t.visible()) return;
     if (eye.distanceTo(nearestWalkPoint(t, eye, this.nearest)) > REACH + .5 || Math.abs(eye.y - t.point.y) > 1.6) return;
-    this.apply(t, action, false, 0);
+    this.apply(t, use, action.value, "peer", reached);
   }
 
-  private apply(t: WalkTarget, action: WalkInteraction, local: boolean, delta: number) {
-    if (t.kind === "thermostat") {
-      if (!Number.isInteger(action.value) || action.value < 60 || action.value > 85) return false;
-      if (local) this.hands.reach("press", this.panel.button(delta || this.panel.aim(this.camera)));
-      this.readings.set(t.id, action.value);
-      this.changed = true;
-      return true;
+  private reached(id: string, useId: string): WalkState[] {
+    return this.play.reachedBy(id, useId).map(({ element, use, value }) => ({ id: element, use, value }));
+  }
+
+  /** Where everything stands, for someone who joins. */
+  states(): WalkState[] {
+    return this.play.states().map(({ element: id, use, value }) => ({ id, use, value }));
+  }
+
+  /** Someone who was here first says where things stand. What this walker already used stays as they left it. */
+  join(states: readonly WalkState[]) {
+    for (const { id: element, use, value } of states) if (!this.targets.get(element)?.problem) this.play.place({ element, use, value });
+  }
+
+  private apply(t: WalkTarget, use: Usable, value: number, by: "used" | "peer", reached?: readonly UseState[]): boolean {
+    if (t.open && !this.motions.has(t.id)) {
+      if (value === this.play.valueOf(t.id, use)) return false;
+      if (!this.start(t)) return false;
     }
-    let motion = this.doors.get(t.id);
-    if (!motion) {
-      if (!action.value) return false;
-      const opened = t.open?.();
-      if (!opened) return false;
-      motion = { ...opened, fraction: 0, goal: 0, delay: 0 };
-      this.doors.set(t.id, motion);
+    this.changed = true;
+    return this.play.use(t.id, use.id, value, by, reached);
+  }
+
+  private start(t: WalkTarget): Motion | null {
+    let motion: Motion | null = null;
+    try {
+      motion = t.open?.() ?? null;
+    } catch {
+      t.problem = `${t.mark || useOf(t)?.name || "This"} can't move here: drawing it failed`;
     }
-    motion.goal = action.value;
-    motion.delay = .42;
-    if (local) this.hands.reach("door", motion.door.handle(this.camera.position));
+    if (motion) this.motions.set(t.id, motion);
+    return motion;
+  }
+
+  /** Draw one of these where play now has it. False when it is drawn some other way. */
+  move(id: string, values: Readonly<Record<string, ParamValue>>): boolean {
+    const t = this.targets.get(id);
+    const use = t && useOf(t);
+    if (!t?.open || !use || t.kind === OWN_JOINTS) return false;
+    const motion = this.motions.get(id) ?? (t.problem ? null : this.start(t));
+    if (!motion) return true;
+    this.changed = true;
+    let home = this.play.atHome(id);
+    try {
+      if (!home) motion.door.step(useFraction(use, values), values);
+    } catch {
+      t.problem = `${t.mark || use.name} can't move here: drawing it failed`;
+      home = true;
+    }
+    if (home) {
+      this.motions.delete(id);
+      motion.restore();
+    }
     return true;
+  }
+
+  /** Whether the walker is within this many millimetres; undefined for a thing that isn't aimed at from here. */
+  near(id: string, mm: number): boolean | undefined {
+    const t = this.targets.get(id);
+    if (!t || !useOf(t)?.aim) return undefined;
+    const eye = this.camera.position;
+    return nearestWalkPoint(t, eye, this.nearest).distanceTo(eye) < mm / 1000;
   }
 
   /** Advance one frame. True when something drawn changed. */
@@ -235,121 +310,101 @@ export class WalkUse {
       this.elapsed = 0;
       this.focus();
       const eye = this.camera.position;
-      this.markers.notice(this.targets.within(eye, NOTICE_M).filter(t => t.visible() && !this.parts?.driven?.(t.id)), eye);
+      this.markers.notice(this.targets.within(eye, NOTICE_M).filter(t => byHand(t) && t.visible() && !this.parts?.driven?.(t.id)), eye);
     }
     if (this.markers.step(this.camera.position, this.ready, this.target?.span ? this.readyAt : undefined)) this.changed = true;
-    for (const [id, m] of this.doors) {
-      if (m.delay > 0) {
-        m.delay -= dt;
-        continue;
-      }
-      if (!m.goal) {
-        const door = this.targets.get(id);
-        const eye = this.camera.position;
-        if (door && nearestWalkPoint(door, eye, this.nearest).distanceTo(eye) < .72) continue;
-      }
-      if (m.goal !== m.fraction) {
-        m.fraction = THREE.MathUtils.clamp(m.fraction + (m.goal ? dt : -dt) / .52, 0, 1);
-        m.door.step(THREE.MathUtils.smoothstep(m.fraction, 0, 1));
-        this.changed = true;
-      }
-      if (!m.fraction && !m.goal) {
-        m.restore();
-        this.doors.delete(id);
-        this.changed = true;
-      }
-    }
+    if (this.own) for (const id of this.own.step(dt, (at, mm) => this.near(at, mm) ?? false).moved) this.move(id, this.own.valuesOf(id));
     const { changed } = this;
     this.changed = false;
     return changed;
   }
 
-  private showPanel(t: WalkTarget) {
-    this.panel.show(this.camera, t.point, t.mark, this.readings.get(t.id) ?? 72);
+  private readout(t: WalkTarget): WalkReadout | undefined {
+    const known = this.readouts.get(t.kind);
+    if (known) return known;
+    const made = walkMover(t.kind)?.readout?.(this.scene);
+    if (made) this.readouts.set(t.kind, made);
+    return made;
+  }
+
+  private showReadout(t: WalkTarget, readout: WalkReadout) {
+    const use = useOf(t);
+    if (use) readout.show(this.camera, t.point, t.mark, this.play.valueOf(t.id, use));
   }
 
   show(visible: boolean) {
     this.hands.group.visible = this.markers.root.visible = visible;
-    if (visible && this.target?.kind === "thermostat") this.showPanel(this.target);
-    else this.panel.hide();
+    const t = visible && !this.target?.problem ? this.target : undefined;
+    const shown = t && this.readout(t);
+    for (const readout of this.readouts.values()) if (readout !== shown) readout.hide();
+    if (t && shown) this.showReadout(t, shown);
   }
 
   dispose() {
     window.removeEventListener("keydown", this.key);
     this.canvas.removeEventListener("mousedown", this.click, true);
     this.setTargets([]);
-    this.panel.dispose();
+    for (const readout of this.readouts.values()) readout.dispose();
+    this.readouts.clear();
     this.markers.dispose();
     this.hands.dispose();
     this.report("");
   }
 }
 
-export type ResolveWalkDoor = (el: BimElement, elements: ModelState["elements"]) => WalkDoorSpec | null;
+/** What the viewer lends to make targets from what is drawn. */
+export interface WalkTargetHost {
+  usesOf(id: string): readonly Usable[];
+  /** An element's mark, "" without one. */
+  markOf(id: string): string;
+  solids(id: string): readonly Solid[] | undefined;
+  shown(id: ElementId): boolean;
+  /** Take the element's drawing over and have its mover draw it. */
+  open(id: ElementId, use: Usable, solids: readonly Solid[]): Motion | null;
+}
 
-/** Reuse the displayed solids. Hidden or unmodelled fixtures get no controls. */
-export function walkTargets(
-  view: ModelState, solids: ReadonlyMap<string, readonly Solid[]>, resolve: ResolveWalkDoor,
-  shown: (id: ElementId) => boolean, activate: (id: ElementId, spec: WalkDoorSpec, body: readonly Solid[], opening: DoorOpening) => ReturnType<NonNullable<WalkTarget["open"]>>,
-): WalkTarget[] {
+/** Everything drawn that people can use. Hidden or unmodelled things get no controls. */
+export function walkTargets(ids: Iterable<string>, host: WalkTargetHost): WalkTarget[] {
   const result: WalkTarget[] = [];
-  for (const opening of elementsOfKind(view.elements, "opening")) {
-    if (opening.openingType !== "door") continue;
-    const id = opening.id;
-    const body = solids.get(id);
-    if (!body || body.reduce((n, s) => n + (s.mesh?.prismEnds?.length ?? 0), 0) <= 3) continue;
-    const spec = resolve(opening, view.elements);
-    const main = body.find(s => s.mesh?.prismEnds?.length);
-    if (!spec || !main) continue;
-    const point = new THREE.Vector3(...main.center);
-    if (spec.sectional) point.set(opening.position.x / 1000, point.y, -opening.position.y / 1000);
-    point.y += Math.min(1.4, main.size[1] / 2) - main.size[1] / 2;
-    const opened: DoorOpening = {
-      foot: new THREE.Vector3(opening.position.x / 1000, main.center[1] - main.size[1] / 2, -opening.position.y / 1000),
-      along: new THREE.Vector3(spec.along.x, 0, -spec.along.y).normalize(),
-      width: opening.width / 1000,
-      height: opening.height / 1000,
-    };
-    // Asked again and again about the few things round the door, and a redraw gives each a new list.
-    const owned = new WeakMap<readonly Solid[], boolean>();
-    let active = false;
-    const span = opened.width > 1.6 ? { along: opened.along, half: opened.width / 2 } : undefined;
-    result.push({ id, kind: "door", mark: opening.mark, point, standoff: .25, span, visible: () => active || shown(id),
-      owns(solids) {
-        const known = owned.get(solids) ?? fitsOpening(opened, solids);
-        owned.set(solids, known);
-        return known;
-      },
-      open() {
-        const swinging = activate(id, spec, body, opened);
-        if (!swinging) return null;
-        active = true;
-        return { door: swinging.door, restore() { active = false; swinging.restore(); } };
-      } });
-  }
-  // Asked once a type: a model places the same few hundred types thousands of times.
-  const uses = new Map<string, "part" | "thermostat" | null>();
-  for (const part of elementsOfKind(view.elements, "part")) {
-    let kind = uses.get(part.typeId);
-    if (kind === undefined) uses.set(part.typeId, kind = useOf(view.elements[part.typeId]));
-    const bodies = kind ? solids.get(part.id) : undefined;
-    if (!kind || !bodies?.length) continue;
+  for (const each of ids) {
+    const uses = host.usesOf(each);
+    const solids = host.solids(each);
+    if (!solids?.length) continue;
+    const id = asElementId(each);
+    // What it draws while it moves: one mover to an element, the first that is named.
+    const use = uses.find(u => u.mover !== undefined);
+    if (!use && !uses.some(u => u.trigger === "use")) continue;
+    const mover = use?.mover === undefined ? undefined : walkMover(use.mover);
+    const why = use ? moverProblem(use) : null;
+    const body = !why && mover?.body?.(solids, use?.how) || solids;
+    if (!why && mover?.body && body.length === 0) continue;
+    const mark = host.markOf(each);
+    const { at, span, standoffMm } = use?.aim ?? {};
     const box = new THREE.Box3();
-    for (const { center: [x, y, z], size } of bodies) {
+    for (const { center: [x, y, z], size } of body) {
       const plan = Math.hypot(size[0], size[2]) / 2;
       box.union(new THREE.Box3(new THREE.Vector3(x - plan, y - size[1] / 2, z - plan), new THREE.Vector3(x + plan, y + size[1] / 2, z + plan)));
     }
     const point = box.getCenter(new THREE.Vector3());
     point.y = Math.min(point.y, box.min.y + 1.4);
-    result.push({ id: part.id, kind, mark: part.mark || (kind === "part" ? "" : "Thermostat"), point,
-      standoff: (box.max.x - box.min.x) / 2 + .05, visible: () => shown(part.id) });
+    if (at) point.set(at.x / 1000, point.y, -at.y / 1000);
+    let active = false;
+    result.push({
+      id, kind: use?.mover ?? OWN_JOINTS, mark: mark || (use?.level ? use.name : ""), point, ...(use ? { use } : {}),
+      standoff: standoffMm === undefined ? (box.max.x - box.min.x) / 2 + .05 : standoffMm / 1000,
+      span: span && { along: new THREE.Vector3(span.along.x, 0, -span.along.y).normalize(), half: span.halfMm / 1000 },
+      visible: () => active || host.shown(id),
+      ...(why ? { problem: `${mark || use?.name || "This"} can't move here: ${why}` } : {}),
+      ...(use && mover?.owns && !why ? { owns: mover.owns(use.how, body) } : {}),
+      ...(use && mover?.start && !why ? {
+        open() {
+          const moving = host.open(id, use, solids);
+          if (!moving) return null;
+          active = true;
+          return { door: moving.door, restore() { active = false; moving.restore(); } };
+        },
+      } : {}),
+    });
   }
   return result;
-}
-
-/** How a walker uses parts of this type, null when they can't. */
-function useOf(type: BimElement | undefined): "part" | "thermostat" | null {
-  if (type?.kind !== "part_type") return null;
-  if (driveOf(type.definition) || playInteractions(type.definition).some(i => i.trigger === "use")) return "part";
-  return /\bthermostat\b/i.test([type.id, type.definition.familyName, type.definition.typeName].join(" ")) ? "thermostat" : null;
 }

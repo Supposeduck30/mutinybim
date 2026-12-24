@@ -145,7 +145,11 @@ export function showcasePlayablePartsSheet(): readonly Command[] {
     place("button", pushButton(), 4400, 1200, "PLAY-3", { values: { link: "yard gate" } }),
     place("gate", liftGate(), 6200, 3000, "PLAY-4", { values: { link: "yard gate" } }),
     { type: "create_element", elementId: wallId, levelId: "L1", kind: "wall", placement: { kind: "line", start: at(8000, -3000), end: at(8000, 500) }, size: { heightMm: 2700, thicknessMm: 150 } },
-    { type: "create_hosted", elementId: doorId, kind: "opening", openingType: "door", hostId: wallId, s: 1750, side: 1, mark: "PLAY-5", size: { widthMm: 1830, heightMm: 2134 }, values: { "architecture.door_operation": "ROLLINGUP" } },
+    { type: "create_hosted", elementId: doorId, kind: "opening", openingType: "door", hostId: wallId, s: 1750, side: 1, mark: "PLAY-5", size: { widthMm: 1830, heightMm: 2134 }, values: {
+      "architecture.door_operation": "ROLLINGUP",
+      // What using this one does, changed on the door itself (use.set in a script).
+      "use.name": "Shutter", "use.hears": "yard gate", "use.return_after_seconds": 8,
+    } },
     place("hardware", doorHardware(), 8000, -1250, "PLAY-5H", { rotationDeg: 90 }),
     { type: "assign_elements_to_group", groupId, ids: [floorId, wallId, doorId, ...["trampoline", "panel", "button", "gate", "hardware"].map((id) => `showcase-play-${id}`)] },
     { type: "create_view", viewId: walkId, name: "Parts to use while walking", viewType: "three_d", props: { ...show, visualStyle: "shaded_edges", projection: "perspective", detailLevel: "fine" } },
@@ -163,7 +167,7 @@ export function showcasePlayablePartsSheet(): readonly Command[] {
       type: "create_text_note", itemId: "note-g441-playable-parts", ownerId: sheetId, at: { x: 22, y: 20 }, width: 330, textSize: 3.2,
       paragraphs: [
         { runs: [{ text: "SYNTHETIC PLAY YARD", bold: true }] },
-        { runs: [{ text: "Open the 3D view, start a walk and press E at what you face. PLAY-1 throws you 2.4 m up. PLAY-2 opens, and its breakers switch. PLAY-3 opens gate PLAY-4: both hold the link value \"yard gate\". Shutter PLAY-5 opens with its pull bars, which are a part of their own with its frame. Play never edits the model. Leaving the walk puts every part back. Script your own with PartBuilder.interaction." }] },
+        { runs: [{ text: "Open the 3D view, start a walk and press E at what you face. PLAY-1 throws you 2.4 m up. PLAY-2 opens, and its breakers switch. PLAY-3 opens gate PLAY-4: both hold the link value \"yard gate\". Shutter PLAY-5 is an ordinary door with settings of its own: it answers the same button, and shuts by itself after 8 seconds. Its pull bars go up with it. Play never edits the model. Leaving the walk puts every part back. Script your own with PartBuilder.interaction and use.set." }] },
       ],
     },
     { type: "place_viewport", viewportId: "vp-g441-walk", sheetId, viewId: walkId, center: { x: 106, y: 145 }, scale: 96 },

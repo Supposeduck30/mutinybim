@@ -25,9 +25,11 @@ import {
   SPACE_USE_RATE_VALUE_POINT,
   TAG_FIELD_ALIAS_POINT,
   TAG_STYLE_PRESET_POINT,
+  USABLE_SOURCE_POINT,
   type ErasedContribution,
   type Pack,
 } from "@permitzip/bim-pack/runtime";
+import { MECHANICAL_USABLES } from "./controls/usables";
 import { OCCUPANT_DIVERSITY_READER, SEQUENCE_VENTILATION_READER } from "./sequence/ventilation-settings";
 import {
   MECHANICAL_THERMAL_PARAMETER_SET,
@@ -84,6 +86,7 @@ import { loadReportTableDef } from "./blocks/load-report-table";
 import { THERMAL_BLOCK_TABLES } from "./blocks/thermal-loads-table";
 import { VENTILATION_TABLE_TITLE, renderVentilationTable } from "./blocks/ventilation-table";
 import { DUCT_ACOUSTIC_CALCS } from "./calc/acoustics";
+import { FABRIC_DUCT_CALCS } from "./calc/fabric-duct";
 import { MECHANICAL_CALCS } from "./calc/mechanical/plugins";
 import { PRESSURIZATION_CALCS } from "./calc/mechanical/pressurization";
 import { PSYCHROMETRIC_CALCS } from "./calc/psychrometrics/plugin";
@@ -95,6 +98,7 @@ import { loadCalculationReportCalc } from "./calc/load-report";
 import { THERMAL_DESIGN_DAY_CALCS } from "./calc/thermal-loads-plugin";
 import { MECHANICAL_AIR_TERMINAL_PARAMETER_SET } from "./fields/air-terminal";
 import { MECHANICAL_AIR_PRESSURE_DROP_PARAMETER_SET } from "./fields/air-pressure-drop";
+import { FABRIC_DUCT_PARAMETER_SET } from "./fields/fabric-duct";
 import { VentilationEngine, ventilationReaderContribution } from "./calc/ventilation/engine";
 import { occupantDensitySource } from "./calc/ventilation/occupant-density";
 import { MULTI_ZONE_VENTILATION_CALCS } from "./calc/ventilation/multi-zone-plugin";
@@ -206,7 +210,7 @@ export const MECHANICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(CLEARANCE_PURPOSE_POINT, MECHANICAL_CLEARANCE_PURPOSES),
   contribute(NETWORK_ADAPTER_POINT, [ADAPTER]),
   contribute(FIELD_PROVIDER_POINT, FIELDS),
-  contribute(PARAMETER_SET_POINT, [MECHANICAL_THERMAL_PARAMETER_SET, MECHANICAL_AIR_TERMINAL_PARAMETER_SET, MECHANICAL_AIR_PRESSURE_DROP_PARAMETER_SET, MECHANICAL_VENTILATION_INPUTS_PARAMETER_SET, CONTROL_POINT_PARAMETER_SET, SEQUENCE_STEP_PARAMETER_SET]),
+  contribute(PARAMETER_SET_POINT, [MECHANICAL_THERMAL_PARAMETER_SET, MECHANICAL_AIR_TERMINAL_PARAMETER_SET, MECHANICAL_AIR_PRESSURE_DROP_PARAMETER_SET, FABRIC_DUCT_PARAMETER_SET, MECHANICAL_VENTILATION_INPUTS_PARAMETER_SET, CONTROL_POINT_PARAMETER_SET, SEQUENCE_STEP_PARAMETER_SET]),
   contribute(CLASS_POINT, [CONTROL_POINT_CLASS, SEQUENCE_STEP_CLASS, SEQUENCE_TEST_CLASS]),
   contribute(LOAD_SAVE_CHECK_POINT, [ROOM_LOAD_SAVE_CHECK]),
   contribute(SPACE_USE_RATE_POINT, THERMAL_SPACE_USE_RATE_TARGETS),
@@ -231,7 +235,7 @@ export const MECHANICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   ventilationReaderContribution(OUTDOOR_AIR_ENGINE),
   contribute(PRESSURE_TARGET_POINT, [SPACE_USE_TARGETS]),
   contribute(OCCUPANT_DENSITY_SOURCE_POINT, [occupantDensitySource(catalog)]),
-  contribute(CALC_POINT, [...MECHANICAL_CALCS, ...VENTILATION_CALCS, ...MULTI_ZONE_VENTILATION_CALCS, ...INDOOR_AIR_QUALITY_CALCS, ...PRESSURIZATION_CALCS, ...PSYCHROMETRIC_CALCS, ...UNIT_SELECTION_CALCS, ...ENERGY_CODE_CALCS, ...THERMAL_DESIGN_DAY_CALCS, loadCalculationReportCalc, ...DUCT_ACOUSTIC_CALCS]),
+  contribute(CALC_POINT, [...MECHANICAL_CALCS, ...VENTILATION_CALCS, ...MULTI_ZONE_VENTILATION_CALCS, ...INDOOR_AIR_QUALITY_CALCS, ...PRESSURIZATION_CALCS, ...PSYCHROMETRIC_CALCS, ...UNIT_SELECTION_CALCS, ...ENERGY_CODE_CALCS, ...THERMAL_DESIGN_DAY_CALCS, loadCalculationReportCalc, ...DUCT_ACOUSTIC_CALCS, ...FABRIC_DUCT_CALCS]),
   contribute(PROVISION_SET_POINT, ENERGY_CODE_SETS),
   contribute(CATALOG_ENTRY_POINT, [ENERGY_CODE_CATALOG_ROW, IAQ_DESIGN_CATALOG_ROW]),
   contribute(SEQUENCE_VENTILATION_POINT, [SEQUENCE_VENTILATION_READER]),
@@ -250,6 +254,7 @@ export const MECHANICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(DETAIL_ASSEMBLY_POINT, MECHANICAL_DETAIL_ASSEMBLIES),
   contribute(LIBRARY_ROWS_POINT, [...MECHANICAL_SCHEDULE_TEMPLATES, ...MECHANICAL_KEYNOTE_TABLES]),
   contribute(MATERIAL_POINT, MECHANICAL_MATERIALS),
+  contribute(USABLE_SOURCE_POINT, [MECHANICAL_USABLES]),
 ];
 
 export const MECHANICAL_PACK: Pack = definePack(MECHANICAL_MANIFEST, MECHANICAL_CONTRIBUTIONS);

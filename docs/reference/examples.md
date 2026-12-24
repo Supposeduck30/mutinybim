@@ -2180,6 +2180,123 @@ export default defineScript({
 });
 ```
 
+## Fabric duct: outlets, airflow, static pressure and throw
+
+Draws a 20 in. x 40 ft fabric duct as an air terminal and runs a rooftop unit to it. Finds how many 2 in. orifices at 5 and 7 o'clock pass 1,600 CFM at 0.5 in. w.g. with mechanical.fabricDuctOutlets, then solves every outlet, the static pressure along the duct, throw and the air speed at head height with mechanical.fabricDuct, which puts the airflow on the duct run and the static pressure in the unit's external static. Lists the duct on a fabric duct schedule that names the assumed coefficients.
+
+Run it: `npm run example -- fabric-duct-airflow`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/fabric-duct-airflow.ts`](../../packages/bim-script/examples/fabric-duct-airflow.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A fabric (textile) duct: how many outlets it needs, what each one delivers,
+ * and its airflow and static pressure on the unit that feeds it.
+ *
+ * A fabric duct is a long air terminal. Air leaves along its length through
+ * orifices, nozzles, micro-perforation or the cloth itself. As it leaves, the
+ * duct slows down and some velocity pressure returns as static pressure, so
+ * the outlets don't all deliver the same airflow. This script:
+ *   1. draws one 20 in. x 40 ft duct as an air terminal and runs a unit to it;
+ *   2. finds how many 2 in. orifices pass 1,600 CFM at 0.5 in. w.g.
+ *      (`mechanical.fabricDuctOutlets`);
+ *   3. solves every outlet and puts the result on the placed duct
+ *      (`mechanical.fabricDuct`): its airflow goes up the duct run, the static
+ *      pressure it needs goes into the unit's external static pressure;
+ *   4. lists it on a fabric duct schedule.
+ *
+ * Nothing is built in for a product. Each coefficient has a source, or says
+ * `assumed: true`, and then the result and the schedule name it. The two
+ * assumed here are placeholders: get the discharge coefficient and the jet
+ * constant from the manufacturer's test report.
+ *
+ * Run it: `npm run example -- fabric-duct-airflow`.
+ */
+import { building, defineScript, documents, equipment, mechanical, parts, routes, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+const CFM = 1600;
+const DIAMETER = inch(20);
+const LENGTH = ft(40);
+/** Static pressure the unit can spare at the fabric duct's inlet, in. w.g. */
+const STATIC = 0.5;
+/** The bottom of the fabric duct above the floor, and its centerline. */
+const BOTTOM_FT = 14;
+const CENTER_FT = BOTTOM_FT + 10 / 12;
+
+const roughness = { value: ft(0.0004), source: "ASHRAE Handbook—HVAC Applications (2023), ch. 58: coated polyester, no internal frame" } as const;
+const dischargeCoefficient = { value: 0.65, assumed: true } as const;
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Lay out a fabric duct's outlets and put its airflow and static pressure on the unit that feeds it." },
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting", "part", "part_type", "load_point", "service_catalog"], calc: ["mech.fabric_duct_airflow", "mech.fabric_duct_outlets", "mech.pressurization", "mech.duct_system_pressure"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // 1. The fabric duct as an air terminal, with a round inlet at one end.
+    const sock = parts.part("Fabric duct", { type: "20 in. x 40 ft", category: "air_terminal" });
+    sock.cylinder({ diameter: DIAMETER, length: LENGTH, axis: "x" });
+    sock.connector("back", { id: "inlet", label: "Inlet", domain: "duct", systemKind: "supply_air", shape: "round", diameter: DIAMETER, flowDirection: "in" });
+    ctx.edit({ type: "save_part_types", label: "Fabric duct, 20 in. x 40 ft", types: [{ typeId: "example.fabric-duct-20x40", definition: sock.build() }] });
+
+    const rtu = equipment.place(ctx, { level, type: "builtin:rtu-5-ton@3", at: at(0, 0), height: ft(18), mark: "RTU-1" });
+    const duct = equipment.place(ctx, { level, type: "example.fabric-duct-20x40", at: at(40, 0), height: ft(BOTTOM_FT), mark: "FD-1" });
+    const run = routes.along(ctx, {
+      id: "sa-fabric",
+      level,
+      domain: "duct",
+      size: routes.round(DIAMETER),
+      system: { id: "sa-1", kind: "supply_air", name: "Supply Air" },
+      height: ft(CENTER_FT),
+      from: rtu.connector("supply"),
+      to: duct.connector("inlet"),
+      points: [],
+    });
+
+    // 2. The fewest 2 in. orifices, in rows at 5 and 7 o'clock, that pass the airflow at that static pressure.
+    const outlets = mechanical.fabricDuctOutlets(ctx, { diameter: DIAMETER, length: LENGTH, cfm: CFM, roughness, staticPressure: STATIC, clocks: [5, 7], outletDiameter: inch(2), dischargeCoefficient });
+
+    // 3. Every outlet, the pressure along the duct, throw, and the air speed at head height. `part` puts it on FD-1.
+    const jet = { constant: { value: 6, assumed: true }, area: "free" } as const;
+    const solved = mechanical.fabricDuct(ctx, {
+      part: duct,
+      diameter: DIAMETER,
+      length: LENGTH,
+      cfm: CFM,
+      staticPressure: STATIC,
+      roughness,
+      rows: [5, 7].map((clock) => ({ clock, outlet: "orifice" as const, diameter: inch(2), count: outlets.outletsPerRow, dischargeCoefficient, jet })),
+      terminalVelocity: units.of("velocity", 50, "ft/min"),
+      bottomHeight: ft(BOTTOM_FT),
+      speedAtHeight: ft(6),
+    });
+
+    // The unit's external static pressure now counts the duct run and what the fabric duct needs.
+    const pressure = mechanical.airBalance(ctx, { system: "sa-1" }).pressure;
+
+    // 4. The schedule: airflow, outlets, static pressure, spread, throw, and what is assumed.
+    documents.schedule(ctx, { template: "mechanical:schedule_template:fabric_duct_schedule", name: "Fabric duct schedule" });
+
+    ctx.report("fabricDuct", {
+      outletsPerRow: outlets.outletsPerRow,
+      inletStaticInWc: solved.inletStaticInWc,
+      endStaticInWc: solved.endStaticInWc,
+      airflow: solved.rows.map((r) => ({ row: r.name, first: r.outlets[0]?.cfm, last: r.outlets[r.outlets.length - 1]?.cfm, spreadPct: r.unevennessPct, throwFt: r.rowThrowFt, headHeightFpm: r.rowSpeedAtHeightFpm })),
+      ductRunCfm: solved.placed?.upstream?.cfm,
+      unitExternalStaticInWc: pressure?.requiredEspInWc,
+      assumed: solved.assumed,
+      issues: solved.issues.map((i) => i.message),
+      placed: { duct: duct.id, firstSegment: run.segment(1) },
+    });
+    ctx.label(`FD-1: ${outlets.outletCount} outlets deliver ${CFM} CFM and need ${solved.inletStaticInWc.toFixed(2)} in. w.g. at the inlet`);
+  },
+});
+```
+
 ## Lined return elbow: sound taken off, room noise and speech between offices
 
 Draws two shop-built return elbows, each up from a ceiling grille, through a 90° turn and over, with a 1 in. liner. Reads one elbow's attenuation per octave band and the noise a ceiling unit leaves in the office (NC, with a limit on dBA) with mechanical.ductAcoustics, from entered sound power, then the speech carried to the next office up one elbow, across the ceiling space and down the other with mechanical.roomCrosstalk. Bands with no published value are withheld in words.
@@ -7930,6 +8047,73 @@ export default defineScript({
 });
 ```
 
+## Change what using a door does
+
+Two ordinary doors and a push button. One door closes by itself and the other opens only from the button. Lists what people can use in a walk and tries it out without a viewer.
+
+Run it: `npm run example -- walk-uses`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/walk-uses.ts`](../../packages/bim-script/examples/walk-uses.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Change what using something does while people walk through the model.
+ *
+ * Two ordinary doors and a push button. The first door closes by itself, as
+ * one with a closer does. The second can't be opened by hand: the button
+ * opens it, and it calls itself "Office door".
+ *
+ * `use` lists what people can use, changes it on any door or part, and tries
+ * it out without a viewer. Playing never edits the model.
+ *
+ * Run it: `npm run example -- walk-uses`.
+ */
+import { building, defineScript, equipment, parts, units, use } from "@permitzip/bim-script";
+
+const mm = units.mm;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Placed two doors people can use in a walk, and a button that opens one of them." },
+  // Anything in the model may answer a signal, so use.play reads all of it.
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const button = parts.part("Push button", { type: "Wall button", category: "generic" });
+    button.instanceParam("press", { label: "Press depth", kind: "length", min: 0, max: 12, default: 0 });
+    button.instanceParam("link", { label: "Works with", kind: "text", default: "" });
+    button.box({ length: mm(120), width: mm(20), height: mm(120) }, { id: "plate" });
+    button.box({ length: mm(60), width: mm(30), height: mm(60) }, { y: mm(-20), base: mm(30), id: "cap" });
+    button.mechanism({
+      bodies: [{ id: "cap", name: "Cap", features: ["cap"] }],
+      joints: [{ kind: "prismatic", id: "travel", name: "Cap travel", parent: "ground", child: "cap", axis: { at: { x: 0, y: 0, z: 0 }, along: "y" }, value: { param: "press" } }],
+      closures: [],
+    });
+    button.interaction({ id: "press", name: "Door button", trigger: "use", signal: "link", seconds: 0.08, returnAfterSeconds: 0.1, states: [{ name: "Out", values: { press: 0 } }, { name: "In", action: "Press", values: { press: 12 } }] });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "example.door-button", definition: button.build() }] });
+
+    const level = building.level(ctx, { name: "Two doors", elevation: mm(0) });
+    building.floor(ctx, { level, points: [at(-500, -3000), at(6500, -3000), at(6500, 3000), at(-500, 3000)], thickness: mm(150) });
+    const wall = building.wall(ctx, { level, from: at(0, 0), to: at(6000, 0), thickness: mm(150), height: mm(2700) });
+    const hall = building.door(ctx, { wall, along: mm(1500), width: mm(914), height: mm(2134), mark: "D-1" });
+    const office = building.door(ctx, { wall, along: mm(4500), width: mm(914), height: mm(2134), mark: "D-2" });
+    const press = equipment.place(ctx, { level, type: "example.door-button", mark: "B-1", at: at(3600, -90), height: mm(1050), values: { link: "office door" } });
+
+    use.set(ctx, hall, { returnAfterSeconds: 4 });
+    use.set(ctx, office, { byHand: false, name: "Office door", hears: "office door", returnAfterSeconds: 6 });
+    ctx.report("What people can use", use.list(ctx));
+
+    const pressed = use.play(ctx, [{ element: press, wait: 2 }]);
+    ctx.report("Two seconds after the button", pressed.events);
+    if (!pressed.events.some((e) => e.element === office && e.state === "Open")) throw new Error("The button should open the office door.");
+    const later = use.play(ctx, [{ element: press }, { element: hall, wait: 12 }]);
+    ctx.report("Twelve seconds after both", later.changed);
+    if (later.changed.length > 0) throw new Error("Both doors should have closed by themselves.");
+    ctx.label("Place two doors and a button: press W in 3D, then E");
+  },
+});
+```
+
 ## Forklift to drive while walking
 
 A forklift with a mast that tilts and forks that lift 3 m, in a small warehouse of racks and pallets to drive around. Walk up to it in 3D, press E, and drive with W A S D.
@@ -10778,6 +10962,68 @@ export default defineScript({
     ctx.report("Missing convention", cost.repeatingAssembly(ctx, face, { ...pattern, pitch: units.mm(100) }));
     ctx.label("Compare stock quantities for one synthetic slatted soffit");
     ctx.note({ publicNote: "One full-length stock piece per slat. The two pitches are alternatives for the same face." });
+  },
+});
+```
+
+## Census specification references
+
+Checks a synthetic spec_sheet citing 08 71 00, 087100 and 09 91 00 against complete, partial and stale tables of contents. Preserves original anchors and reports absence as not_assessed whenever coverage is partial or stale.
+
+Run it: `npm run example -- spec-reference-census`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/spec-reference-census.ts`](../../packages/bim-script/examples/spec-reference-census.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// npm run example -- spec-reference-census
+import { defineScript, documents, type SpecSheetTableSpec, type SpecTableOfContents } from "@permitzip/bim-script";
+
+const spec: SpecSheetTableSpec = {
+  kind: "spec_sheet",
+  title: "Synthetic Handoff Specification Extract",
+  columns: 2,
+  widthMm: 420,
+  sections: [
+    {
+      code: "08 71 00",
+      heading: "Door Hardware",
+      paragraphs: [
+        "Coordinate keying and closers with Section 087100 and submit paint sample schedule per 09 91 00.",
+      ],
+    },
+  ],
+};
+
+const specSource = {
+  id: "synth-spec-extract",
+  revision: "R2",
+  digest: "sha512:" + "c".repeat(128),
+};
+
+const completeToc: SpecTableOfContents = {
+  id: "synth-toc",
+  revision: "R2",
+  digest: "sha512:" + "a".repeat(128),
+  coverage: "complete",
+  coverageNote: "Complete synthetic table of contents manifest.",
+  entries: [{ code: "08 71 00", title: "Door Hardware", anchor: "toc:p1:r1" }],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.report("Complete fresh TOC", documents.censusSpecReferences(spec, completeToc, specSource));
+    ctx.report("Partial TOC", documents.censusSpecReferences(spec, {
+      ...completeToc,
+      coverage: "partial",
+      coverageNote: "Division 09 pages omitted from export.",
+    }, specSource));
+    ctx.report("Stale TOC", documents.censusSpecReferences(spec, {
+      ...completeToc,
+      revision: "R1",
+      expectedRevision: "R2",
+    }, specSource));
   },
 });
 ```

@@ -25,6 +25,7 @@ import { schedule } from "./kit-schedule";
 import { sequence } from "./kit-sequence";
 import { sightlines } from "./kit-sightlines";
 import { thermal } from "./kit-thermal";
+import { use } from "./kit-use";
 import { KIT_ENTRIES } from "./reference";
 import { mayBeScriptContext } from "./working";
 
@@ -68,6 +69,7 @@ export const KIT_NAMESPACES: Readonly<Record<string, object>> = {
   ifc,
   branches,
   pullRequests,
+  use,
 };
 
 /** One namespace function that takes the script context first, with its parameter names as the reference declares them. */

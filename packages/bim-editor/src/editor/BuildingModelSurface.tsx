@@ -1,7 +1,5 @@
 'use client'
 
-import { hostLineOf } from '@permitzip/bim-kernel'
-import { doorLeafSweeps, resolveDoorOperation } from '@permitzip/bim-pack-architecture'
 import { ProjectBar, ToolDock, ToolTray } from './ribbon/Studio'
 import { WorkspaceBand, WorkspaceProvider } from './layout/Workspace'
 import { confirmedExportSource } from './export-3d/saved-export-source'
@@ -1381,19 +1379,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [walkHint, setWalkHint] = useState('')
   useEffect(() => {
     if (!gameWalking || !viewer) return
-    return viewer.startWalkUse((door, elements) => {
-      if (door.kind !== 'opening') return null
-      const host = elements[door.hostId]
-      const wall = host && hostLineOf(host, elements)
-      if (!wall) return null
-      const dx = wall.end.x - wall.start.x
-      const dy = wall.end.y - wall.start.y
-      const length = Math.hypot(dx, dy)
-      const operation = resolveDoorOperation(door, elements)
-      const sweeps = doorLeafSweeps(door, elements) ?? []
-      if (!length || operation.startsWith('SWING_FIXED') || (!sweeps.length && operation !== 'ROLLINGUP')) return null
-      return { operation, sweeps, sectional: door.classId === 'arch.sectional_door', along: { x: dx / length, y: dy / length } }
-    }, setWalkHint, actor.id)
+    return viewer.startWalkUse(setWalkHint, actor.id)
   }, [viewer, gameWalking, actor.id])
 
   const course = live3dOpen && openView?.viewType === 'three_d' ? openView.props?.walkCourse : undefined

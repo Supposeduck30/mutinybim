@@ -1,4 +1,4 @@
-# MutinyBIM pack contract, version 1.26.0
+# MutinyBIM pack contract, version 1.27.0
 
 **Internal, versioned, enforced. Not a public promise** until MutinyBIM is
 open-sourced (product decision, Oct 29 2026). Pack authors import `@permitzip/bim-pack`
@@ -99,6 +99,7 @@ are gone: what they installed is a contribution read per model.
 | `kernel.demand_rule_set` | `DEMAND_RULE_SET_POINT` | `ElectricalRules` | No `idOf` (stored ids like `nec-2023`); the first row with an id wins, in set order. |
 | `kernel.outdoor_air_reader` | `OUTDOOR_AIR_READER_POINT` | `VentilationReader` | The last row in set order is in force (a model's pack overrides the first-party engine). |
 | `kernel.occupant_density_source` | `OCCUPANT_DENSITY_SOURCE_POINT` | `OccupantDensitySource` (`id`, `libraryId`, `row(useId)` → density and its citation or null, `minimum`, `exception`) | 1.24.0. The table a space-use library's occupant densities come from, and the clauses `occupancyOf` prints beside a count that departs from it. The last row for a library is in force. |
+| `kernel.usable_source` | `USABLE_SOURCE_POINT` | `UsableSourceRow` (`kinds`, `classes?`, `ofType?(type)`, `ofElement?(el, elements)` → `Usable[]`) | 1.27.0. What people can use in a walk: a door, a dial, an add-on's own kind. A usable has `states` to go round or a `level` to turn, how it is aimed at, and the `mover` that draws it. A part type's own `interactions` stand in place of any row. `ofElement` reads the records it depends on by id, and is asked again only when one of them changes. |
 | `kernel.pressure_target` | `PRESSURE_TARGET_POINT` | `PressureTargetRow` (`id`, `target`) | The last row in set order is in force. |
 | `kernel.drawn_source` | `DRAWN_SOURCE_POINT` | `DrawnSourceRow` (`id`, `check(elements, hostId, sourceId)` → true, false or null) | Whether the network drawn to a piped load comes from the source it names (`load-status-mismatch`). The first row that can tell answers; with none, a piped load is never a mismatch for that reason. |
 | `kernel.network_coupling` | `NETWORK_COUPLING_POINT` | `NetworkCouplingDef` (`id`, `couples(elements, part)`, `isOutlet(elements, part, connector)`, `carry?(input)`) | A part that is the source of one system and a load on another (a water heater; a heat exchanger, a pump skid). The run walks root a system at a coupler's outlet, walk on through a coupler's other connectors, and add what `carry` puts into a walked tree's own loads; `serves` treats a coupler as a source. No built-ins. |
@@ -1227,6 +1228,12 @@ own words. Every name is trade-neutral.
   stores its own in `behaviors`, written only to peers advertising `parts:behaviors_1`; a new kind
   needs no new feature, and a reader keeps a kind whose add-on isn't on. `behaviorReader` reads
   one kind back. A script writes one with `PartBuilder.behavior`.
+- 1.27.0 (Dec 23 2026), additive: `kernel.usable_source` (`USABLE_SOURCE_POINT`), so an add-on says
+  what people can use in a walk: doors, a dial on a wall, its own kinds. A part type's own
+  `interactions` come first, and may now have a `level`, `delaySeconds`, `clearMm`, a `mover` and
+  what that mover needs (`how`), written only to peers advertising `parts:interactions_2`.
+  `viewer.walk_mover` (`WALK_MOVER_POINT` from `@permitzip/bim-viewer-3d/walk-mover-point`) draws a mover. The `use.*` values on an
+  element or its type change how it is used, and `use` is no longer free as an add-on id.
 
 ## Version plan
 
@@ -1240,6 +1247,7 @@ own words. Every name is trade-neutral.
 - 1.13.0: round 15.
 - 1.14.0: IFC occurrence subtypes and synthetic-object placement.
 - 1.18.0: joints and IFC pieces of an assembled part.
+- 1.27.0: things people use in a walk, from any add-on.
 - 1.26.0: what a part does while people walk.
 - 1.25.0: a parameter that another one is used in place of.
 - 1.24.0: a space's people beside its use's table count, with the reason for a difference.

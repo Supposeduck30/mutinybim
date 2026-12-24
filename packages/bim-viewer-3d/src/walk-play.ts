@@ -12,10 +12,13 @@ import {
   PartPlay,
   playInteractions,
   stepDriveControl,
+  type ParamValue,
   type PartInstance,
   type PartDrive,
-  type PartInteraction,
   type PartTypeDefinition,
+  type Usable,
+  type UseEvent,
+  type UseState,
 } from "@permitzip/bim-kernel";
 import type { GameWalkController } from "./game-walk";
 import type { PartBodySolid } from "./native-geometry";
@@ -44,6 +47,10 @@ export interface WalkPrompt {
   readonly action: string;
   /** Where the walker's hand goes, in the scene. */
   readonly at: THREE.Vector3;
+  /** The whole prompt, when it isn't an action and a name. */
+  readonly text?: string;
+  /** An add-on said what this does, and not the part's own type. */
+  readonly contributed?: boolean;
 }
 
 /** A part someone used, and the state they sent it to. */
@@ -70,6 +77,18 @@ interface Ride {
 export interface WalkPlayHost {
   part(id: string): { readonly part: PartInstance; readonly definition: PartTypeDefinition } | null;
   partIds(): Iterable<string>;
+  /** What people can do with any element. Absent: only what a part's own type says. Keep the same list while it means the same. */
+  usesOf?(id: string): readonly Usable[];
+  /** Everything with something to use, when that is more than parts. */
+  usableIds?(): Iterable<string>;
+  /** Draw something that has a mover of its own where play now has it. */
+  move?(id: string, values: Readonly<Record<string, ParamValue>>): void;
+  /** Whether the walker is this close to something aimed at from a point; undefined for anything else. */
+  near?(id: string, mm: number): boolean | undefined;
+  /** What was used, moved by a signal or went back, as it happens. */
+  used?(event: UseEvent): void;
+  /** The box round an element that isn't a part, in the scene. */
+  bounds?(id: string): THREE.Box3 | null;
   /** The part a hit belongs to, null for anything else. */
   partIdOf(hit: THREE.Intersection): string | null;
   /** The part body by body, each as it was drawn. Empty when it can't be drawn that way. */
@@ -221,7 +240,7 @@ class Rig {
  */
 export class WalkPlay {
   readonly root = new THREE.Group();
-  private play: PartPlay;
+  play: PartPlay;
   private readonly rigs = new Map<string, Rig>();
   private readonly ray = new THREE.Raycaster();
   private readonly direction = new THREE.Vector3();
@@ -249,8 +268,16 @@ export class WalkPlay {
   private newPlay(): PartPlay {
     return new PartPlay((id) => {
       const found = this.host.part(id);
-      return found && { definition: found.definition, values: found.part.values };
-    }, () => this.host.partIds());
+      const uses = this.host.usesOf?.(id);
+      if (found) return { definition: found.definition, values: found.part.values, ...(uses ? { uses } : {}) };
+      return uses && uses.length > 0 ? { uses, values: {} } : null;
+    }, () => this.host.usableIds?.() ?? this.host.partIds(), (event) => this.host.used?.(event));
+  }
+
+  private usesOf(id: string): readonly Usable[] {
+    if (this.host.usesOf) return this.host.usesOf(id);
+    const definition = this.host.part(id)?.definition;
+    return definition ? playInteractions(definition) : [];
   }
 
   /** What the walker would do by pressing the use key now. */
@@ -259,17 +286,19 @@ export class WalkPlay {
   }
 
   /** Use what the walker faces. Null when they face nothing they can use. */
-  use(walker: GameWalkController, camera: THREE.Camera): WalkPartUse | null {
+  use(walker: GameWalkController, camera: THREE.Camera, delta = 0): WalkPartUse | null {
     const { ride } = this;
-    if (ride) return this.getOff(ride, walker) && this.prompt ? { prompt: this.prompt, state: 0, local: true } : null;
+    if (ride) return delta || !this.getOff(ride, walker) || !this.prompt ? null : { prompt: this.prompt, state: 0, local: true };
     // The walker may have turned since the last look.
     this.aim(walker, camera);
     const prompt = this.prompt;
-    if (prompt?.interactionId === DRIVE_USE_ID) return this.getOn(prompt.partId, walker, camera) ? { prompt, state: 1, local: true } : null;
-    if (!prompt || !this.play.use(prompt.partId, prompt.interactionId)) return null;
+    if (prompt?.interactionId === DRIVE_USE_ID) return delta || !this.getOn(prompt.partId, walker, camera) ? null : { prompt, state: 1, local: true };
+    const use = prompt && this.interaction(prompt.partId, prompt.interactionId);
+    if (!prompt || !use || (delta && !use.level)) return null;
+    const to = use.level && this.play.valueOf(prompt.partId, use) + (delta || 1) * use.level.step;
+    if (!this.play.use(prompt.partId, prompt.interactionId, to)) return null;
     this.sinceAim = Infinity;
-    const interaction = this.interaction(prompt.partId, prompt.interactionId);
-    return { prompt, state: interaction ? Math.max(0, this.play.stateIndex(prompt.partId, interaction)) : 0 };
+    return { prompt, state: Math.max(use.level ? -Infinity : 0, this.play.valueOf(prompt.partId, use)) };
   }
 
   /** The name of what the walker is driving, null when they are on their feet. */
@@ -397,9 +426,9 @@ export class WalkPlay {
   }
 
   /** Someone else in the walk used a part: move it here too. Refused unless it is within their reach. */
-  receive(id: string, interactionId: string, state: number, eye: THREE.Vector3): boolean {
+  receive(id: string, interactionId: string, state: number, eye: THREE.Vector3, reached?: readonly UseState[]): boolean {
     if (this.interaction(id, interactionId)?.trigger !== "use" || !this.near(id, eye)) return false;
-    return this.play.use(id, interactionId, state);
+    return this.play.use(id, interactionId, state, "peer", reached);
   }
 
   private driveOf(id: string): PartDrive | null {
@@ -407,18 +436,17 @@ export class WalkPlay {
     return definition ? driveOf(definition) : null;
   }
 
-  private interaction(id: string, interactionId: string): PartInteraction | undefined {
-    const definition = this.host.part(id)?.definition;
-    return definition && playInteractions(definition).find((i) => i.id === interactionId);
+  private interaction(id: string, interactionId: string): Usable | undefined {
+    return this.usesOf(id).find((i) => i.id === interactionId);
   }
 
-  private near(id: string, eye: THREE.Vector3): boolean {
-    const box = new THREE.Box3();
+  private near(id: string, eye: THREE.Vector3, reach = REACH_M + 0.5): boolean {
+    const box = this.host.bounds?.(id)?.clone() ?? new THREE.Box3();
     for (const mesh of this.rig(id)?.meshes ?? []) {
       mesh.updateMatrixWorld(true);
       box.expandByObject(mesh);
     }
-    return !box.isEmpty() && box.distanceToPoint(eye) <= REACH_M + 0.5;
+    return !box.isEmpty() && box.distanceToPoint(eye) <= reach;
   }
 
   /** Advance one frame. True when something drawn changed. */
@@ -427,14 +455,14 @@ export class WalkPlay {
     if (this.ride && !walker.isRiding()) this.endRide(walker);
     const drove = this.ride ? this.drive(this.ride, seconds, walker) : false;
     this.stand(walker);
-    const { moved, settled } = this.play.step(seconds);
-    for (const id of moved) this.draw(id);
-    if (moved.length > 0) {
+    const { moved, settled } = this.play.step(seconds, (id, mm) => this.host.near?.(id, mm) ?? this.near(id, camera.position, mm * MM));
+    const drawn = moved.filter((id) => this.draw(id));
+    if (drawn.length > 0) {
       walker.setMovers(this.movers());
       // What moved may be what the walker stands on.
       walker.unsettle();
     }
-    if (settled) this.host.settled();
+    if (settled && drawn.length > 0) this.host.settled();
     this.sinceAim += seconds;
     if (this.sinceAim >= AIM_SECONDS) this.aim(walker, camera);
     return drove || moved.length > 0;
@@ -497,18 +525,23 @@ export class WalkPlay {
     return rig;
   }
 
-  private draw(id: string): void {
+  /** False when its bodies aren't what moves: it has a mover of its own, or isn't a part. */
+  private draw(id: string): boolean {
+    const uses = this.usesOf(id);
+    if (uses.some((i) => i.mover !== undefined)) this.host.move?.(id, this.play.valuesOf(id));
+    if (uses.every((i) => i.mover !== undefined)) return false;
     const rig = this.rig(id);
-    if (!rig) return;
+    if (!rig) return false;
     const shown = rig.shown();
     if (rig.show(this.root) && !shown) this.host.settled();
     rig.pose(this.play.valuesOf(id));
+    return true;
   }
 
   /** The interaction a hit on a part sets off, by the body that was hit. */
-  private found(id: string, hit: THREE.Intersection, ray: THREE.Raycaster, trigger: string): PartInteraction | null {
-    const definition = this.host.part(id)?.definition;
-    const able = definition ? playInteractions(definition).filter((i) => i.trigger === trigger) : [];
+  private found(id: string, hit: THREE.Intersection, ray: THREE.Raycaster, trigger: string): Usable | null {
+    // One with a point to aim at is found by that point (walk-use.ts), and getting on is `toDrive`'s to find.
+    const able = this.usesOf(id).filter((i) => i.trigger === trigger && !i.aim && i.id !== DRIVE_USE_ID);
     if (able.length === 0) return null;
     let body: unknown = hit.object.userData.bodyId;
     // The still drawing is one mesh. Its bodies, posed but not shown, say which one this is.
@@ -549,6 +582,8 @@ export class WalkPlay {
       name: interaction.name,
       action: interactionAction(interaction, this.play.stateIndex(id, interaction)) ?? "Press",
       at: hit.point,
+      ...(interaction.level ? { text: `${interaction.name}: ${this.play.valueOf(id, interaction)}${interaction.level.unit ?? ""} · − / +` } : {}),
+      ...(this.host.part(id)?.definition.interactions || this.host.part(id)?.definition.positions ? {} : { contributed: true }),
     };
   }
 
@@ -599,10 +634,7 @@ export class WalkPlay {
 
   /** Feet coming down on something set off its `stand` interactions, once until they leave it. */
   private stand(walker: GameWalkController): void {
-    this.standable ??= new Set([...this.host.partIds()].filter((id) => {
-      const found = this.host.part(id);
-      return found !== null && playInteractions(found.definition).some((i) => i.trigger === "stand");
-    }));
+    this.standable ??= new Set([...(this.host.usableIds?.() ?? this.host.partIds())].filter((id) => this.usesOf(id).some((i) => i.trigger === "stand")));
     if (this.standable.size === 0) return;
     const foot = walker.standingAt();
     if (!foot) {

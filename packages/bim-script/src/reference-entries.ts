@@ -207,6 +207,13 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     example: kitExampleSource("component-ratings"),
   },
   {
+    name: "documents.censusSpecReferences",
+    summary: "Census section references in a spec_sheet against a table of contents with explicit coverage (complete, partial or stale) and freshness checks. Compares structured codes ignoring spacing, dashes and ASCII case. Scans headings and paragraphs for six digits in pairs (08 71 00), standalone compact codes (087100), or compact codes introduced by Section, Sec., §, per, see or match. Lists can use commas, slashes, semicolons, “and” or “or”. Supports up to two dot suffixes of 1–4 digits each. Preserves raw codes and UTF-16 offsets. Split sheets exceeding 10,000 citations. Absence is missing only when the TOC is complete and fresh; otherwise it is not_assessed.",
+    signature: "censusSpecReferences(spec: SpecSheetTableSpec, toc: SpecTableOfContents, specSource?: SpecSourceMeta): SpecReferenceCensusReport",
+    topics: ["specification", "spec references", "spec census", "spec sheet", "table of contents", "missing spec section", "incomplete toc", "partial toc", "stale toc", "source completeness", "section code", "csi", "normalize section code", "duplicate spec reference", "cited spec numbers", "audit specification references", "owner handoff", "handoff"],
+    example: kitExampleSource("spec-reference-census"),
+  },
+  {
     name: "cost.auditIntegrity",
     summary: "Pricing Integrity Lint: compare the working model against a previously captured PricingBaseline (stored outside the model). Flags added, modified, deleted, reclassified, or restaged elements with exact quantity deltas, optional live cost delta, and visualDiff ID sets for 3D/2D highlighting.",
     signature: "auditIntegrity(ctx: ScriptContext, baseline: PricingBaseline, options?: AuditPricingIntegrityOptions): PricingIntegrityAudit",
@@ -1369,7 +1376,7 @@ export default defineScript({
   },
   {
     name: "PartBuilder.interaction",
-    summary: "Says what a person can do with the part while walking through the model in 3D: open a door, throw a breaker, press a button, bounce on a trampoline. trigger is use (face it within 2.5 m and press E), stand (feet come down on it) signal (another part's interaction with the same link value) or climb (walk into it to climb it: a net, a climbing wall; ladders with rungs need nothing). states name 2 to 12 sets of instance parameter values that move the part's joints, so call mechanism first; each use goes to the next one. body limits it to one body, seconds is how long the move takes, returnAfterSeconds sends it back by itself, and bounce throws a person standing on it that high. signal names a text parameter: parts that share its value work together. Play never edits the model, and leaving the walk puts every part back. A part with two or more parked positions that set values can be used between them without this. See playable-parts.",
+    summary: "Says what a person can do with the part while walking through the model in 3D: open a door, throw a breaker, press a button, bounce on a trampoline. trigger is use (face it within 2.5 m and press E), stand (feet come down on it), signal (another part's interaction with the same link value) or climb (walk into it to climb it: a net, a climbing wall; ladders with rungs need nothing). states name 2 to 12 sets of instance parameter values that move the part's joints, so call mechanism first; each use goes to the next one. body limits it to one body, seconds is how long the move takes, returnAfterSeconds sends it back by itself, and bounce throws a person standing on it that high. signal names a text parameter: parts that share its value work together. level turns a value up and down in place of states, delaySeconds waits before it moves, clear keeps it from going back onto a person that close, and mover hands its drawing to an add-on. To change a door or a placed part, use use.set. Play never edits the model, and leaving the walk puts every part back. A part with two or more parked positions that set values can be used between them without this. See playable-parts.",
     signature: 'interaction(spec: PartInteractionSpec): PartBuilder',
     example: part(`${FOLDING_DOOR}\n    b.interaction({ id: "leaves", name: "Folding door", trigger: "use", seconds: 1, states: [{ name: "Shut", action: "Shut", values: { fold: 0 } }, { name: "Folded", action: "Open", values: { fold: 90 } }] });\n    ctx.parts.define("example.folding-door", b.build());`),
     topics: ["interactive parts", "interaction", "game", "play", "walk", "use key", "open a door", "switch", "breaker", "button", "trampoline", "bounce", "signal", "gate", "elevator", "climb", "ladder"],
@@ -1390,6 +1397,30 @@ export default defineScript({
     b.drive({ name: "Lift table", seat: { y: units.mm(-500), z: units.mm(900) }, topSpeed: units.mm(1500), acceleration: units.mm(1200), turnDegPerSec: 60, turnsInPlace: true, controls: [{ name: "Deck", param: "raise", perSecond: units.mm(300) }] });
     ctx.parts.define("example.lift-table", b.build());`),
     topics: ["drive", "drivable", "vehicle", "forklift", "truck", "scissor lift", "excavator", "crane", "cart", "forks", "boom", "game", "racing", "play", "walk", "interactive parts", "controls", "keys", "WASD"],
+  },
+  {
+    name: "use.set",
+    summary: "Changes what using something does while people walk through the model, on an ordinary door or any part with one thing to use. byHand: false stops people using it by hand, name is what the prompt calls it, seconds is how long it takes to move, and returnAfterSeconds sends it back by itself, as a closer does. sends names a signal that using it sends, and hears a signal it answers, so a button can open a door and a door can start a machine. Set it on an element type and every element of that type follows; an element's own setting wins. null puts back what was there. The settings are saved in the model as ordinary values (use.by_hand, use.name, use.seconds, use.return_after_seconds, use.sends, use.hears), so a schedule can list them. Something that needs states of its own is a part with PartBuilder.interaction.",
+    signature: "set(ctx: ScriptContext, target: UseTarget, change: UseChange): void",
+    example: kitExampleSource("walk-uses"),
+    searchPhrases: ["make a door close by itself", "open a door with a button", "lock a door in a walk", "change what pressing E does", "rename the prompt on a door"],
+    topics: ["use", "door", "closer", "self closing", "button", "signal", "walk", "use key", "prompt", "interactive parts", "locked door", "override"],
+  },
+  {
+    name: "use.list",
+    summary: "Everything a person walking through the model can use, or what is on one element: doors, thermostats, parts with interactions, and whatever other add-ons offer. Each has its use's id, the name the prompt gives it, its states or the level it turns, and the timing and signals set on it. Set reads: { all: true }.",
+    signature: "list(ctx: ScriptContext, element?: UseTarget): readonly UseInfo[]",
+    example: kitExampleSource("walk-uses"),
+    searchPhrases: ["what can people use in this model", "which doors open in a walk", "what does pressing E do here"],
+    topics: ["use", "list", "doors", "walk", "use key", "interactive parts", "what can be used"],
+  },
+  {
+    name: "use.play",
+    summary: "Uses things in order, the way people walking would, and returns every event (what was used, moved by a signal or went back by itself, and the state it is now in) and what ended up changed. A step names the element, its use when it has several, the state or level to go to, and the seconds to wait after it. It tests a game, a button or a self-closing door without a viewer, and never edits the model. Set reads: { all: true }.",
+    signature: "play(ctx: ScriptContext, steps: readonly UseStep[]): UseOutcome",
+    example: kitExampleSource("walk-uses"),
+    searchPhrases: ["test a button without walking", "try a door in a script", "simulate using parts"],
+    topics: ["use", "play", "simulate", "test", "signal", "button", "door", "walk", "events", "game"],
   },
   {
     name: "PartBuilder.still",
@@ -1612,10 +1643,10 @@ export default defineScript({
   },
   {
     name: "PartBuilder.instanceParam",
-    summary: "Declare a value per placement. Supply an optional default or a numeric formula. Lengths and limits are in millimetres, angles in degrees. A required value can start blank with showDefaultAsBlank.",
+    summary: "Declare a value per placement. Supply an optional default or a numeric formula. Lengths and limits are in millimetres, angles in degrees. A required value can start blank with showDefaultAsBlank. A placed part stores only the values its type declares: to add one (an asset number), declare it here, save the type again (`preserveInstanceParams` keeps placed values), then set it on one part with `ctx.edit({ type: \"set_parameters\", id: part.id, scope: \"instance\", values: { asset_id: \"AHU-7\" } })`.",
     signature: "instanceParam(name: string, spec: { label: string; unit?: string; min?: number; max?: number; choices?: readonly string[]; required?: boolean; maxLength?: number; kind: \"length\" | \"angle\" | \"number\" | \"material\" | \"text\" | \"choice\" | \"boolean\"; default?: Measure | string | number | boolean; formula?: string; showDefaultAsBlank?: boolean }): PartBuilder",
     example: part(`${BOX}\n    b.instanceParam("panel_name", { label: "Panel name", kind: "text", default: "LP-1" });\n    ctx.parts.define("acme.box.24", b.build());`),
-    topics: ["instance parameter", "per copy", "panel name", "property"],
+    topics: ["instance parameter", "per copy", "panel name", "property", "add instance value", "add a parameter to a placed part", "value the type does not declare", "set_parameters", "asset id"],
   },
   {
     name: "PartBuilder.terminalParams",
@@ -3425,7 +3456,7 @@ export default defineScript({
   },
   {
     name: "checks.move",
-    summary: "Check the whole straight translation of one placed box part in its local axes. Contact includes touching, with no clearance margin: any positive gap, however small, reads clear (basis.toleranceMm is 0). Reports witnessed intervals, a proven prefix with its limiting obstacles, and the revision. Uses authored parametric bodies, not 3D-only visual assets. Requires a complete host geometry inventory; an outer bound never witnesses contact.",
+    summary: "Check the whole straight translation of one placed part, built of boxes or upright convex solids, in its local axes. A plain opening in a wall is a way through; a door or window fills its hole. Contact includes touching, with no clearance margin: any positive gap, however small, reads clear (basis.toleranceMm is 0). Reports witnessed intervals, a proven prefix with its limiting obstacles, and the revision. Uses authored parametric bodies, not 3D-only visual assets. Requires a complete host geometry inventory; an outer bound never witnesses contact.",
     signature: "move(ctx: ScriptContext, spec: { partId: string; kind: 'slide'; localAxis: readonly [number,number,number]; from: Measure; to: Measure }): Promise<MoveAnswer>",
     example: workcellLayout(`    const answer = await checks.move(ctx,{partId:"pull-out",kind:"slide",localAxis:[1,0,0],from:units.mm(0),to:units.mm(2000)});\n    ctx.report("pull-out", { state: answer.state, basis: answer.basis, clearBeforeMm: answer.clearBeforeMm,
       firstContactMm: answer.firstContactMm, contacts: answer.contacts.slice(0, 8), contactCount: answer.contacts.length,
@@ -5434,6 +5465,21 @@ export default defineScript({
     signature: "saveIndoorAirQualityDesign(ctx: ScriptContext, name: string, design: IndoorAirQualitySpec): string",
     example: kitExampleSource("indoor-air-quality"),
     topics: ["indoor air quality", "IAQ", "save", "design record", "engineered ventilation", "air cleaner", "sources"],
+  },
+  {
+    name: "mechanical.fabricDuct",
+    summary: "Fabric (textile) duct airflow: the CFM and velocity of every outlet (orifices, nozzles, micro-perforation, porous cloth) and the static pressure along the duct, with friction and static regain, so the outlets add up to the inlet airflow. Works for any round duct with outlets along it. Gives the static pressure needed at the inlet, how uneven the outlets are, throw to `terminalVelocity` and the air speed at `speedAtHeight`; `conditions` adds cool and warm air for outlets pointing straight down or up, one outlet on its own. With `part`, a placed air terminal takes the airflow (so its duct run, `sizeDucts` and the unit carry it), the inlet static pressure (so the fan's external static counts it) and the results its schedule prints: `mechanical:schedule_template:fabric_duct_schedule`. No coefficient is built in: each is `{ value, source }` or `{ value, assumed: true }`, and the result and schedule name the assumed ones. Refuses in words what can't work. An estimate from ASHRAE Handbook methods: check it against the manufacturer's data. Not covered: throw from micro-perforation or cloth, angled or merged warm and cool jets, noise.",
+    signature: "fabricDuct(ctx: ScriptContext, spec: FabricDuctSpec): FabricDuctResult",
+    example: kitExampleSource("fabric-duct-airflow"),
+    topics: ["mechanical", "hvac", "fabric duct", "textile duct", "duct sock", "air sock", "sock duct", "cloth duct", "air dispersion", "perforated duct", "perforated", "nozzle", "orifice", "permeable", "porous cloth", "static regain", "throw", "terminal velocity", "outlet velocity", "draft", "cfm", "air distribution", "fabric duct schedule"],
+    searchPhrases: ["fabric duct cfm calculation", "airflow out of each nozzle", "static pressure along a perforated duct"],
+  },
+  {
+    name: "mechanical.fabricDuctOutlets",
+    summary: "The reverse of `mechanical.fabricDuct`: how many equal outlets of `outletDiameter`, or what size for `outletsPerRow`, pass the airflow at the static pressure available, with one row at each clock position in `clocks` (6 is straight down). A count is rounded up, so the duct needs no more than that pressure. Says when no layout fits, or when the cloth alone passes the airflow. Give the result to `mechanical.fabricDuct`.",
+    signature: "fabricDuctOutlets(ctx: ScriptContext, spec: FabricDuctOutletsSpec): FabricDuctOutletsResult",
+    example: kitExampleSource("fabric-duct-airflow"),
+    topics: ["mechanical", "hvac", "fabric duct", "textile duct", "duct sock", "outlet size", "number of nozzles", "number of orifices", "perforated duct", "nozzle", "static pressure", "size outlets"],
   },
   {
     name: "mechanical.ductAcoustics",

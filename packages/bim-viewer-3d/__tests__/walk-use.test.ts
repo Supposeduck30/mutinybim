@@ -109,8 +109,8 @@ it("uses the part the walker faces before a door beside it, reaches for it, and 
     facing = null;
     key();
     expect(open).toHaveBeenCalledTimes(1);
-    use.receive({ kind: "part", id: "panel", use: "door", value: 0, seq: 4 }, { x: 0, y: 0, z: 0, eyeHeight: 1.65, yaw: 0, pitch: 0 });
-    expect(parts.receive).toHaveBeenCalledWith("panel", "door", 0, new THREE.Vector3(0, 1.65, 0));
+    use.receive({ kind: "part", id: "panel", use: "door", value: 0, seq: 4, reached: [{ id: "lamp", use: "lamp", value: 1 }] }, { x: 0, y: 0, z: 0, eyeHeight: 1.65, yaw: 0, pitch: 0 });
+    expect(parts.receive).toHaveBeenCalledWith("panel", "door", 0, new THREE.Vector3(0, 1.65, 0), [{ element: "lamp", use: "lamp", value: 1 }]);
   } finally { use.dispose(); }
 });
 
