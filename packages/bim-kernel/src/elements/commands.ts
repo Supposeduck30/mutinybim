@@ -42,6 +42,9 @@ import { draftElements, elementsOfKind } from "../store";
 import { strictCommands } from "../strict-commands";
 import { GLOBAL_PARTITION } from "../partition";
 import { voidAboveWallTop } from "../hosting/voids";
+import { DRIVE_USE_ID } from "../part-model/drive";
+import { isRideSetting, settableUse, USE_SETTING_PREFIX, useSettingsProblem } from "../use/settings";
+import { usablesOf } from "../use/usable";
 import { OPENING_CUT_KEYS, OPENING_SHAPE_KEY, OPENING_SILL_KEY, OPENING_VOID_ROW, hasOpeningCut, hostLineOf, openingCutValuesProblem, openingHoleProblem, openingHoleSpan, openingSillMm, openingWallFit, roundOpening } from "../hosting/rows";
 import { hostedIds } from "../qto/hosted";
 import { asElementId, KNOWN_LOCK_STATES, type BimElement, type Component, type ElementId, type ElementTypeElement, type ElementTypeSize, type ModelState, type Opening, type ParamValue, type PartInstance, type SlabEdgeThickening, type Vec2 } from "../types";
@@ -337,7 +340,29 @@ function partTypeParameterRefusal(model: ModelState, part: PartInstance, key: st
   if (def?.typeParams.some((p) => p.name === key)) {
     return `${key} is a type parameter of ${elementName(part)}: it changes every part of type ${def.typeName}. Set it with ${call("type")}`;
   }
-  return `${key} isn't a parameter of ${elementName(part)}'s type${def ? ` (${def.typeName})` : ""}, and isn't a pack parameter (<pack>.<name>); add it to the type, or name the pack parameter`;
+  return `${key} isn't a parameter of ${elementName(part)}'s type${def ? ` (${def.typeName})` : ""}, and isn't a pack parameter (<pack>.<name>); add it to the type as an instance parameter, save the type again and set it with set_parameters, or name the pack parameter`;
+}
+
+/**
+ * Why these `use.*` settings can't be saved here, in words: a setting nobody reads, a value it can't have, or an
+ * element with nothing to use, where it would be kept and do nothing. Clearing one is always allowed.
+ */
+function useSettingsRefusal(el: BimElement, incoming: Readonly<Record<string, ParamValue | null>>, elements: Readonly<Record<string, BimElement>>): string | null {
+  const set = Object.entries(incoming).filter(([key, value]) => key.startsWith(USE_SETTING_PREFIX) && value !== null);
+  if (set.length === 0) return null;
+  const why = useSettingsProblem(incoming);
+  if (why) return why;
+  if (el.kind === "element_type") return null;
+  // A part goes along with something else whether or not it does anything itself.
+  const wanted = el.kind === "part" ? set.filter(([key]) => !isRideSetting(key)) : set;
+  if (wanted.length === 0) return null;
+  const name = isCoreElement(el) || isClassifiedElement(el) ? elementName(el) : el.id;
+  const uses = usablesOf(elements, el.id, false);
+  if (settableUse(uses)) return null;
+  if (uses.length === 1 && uses[0]?.id === DRIVE_USE_ID) return `${name} is something to drive, which these settings don't change. Change how it drives on its part type`;
+  return uses.length === 0
+    ? `There is nothing to use on ${name} in a walk, so ${wanted.map(([key]) => key).join(", ")} would do nothing. A part does something once its type has interactions`
+    : `${name} has ${uses.length} things to use (${uses.map((u) => u.name).join(", ")}), and these settings are for something with one. Change them on its part type, in interactions`;
 }
 
 /**
@@ -356,6 +381,8 @@ function packPartValueRefusal(model: ModelState, part: PartInstance, key: string
   if (isKernelMaterialValueKey(key)) {
     return validateKernelMaterialValue(key, value);
   }
+  // Checked with the rest of the edit (`useSettingsRefusal`).
+  if (key.startsWith(USE_SETTING_PREFIX)) return null;
   if (!PACK_PARAMETER_KEY.test(key)) return partTypeParameterRefusal(model, part, key);
   const registry = withPackParameters(builtinRegistry());
   const classes = part.classId !== undefined ? [part.classId] : registry.listClasses().filter((c) => recognizes(c, part, model.elements)).map((c) => c.id);
@@ -986,6 +1013,8 @@ function createElementType(reader: TrackedReader, working: Record<string, BimEle
     const why = classRefusal(command.classId, type);
     if (why) refuse("invalid_value", why);
   }
+  const useWhy = useSettingsProblem(command.values);
+  if (useWhy) refuse("invalid_value", useWhy);
   working[id] = command.classId !== undefined ? { ...type, classId: command.classId } : type;
   return finish(reader, working, [id], [], () => [], { summary: [`Made the type ${command.name}`] });
 }
@@ -1224,6 +1253,8 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
             }
             merged[k] = applyTextReplaces(cur, ops, `${el.id}.${k}`, [el.id]);
           }
+          const useWhy = useSettingsRefusal(el, merged, model.elements);
+          if (useWhy) refuse("invalid_value", useWhy, [el.id]);
           const why = yieldingValueRefusal(isCoreElement(el) || isClassifiedElement(el) ? elementName(el) : el.id, existingValues, merged);
           if (why) refuse("invalid_value", why, [el.id]);
           return merged;

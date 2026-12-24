@@ -54,7 +54,7 @@ Each client IP gets six create attempts per 15 minutes, 24 joins per minute and 
 
 ### Choose one relay configuration
 
-The [ICE provider](ice-provider.ts) issues credentials after a host creates a room or a participant joins with a valid invite. Credentials last at most two hours and are capped to the remaining room lifetime. A page load, invite preview or signaling poll cannot mint credentials.
+The [ICE provider](../../packages/bim-meetings/src/ice.ts) issues credentials after a host creates a room or a participant joins with a valid invite. Credentials last at most two hours and are capped to the remaining room lifetime. A page load, invite preview or signaling poll cannot mint credentials.
 
 **Self-hosted coturn.** Enable `use-auth-secret`, configure your realm and set coturn's `static-auth-secret` to the same randomly generated secret as the app. Keep both clocks synchronized. Configure your relay's external address, firewall, relay port range and certificate for TURN over TLS. Block relaying to private, loopback and metadata addresses. Enter a comma-separated list of up to eight URLs, using `turn:`, `turns:` and optionally `stun:`.
 
@@ -158,5 +158,5 @@ You can still walk and chat when WebRTC is unavailable. For each recipient witho
 
 - [Game runtime](../../packages/bim-viewer-3d/src/game-runtime.ts) exports the editor's walking controller and avatars. Change movement there and rebuild the app. The guest view uses visible-cursor mode.
 - [Room authority](room.ts) checks tickets, stages and queue bounds. [HTTP adapter](server.ts) handles origin and host code checks.
-- [Banner](src/banner.js), [lobby](src/lounge.js), [WebRTC](src/peers.js) and [GLB validation](src/building.js) can be worked on independently.
+- [Banner](src/banner.js), [lobby](src/lounge.js), [WebRTC](../../packages/bim-meetings/src/mesh.ts) (shared with the editor) and [GLB validation](src/building.js) can be worked on independently.
 - Run `npm run meetings:test`, `npm run typecheck:meetings`, `npm run meetings:build` and `npm run check:changed`. Restart `npm run meetings` after changes.

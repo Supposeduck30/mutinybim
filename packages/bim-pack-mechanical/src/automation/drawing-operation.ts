@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asElementId, isLiveElement, oneLineItemsExtent, type BimElement, type DiagramGraphDef, type DiagramLayoutRow, type ElementId, type PartInstance } from "@permitzip/bim-kernel";
 import { unitOperatingModel, type UnitModeCapacity, type UnitOperatingModel, type UnitValue, type UnitValueSource } from "@permitzip/bim-pack-thermal";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { unitControlsOf } from "../controls/unit-controls";
 import { MISSING } from "../sequence/text";
-import { Drawing } from "./drawing-paper";
+import type { Drawing } from "./drawing-paper";
+import { unitPlate } from "./unit-plate";
 
 /**
  * How one unit runs, on a sheet: each mode with its airflows and capacity, the
@@ -14,8 +14,6 @@ import { Drawing } from "./drawing-paper";
  */
 
 export const UNIT_OPERATION_DIAGRAM = "mechanical.unit_operation";
-
-type Elements = Readonly<Record<string, BimElement>>;
 
 const SOURCES: Readonly<Record<UnitValueSource, string>> = { unit: "Unit data", sequence: "Sequence", run: "This run", assumed: "ASSUMED" };
 const cfm = (m: Measure): string => Math.round(measureIn(m, "cfm")).toLocaleString("en-US");
@@ -64,46 +62,15 @@ export function drawOperation(p: Drawing, model: UnitOperatingModel): void {
   }
 }
 
-function unitOf(elements: Elements, id: string | undefined): PartInstance | null {
-  const unit = id === undefined ? undefined : elements[id];
-  return unit?.kind === "part" && isLiveElement(unit) ? unit : null;
-}
-
-export const UNIT_OPERATION_GRAPH: DiagramGraphDef = {
+export const { graph: UNIT_OPERATION_GRAPH, layout: UNIT_OPERATION_LAYOUT } = unitPlate<UnitOperatingModel>({
   kind: UNIT_OPERATION_DIAGRAM,
-  ui: { schematicHints: false, emptyMessage: "Choose a packaged unit to list its operating modes and control settings." },
-  build(elements, hints) {
-    const unit = unitOf(elements, hints.roots?.[0]);
-    if (!unit) return { roots: [], warnings: [], reads: [] };
-    const reads = new Set<ElementId>([unit.id, unit.typeId, ...(unitControlsOf(elements, unit.id)?.reads ?? [])].filter((id) => elements[id] !== undefined));
-    return {
-      roots: [{ id: unit.id, elementId: asElementId(unit.id), kind: UNIT_OPERATION_DIAGRAM, labelKind: "equipment", name: unit.mark || unit.id, lines: [], levelId: unit.levelId, service: "automation", children: [] }],
-      warnings: [], reads: [...reads].sort(),
-    };
-  },
-};
-
-export const UNIT_OPERATION_LAYOUT: DiagramLayoutRow = {
-  kind: UNIT_OPERATION_DIAGRAM, label: "Operating modes and settings", serviceSections: false,
-  check: () => null,
-  layout: () => ({ refused: "Operating modes are read from a placed unit." }),
-  layoutGraph({ elements, roots }) {
-    const unit = unitOf(elements, roots[0]?.id);
-    const model = unit && unitOperatingModel(elements, unit.id);
-    if (!unit || !model) return { refused: "Select a placed unit." };
-    const p = new Drawing(unit.id);
-    p.line(0, 0, 770, 0, "heavy");
-    p.text(0, 12, `${model.unitMark}    /    OPERATING MODES AND SETTINGS`, 7, "left", 560, true);
-    p.text(770, 12, "READ BY THE ENERGY MODEL", 4.1, "right", 200, true);
-    p.line(0, 24, 770, 24, "heavy");
-    drawOperation(p, model);
-    p.line(0, 505, 770, 505, "heavy");
-    p.text(0, 512.5, "DESIGN INTENT ONLY    /    Confirm each value against the submitted unit and its control sequence before release.", 3.5, "left", 760, true);
-    p.line(0, 520, 770, 520, "medium");
-    return {
-      items: p.items, extent: oneLineItemsExtent(p.items),
-      nodes: [{ id: unit.id, name: model.unitMark, kind: UNIT_OPERATION_DIAGRAM, depth: 0, center: { x: 373.45, y: 252.2 } }],
-      ranges: { [unit.id]: [0, p.items.length] },
-    };
-  },
-};
+  label: "Operating modes and settings",
+  title: "OPERATING MODES AND SETTINGS",
+  aside: "READ BY THE ENERGY MODEL",
+  foot: "DESIGN INTENT ONLY    /    Confirm each value against the submitted unit and its control sequence before release.",
+  emptyMessage: "Choose a packaged unit to list its operating modes and control settings.",
+  refusals: { notAUnit: "Operating modes are read from a placed unit.", noUnit: "Select a placed unit." },
+  reads: (elements, unit) => unitControlsOf(elements, unit.id)?.reads ?? [],
+  read: (elements, unit) => unitOperatingModel(elements, unit.id),
+  draw: drawOperation,
+});

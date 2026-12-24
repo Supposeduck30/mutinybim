@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { meetingSignalSchema } from "@permitzip/bim-sync/meetings";
 import { matchesSecret } from "./security.ts";
 import { bannerSchema, defaultBanner } from "./banner-schema.ts";
 import { readPose, stageReach } from "./pose.ts";
@@ -17,7 +18,6 @@ const label = (limit: number) =>
     .regex(/^[^\p{Cc}\p{Cf}]*$/u);
 // Only carry known signaling fields to another browser. The sender is
 // supplied by the server after validating the connection ticket.
-const generation = z.int().nonnegative().optional();
 const signal = z.object({
   to: z.uuid(),
   data: z.discriminatedUnion("type", [
@@ -26,19 +26,7 @@ const signal = z.object({
       text: z.string().trim().min(1).max(300),
       messageId: z.uuid().optional(),
     }),
-    z.object({ type: z.literal("retry"), generation }),
-    z.object({ type: z.literal("offer"), generation, sdp: z.string().max(18_400) }),
-    z.object({ type: z.literal("answer"), generation, sdp: z.string().max(18_400) }),
-    z.object({
-      type: z.literal("ice"),
-      generation,
-      candidate: z.object({
-        candidate: z.string().max(2048),
-        sdpMid: z.string().max(128).nullish(),
-        sdpMLineIndex: z.int().nonnegative().nullish(),
-        usernameFragment: z.string().max(256).nullish(),
-      }),
-    }),
+    ...meetingSignalSchema.options,
   ]),
 });
 const invite = { room: z.uuid() };

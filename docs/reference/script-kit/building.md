@@ -104,6 +104,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.sectionalDoor`](#buildingsectionaldoor): Create a sectional door and return its id.
 - [`building.flipDoor`](#buildingflipdoor): Flips an existing door's swing face (`"swing"`), hinge/hand (`"hinge"`, works on single swing, double-acting, swing+fixed, sliding, and folding doors), or both (`"both"`).
 - [`building.floorOpening`](#buildingflooropening): Cut a through-hole in an existing floor slab.
+- [`building.roofOpening`](#buildingroofopening): Cut a through-hole in an existing roof (flat, shed, gable or hip) for a duct, curb, hatch or skylight.
 - [`building.opening`](#buildingopening): Place a cased passage with jambs and head trim and no door leaf.
 - [`building.planArea`](#buildingplanarea): Read only.
 - [`building.slabEdge`](#buildingslabedge): A turned-down or thickened edge on a slab: concrete `width` wide inside the slab's edge, hanging `depth` below its underside (`profile: "tapered"` narrows it to `bottomWidth` at the bottom).
@@ -757,7 +758,7 @@ export default defineScript({
 
 ## building.roofType
 
-Make a shared roof assembly (an `element_type` for `architecture.roof`) and return its id. Pass it as `typeId` to building.roof, or to building.setType to retype a roof: the roof takes the type's thickness and inherits its values, and keeps its slopes, zones and openings. Clearing the type keeps the thickness.
+Make a shared roof assembly (an `element_type` for `architecture.roof`) and return its id. Pass it as `typeId` to building.roof, or to building.setType to retype a roof: the roof takes the type's thickness and inherits its values, and keeps its slopes and openings. Clearing the type keeps the thickness.
 
 ```ts
 roofType(ctx: ScriptContext, spec: RoofTypeSpec): string
@@ -768,14 +769,31 @@ Topics: roof type, roof assembly, typed roofs, roof types, retype a roof, archit
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+/** Run locally with `npm run example -- roof-opening`. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+const at = (x: number, y: number) => ({ x: mm(x + 80000), y: mm(y) });
+
 export default defineScript({
   kind: "layout",
-  reads: { levels: true },
+  reads: { levels: true, kinds: ["architecture.roof", "element_type"] },
   parameters: {},
   run(ctx) {
-    const typeId = building.roofType(ctx, { name: "R1", thickness: units.mm(200), values: { "architecture.assembly_name": "R1 deck" } });
-    ctx.report("Roof type", { typeId });
+    ctx.note({ publicNote: "Cut a curb opening, and keep it and the courtyard open as the roof changes from assembly R1 to R2." });
+    const level = building.level(ctx, { name: "Courtyard roof", elevation: mm(5000), buildingStory: false });
+    const r1 = building.roofType(ctx, { id: "courtyard-r1", name: "R1", thickness: mm(180) });
+    const r2 = building.roofType(ctx, { id: "courtyard-r2", name: "R2", thickness: mm(240), values: { "architecture.assembly_name": "R2 insulated deck" } });
+    const roof = building.roof(ctx, {
+      id: "courtyard-roof", level, typeId: r1, slopeRise: 0.02, slopeDirectionDeg: 90,
+      points: [at(0, 0), at(10000, 0), at(10000, 8000), at(0, 8000)],
+      holes: [[at(4000, 3000), at(6000, 3000), at(6000, 5000), at(4000, 5000)]],
+    });
+    // An opening for a rooftop curb, 1 in clear all round. Its sides are plumb and its size is level, as the curb is.
+    building.roofOpening(ctx, { roof, center: at(8000, 1500), width: units.in(50), depth: units.in(38) });
+    building.setType(ctx, roof, r2);
+    const covered = (x: number) => building.surfacesAt(ctx, { level, at: at(x, 4000) }).roof !== null;
+    ctx.report("Roof coverage", { courtyardOpen: !covered(5000), deckPresent: covered(2000) });
   },
 });
 ```
@@ -784,7 +802,7 @@ export default defineScript({
 
 ## building.roof
 
-A flat, single-slope shed, two-slope gable, or four-slope hip roof (`architecture.roof`) returns its id. Roofs of any form accept `holes`, one ring of plan points per opening strictly inside the outline; ridges, zone edges and faces stop at them. Pass `typeId` from building.roofType. `zones` makes a roof that falls to its drains: zones that tile the outline, each with its own `slopeRise` and `slopeDirectionDeg` from its low corner. Neighbouring planes must meet at the same height along shared edges. See the roof-drains example. Read the net plan area with `building.planArea`. Recreate the roof to change form, slope, zones or base offset. Roof materials include `architecture.clay_barrel_tile` (half-round clay courses in 3D, running along plan y; set `material.uv_rotation_deg` 90 for a roof sloping east-west), `architecture.asphalt_shingle` and `architecture.standing_seam_metal`; a ridge cap is a `building.sweep` with a `"half_round"` section.
+A flat, single-slope shed, two-slope gable, or four-slope hip roof (`architecture.roof`) returns its id. Any form accepts `holes`, one ring of plan points per opening strictly inside the outline. Cut a roof already drawn with `building.roofOpening`. Pass `typeId` from `building.roofType`. `zones` makes a roof that falls to its drains: zones that tile the outline, each with its own `slopeRise` and `slopeDirectionDeg` from its low corner. Neighbouring planes must meet at the same height along shared edges. See the roof-drains example. Read the net plan area with `building.planArea`. Recreate the roof to change form, slope, zones or base offset. Roof materials include `architecture.clay_barrel_tile` (half-round clay courses in 3D, running along plan y; set `material.uv_rotation_deg` 90 for a roof sloping east-west), `architecture.asphalt_shingle` and `architecture.standing_seam_metal`; a ridge cap is a `building.sweep` with a `"half_round"` section.
 
 ```ts
 roof(ctx: ScriptContext, spec: Omit<ChainSpec, "closed" | "topLevel" | "topOffset" | "top" | "base"> & { readonly holes?: readonly (readonly PlanPoint[])[]; readonly form?: "flat" | "shed" | "gable" | "hip"; readonly slopeRise?: number; readonly slopeDirectionDeg?: number; readonly baseOffset?: Measure; readonly zones?: readonly { readonly points: readonly PlanPoint[]; readonly slopeRise: number; readonly slopeDirectionDeg: number }[] }): string
@@ -2837,7 +2855,7 @@ export default defineScript({
 
 ## building.pathOfTravel
 
-Routes a person can take across one level, for a body `width` wide (36 in. for a wheelchair's route), from each `from` (a plan point, or a space by id or number, started from its most open spot) to the nearest `to` it can reach (a door by id or mark, reached in its doorway, or a plan point). Goes through door gaps (the body may narrow to `doorWidth` in a doorway) and round everything with a body between `floorClearance` (default 50 mm) and `height` (default 2000 mm) above the floor: walls cut at their doors, columns, furniture, casework, equipment, an add-on's bodies. `keepOut` zones are kept clear too: occupied seats, a queue, a parked cart. Each route is checked exactly: every straight piece keeps half the width clear of every body. Per start: reached (length, plan points, doors passed through, least clearance, and the narrowest width outside doorways with what bounds it either side), no_route (the start is inside a body, named), not_found (none found at the grid step: not a proof that none exists) or not_checked. With `limit`, withinLimit compares only this route’s length. Check clear and startMoved too. `unread` lists elements that should have a body the read could not take; while any is listed no route is called clear. `obstructedDoors` names anything standing in a doorway, the opening and half the width past each face (a cabinet, a unit mounted in front of the door). Use `area` to bound the route centreline, including endpoints. The grid may coarsen to fit the cell budget. A layout check, not a code determination: needs licensed review. Reads the whole model: declare reads: { all: true }. Read-only.
+Routes a person can take across one level, for a body `width` wide (36 in. for a wheelchair's route), from each `from` (a plan point, or a space by id or number, started from its most open spot) to the nearest `to` it can reach (a door by id or mark, reached in its doorway, or a plan point). Goes through door gaps (the body may narrow to `doorWidth` in a doorway) and round everything with a body between `floorClearance` (default 50 mm) and `height` (default 2000 mm) above the floor: walls cut at their doors, columns, furniture, casework, equipment, an add-on's bodies. `keepOut` zones are kept clear too: occupied seats, a queue, a parked cart. Each route is checked exactly: every straight piece keeps half the width clear of every body. Per start: reached (length, plan points, doors passed through, least clearance, and the narrowest width outside doorways with what bounds it either side), no_route (the start is inside a body, named), not_found (none found at the grid step: not a proof that none exists) or not_checked. With `limit`, withinLimit compares only this route’s length. Check clear and startMoved too. `unread` lists elements that should have a body the read could not take; while any is listed no route is called clear. `obstructedDoors` names anything standing in a doorway, the opening and half the width past each face (a cabinet, a unit mounted in front of the door). Use `area` to bound the route centreline, including endpoints. The grid may coarsen to fit the cell budget. A layout check, not a code determination. Reads the whole model: declare reads: { all: true }. Read-only.
 
 ```ts
 pathOfTravel(ctx: ScriptContext, spec: PathOfTravelSpec): PathOfTravelResult
@@ -2871,7 +2889,7 @@ Search phrases: route from every seat to the exit, can everyone get out when the
  * Each route is checked exactly: every straight piece keeps 18 in. clear of
  * everything, or 16 in. inside a doorway. A "not_found" seat is one the search
  * could not route at its grid step, which is not a proof that no route exists.
- * This is a layout check, not a code determination: it needs licensed review.
+ * This is a layout check, not a code determination.
  *
  * The plan with the full room's routes goes on sheet A-901.
  *
@@ -3315,7 +3333,7 @@ export default defineScript({
 
 ## building.setType
 
-Give elements a type (a custom type in the model or a starter type an add-on ships), or clear it with null. Any typed element (wall, slab, beam, column, component, opening, or a roof with a building.roofType) takes its new type's name and stated drawn size: e.g. a 4 7/8 in partition retyped to the 8 in CMU becomes 7 5/8 in (194 mm).
+Give elements a type (a custom type in the model or a starter type an add-on ships), or clear it with null. Any typed element (wall, slab, beam, column, component, opening, or a roof with a `building.roofType`) takes its new type's name and stated drawn size: e.g. a 4 7/8 in partition retyped to the 8 in CMU becomes 7 5/8 in (194 mm).
 
 ```ts
 setType(ctx: ScriptContext, elementIds: string | readonly string[], typeId: string | null): void
@@ -3771,7 +3789,7 @@ Cut a through-hole in an existing floor slab. Supply a plan center and either a 
 floorOpening(ctx: ScriptContext, spec: FloorOpeningSpec): string
 ```
 
-Topics: opening, sleeve, penetration, floor opening, slab hole, core drill, riser, pipe through floor, floor penetration, cut slab
+Topics: set_element_placement, holes, opening, sleeve, penetration, floor opening, slab hole, core drill, riser, pipe through floor, floor penetration, cut slab
 
 <details><summary>Example script</summary>
 
@@ -3785,6 +3803,50 @@ export default defineScript({
 const p = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
     const floor = building.floor(ctx, { level: "L1", points: [p(0,0), p(10,0), p(10,10), p(0,10)], thickness: units.in(8) });
     building.floorOpening(ctx, { floor, center: p(3,4), diameter: units.in(4) });
+  },
+});
+```
+
+</details>
+
+## building.roofOpening
+
+Cut a through-hole in an existing roof (flat, shed, gable or hip) for a duct, curb, hatch or skylight. The sides are plumb and the size is level, as a curb is measured, not along the slope: give a center in plan and either a clear diameter or axis-aligned width and depth. It may cross a ridge. Preserves the slope and prior cuts and returns the roof id. The roof and the deck slab under it are separate: cut the slab with `building.floorOpening`. A move carries the openings. To move or close one, send `set_element_placement` with the roof's outline and the `holes` to keep. The clash check reports a run, or a curb that starts below the roof, where no opening clears it.
+
+```ts
+roofOpening(ctx: ScriptContext, spec: RoofOpeningSpec): string
+```
+
+Topics: set_element_placement, holes, roof opening, roof penetration, duct through roof, pipe through roof, vent through roof, roof curb, skylight opening, roof hatch, cut roof, gable opening, hip opening
+
+<details><summary>Example script</summary>
+
+```ts
+/** Run locally with `npm run example -- roof-opening`. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+const at = (x: number, y: number) => ({ x: mm(x + 80000), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["architecture.roof", "element_type"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Cut a curb opening, and keep it and the courtyard open as the roof changes from assembly R1 to R2." });
+    const level = building.level(ctx, { name: "Courtyard roof", elevation: mm(5000), buildingStory: false });
+    const r1 = building.roofType(ctx, { id: "courtyard-r1", name: "R1", thickness: mm(180) });
+    const r2 = building.roofType(ctx, { id: "courtyard-r2", name: "R2", thickness: mm(240), values: { "architecture.assembly_name": "R2 insulated deck" } });
+    const roof = building.roof(ctx, {
+      id: "courtyard-roof", level, typeId: r1, slopeRise: 0.02, slopeDirectionDeg: 90,
+      points: [at(0, 0), at(10000, 0), at(10000, 8000), at(0, 8000)],
+      holes: [[at(4000, 3000), at(6000, 3000), at(6000, 5000), at(4000, 5000)]],
+    });
+    // An opening for a rooftop curb, 1 in clear all round. Its sides are plumb and its size is level, as the curb is.
+    building.roofOpening(ctx, { roof, center: at(8000, 1500), width: units.in(50), depth: units.in(38) });
+    building.setType(ctx, roof, r2);
+    const covered = (x: number) => building.surfacesAt(ctx, { level, at: at(x, 4000) }).roof !== null;
+    ctx.report("Roof coverage", { courtyardOpen: !covered(5000), deckPresent: covered(2000) });
   },
 });
 ```

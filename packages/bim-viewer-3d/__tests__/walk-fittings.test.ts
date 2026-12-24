@@ -76,7 +76,7 @@ it("swings the lever with the leaf, leaves the frame, and adds no handle over th
   const body = [solid([3, 2.08, 0], [1, 0.04, 0.1]), solid([3, 1.02, 0], [0.98, 2.03, 0.045])];
   const plain = new WalkDoor(scene, spec, body, () => metal);
   const collisions = new THREE.Group();
-  const fitted = new WalkDoor(scene, spec, body, () => metal, [hardware()], { root: collisions, id: "fitted-door" });
+  const fitted = new WalkDoor(scene, spec, body, () => metal, [{ mesh: hardware(), putOn: false, ride: null }], { root: collisions, id: "fitted-door" });
   // At the lever, the first contact is 110 mm from the wall axis, ahead of the 22.5 mm leaf face.
   const contact = (x: number) => new THREE.Raycaster(new THREE.Vector3(x, 1, 1), new THREE.Vector3(0, 0, -1), 0, 1.2)
     .intersectObjects(collisions.children, false)[0];
@@ -114,7 +114,7 @@ it("carries hardware set out for a full-width leaf, whose door is drawn with a f
   const parts = [box([0, 1, latch], [0.2, 0.08, 0.08]), box([0, 1.07, -2.485], [0.2, 2.14, 0.05]), box([0, 1.07, -1.515], [0.2, 2.14, 0.05])].map(({ center, size }) => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), new THREE.MeshBasicMaterial());
     mesh.position.set(...center);
-    return mesh;
+    return { mesh, putOn: false, ride: null };
   });
   const scene = new THREE.Scene();
   const walk = new WalkDoor(scene, { operation: "SINGLE_SWING_LEFT", along: { x: 0, y: 1 }, sweeps }, elementSolids(door, undefined, m.head), () => new THREE.MeshBasicMaterial(), parts);

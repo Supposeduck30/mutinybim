@@ -1,3 +1,4 @@
+import { useSettingsProblem } from "../use/settings";
 import { z } from "zod";
 import { finish, refuse, type ExecuteResult } from "../command-core";
 import { gridAxisFamily } from "../datums/rows";
@@ -273,6 +274,8 @@ function drawnAs(kind: string, as: "line" | "polyline" | "area" | "point" | "cha
  */
 function checkValueLengths(kind: string, values: Readonly<Record<string, unknown>> | undefined): void {
   if (!values) return;
+  const useWhy = useSettingsProblem(values);
+  if (useWhy) refuse("invalid_value", useWhy);
   const face = DRAWN[kind] === undefined ? kindRowOf(kind)?.create : undefined;
   for (const [key, value] of Object.entries(values)) {
     if (typeof value !== "string") continue;

@@ -31,6 +31,17 @@ export function walkKeyOf(code: string): WalkKey | null {
   return WALK_KEYS.get(code) ?? null;
 }
 
+/**
+ * Whether a key pressed here is being typed as text, so a walk leaves it
+ * alone. A focused button takes no letters, so those still walk.
+ */
+export function isTyping(target: EventTarget | null): boolean {
+  if (typeof Element === "undefined" || !(target instanceof Element)) return false;
+  if (target.closest('input, textarea, select, [role="textbox"], [role="searchbox"]')) return true;
+  const editable = target.closest("[contenteditable]");
+  return editable !== null && editable.getAttribute("contenteditable") !== "false";
+}
+
 // The guest, meeting and editor HUDs describe the same physical controls.
 // Arrow keys are always available alongside the primary movement keys.
 export const GAME_WALK_ACTIONS = {

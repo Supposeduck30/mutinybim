@@ -115,14 +115,14 @@ function longestView(outline: readonly Vec2[], p: Vec2): Vec2 {
   return toward;
 }
 
-/** The `place`-th spot of a spiral round `center` that is inside the outline and clear of its edges (0: the center itself). */
-function standAt(outline: readonly Vec2[], center: Vec2, place: number, allowed: (p: Vec2) => boolean): Vec2 {
+/** The `place`-th `clear` spot of a spiral round `center`, plan mm (0: the center itself, also when there is no room for more). */
+export function standAt(center: Vec2, place: number, clear: (p: Vec2) => boolean): Vec2 {
   let left = place;
   for (let n = 0; n < PLACES_TRIED; n++) {
     const reach = APART_MM * Math.sqrt(n);
     const angle = n * Math.PI * (3 - Math.sqrt(5));
     const p = { x: center.x + reach * Math.cos(angle), y: center.y + reach * Math.sin(angle) };
-    if (n > 0 && (!containsPoint(outline, p) || edgeDistance(outline, p) < CLEAR_MM || !allowed(p))) continue;
+    if (n > 0 && !clear(p)) continue;
     if (left === 0) return p;
     left--;
   }
@@ -172,7 +172,7 @@ function startOn(ground: Level | undefined, levels: readonly Level[], elements: 
       // A crop can leave less of a floor than the grid finds: then the point they look at.
       const middle = roomiestPoint(floor.outline, allowed) ?? (near && isUnder(floor) && allowed(near) ? near : null);
       if (!middle) continue;
-      const at = standAt(floor.outline, middle, place, allowed);
+      const at = standAt(middle, place, (p) => containsPoint(floor.outline, p) && edgeDistance(floor.outline, p) >= CLEAR_MM && allowed(p));
       const start = { at, floorMm: floor.floorMm, toward: longestView(floor.outline, middle), elementId: floor.elementId };
       if (slabs.some((slab) => containsPoint(slab.outline, middle))) return start;
       bare ??= start;

@@ -31,12 +31,6 @@ export function matchesSecret(expected: string, supplied: unknown) {
   return typeof supplied === "string" && timingSafeEqual(digest(expected), digest(supplied));
 }
 
-export function httpsOrigin(value: string, setting: string) {
-  if (!value.startsWith("https://") || !URL.canParse(value) || new URL(value).origin !== value)
-    throw new Error(setting + " must be the exact HTTPS origin, without a trailing slash.");
-  return value;
-}
-
 export function clientIp(req: IncomingMessage, trustProxy: boolean) {
   const forwarded = req.headers["fly-client-ip"];
   if (trustProxy && typeof forwarded === "string" && !forwarded.includes("%") && isIP(forwarded)) {

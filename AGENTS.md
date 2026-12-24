@@ -38,6 +38,13 @@ If the model server reports missing modules, run
   open. Use disposable local models, and leave production models and unrelated
   processes untouched.
 
+## Walk, meetings, avatars and games
+
+Read [the gaming room](docs/GAMING-ROOM.md) first. It is one room: people talk,
+play in and change the same building together, and anyone's agent can add to it
+with a script. Never build a second viewer, a simplified guest page, or a game
+that needs our code to change.
+
 ## Tools: script-first, ten at most
 
 The script API (`packages/bim-script`) is the product. We built 159 add-on
@@ -99,11 +106,12 @@ read [the rules](CONTRIBUTING.md#one-look-the-shared-theme-and-components) first
 
 ## Engineering review is a courtesy
 
-A `needs licensed review` label invites feedback. It never blocks a merge, and a
-review, even by the engineer of record, must
-[never look like a stamp](CONTRIBUTING.md#engineering-calculations-get-a-courtesy-licensed-review):
-no seal, license number, signature block or "approved by a PE". Don't write that
-an engineer reviewed something unless they said so.
+Never write that anything needs, awaits or had a licensed review, and never
+name a professional as a reviewer. Git history is permanent, so that is a
+liability for a real person. Say what was checked, what wasn't and what to
+compare it with. The `requested licensed review` label asks for a courtesy look
+and never blocks a merge. See
+[the rule](CONTRIBUTING.md#engineering-review-is-a-courtesy).
 
 ## Cryptography
 

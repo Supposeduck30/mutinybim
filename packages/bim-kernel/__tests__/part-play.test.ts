@@ -1,4 +1,4 @@
-import { bounceSpeedMps, exampleFoldingLeaves, interactionAction, partInteractions, PartPlay, partTypeDefinitionSchema, partTypeIssues, partTypeProtocolFeatures, PARTS_INTERACTIONS_FEATURE, playInteractions, type PartTypeDefinition, type PlayablePart } from "../src";
+import { bounceSpeedMps, exampleFoldingLeaves, interactionAction, levelValue, partInteractions, PartPlay, partTypeDefinitionSchema, partTypeIssues, partTypeProtocolFeatures, PARTS_INTERACTION_GRIPS_FEATURE, PARTS_INTERACTIONS_FEATURE, playInteractions, useStep, type PartTypeDefinition, type PlayablePart } from "../src";
 
 const leaves = exampleFoldingLeaves();
 const states = [{ name: "Flat", action: "Close", values: { fold_q: 0 } }, { name: "Folded", action: "Open", values: { fold_q: 1 } }];
@@ -21,6 +21,22 @@ describe("what a part type lets people do in a walk", () => {
     expect(partTypeDefinitionSchema.parse(def).interactions).toEqual(def.interactions);
     expect(partTypeProtocolFeatures(def)).toContain(PARTS_INTERACTIONS_FEATURE);
     expect(partTypeProtocolFeatures(leaves)).not.toContain(PARTS_INTERACTIONS_FEATURE);
+  });
+
+  it("stores how a hand holds it, only for a reader that knows, and checks it", () => {
+    const grip = { kind: "lever", at: [120, 30, { param: "leaf_width", scale: 0.5 }], out: [0, 1, 0], free: [1, 0, 0], thicknessMm: 22, warmth: 3 };
+    const held = (more: object, trigger = "use") => door([{ id: "door", name: "Door", trigger, states, grip: { ...grip, ...more } }] as unknown as PartTypeDefinition["interactions"]);
+    expect(partTypeIssues(held({}))).toEqual([]);
+    expect(partTypeDefinitionSchema.parse(held({})).interactions?.[0]?.grip).toEqual(grip);
+    expect(partTypeProtocolFeatures(held({}))).toContain(PARTS_INTERACTION_GRIPS_FEATURE);
+    expect(partTypeProtocolFeatures(door([{ id: "door", name: "Door", trigger: "use", states }]))).not.toContain(PARTS_INTERACTION_GRIPS_FEATURE);
+    const why = (def: PartTypeDefinition) => partTypeIssues(def).map((i) => i.message).join("\n");
+    expect(why(held({}, "stand"))).toMatch(/isn't used by hand/);
+    expect(why(held({ kind: "hook", free: undefined }))).toMatch(/free side/);
+    expect(why(held({ at: [0, 0, { param: "nowhere" }] }))).toMatch(/nowhere/);
+    // A kind this version doesn't know is still kept; a direction that is none is not.
+    expect(partTypeDefinitionSchema.safeParse(held({ kind: "acme.pedal" })).success).toBe(true);
+    expect(partTypeDefinitionSchema.safeParse(held({ out: [0, 0, 0] })).success).toBe(false);
   });
 
   it("opens a part made before interactions existed between its parked positions, unless the list is empty", () => {
@@ -71,6 +87,23 @@ describe("PartPlay", () => {
     expect(values).toEqual({ fold_q: 0 });
   });
 
+  it("draws it setting off when a hand gets there, though it is used at once", () => {
+    const def = door([{ id: "door", name: "Door", trigger: "use", states, seconds: 1 }]);
+    const { play } = playing({ d: { definition: def, values: {} } });
+    const [use] = playInteractions(def);
+    if (!use) throw new Error("the door can be used");
+    play.use("d", "door", undefined, "used", undefined, 0.2);
+    expect(play.stateIndex("d", use)).toBe(1);
+    expect(play.step(0.15).moved).toEqual([]);
+    expect(play.leadOf("d")).toBeCloseTo(0.75);
+    expect(play.valuesOf("d").fold_q ?? 0).toBe(0);
+    play.step(0.55);
+    expect(play.valuesOf("d").fold_q).toBeCloseTo(0.5);
+    expect(play.leadOf("d")).toBe(1);
+    play.step(0.5);
+    expect(play.valuesOf("d").fold_q).toBe(1);
+  });
+
   it("goes back by itself after a press", () => {
     const def = door([{ id: "press", name: "Button", trigger: "use", states, seconds: 0.1, returnAfterSeconds: 1 }]);
     const { play } = playing({ b: { definition: def, values: {} } });
@@ -81,6 +114,53 @@ describe("PartPlay", () => {
     expect(play.valuesOf("b").fold_q).toBe(1);
     for (let i = 0; i < 10; i++) play.step(0.1);
     expect(play.valuesOf("b").fold_q).toBe(0);
+  });
+
+  it("turns a level a step at a time to its limit, and says a value below nothing as it is", () => {
+    const level = { param: "tilt", min: -28, max: 28, step: 14, start: -28 };
+    const events: number[] = [];
+    const part = { definition: door([{ id: "tilt", name: "Tilt", trigger: "use", seconds: 0, level }]), values: {} };
+    const play = new PartPlay((id) => (id === "a" ? part : null), () => ["a"], (e) => events.push(e.value));
+    for (let i = 0; i < 5; i++) expect(play.use("a", "tilt")).toBe(true);
+    expect(events).toEqual([-14, 0, 14, 28, 28]);
+    play.use("a", "tilt", -14);
+    expect(events.at(-1)).toBe(-14);
+  });
+
+  it("reaches a limit no step lands on, stays there, and comes back by the last step", () => {
+    const level = { param: "tilt", min: 0, max: 10, step: 8, start: 0 };
+    const events: number[] = [];
+    const part = { definition: door([{ id: "tilt", name: "Tilt", trigger: "use", seconds: 0, level }]), values: {} };
+    const use = part.definition.interactions?.[0];
+    if (!use) throw new Error("the part has its use");
+    const play = new PartPlay((id) => (id === "a" ? part : null), () => ["a"], (e) => events.push(e.value));
+    // What a walk does: works out where it goes, and says so.
+    for (const turn of [1, 1, 1, -1, -1, -1]) play.use("a", "tilt", useStep(use, events.at(-1) ?? 0, turn));
+    expect(events).toEqual([8, 10, 10, 8, 0, 0]);
+    // And with nothing said.
+    for (let i = 0; i < 3; i++) play.use("a", "tilt");
+    expect(events.slice(6)).toEqual([8, 10, 10]);
+    for (const [value, held] of [[3, 0], [5, 8], [8.9, 8], [9.1, 10], [10, 10], [99, 10], [-9, 0]] as const) {
+      expect(levelValue(level, value)).toBe(held);
+      expect(levelValue(level, held)).toBe(held);
+    }
+  });
+
+  it("keeps a level moving under quick presses, once a hand has reached it", () => {
+    const level = { param: "tilt", min: 0, max: 100, step: 1, start: 0 };
+    const part = { definition: door([{ id: "tilt", name: "Tilt", trigger: "use", seconds: 0.2, level }]), values: {} };
+    const play = new PartPlay((id) => (id === "a" ? part : null), () => ["a"]);
+    const seen: number[] = [];
+    // Pressed again every tenth of a second, and a hand takes 0.16 s to get there.
+    for (let i = 1; i <= 10; i++) {
+      play.use("a", "tilt", i, "used", undefined, 0.16);
+      play.step(0.1);
+      seen.push(Number(play.valuesOf("a").tilt ?? 0));
+    }
+    expect(seen[0]).toBe(0);
+    for (let i = 1; i < seen.length; i++) expect(seen[i]).toBeGreaterThan(seen[i - 1] ?? 0);
+    play.step(0.3);
+    expect(play.valuesOf("a").tilt).toBe(10);
   });
 
   it("links parts by the value of their signal parameter", () => {

@@ -12,7 +12,7 @@
  * body, and the report names it.
  */
 import { elementTypeValue } from "@permitzip/bim-kernel/elements";
-import { kindRowOf, signedPolygonArea, tiltedZ, type ModelState } from "@permitzip/bim-kernel";
+import { kindRowOf, signedPolygonArea, tiltedZ, wholePlates, type ModelState } from "@permitzip/bim-kernel";
 import { asRoof, asStair } from "@permitzip/bim-pack-architecture";
 import { danglingReferences, exportIfc, importIfc, readIfcSource, readStep, type ReadEntity, type StepFile, type StepToken } from "../src";
 import { representedRoofAssemblies } from "../src/export-score";
@@ -62,8 +62,10 @@ function drawnCorners(model: ModelState, id: string): { readonly corners: string
   const el = model.elements[id];
   const shape = el ? kindRowOf(el.kind)?.solid?.(el, { elements: model.elements, floorMm: 0 }) : null;
   if (shape?.form !== "prisms") throw new Error(`${id} has no blocks`);
-  const corners = shape.blocks.flatMap((b) => b.outline.flatMap((q): Corner[] => [[q.x, q.y, tiltedZ(b.z0, b.tilt0, q)], [q.x, q.y, tiltedZ(b.z1, b.tilt1, q)]]));
-  return { corners: tidy(corners), blocks: shape.blocks.length };
+  // A body divided round its openings is drawn as its whole plates, their openings cut in them.
+  const blocks: readonly ((typeof shape.blocks)[number] & { readonly holes?: readonly (readonly { x: number; y: number }[])[] })[] = shape.divided ? wholePlates(shape.blocks) : shape.blocks;
+  const corners = blocks.flatMap((b) => [b.outline, ...(b.holes ?? [])].flat().flatMap((q): Corner[] => [[q.x, q.y, tiltedZ(b.z0, b.tilt0, q)], [q.x, q.y, tiltedZ(b.z1, b.tilt1, q)]]));
+  return { corners: tidy(corners), blocks: blocks.length };
 }
 
 /** Every corner of the body the file gives `entity`, in world millimetres, as the package's own reader reads it. */
@@ -71,7 +73,7 @@ function writtenCorners(ifc: string, entity: string): { readonly corners: string
   const product = readIfcSource(ifc, { sourceId: "v", label: "Read back", disciplines: ["architecture"] }).products.find((p) => p.entity === entity);
   if (!product) throw new Error(`no ${entity} with a shape in the file`);
   expect(product.geometry.unread).toBeNull();
-  const corners = product.geometry.extrusions.flatMap((x) => x.base.flatMap((q): Corner[] => [[q.x, q.y, q.z], [q.x + x.along.x, q.y + x.along.y, q.z + x.along.z]]));
+  const corners = product.geometry.extrusions.flatMap((x) => [x.base, ...(x.holes ?? [])].flat().flatMap((q): Corner[] => [[q.x, q.y, q.z], [q.x + x.along.x, q.y + x.along.y, q.z + x.along.z]]));
   return { corners: tidy(corners), blocks: product.geometry.extrusions.length };
 }
 

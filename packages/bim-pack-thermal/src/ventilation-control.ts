@@ -16,6 +16,7 @@ import { activePackSet, defineExtensionPoint } from "@permitzip/bim-pack/runtime
 import { convert, to } from "@permitzip/bim-units";
 import { ENERGY_CODE_PARAMS } from "./energy-code-data";
 import { CFM_TO_M3S, HVAC_RATING_PARAMS } from "./epjson/hvac-product-data";
+import { isRoomSensorType, sensorReads } from "./room-sensors";
 import type { SequenceControlSetting } from "./unit-controls";
 
 /**
@@ -227,7 +228,7 @@ export interface StatedVentilationControl extends UnitVentilationControlInput {
 
 export type VentilationControlReading = { readonly stated: StatedVentilationControl } | { readonly problems: readonly string[] };
 
-const isCo2Sensor = (s: PartSection): boolean => s.role === "sensor" && (s.params?.sensor_kind === "co2" || s.params?.zone_co2 === true);
+const isCo2Sensor = (s: PartSection): boolean => sensorReads(s, "co2");
 const sectionsOf = (elements: Elements, part: PartInstance): readonly PartSection[] => {
   const type = elements[part.typeId];
   return type?.kind === "part_type" ? orderedPartSections(type.definition.sections) : [];
@@ -240,9 +241,8 @@ const HOW_TO_SET = `Set the unit's ${P.control} (PartBuilder.ventilationControl 
 export function roomsWithCo2Sensor(elements: Elements, roomIds: readonly ElementId[]): readonly { readonly spaceId: ElementId; readonly partId: ElementId }[] {
   const wanted = new Set<string>(roomIds);
   const found = elementsOfKind(elements, "part").flatMap((part) => {
-    const sections = sectionsOf(elements, part);
-    // A room device is all sensor and controls. A unit's own return sensor is not in the room the unit stands in.
-    if (!sections.some(isCo2Sensor) || !sections.every((s) => s.role === "sensor" || s.role === "controls")) return [];
+    const type = elements[part.typeId];
+    if (type?.kind !== "part_type" || !isRoomSensorType(type.definition, "co2")) return [];
     const room = spaceOf(elements, part.id);
     return room && wanted.has(room.id) ? [{ spaceId: room.id, partId: part.id }] : [];
   });

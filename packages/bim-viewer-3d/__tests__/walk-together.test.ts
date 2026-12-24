@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { GameWalkController } from "../src/game-walk";
 import { WalkTogether } from "../src/walk-together";
+import { HAND_ZONES, handShape } from "../src/walk-hand-shape";
 import { WalkHands } from "../src/walk-hands";
 
 const headHeight = (body: THREE.Object3D) => new THREE.Box3().setFromObject(body).max.y;
@@ -151,11 +152,19 @@ it("matches both first-person gloves to the shell and hands that other walkers s
     }
     const hands = new WalkHands(scene, id);
     const mesh = hands.group.children[0];
-    if (!(mesh instanceof THREE.InstancedMesh)) throw new Error("Missing hands");
-    const tint = new THREE.Color();
-    for (const index of [1, mesh.count / 2 + 1]) {
-      mesh.getColorAt(index, tint);
-      expect(tint.getHex()).toBe(accent);
+    if (!(mesh instanceof THREE.SkinnedMesh)) throw new Error("Missing hands");
+    const tints = mesh.geometry.getAttribute("color");
+    const { zone } = handShape();
+    const want = shell.material.color;
+    for (const first of [0, zone.length]) {
+      for (const [on, share] of [[HAND_ZONES.panel, 1], [HAND_ZONES.stripe, 1], [HAND_ZONES.fabric, .42], [HAND_ZONES.sleeve, .42]] as const) {
+        // Shaded a little by the palm, the folds and the seams, and nowhere another hue.
+        const seen = Array.from(zone, (z, i) => (z === on ? new THREE.Color().fromBufferAttribute(tints, first + i) : null)).filter((c) => c !== null);
+        const lightest = seen.reduce((a, b) => (b.r + b.g + b.b > a.r + a.g + a.b ? b : a));
+        const scale = (lightest.r + lightest.g + lightest.b) / (want.r + want.g + want.b);
+        expect(Math.abs(scale / share - 1)).toBeLessThan(.15);
+        for (const channel of ["r", "g", "b"] as const) expect(lightest[channel]).toBeCloseTo(want[channel] * scale, 5);
+      }
     }
     hands.dispose();
     share.receive("one", null);

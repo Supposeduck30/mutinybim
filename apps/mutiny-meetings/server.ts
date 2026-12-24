@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage } from "node:http";
-import { iceProvider } from "./ice-provider.ts";
-import { clientIp, httpsOrigin, matchesSecret, rateLimit, securityHeaders } from "./security.ts";
+import { httpsOrigin, iceProvider } from "@permitzip/bim-meetings/ice";
+import { clientIp, matchesSecret, rateLimit, securityHeaders } from "./security.ts";
 import { createRooms, MeetingError } from "./room.ts";
 
 const limit = 24 * 1024;
@@ -13,7 +13,7 @@ export function options(env: NodeJS.ProcessEnv) {
     throw new Error("Set MEETINGS_HOST_CODE to a strong private code between 16 and 256 characters.");
   }
   const trustProxy = Boolean(origin) && env.MEETINGS_TRUST_PROXY === "true";
-  return { origin, hostCode, trustProxy, iceServers: iceProvider(env) };
+  return { origin, hostCode, trustProxy, iceServers: iceProvider(env, { prefix: "MEETINGS", publicOrigin: origin }) };
 }
 
 async function body(request: IncomingMessage) {

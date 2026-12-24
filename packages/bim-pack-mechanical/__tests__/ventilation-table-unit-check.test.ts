@@ -159,6 +159,67 @@ describe("which rooms are one ventilation zone", () => {
   });
 });
 
+describe("a unit with its own outdoor airflow for heating", () => {
+  // Need: 717.4 cfm with cool supply air, 776.5 with warm at Ez 0.8 (hand arithmetic above).
+  const type: BimElement = { ...base, id: asElementId("type-rtu-1"), kind: "part_type", definition: { familyName: "Unit", typeName: "Unit", category: "mechanical_equipment", typeParams: [], typeValues: {}, instanceParams: ["outdoor_cfm", "heating_outdoor_cfm"].map((name) => ({ name, label: name, kind: "number" as const, unit: "cfm" as const })), connectors: [], geometry: [], symbol: [], tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "test" } } };
+  const heating = (cool: number, warm: number | null, roomValues: Record<string, ParamValue> | undefined = WARM, rooms: readonly Room[] = ROOMS) => {
+    const m = building(cool, warm === null ? {} : { heating_outdoor_cfm: warm }, rooms, roomValues);
+    return read({ ...m, elements: { ...m.elements, [type.id]: type } });
+  };
+  const shortOf = (r: ReturnType<typeof read>) => r.calc.issues.filter((i) => i.code === "unit_short").map((i) => i.message);
+
+  it("checks recirculation when only cooling uses all outdoor air", () => {
+    const art = { ...CLASS, id: "art", name: "Art", use: "art_classroom", x: 20 };
+    const screen = (cool: number, warm: number) => {
+      const m = model(type, unit(cool, { heating_outdoor_cfm: warm }), space(CLASS), space(art),
+        zone("Z1", [CLASS], "rtu-1", { supply_cfm: 1000 }), zone("Z2", [art], "rtu-1", { supply_cfm: 1000 }));
+      return read(m).calc.recirculation;
+    };
+    // No exhaust fan drawn. The art room can return 1,000 of 2,000 cfm, above the 10% limit.
+    expect(screen(2000, 1000)).toMatchObject({ status: "over", groups: [{ share: 0.5, maxSupplyFraction: 0.1 }] });
+    expect(screen(1000, 2000)?.status).toBe("over");
+    expect(screen(2000, 2000)?.status).toBe("not_applicable");
+  });
+
+  it("gets a verdict for warm supply air as well", () => {
+    const none = heating(750, null);
+    expect(none.row.slice(4)).toEqual(["750", "717 (776 with warm supply air)", "not compared"]);
+    const enough = heating(750, 780);
+    expect(enough.row.slice(4)).toEqual(["750 (780 with warm supply air)", "717 (776 with warm supply air)", "enough"]);
+    expect(enough.calc.unitMarginCfm).toBeCloseTo(780 - 660 / 0.85, 3);
+    expect(enough.calc.unitCheck?.heating).toMatchObject({ outdoorCfm: 780, comparison: "meets" });
+    expect(enough.z.systemNote).toContain("Its outdoor air for heating is enough for the need with warm supply air.");
+    expect(shortOf(enough)).toEqual([]);
+  });
+
+  it("is SHORT when either airflow is, and says which", () => {
+    const warm = heating(750, 760);
+    expect(warm.result).toBe("SHORT");
+    expect(warm.calc.unitMarginCfm).toBeCloseTo(760 - 660 / 0.85, 3);
+    expect(warm.z.systemNote).toContain("Its outdoor air for heating is short of the need with warm supply air.");
+    expect(shortOf(warm)).toEqual(["RTU-1: unit outdoor air for heating (760 cfm) is short of required Vot with warm supply air (776.5 cfm) by 16.5 cfm."]);
+    const cool = heating(700, 800);
+    expect(cool.result).toBe("SHORT");
+    expect(cool.calc.unitCheck?.heating?.comparison).toBe("meets");
+    expect(shortOf(cool)).toEqual([expect.stringMatching(/^RTU-1: unit outdoor air \(700 cfm\) is short of required Vot with cool supply air/)]);
+  });
+
+  it("with no Ez stored, heating needs what cooling does, and a stated 0 is none", () => {
+    expect(heating(750, 720, {}).result).toBe("enough");
+    expect(heating(750, 700, {}).row.slice(4)).toEqual(["750 (700 with warm supply air)", "717", "SHORT"]);
+    expect(heating(750, 0, {}).row.slice(4)).toEqual(["750 (0 with warm supply air)", "717", "SHORT"]);
+  });
+
+  it("without every room's airflow it is SHORT only below the least it can need", () => {
+    const rooms = [CLASS, CONF, { ...OFFICE, supply: null }];
+    expect(heating(700, 700, {}, rooms).result).toBe("not compared");
+    const low = heating(700, 600, {}, rooms);
+    expect(low.result).toBe("SHORT");
+    expect(low.calc.unitCheck?.heating).toMatchObject({ votCfm: null, comparison: "short" });
+    expect(low.calc.unitCheck?.heating?.atLeastCfm).toBeCloseTo(660, 3);
+  });
+});
+
 describe("cool and warm supply air", () => {
   it("compares the unit's outdoor air with the cool supply case, and never calls it from the warm one", () => {
     const short = read(building(700, {}, ROOMS, WARM));
@@ -232,6 +293,79 @@ describe("a room two units supply", () => {
 
   it("a second unit with no outdoor air takes no share", () => {
     expect(read(shared(100, 0), "Conf 1").calc.zones.find((z) => z.name === "Conf 1")?.vozCfm).toBeCloseTo(155, 6);
+  });
+});
+
+describe("a room whose units don't both bring outdoor air in both modes", () => {
+  // The classroom needs 420 cfm. RTU-1 and RTU-2 each supply 750 cfm to it.
+  type Rates = readonly [cool: number, heat: number | null];
+  const params = ["outdoor_cfm", "heating_outdoor_cfm"].map((name) => ({ name, label: name, kind: "number" as const, unit: "cfm" as const }));
+  const unitType = (n: number): BimElement => ({ ...base, id: asElementId(`type-rtu-${n}`), kind: "part_type", definition: { familyName: "Unit", typeName: "Unit", category: "mechanical_equipment", typeParams: [], typeValues: {}, instanceParams: params, connectors: [], geometry: [], symbol: [], tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "test" } } });
+  const stated = ([cool, heat]: Rates, n: number) => unit(cool, heat === null ? {} : { heating_outdoor_cfm: heat }, n);
+  const room = { ...CLASS, supply: null };
+  const two = (first: Rates, second: Rates, more: readonly BimElement[] = [], secondSupply: number | null = 750) => model(
+    unitType(1), unitType(2), stated(first, 1), stated(second, 2), space(room),
+    zone("Z1", [room], "rtu-1", { primary_airflow_cfm: 750 }), zone("Z2", [room], "rtu-2", secondSupply === null ? {} : { primary_airflow_cfm: secondSupply }), ...more);
+  const needs = (r: ReturnType<typeof read>) => [r.calc.unitCheck?.coolVotCfm, r.calc.unitCheck?.heating?.votCfm];
+
+  it("counts the whole room for the unit left alone while heating", () => {
+    const one = read(two([300, 300], [300, 0]));
+    expect(needs(one)).toEqual([210, 420]);
+    expect(one.row.slice(4)).toEqual(["300 (300 with warm supply air)", "210 (420 with warm supply air)", "SHORT"]);
+    expect(one.z.systemNote).toContain("While heating, only RTU-1 brings outdoor air to Classroom, so the room's whole need is counted for it then.");
+    expect(read(two([300, 420], [300, 0])).result).toBe("enough");
+    // RTU-2 has no part of it while heating, so its 0 cfm isn't short.
+    const other = read(two([300, 300], [300, 0]), "Z2");
+    expect(needs(other)).toEqual([210, 0]);
+    expect(other.result).toBe("enough");
+    // Both still bring it: the shares hold.
+    expect(needs(read(two([300, 300], [300, 300])))).toEqual([210, 210]);
+  });
+
+  it("counts a unit that brings outdoor air only while heating in that mode alone", () => {
+    const one = read(two([420, 210], [0, 300]));
+    expect(needs(one)).toEqual([420, 210]);
+    expect(one.result).toBe("enough");
+    expect(read(two([419, 210], [0, 300])).result).toBe("SHORT");
+    const other = read(two([420, 210], [0, 210]), "Z2");
+    expect(needs(other)).toEqual([0, 210]);
+    expect(other.result).toBe("enough");
+    expect(other.z.systemNote).toContain("RTU-2 brings it none while cooling");
+    expect(read(two([420, 210], [0, 200]), "Z2").result).toBe("SHORT");
+  });
+
+  it("gives no positive verdict, and says why, when a share while heating isn't known", () => {
+    // RTU-2 doesn't say what it brings while heating.
+    const silent = read(two([300, 300], [300, null]));
+    expect(silent.result).toBe("not compared");
+    expect(silent.calc.unitCheck?.undecided.join(" ")).toContain("RTU-2 states no outdoor airflow for heating, so the units' shares while heating aren't known");
+    // Enough for the whole room is enough whatever the share is.
+    expect(read(two([300, 420], [300, null])).result).toBe("enough");
+    // RTU-2's supply air there isn't stated.
+    const supply = read(two([300, 300], [0, 300], [], null));
+    expect(supply.result).toBe("SHORT");
+    const noSupply = read(two([420, 300], [0, 300], [], null));
+    expect(noSupply.result).toBe("not compared");
+    expect(noSupply.calc.unitCheck?.undecided.join(" ")).toContain("the model doesn't say how much of the supply air there each one brings");
+    // RTU-1 states nothing for heating, and RTU-2 leaves it alone there.
+    const unstated = read(two([300, null], [300, 0]));
+    expect(unstated.result).toBe("not compared");
+    expect(unstated.calc.unitCheck?.warmVotCfm).toBe(420);
+  });
+
+  it("without any airflow stated for heating, the shares are the cooling ones", () => {
+    const one = read(two([300, null], [300, null]));
+    expect(one.row.slice(4)).toEqual(["300", "210", "enough"]);
+    expect(one.calc.unitCheck).not.toHaveProperty("warmVotCfm");
+    expect(one.z.systemNote).not.toContain("While heating");
+  });
+
+  it("carries the shares through Vou and Ev", () => {
+    // RTU-1 also serves the office (85 cfm of 1,200). Vps 1,950.
+    // Cooling: Vou 210 + 85 = 295, Xs 0.1513, Zpz 210/750 = 0.28, Ev 0.8713. Heating: 505, 0.2590, 0.56, 0.6990.
+    const [cool, warm] = needs(read(two([300, 300], [300, 0], [space(OFFICE), ...diffusers([OFFICE]), zone("Office", [OFFICE])])));
+    expect(cool).toBeCloseTo(295 / (1 + 295 / 1950 - 0.28), 3);
+    expect(warm).toBeCloseTo(505 / (1 + 505 / 1950 - 0.56), 3);
   });
 });
 

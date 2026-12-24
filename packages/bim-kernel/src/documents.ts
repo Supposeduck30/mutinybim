@@ -6,6 +6,7 @@ import { DRAFTING_CATEGORIES, type BattSpec, type ComponentPlacement, type Draft
 import type { SheetFigureSpec } from "./annotation/figures";
 import type { SheetMarkupSpec } from "./annotation/markups";
 import type { RichTextNote } from "./annotation/rich-text";
+import type { ChartDefinition } from "./charts/definition";
 import type { DiagramDefinition } from "./diagrams/definition";
 import type { FieldBlockSpec } from "./blocks/types";
 import type { Discipline, ElementId, ModelElementBase, Partition, Vec2, ViewElement, BimElement } from "./types";
@@ -30,7 +31,7 @@ import type { TitleBlockRow } from "./drawing/title-block-definition";
  * is in paper millimetres, origin top-left, y down.
  */
 
-export type ViewType = "floor_plan" | "ceiling_plan" | "section" | "elevation" | "three_d" | "schedule" | "detail" | "profile";
+export type ViewType = "floor_plan" | "ceiling_plan" | "section" | "elevation" | "three_d" | "schedule" | "detail" | "profile" | "chart";
 
 /** Peers that store and render station-elevation profile views with differential horizontal/vertical scales. */
 export const VIEW_PROFILE_FEATURE = "views:profile";
@@ -331,7 +332,7 @@ export const VIEW_TEMPLATE_LOCK_GROUP_KEYS: Readonly<Record<ViewTemplateLockKey,
 /** Reusable view settings stored on a `view_template` (including any pack-registered `ViewGraphicsHints`). */
 export type ViewTemplateProps = Omit<
   ViewProps,
-  "level" | "levelElevationMm" | "section" | "profile" | "cropView" | "cropPolygon" | "showCropBox" | "camera3d" | "cropBox3d" | "walkCourse" | "flythrough" | "workingFor" | "locked" | "schedule" | "formSchedule" | "scheduleV2" | "diagram" | "viewTemplateId" | "linkedElementIds" | "linkedSystemIds" | "lastReviewedRevision" | "detailSource"
+  "level" | "levelElevationMm" | "section" | "profile" | "chart" | "cropView" | "cropPolygon" | "showCropBox" | "camera3d" | "cropBox3d" | "walkCourse" | "flythrough" | "workingFor" | "locked" | "schedule" | "formSchedule" | "scheduleV2" | "diagram" | "viewTemplateId" | "linkedElementIds" | "linkedSystemIds" | "lastReviewedRevision" | "detailSource"
 >;
 
 /** A saved, reusable view template bound live to any number of views via `ViewProps.viewTemplateId`. */
@@ -401,6 +402,7 @@ export const KNOWN_VIEW_TEMPLATE_KERNEL_KEYS: ReadonlySet<string> = new Set([
   "cutPattern",
   "section",
   "profile",
+  "chart",
   "cropView",
   "cropPolygon",
   "showCropBox",
@@ -684,6 +686,8 @@ export interface ViewProps extends ViewGraphicsHints {
   readonly section?: SectionCut;
   /** Profile views only: station-elevation plot definition and differential H:V scales. */
   readonly profile?: ProfileViewSpec;
+  /** Chart views only: where the numbers come from and how they are drawn (`charts/definition.ts`). */
+  readonly chart?: ChartDefinition;
   /** Crop view: only what is inside the crop box (or `cropPolygon` when set) draws and prints. Absent: on. Off: the view shows all its content. */
   readonly cropView?: boolean;
   /** Optional closed polygonal crop boundary (model mm, >= 3 vertices) for custom L-shape / P-line enlarged plan crops; falls back to rectangular `cropMin`/`cropMax` when absent. */

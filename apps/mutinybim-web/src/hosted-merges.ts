@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
-  branchModelId, canonicalJson, disciplineLabel, projectModelForAudience, type ModelState, type PullRule, type PullRules, pullRuleFor, hasPullMergeRole, evaluateBranchProtection,
+  branchModelId, canonicalJson, disciplineLabel, projectModelForAudience, timedWork, type ModelState, type PullRule, type PullRules, pullRuleFor, hasPullMergeRole, evaluateBranchProtection,
   MODEL_SETTINGS_MERGE_ID, summarizeMergeConflicts, type MergeConflictSummary,
 } from "@permitzip/bim-kernel";
 import { ProposalCheckReuse, mergeProposalChecksAsync } from "@permitzip/bim-lint";
@@ -493,7 +493,7 @@ export class HostedMerges {
   /** A head without anyone's private notes: what every reader's checks run on. */
   private sharedHead(head: ModelState) {
     let shared = this.sharedHeads.get(head);
-    if (!shared) this.sharedHeads.set(head, shared = projectModelForAudience(head));
+    if (!shared) this.sharedHeads.set(head, shared = timedWork("hold back private notes", undefined, () => projectModelForAudience(head)));
     return shared;
   }
 

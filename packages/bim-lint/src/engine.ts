@@ -1,4 +1,4 @@
-import { isMemberPort, documentIndex, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, organizationOf, phasesCoexist, recordsOfKinds, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { isMemberPort, documentIndex, elementCount, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, organizationOf, phasesCoexist, recordsOfKinds, timedSteps, timedWork, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { withDefaultModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { REACH_ZONE_RULES } from "./clearance-reach";
 import { aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/convex";
@@ -205,7 +205,7 @@ export class LintEngine {
   /** `build` in small steps. The engine keeps what it had read until the last one. */
   *buildSteps(model: ModelState, linked: readonly LinkedModelIndex[] = []): Steps<void> {
     const state = new IndexState(model.elements);
-    yield* inPacksOf(model, state.buildSteps(linked));
+    yield* timedSteps("index a model for checks", elementCount(model.elements), inPacksOf(model, state.buildSteps(linked)));
     this.current = model;
     this.state = state;
     this.linkedModels = linked;
@@ -426,7 +426,7 @@ export class LintEngine {
       if (!el) continue;
       for (const r of rulesHere(id, el.kind)) {
         if (r.prepare) yield* r.prepare(ctx, el);
-        r.run(ctx, el);
+        timedWork(`rule ${r.id}`, undefined, () => r.run(ctx, el));
       }
       tick();
       yield;

@@ -8,6 +8,7 @@ export default defineScript({
   reads: { levels: true },
   parameters: {},
   run(ctx) {
+    const wheelGrip = (side: -1 | 1) => ({ kind: "bar", at: [mm(side * 107), mm(277), mm(1180)], out: [0, -0.45, 0.89], along: [0.71, side * -0.71, 0], thickness: mm(28) }) as const;
     const steel = "architecture.charcoal_metal";
     const truck = parts.part("Forklift", { type: "3 m lift", category: "generic" });
     truck.instanceParam("lift", { label: "Forks raised", kind: "length", min: 0, max: 3000, default: 0 });
@@ -18,6 +19,10 @@ export default defineScript({
     truck.box({ length: mm(500), width: mm(480), height: mm(300) }, { y: mm(-420), base: mm(630), id: "seat" });
     truck.box({ length: mm(500), width: mm(90), height: mm(480) }, { y: mm(-650), base: mm(930), id: "backrest" });
     truck.box({ length: mm(700), width: mm(160), height: mm(520) }, { y: mm(520), base: mm(630), id: "dash" });
+    // A wheel to steer by, lying flat on its column. Its rim is as thick as fingers close round.
+    truck.box({ length: mm(60), width: mm(60), height: mm(542) }, { y: mm(170), base: mm(630), id: "column", material: steel });
+    truck.box({ length: mm(290), width: mm(24), height: mm(14) }, { y: mm(170), base: mm(1172), id: "spoke", material: steel });
+    truck.extrude(parts.circle(mm(330)).hole(parts.circle(mm(274))).at(mm(0), mm(170)), { on: "plan", from: mm(1166), to: mm(1194), id: "steering_wheel", material: steel });
     for (const x of [-480, 480]) {
       for (const y of [-1050, 560]) truck.box({ length: mm(70), width: mm(70), height: mm(1520) }, { x: mm(x), y: mm(y), base: mm(630), material: steel });
       truck.cylinder({ diameter: mm(620), length: mm(200), axis: "x" }, { x: mm(x), y: mm(420), base: mm(0), material: steel });
@@ -50,6 +55,8 @@ export default defineScript({
     truck.drive({
       name: "Forklift", seat: { y: mm(-400), z: mm(930) }, topSpeed: mm(6000), acceleration: mm(3000), turnDegPerSec: 95,
       controls: [{ name: "Forks", param: "lift", perSecond: mm(700) }, { name: "Mast", param: "tilt", perSecond: 8 }],
+      // The driver's hands stay on the far side of the wheel until they get off.
+      grips: { left: wheelGrip(-1), right: wheelGrip(1) },
     });
 
     const rack = parts.part("Pallet rack bay", { type: "2700 x 1000", category: "generic" });

@@ -2859,7 +2859,7 @@ export const plumbing = {
    * Required plumbing fixtures from an occupant load, against the fixture table the person supplies, compared with
    * the fixtures modelled (idea 52). The kit ships no code table: `table` carries its rows and where they come from,
    * and the result repeats that source. A group no connection type is mapped to is unknown, never zero; a load that
-   * can't be read is unknown, never a pass. Read-only; needs `reads: { all: true }`. Needs a licensed reviewer before it is relied on.
+   * can't be read is unknown, never a pass. Read-only; needs `reads: { all: true }`.
    */
   requiredFixtures(ctx: ScriptContext, spec: RequiredFixturesSpec): RequiredFixturesResult {
     return onCompleteWorking(ctx, "plumbing.requiredFixtures", (m) => {

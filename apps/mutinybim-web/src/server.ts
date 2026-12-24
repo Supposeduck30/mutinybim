@@ -61,14 +61,14 @@ const app = await startWebApp(createApp, config, {
 });
 
 let stopping = false;
-let loopTimer: NodeJS.Timeout | undefined;
+let stopWatchingLoop: (() => void) | undefined;
 async function stop(signal: string): Promise<void> {
   if (stopping) return;
   stopping = true;
   console.log(`[mutinybim-web] ${signal}: saving open models and stopping`);
   try {
     clearInterval(timer);
-    clearInterval(loopTimer);
+    stopWatchingLoop?.();
     await cleanup;
     await app.close();
     process.exit(0);
@@ -89,7 +89,7 @@ const starterTemplatesMs = prepareStarterTemplates(process.env.MUTINYBIM_WEB_STA
 app
   .listen()
   .then(() => {
-    if (!stopping) loopTimer = watchLoopDelay();
+    if (!stopping) stopWatchingLoop = watchLoopDelay();
     console.log(`[mutinybim-web] MutinyBIM at ${config.origin} (listening on ${config.host}:${config.port})`, {
       data: config.dataDir,
       storage: settings ? { bucket: settings.bucket, host: settings.endpoint.host, downloads: settings.downloads } : "disk",

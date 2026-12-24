@@ -117,7 +117,8 @@ it("keeps divided glazing and its opaque bars on one hosted swing door through n
   const { file, text: output } = exported(m.head);
   expect(ofType(file, "IFCRELFILLSELEMENT")).toHaveLength(1);
   // The clear opening is 780 × 1870 mm. The 30 mm bars meet at 273 × 748 mm.
-  const body = doorBody(file, "SINGLE_SWING_RIGHT");
+  // Opening to the wall's right, the door is turned to face that way, so its right hinge is on the file's left.
+  const body = doorBody(file, "SINGLE_SWING_LEFT");
   expect(body).toHaveLength(7 + 3 + 4); // frame and rails, bars, panes
   expect(body).toEqual(expect.arrayContaining([
     [30, 45, 1870, 0], [258, 45, 30, 0], [492, 45, 30, 0],

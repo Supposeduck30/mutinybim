@@ -228,18 +228,21 @@ const VERDICT = { meets: "enough", short: "SHORT", unknown: "not compared" } as 
 function unitNeedText(unit: ZoneServingUnit, u: VentilationUnits): string {
   if (unit.required === undefined || unit.required === null) return "—";
   // Two numbers that print the same but aren't need one more decimal to show why the unit is short.
-  const oa = unit.outdoorAir;
-  const close = unit.comparison === "short" && oa !== null && air(oa, u) === air(unit.required, u);
+  const same = (oa: Quantity<"flow_air"> | null | undefined, need: Quantity<"flow_air">): boolean => oa != null && air(oa, u) === air(need, u);
+  const close = unit.comparison === "short" && (same(unit.outdoorAir, unit.required) || same(unit.outdoorAirWarm, unit.requiredWarm ?? unit.required));
   const one = (v: Quantity<"flow_air">): string => (close ? n(to(v, u.flow), 1) : air(v, u));
   return `${unit.requiredAtLeast ? "at least " : ""}${one(unit.required)}${unit.requiredWarm ? ` (${one(unit.requiredWarm)} with warm supply air)` : ""}`;
 }
+
+/** "900", or "900 (700 with warm supply air)" for a unit that states another for heating. */
+const unitOutdoorAirText = (unit: ZoneServingUnit, u: VentilationUnits): string => `${air(unit.outdoorAir, u)}${unit.outdoorAirWarm !== undefined ? ` (${air(unit.outdoorAirWarm, u)} with warm supply air)` : ""}`;
 
 export function ventilationZoneText(z: ZoneVentilation, u: VentilationUnits = US): string {
   const g = z.standards[z.governing.standard];
   const both = VENTILATION_STANDARD_IDS.map((id) => `${SHORT[id]} ${air(z.standards[id].voz, u)}`).join(" / ");
   const s = z.servedBy;
   const needs = s ? unitNeedText(s, u) : "—";
-  const unit = s ? `; ${s.mark} outdoor air ${air(s.outdoorAir, u)} ${u.word}${s.outdoorAir === null ? "" : `, ${VERDICT[s.comparison]}`}${needs === "—" ? "" : `, needs ${needs} ${u.word}`}` : "; no serving unit";
+  const unit = s ? `; ${s.mark} outdoor air ${unitOutdoorAirText(s, u)} ${u.word}${s.outdoorAir === null && s.outdoorAirWarm === undefined ? "" : `, ${VERDICT[s.comparison]}`}${needs === "—" ? "" : `, needs ${needs} ${u.word}`}` : "; no serving unit";
   const missing = g.missing.length > 0 ? ` (${g.missing.length} space${g.missing.length === 1 ? "" : "s"} can't be calculated)` : "";
   return `${z.name}: total Voz ${air(g.voz, u)} ${u.word}${missing} (${both})${unit}. ${z.systemNote}`;
 }
@@ -250,8 +253,8 @@ function zoneLines(zones: readonly ZoneVentilation[], u: VentilationUnits): { re
   const rows = zones.map((z) => {
     const s = z.servedBy;
     const both = VENTILATION_STANDARD_IDS.map((id) => `${SHORT[id]} ${air(z.standards[id].voz, u)}`).join(" / ");
-    const result = !s ? "no serving unit" : s.outdoorAir === null ? "outdoor air not stated" : VERDICT[s.comparison];
-    return `${z.name} | ${air(z.standards[z.governing.standard].voz, u)} | ${both} | ${s?.mark ?? "—"} | ${air(s?.outdoorAir, u)} | ${s ? unitNeedText(s, u) : "—"} | ${result}`;
+    const result = !s ? "no serving unit" : s.outdoorAir === null && s.outdoorAirWarm === undefined ? "outdoor air not stated" : VERDICT[s.comparison];
+    return `${z.name} | ${air(z.standards[z.governing.standard].voz, u)} | ${both} | ${s?.mark ?? "—"} | ${s ? unitOutdoorAirText(s, u) : "—"} | ${s ? unitNeedText(s, u) : "—"} | ${result}`;
   });
   const missing = zones.flatMap((z) => {
     const count = z.standards[z.governing.standard].missing.length;

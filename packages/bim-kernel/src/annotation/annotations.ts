@@ -19,6 +19,8 @@ import type { BimElement, ElementId, ModelSettings, ModelState, Vec2, ViewElemen
 import { DEFAULT_UNIT_SYSTEM, elevationText, paperLengthText, quantityText, roundedMark, unitSystemOf, type UnitSystem } from "../display-units";
 import { querySurfaceElevation } from "../placement/terrain-query";
 import { organizationOf, resolveTextStyle, type TagLeaderEnd, type TagStyleBox, type TagStyleCategory, type TagStyleUnits } from "../organization/model";
+import { fieldProviderRegistry } from "../fields/providers";
+import { directClassesOf } from "../registry/recognition";
 import { fieldPaths, fieldText, isListedFieldPath, isRelationshipField, isResolvableFieldPath } from "../fields/resolver";
 import { fillTemplate, parseFieldTemplate, type TemplatePart } from "../fields/template";
 import { elbowLeaderPath, elbowLeaderSegments } from "./elbow-leader";
@@ -835,7 +837,7 @@ export function dimensionValues(model: Pick<ModelState, "elements">, view: ViewE
     const now = dimension3d(model as ModelState, view, item);
     return now ? [now.valueMm] : [];
   }
-  const { points } = dimensionPoints(model, view, item);
+  const { points, orphaned } = dimensionPoints(model, view, item);
   const [p0, p1, p2] = points;
   if (!p0 || !p1) return [];
   switch (spec.kind) {
@@ -882,8 +884,14 @@ export function dimensionValues(model: Pick<ModelState, "elements">, view: ViewE
       if (sample) return [sample.elevationMm];
       return z !== undefined ? [z] : [];
     }
-    case "spot_coordinate":
-      return [p0.x, p0.y];
+    case "spot_coordinate": {
+      if (view?.viewType !== "section" && view?.viewType !== "elevation" && view?.viewType !== "detail") return [p0.x, p0.y];
+      // Only a plan's points are places on the ground: elsewhere, where the element it is tied to stands.
+      // Off that element (a cut moved past its room), the arrow is only where it last pointed.
+      const ref = spec.refs?.[0];
+      const at = ref && !orphaned.includes(0) ? modelAnchor(model, ref) : null;
+      return at ? [at.x, at.y] : [];
+    }
   }
 }
 
@@ -915,7 +923,7 @@ export function dimensionLabels(model: Pick<ModelState, "elements"> & { readonly
     }
     case "spot_coordinate": {
       const [x, y] = values;
-      if (x === undefined || y === undefined) return [];
+      if (x === undefined || y === undefined) return [dimText(spec, "N ?"), dimText(spec, "E ?")];
       const shared = modelToShared(siteOf(model), { x, y, z: 0 });
       return [dimText(spec, `N ${formatSharedFt(shared.northSouth)}`), dimText(spec, `E ${formatSharedFt(shared.eastWest)}`)];
     }
@@ -1172,6 +1180,14 @@ export function tagFieldValue(model: Pick<ModelState, "elements"> & { readonly s
     }
   }
   if (name === "mark") return mark;
+  // Use the same registered type reader as the opening schedule, including after a type swap.
+  if (name === "type" && el.kind === "opening") {
+    const registry = fieldProviderRegistry();
+    for (const id of directClassesOf(registry, model.elements, el)) {
+      const read = registry.field(id, "type")?.read;
+      if (read) return String(read(el, { elements: model.elements }) ?? "");
+    }
+  }
   if (name === "type") return "typeName" in el && typeof el.typeName === "string" ? el.typeName : "";
   // A value an add-on-owned kind keeps, by the name its tag field uses (its add-on's row).
   if (isAddOnRecord(el)) {
@@ -1368,6 +1384,13 @@ function styleOfTag(model: Pick<ModelState, "elements">, spec: TagSpec) {
   const styleId = resolvedTagStyleId(model, spec);
   if (!styleId) return null;
   return organizationOf({ elements: model.elements, connections: [] }).tagStyleById.get(styleId)?.entry ?? null;
+}
+
+/** Whether a tag prints a field: named in its own lines, or in its style's. */
+export function tagPrintsField(model: Pick<ModelState, "elements">, spec: TagSpec, field: string): boolean {
+  const style = styleOfTag(model, spec);
+  if (style) return style.lines.some((line) => tagTemplateFields(line).includes(field));
+  return spec.template === "fields" && (spec.fields?.includes(field) ?? false);
 }
 
 /** The tag's cap height on paper: its style's Text Type (when named), else its style's size, else its own, else the model's assigned tag Text Type, else 2.4 mm. */

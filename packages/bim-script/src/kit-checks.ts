@@ -1,3 +1,5 @@
+import { partInventoryOf, type PartInventoryReport, type PartInventorySpec } from "@permitzip/bim-calc";
+export type { PartInventoryReport, PartInventorySpec } from "@permitzip/bim-calc";
 import { readSprinklered } from "./sprinklered";
 import type { SprinkleredReport } from "@permitzip/bim-pack-architecture";
 export type { ExitMeasurement, ExitWidthSpec, ExitWidthRow, ExitWidthReport } from "@permitzip/bim-pack-architecture";
@@ -1479,6 +1481,10 @@ export const checks = {
   clashReport(ctx: ScriptContext, spec: ClashReportSpec = {}): ClashReport {
     const raw = toRawOptions(spec);
     return onWorkingWithTouched(ctx, "checks.clashReport", (model, touchedIds) => evaluateClashReport(model, raw, touchedIds, sliceOf(ctx)));
+  },
+  /** Compare scheduled quantities with placed parts and check every part's required service ports. */
+  partInventory(ctx: ScriptContext, spec: PartInventorySpec): PartInventoryReport {
+    return onCompleteWorking(ctx, "checks.partInventory", model => partInventoryOf(model, spec));
   },
   /** Unified inventory of open duct/pipe run ends and unconnected placed-part connectors (duct, pipe, electrical), respecting intentional dispositions (`connectorDispositions`, `openAsDesigned`, weather hoods). */
   openEnds(ctx: ScriptContext, spec: OpenEndsSpec = {}): OpenEndsReport {

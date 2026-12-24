@@ -1761,7 +1761,12 @@ Run it: `npm run example -- school-ventilation --showcase`, or paste it to an as
  * it comes from. The art room's use also requires exhaust and limits how much
  * of its air may come back in a supply airstream shared with other rooms. As
  * drawn, fan EF-S1 draws only the required 700 cfm and the unit is over that
- * limit; raising the fan brings it within. To put a use on a room of your own:
+ * limit; raising the fan brings it within.
+ *
+ * Warm air supplied and returned at the ceiling mixes less well, so the gym
+ * needs more outdoor air in heating (Ez 0.8). RTU-S1 states an airflow for each:
+ * `outdoor_cfm` and `heating_outdoor_cfm`. Without the second, a need that only
+ * heating raises above the first is "unknown". To put a use on a room of your own:
  * `building.editSpace(ctx, spaceId, { use: "art_classroom" })`.
  */
 import { building, defineScript, mechanical, parts, units } from "@permitzip/bim-script";
@@ -1776,8 +1781,9 @@ export default defineScript({
   notes: { publicNote: "Drew three school rooms by space use on one rooftop unit and raised the art room exhaust fan so less of that room's air can return to the unit." },
   parameters: {
     exhaust_cfm: { type: "number", label: "Art room fan exhaust, cfm (700 is the code minimum here; try 900)", default: 900 },
+    heating_outdoor_cfm: { type: "number", label: "RTU-S1 outdoor airflow while heating, cfm", default: 3000 },
   },
-  run(ctx, { exhaust_cfm }) {
+  run(ctx, { exhaust_cfm, heating_outdoor_cfm }) {
     const education = building.spaceUses(ctx).filter((u) => u.category === "Education");
     ctx.report(
       "Education space uses",
@@ -1811,7 +1817,7 @@ export default defineScript({
         for (const key of airflows) part.instanceParam(key, { kind: "number", label: key.replace("_cfm", " airflow"), unit: "cfm", min: 0 });
         return part.build();
       };
-      ctx.edit({ type: "place_part", partId: UNIT, typeId: "example.school-unit", partType: box("Rooftop unit", 2000, ["supply_cfm", "outdoor_cfm"]), levelId: level, position: mmAt(-12, 15), mark: "RTU-S1", values: { supply_cfm: 7400, outdoor_cfm: 3000 } });
+      ctx.edit({ type: "place_part", partId: UNIT, typeId: "example.school-unit", partType: box("Rooftop unit", 2000, ["supply_cfm", "outdoor_cfm", "heating_outdoor_cfm"]), levelId: level, position: mmAt(-12, 15), mark: "RTU-S1", values: { supply_cfm: 7400, outdoor_cfm: 3000 } });
       ctx.edit({ type: "place_part", partId: FAN, typeId: "example.school-fan", partType: box("Exhaust fan", 600, ["exhaust_cfm"]), levelId: level, position: mmAt(60, 12), mark: "EF-S1", values: { exhaust_cfm: 700 } });
       const zone = (zoneId: string, name: string, spaceId: string, supply_cfm: number) => {
         ctx.edit({ type: "create_zone", zoneId, name, purpose: "ventilation", spaceIds: [spaceId], servedBy: UNIT });
@@ -1833,6 +1839,17 @@ export default defineScript({
     check("Recirculation as drawn");
     ctx.edit({ type: "set_parameters", id: FAN, scope: "instance", values: { exhaust_cfm } });
     check("Recirculation with the fan raised");
+
+    // The gym with warm supply air, and a cooling airflow that covers cooling only.
+    mechanical.setAirDistribution(ctx, "sp-m306-gym", { cooling: { value: 1, reason: "Ceiling supply of cool air" }, heating: { value: 0.8, reason: "Ceiling supply of warm air, ceiling return" } });
+    ctx.edit({ type: "set_parameters", id: UNIT, scope: "instance", values: { outdoor_cfm: 2500 } });
+    const outdoorAir = (label: string) => {
+      const system = mechanical.ventilationMultiZone(ctx, { unitId: UNIT, standard: "imc" });
+      ctx.report(label, { verdict: system.unitComparison, neededCooling: system.supplyCases?.cooling.votCfm ?? null, neededHeating: system.supplyCases?.heating.votCfm ?? null, heating: system.heatingOutdoorAir });
+    };
+    outdoorAir("Outdoor air with one airflow stated");
+    ctx.edit({ type: "set_parameters", id: UNIT, scope: "instance", values: { heating_outdoor_cfm } });
+    outdoorAir("Outdoor air with one for heating too");
 
     const balance = mechanical.airBalance(ctx, { scope: "zone", zoneId: ART_ZONE });
     ctx.report("Art room air balance", { zones: balance.zones, issues: balance.issues });
@@ -1948,6 +1965,89 @@ export default defineScript({
     });
     mechanical.setOccupantDiversity(ctx, UNIT, { value: 0.8, reason: "The gym classes come from the classroom, so both are never full at once" });
     system("System outdoor air with the stored Ez and D");
+  },
+});
+```
+
+## Charts that follow the model
+
+Four rooms on two levels, a room schedule, a stacked bar chart of room area by level that reads the schedule (charts.create with charts.schedule), and a cooling load line with a capacity reference typed with charts.table, which prints TYPED VALUES. Places all three on G-101 and reads the drawn values back with charts.values.
+
+Run it: `npm run example -- live-charts`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/live-charts.ts`](../../packages/bim-script/examples/live-charts.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Live charts on a sheet: room area by level from a room schedule, and a
+ * cooling load profile typed as a table.
+ *
+ * The first chart reads the schedule's rows, so it redraws when a room moves,
+ * grows or is added. The second has nothing in the model to read, so its
+ * numbers are typed and it prints TYPED VALUES. Neither stores a line.
+ * The rooms and loads here are made up.
+ *
+ * Run it: `npm run example -- live-charts`.
+ */
+import { building, charts, defineScript, documents, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const ROOMS = [
+  { floor: "Level 1", number: "101", name: "LOBBY", width: 40 },
+  { floor: "Level 1", number: "102", name: "CAFE", width: 30 },
+  { floor: "Level 2", number: "201", name: "OPEN OFFICE", width: 60 },
+  { floor: "Level 2", number: "202", name: "CONFERENCE", width: 20 },
+] as const;
+/** Hour of day, cooling load in MBH. */
+const PROFILE = [[0, 30], [3, 28], [6, 34], [9, 72], [12, 110], [15, 138], [18, 96], [21, 48], [24, 30]] as const;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["view", "sheet", "viewport", "space", "room"] },
+  notes: { publicNote: "Added two charts: room area by level from the room schedule, and a typed cooling profile." },
+  parameters: {},
+  run(ctx) {
+    const level = (name: string, elevation: number) =>
+      ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id ?? building.level(ctx, { name, elevation: ft(elevation) });
+    const levels = { "Level 1": level("Level 1", 0), "Level 2": level("Level 2", 14) };
+    const start = { "Level 1": 0, "Level 2": 0 };
+    for (const { floor, number, name, width } of ROOMS) {
+      const x = start[floor];
+      start[floor] += width + 1;
+      building.space(ctx, { level: levels[floor], number, name, outline: [[x, 0], [x + width, 0], [x + width, 25], [x, 25]].map(([px = 0, py = 0]) => ({ x: ft(px), y: ft(py) })) });
+    }
+    const rooms = documents.schedule(ctx, { id: "sched-chart-rooms", name: "Room schedule", classes: ["gen.space"], columns: ["number", "name", "level", "area"], sort: ["number"], totals: true });
+
+    // 1. Live: one bar per level, one shade per room.
+    const area = charts.create(ctx, {
+      name: "Room area by level",
+      data: charts.schedule(rooms),
+      layers: [{ mark: "bar", fields: { x: "level", y: "area", series: "name" }, aggregate: "sum", stacked: true }],
+      x: { label: "Level" },
+      y: { label: "Area", unit: "ft2" },
+    });
+
+    // 2. Typed: the chart says so on the sheet.
+    const load = charts.create(ctx, {
+      name: "Cooling load, design day",
+      data: charts.table({
+        columns: [{ id: "hour", label: "Hour", unit: "h" }, { id: "load", label: "Cooling load", unit: "MBH" }],
+        rows: PROFILE,
+      }),
+      layers: [{ mark: "line", fields: { x: "hour", y: "load" } }],
+      x: { label: "Hour of day", scale: "time" },
+      y: { label: "Cooling load", unit: "MBH", min: 0 },
+      references: [{ axis: "y", at: { value: 150, unit: "MBH" }, label: "UNIT CAPACITY 150 MBH" }],
+    });
+
+    const sheet = documents.sheet(ctx, { number: "G-101", name: "Load and area charts" });
+    documents.place(ctx, sheet, area, { x: units.mm(180), y: units.mm(330) });
+    documents.place(ctx, sheet, load, { x: units.mm(420), y: units.mm(330) });
+    documents.place(ctx, sheet, rooms, { x: units.mm(180), y: units.mm(150) });
+
+    const drawn = charts.values(ctx, area);
+    ctx.report("Room area by level", drawn.series.map((s) => ({ room: s.label, areaSqFt: s.points.map((p) => Math.round((p?.y ?? 0) - (p?.from ?? 0))) })));
+    ctx.report("What prints under each chart", { area: charts.values(ctx, area).statuses, load: charts.values(ctx, load).statuses });
+    ctx.label("Two charts on G-101");
   },
 });
 ```
@@ -2176,6 +2276,123 @@ export default defineScript({
       placed: { attenuator: sa1.id, damper: damper.id, diffuser: diffuser.id },
     });
     ctx.label(`Supply Air: fan external static ${before?.requiredEspInWc ?? "?"} in. w.g. before the damper and diffuser carry their pressure drop, ${after?.requiredEspInWc ?? "?"} after`);
+  },
+});
+```
+
+## Fabric duct: outlets, airflow, static pressure and throw
+
+Draws a 20 in. x 40 ft fabric duct as an air terminal and runs a rooftop unit to it. Finds how many 2 in. orifices at 5 and 7 o'clock pass 1,600 CFM at 0.5 in. w.g. with mechanical.fabricDuctOutlets, then solves every outlet, the static pressure along the duct, throw and the air speed at head height with mechanical.fabricDuct, which puts the airflow on the duct run and the static pressure in the unit's external static. Lists the duct on a fabric duct schedule that names the assumed coefficients.
+
+Run it: `npm run example -- fabric-duct-airflow`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/fabric-duct-airflow.ts`](../../packages/bim-script/examples/fabric-duct-airflow.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A fabric (textile) duct: how many outlets it needs, what each one delivers,
+ * and its airflow and static pressure on the unit that feeds it.
+ *
+ * A fabric duct is a long air terminal. Air leaves along its length through
+ * orifices, nozzles, micro-perforation or the cloth itself. As it leaves, the
+ * duct slows down and some velocity pressure returns as static pressure, so
+ * the outlets don't all deliver the same airflow. This script:
+ *   1. draws one 20 in. x 40 ft duct as an air terminal and runs a unit to it;
+ *   2. finds how many 2 in. orifices pass 1,600 CFM at 0.5 in. w.g.
+ *      (`mechanical.fabricDuctOutlets`);
+ *   3. solves every outlet and puts the result on the placed duct
+ *      (`mechanical.fabricDuct`): its airflow goes up the duct run, the static
+ *      pressure it needs goes into the unit's external static pressure;
+ *   4. lists it on a fabric duct schedule.
+ *
+ * Nothing is built in for a product. Each coefficient has a source, or says
+ * `assumed: true`, and then the result and the schedule name it. The two
+ * assumed here are placeholders: get the discharge coefficient and the jet
+ * constant from the manufacturer's test report.
+ *
+ * Run it: `npm run example -- fabric-duct-airflow`.
+ */
+import { building, defineScript, documents, equipment, mechanical, parts, routes, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+const CFM = 1600;
+const DIAMETER = inch(20);
+const LENGTH = ft(40);
+/** Static pressure the unit can spare at the fabric duct's inlet, in. w.g. */
+const STATIC = 0.5;
+/** The bottom of the fabric duct above the floor, and its centerline. */
+const BOTTOM_FT = 14;
+const CENTER_FT = BOTTOM_FT + 10 / 12;
+
+const roughness = { value: ft(0.0004), source: "ASHRAE Handbook—HVAC Applications (2023), ch. 58: coated polyester, no internal frame" } as const;
+const dischargeCoefficient = { value: 0.65, assumed: true } as const;
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Lay out a fabric duct's outlets and put its airflow and static pressure on the unit that feeds it." },
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting", "part", "part_type", "load_point", "service_catalog"], calc: ["mech.fabric_duct_airflow", "mech.fabric_duct_outlets", "mech.pressurization", "mech.duct_system_pressure"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // 1. The fabric duct as an air terminal, with a round inlet at one end.
+    const sock = parts.part("Fabric duct", { type: "20 in. x 40 ft", category: "air_terminal" });
+    sock.cylinder({ diameter: DIAMETER, length: LENGTH, axis: "x" });
+    sock.connector("back", { id: "inlet", label: "Inlet", domain: "duct", systemKind: "supply_air", shape: "round", diameter: DIAMETER, flowDirection: "in" });
+    ctx.edit({ type: "save_part_types", label: "Fabric duct, 20 in. x 40 ft", types: [{ typeId: "example.fabric-duct-20x40", definition: sock.build() }] });
+
+    const rtu = equipment.place(ctx, { level, type: "builtin:rtu-5-ton@3", at: at(0, 0), height: ft(18), mark: "RTU-1" });
+    const duct = equipment.place(ctx, { level, type: "example.fabric-duct-20x40", at: at(40, 0), height: ft(BOTTOM_FT), mark: "FD-1" });
+    const run = routes.along(ctx, {
+      id: "sa-fabric",
+      level,
+      domain: "duct",
+      size: routes.round(DIAMETER),
+      system: { id: "sa-1", kind: "supply_air", name: "Supply Air" },
+      height: ft(CENTER_FT),
+      from: rtu.connector("supply"),
+      to: duct.connector("inlet"),
+      points: [],
+    });
+
+    // 2. The fewest 2 in. orifices, in rows at 5 and 7 o'clock, that pass the airflow at that static pressure.
+    const outlets = mechanical.fabricDuctOutlets(ctx, { diameter: DIAMETER, length: LENGTH, cfm: CFM, roughness, staticPressure: STATIC, clocks: [5, 7], outletDiameter: inch(2), dischargeCoefficient });
+
+    // 3. Every outlet, the pressure along the duct, throw, and the air speed at head height. `part` puts it on FD-1.
+    const jet = { constant: { value: 6, assumed: true }, area: "free" } as const;
+    const solved = mechanical.fabricDuct(ctx, {
+      part: duct,
+      diameter: DIAMETER,
+      length: LENGTH,
+      cfm: CFM,
+      staticPressure: STATIC,
+      roughness,
+      rows: [5, 7].map((clock) => ({ clock, outlet: "orifice" as const, diameter: inch(2), count: outlets.outletsPerRow, dischargeCoefficient, jet })),
+      terminalVelocity: units.of("velocity", 50, "ft/min"),
+      bottomHeight: ft(BOTTOM_FT),
+      speedAtHeight: ft(6),
+    });
+
+    // The unit's external static pressure now counts the duct run and what the fabric duct needs.
+    const pressure = mechanical.airBalance(ctx, { system: "sa-1" }).pressure;
+
+    // 4. The schedule: airflow, outlets, static pressure, spread, throw, and what is assumed.
+    documents.schedule(ctx, { template: "mechanical:schedule_template:fabric_duct_schedule", name: "Fabric duct schedule" });
+
+    ctx.report("fabricDuct", {
+      outletsPerRow: outlets.outletsPerRow,
+      inletStaticInWc: solved.inletStaticInWc,
+      endStaticInWc: solved.endStaticInWc,
+      airflow: solved.rows.map((r) => ({ row: r.name, first: r.outlets[0]?.cfm, last: r.outlets[r.outlets.length - 1]?.cfm, spreadPct: r.unevennessPct, throwFt: r.rowThrowFt, headHeightFpm: r.rowSpeedAtHeightFpm })),
+      ductRunCfm: solved.placed?.upstream?.cfm,
+      unitExternalStaticInWc: pressure?.requiredEspInWc,
+      assumed: solved.assumed,
+      issues: solved.issues.map((i) => i.message),
+      placed: { duct: duct.id, firstSegment: run.segment(1) },
+    });
+    ctx.label(`FD-1: ${outlets.outletCount} outlets deliver ${CFM} CFM and need ${solved.inletStaticInWc.toFixed(2)} in. w.g. at the inlet`);
   },
 });
 ```
@@ -5953,6 +6170,38 @@ export default defineScript({
 });
 ```
 
+## Assigned door type
+
+Places a door type tag on a plan and reads the same type from the door schedule.
+
+Run it: `npm run example -- door-type-tag`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/door-type-tag.ts`](../../packages/bim-script/examples/door-type-tag.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// The type on the plan follows the same assignment as the schedule.
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "element_type", "view", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const pt = (x: number, y: number) => ({ x: units.ft(800 + x), y: units.ft(800 + y) });
+    const wall = building.walls(ctx, { level, points: [pt(0, 0), pt(16, 0)], thickness: units.in(6), height: units.ft(9) });
+    const door = building.door(ctx, { wall: wall.element(1), along: units.ft(8), width: units.in(36), mark: "EX-467" });
+    building.setType(ctx, door, "architecture.type.door_single_flush_3070");
+    const plan = documents.planView(ctx, { name: "Door type plan", level: "Level 1", scale: 48 });
+    const tag = documents.tag(ctx, { view: plan, element: door, fields: ["mark", "type"], at: pt(8, 4), leader: true });
+    const schedule = documents.schedule(ctx, { name: "Tagged doors", classes: ["arch.door"], columns: ["mark", "type"] });
+    const row = documents.scheduleRows(ctx, schedule).rows.find(r => r.element === door);
+    ctx.report("Door type", { door, tag, schedule, assigned: row?.cells.type });
+    ctx.note({ publicNote: "Show the assigned door type on both the plan and schedule." });
+    ctx.label("Tag and schedule a sample door");
+  },
+});
+```
+
 ## Short pipe takeoff
 
 Continues a level branch into its main across a 30 mm gap with one takeoff and no short straight stub.
@@ -5983,6 +6232,39 @@ export default defineScript({
 });
 ```
 
+## Check scheduled parts and service ports
+
+Checks a lavatory, a water closet and an absent water-only outlet against a sample schedule on Showcase P-001. Reports quantity differences and missing connectors before routing.
+
+Run it: `npm run example -- part-inventory --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/part-inventory.ts`](../../packages/bim-script/examples/part-inventory.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Run against the disposable Showcase. Replace these rows with the schedules being checked.
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const cold = "domestic_cold_water";
+    // The mechanical wall cap also carries the mark WC-1.
+    const report = checks.partInventory(ctx, {
+      category: "plumbing_fixture",
+      by: "mark",
+      rows: [
+        { key: "L-1", quantity: 1, services: [cold, "domestic_hot_water", "sanitary"] },
+        { key: "WC-1", quantity: 1, services: [cold, "sanitary"] },
+        // A hypothetical water-only outlet, absent from the Showcase.
+        { key: "DEMO-HOSE", quantity: 1, services: [cold] },
+      ],
+    });
+    ctx.report("Scheduled parts and ports", report);
+  },
+});
+```
+
 ## Fixture count review
 
 One water closet and one lavatory against a synthetic fixture table for an occupant load of 20: the table needs two water closets, so one finding. The table and the load each carry their source.
@@ -5993,7 +6275,7 @@ Run it: `npm run example -- fixture-count-review`, or paste it to an assistant c
 // SPDX-License-Identifier: Apache-2.0
 // Compare the modelled plumbing fixtures with the counts a fixture table requires for an occupant load.
 // The table below is synthetic: replace its rows and source with the ones your code official accepts.
-// The kit ships no code table. Needs a licensed reviewer before a result is relied on.
+// The kit ships no code table. Check the table and the result before relying on them.
 import { building, defineScript, equipment, plumbing, units } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -7831,7 +8113,7 @@ export default defineScript({
 
 ## Parts to use while walking
 
-A trampoline that throws you 2.4 m up, a panelboard whose door opens and whose six breakers switch, and a push button that opens a lift gate. Walk up to one in 3D and press E.
+A trampoline that throws you 2.4 m up, a panelboard whose door opens and whose six breakers switch, and a push button and a lever that open a lift gate. Walk up to one in 3D and press E.
 
 Run it: `npm run example -- playable-parts`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/playable-parts.ts`](../../packages/bim-script/examples/playable-parts.ts).
 
@@ -7842,7 +8124,7 @@ const mm = units.mm;
 
 export default defineScript({
   kind: "layout",
-  notes: { publicNote: "Placed a trampoline, a panelboard, and a push button that opens a gate, all to use while walking." },
+  notes: { publicNote: "Placed a trampoline, a panelboard, and a push button and a lever that open a gate, all to use while walking." },
   reads: { levels: true },
   parameters: {},
   run(ctx) {
@@ -7884,7 +8166,7 @@ export default defineScript({
       panel.interaction({ id: `breaker_${n}`, name: `Breaker ${n}`, trigger: "use", body: `breaker_${n}`, seconds: 0.08, states: [{ name: "On", action: "Switch on", values: { [`ckt_${n}`]: 14 } }, { name: "Off", action: "Switch off", values: { [`ckt_${n}`]: -14 } }] });
     }
 
-    // Two parts with the same link name work together: the button opens and shuts the gate.
+    // Parts with the same link name work together: the button opens and shuts the gate.
     const button = parts.part("Push button", { type: "Pedestal", category: "generic" });
     button.instanceParam("press", { label: "Press depth", kind: "length", min: 0, max: 18, default: 0 });
     button.instanceParam("link", { label: "Works with", kind: "text", default: "" });
@@ -7896,6 +8178,31 @@ export default defineScript({
       closures: [],
     });
     button.interaction({ id: "press", name: "Button", trigger: "use", signal: "link", seconds: 0.08, returnAfterSeconds: 0.1, states: [{ name: "Up", values: { press: 0 } }, { name: "Down", action: "Press", values: { press: 18 } }] });
+
+    // So does this lever. Its grip puts the walker's hand near the top; without one, the hand goes by the shape of what moves.
+    const lever = parts.part("Throw lever", { type: "Pedestal", category: "generic" });
+    lever.instanceParam("lean", { label: "Lean", kind: "angle", min: -28, max: 28, default: 28 });
+    lever.instanceParam("link", { label: "Works with", kind: "text", default: "" });
+    lever.box({ length: mm(220), width: mm(180), height: mm(820) }, { id: "post" });
+    lever.cylinder({ diameter: mm(26), height: mm(370) }, { base: mm(830), id: "arm" });
+    lever.mechanism({
+      bodies: [{ id: "lever", name: "Lever", features: ["arm"] }],
+      joints: [{ kind: "revolute", id: "pivot", name: "Pivot", parent: "ground", child: "lever", axis: { at: { x: 0, y: 0, z: 780 }, along: "x" }, value: { param: "lean" } }],
+      closures: [],
+    });
+    lever.interaction({
+      id: "throw", name: "Gate lever", trigger: "use", body: "lever", signal: "link", seconds: 0.35,
+      grip: { kind: "lever", at: [mm(0), mm(0), mm(1140)], out: [0, -1, 0], along: [0, 0, 1], thickness: mm(26) },
+      states: [{ name: "Back", action: "Pull back", values: { lean: 28 } }, { name: "Thrown", action: "Throw", values: { lean: -28 } }],
+    });
+
+    // How a walker's hand will take hold of each, seen from where they'd stand.
+    ctx.report("How a hand uses them", {
+      "panel door": parts.grip(panel.build(), { interaction: "door", eye: [mm(0), mm(900), mm(1650)] })?.grip.kind ?? "none",
+      breaker: parts.grip(panel.build(), { interaction: "breaker_1", eye: [mm(0), mm(900), mm(1650)] })?.grip.kind ?? "none",
+      button: parts.grip(button.build(), { interaction: "press", eye: [mm(0), mm(-600), mm(1650)] })?.grip.kind ?? "none",
+      lever: parts.grip(lever.build(), { interaction: "throw", eye: [mm(0), mm(-600), mm(1650)] })?.grip.kind ?? "none",
+    });
 
     const gate = parts.part("Lift gate", { type: "2400 wide", category: "generic" });
     gate.instanceParam("raise", { label: "Height raised", kind: "length", min: 0, max: 2300, default: 0 });
@@ -7915,6 +8222,7 @@ export default defineScript({
         { typeId: "example.trampoline", definition: trampoline.build() },
         { typeId: "example.playable-panel", definition: panel.build() },
         { typeId: "example.push-button", definition: button.build() },
+        { typeId: "example.throw-lever", definition: lever.build() },
         { typeId: "example.lift-gate", definition: gate.build() },
       ],
     });
@@ -7924,8 +8232,144 @@ export default defineScript({
     equipment.place(ctx, { level, type: "example.trampoline", mark: "PLAY-1", at: at(0, 2000) });
     equipment.place(ctx, { level, type: "example.playable-panel", mark: "PLAY-2", at: at(3000, 4000), rotationDeg: 180 });
     equipment.place(ctx, { level, type: "example.push-button", mark: "PLAY-3", at: at(4400, 0), values: { link: "yard gate" } });
+    equipment.place(ctx, { level, type: "example.throw-lever", mark: "PLAY-5", at: at(5200, 0), values: { link: "yard gate" } });
     equipment.place(ctx, { level, type: "example.lift-gate", mark: "PLAY-4", at: at(6000, 2000), values: { link: "yard gate" } });
-    ctx.label("Place four parts to use while walking: press W in 3D, then E");
+    ctx.label("Place five parts to use while walking: press W in 3D, then E");
+  },
+});
+```
+
+## Change what using a door does
+
+Two ordinary doors and a push button. One door closes by itself and the other opens only from the button. Lists what people can use in a walk and tries it out without a viewer.
+
+Run it: `npm run example -- walk-uses`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/walk-uses.ts`](../../packages/bim-script/examples/walk-uses.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Change what using something does while people walk through the model.
+ *
+ * Two ordinary doors and a push button. The first door closes by itself, as
+ * one with a closer does. The second can't be opened by hand: the button
+ * opens it, and it calls itself "Office door".
+ *
+ * `use` lists what people can use, changes it on any door or part, and tries
+ * it out without a viewer. Playing never edits the model.
+ *
+ * Run it: `npm run example -- walk-uses`.
+ */
+import { building, defineScript, equipment, parts, units, use } from "@permitzip/bim-script";
+
+const mm = units.mm;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Placed two doors people can use in a walk, and a button that opens one of them." },
+  // Anything in the model may answer a signal, so use.play reads all of it.
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const button = parts.part("Push button", { type: "Wall button", category: "generic" });
+    button.instanceParam("press", { label: "Press depth", kind: "length", min: 0, max: 12, default: 0 });
+    button.instanceParam("link", { label: "Works with", kind: "text", default: "" });
+    button.box({ length: mm(120), width: mm(20), height: mm(120) }, { id: "plate" });
+    button.box({ length: mm(60), width: mm(30), height: mm(60) }, { y: mm(-20), base: mm(30), id: "cap" });
+    button.mechanism({
+      bodies: [{ id: "cap", name: "Cap", features: ["cap"] }],
+      joints: [{ kind: "prismatic", id: "travel", name: "Cap travel", parent: "ground", child: "cap", axis: { at: { x: 0, y: 0, z: 0 }, along: "y" }, value: { param: "press" } }],
+      closures: [],
+    });
+    button.interaction({ id: "press", name: "Door button", trigger: "use", signal: "link", seconds: 0.08, returnAfterSeconds: 0.1, states: [{ name: "Out", values: { press: 0 } }, { name: "In", action: "Press", values: { press: 12 } }] });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "example.door-button", definition: button.build() }] });
+
+    const level = building.level(ctx, { name: "Two doors", elevation: mm(0) });
+    building.floor(ctx, { level, points: [at(-500, -3000), at(6500, -3000), at(6500, 3000), at(-500, 3000)], thickness: mm(150) });
+    const wall = building.wall(ctx, { level, from: at(0, 0), to: at(6000, 0), thickness: mm(150), height: mm(2700) });
+    const hall = building.door(ctx, { wall, along: mm(1500), width: mm(914), height: mm(2134), mark: "D-1" });
+    const office = building.door(ctx, { wall, along: mm(4500), width: mm(914), height: mm(2134), mark: "D-2" });
+    const press = equipment.place(ctx, { level, type: "example.door-button", mark: "B-1", at: at(3600, -90), height: mm(1050), values: { link: "office door" } });
+
+    use.set(ctx, hall, { returnAfterSeconds: 4 });
+    use.set(ctx, office, { byHand: false, name: "Office door", hears: "office door", returnAfterSeconds: 6 });
+    ctx.report("What people can use", use.list(ctx));
+
+    const pressed = use.play(ctx, [{ element: press, wait: 2 }]);
+    ctx.report("Two seconds after the button", pressed.events);
+    if (!pressed.events.some((e) => e.element === office && e.state === "Open")) throw new Error("The button should open the office door.");
+    const later = use.play(ctx, [{ element: press }, { element: hall, wait: 12 }]);
+    ctx.report("Twelve seconds after both", later.changed);
+    if (later.changed.length > 0) throw new Error("Both doors should have closed by themselves.");
+    ctx.label("Place two doors and a button: press W in 3D, then E");
+  },
+});
+```
+
+## Take a door's hardware along when it opens
+
+An overhead door with its hinges, struts, track angles and spring in one part. Says which of them go up with the door, and has a second part follow a door it isn't on.
+
+Run it: `npm run example -- door-hardware-rides`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/door-hardware-rides.ts`](../../packages/bim-script/examples/door-hardware-rides.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Take a door's hardware along when it opens in a walk.
+ *
+ * Many models keep an overhead door's hardware as one part on the wall. The
+ * hinges and struts are on the door and go up with it. The track angles and
+ * the spring are on the building and stay. `PartBuilder.rides` says so for
+ * the spring here; the rest is told from where each piece sits.
+ *
+ * The counterweight is on no door. `use.ride` ties this one to the door.
+ *
+ * Run it: `npm run example -- door-hardware-rides`.
+ */
+import { building, defineScript, equipment, parts, units, use } from "@permitzip/bim-script";
+
+const mm = units.mm;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+const DOOR = { width: 2438, height: 2134, sections: 4 };
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Placed an overhead door whose hinges and struts go up with it in a walk, while its track angles and spring stay." },
+  // Any part in the model may go along with the door, so use.riders reads all of it.
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const kit = parts.part("Overhead door hardware", { type: "Hardware, 8 ft by 7 ft door", category: "generic", hosting: "wall_face" });
+    const section = DOOR.height / DOOR.sections;
+    // On a wall face, y runs from the wall into the room.
+    for (const n of [1, 2, 3]) {
+      kit.box({ length: mm(80), width: mm(14), height: mm(90) }, { y: mm(7), base: mm(n * section - 45), id: `hinge_${n}` });
+      kit.box({ length: mm(DOOR.width - 120), width: mm(60), height: mm(55) }, { y: mm(30), base: mm(n * section + 380), id: `strut_${n}` });
+    }
+    for (const side of [-1, 1]) kit.box({ length: mm(60), width: mm(40), height: mm(2600) }, { x: mm(side * (DOOR.width / 2 + 60)), y: mm(20), base: mm(0), id: side < 0 ? "angle_left" : "angle_right" });
+    kit.box({ length: mm(DOOR.width), width: mm(100), height: mm(100) }, { y: mm(110), base: mm(2480), id: "spring" });
+    kit.param("opening_accessory", { label: "Opening accessory", value: true });
+    kit.rides({ body: "spring", stays: true });
+
+    const weight = parts.part("Counterweight", { type: "Counterweight", category: "generic" });
+    weight.box({ length: mm(150), width: mm(150), height: mm(400) }, { id: "block" });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "example.overhead-hardware", definition: kit.build() }, { typeId: "example.counterweight", definition: weight.build() }] });
+
+    const level = building.level(ctx, { name: "Garage", elevation: mm(0) });
+    building.floor(ctx, { level, points: [at(-500, -3000), at(6500, -3000), at(6500, 4000), at(-500, 4000)], thickness: mm(150) });
+    const wall = building.wall(ctx, { level, from: at(0, 0), to: at(6000, 0), thickness: mm(150), height: mm(3200) });
+    const door = building.sectionalDoor(ctx, { wall, along: mm(3000), width: mm(DOOR.width), height: mm(DOOR.height), mark: "OH-1", trackRadiusIn: 12, liftType: "standard", sections: DOOR.sections });
+    const hardware = equipment.place(ctx, { level, type: "example.overhead-hardware", mark: "OH-1H", onWall: { wall, along: mm(3000), side: 1 }, height: mm(0) });
+    const block = equipment.place(ctx, { level, type: "example.counterweight", mark: "CW-1", at: at(5200, 400), height: mm(300) });
+
+    const before = use.riders(ctx, door);
+    ctx.report("Goes along with the door", before);
+    if (!before.some((r) => r.element === hardware.id)) throw new Error("The hardware should go along with its door.");
+    use.ride(ctx, block, { on: door, piece: "section_1" });
+    const after = use.riders(ctx, door);
+    ctx.report("With the counterweight", after);
+    if (after.length !== 2) throw new Error("The counterweight should go along too.");
+    ctx.label("Place an overhead door and its hardware: press W in 3D, then E");
   },
 });
 ```
@@ -7947,6 +8391,7 @@ export default defineScript({
   reads: { levels: true },
   parameters: {},
   run(ctx) {
+    const wheelGrip = (side: -1 | 1) => ({ kind: "bar", at: [mm(side * 107), mm(277), mm(1180)], out: [0, -0.45, 0.89], along: [0.71, side * -0.71, 0], thickness: mm(28) }) as const;
     const steel = "architecture.charcoal_metal";
     const truck = parts.part("Forklift", { type: "3 m lift", category: "generic" });
     truck.instanceParam("lift", { label: "Forks raised", kind: "length", min: 0, max: 3000, default: 0 });
@@ -7957,6 +8402,10 @@ export default defineScript({
     truck.box({ length: mm(500), width: mm(480), height: mm(300) }, { y: mm(-420), base: mm(630), id: "seat" });
     truck.box({ length: mm(500), width: mm(90), height: mm(480) }, { y: mm(-650), base: mm(930), id: "backrest" });
     truck.box({ length: mm(700), width: mm(160), height: mm(520) }, { y: mm(520), base: mm(630), id: "dash" });
+    // A wheel to steer by, lying flat on its column. Its rim is as thick as fingers close round.
+    truck.box({ length: mm(60), width: mm(60), height: mm(542) }, { y: mm(170), base: mm(630), id: "column", material: steel });
+    truck.box({ length: mm(290), width: mm(24), height: mm(14) }, { y: mm(170), base: mm(1172), id: "spoke", material: steel });
+    truck.extrude(parts.circle(mm(330)).hole(parts.circle(mm(274))).at(mm(0), mm(170)), { on: "plan", from: mm(1166), to: mm(1194), id: "steering_wheel", material: steel });
     for (const x of [-480, 480]) {
       for (const y of [-1050, 560]) truck.box({ length: mm(70), width: mm(70), height: mm(1520) }, { x: mm(x), y: mm(y), base: mm(630), material: steel });
       truck.cylinder({ diameter: mm(620), length: mm(200), axis: "x" }, { x: mm(x), y: mm(420), base: mm(0), material: steel });
@@ -7989,6 +8438,8 @@ export default defineScript({
     truck.drive({
       name: "Forklift", seat: { y: mm(-400), z: mm(930) }, topSpeed: mm(6000), acceleration: mm(3000), turnDegPerSec: 95,
       controls: [{ name: "Forks", param: "lift", perSecond: mm(700) }, { name: "Mast", param: "tilt", perSecond: 8 }],
+      // The driver's hands stay on the far side of the wheel until they get off.
+      grips: { left: wheelGrip(-1), right: wheelGrip(1) },
     });
 
     const rack = parts.part("Pallet rack bay", { type: "2700 x 1000", category: "generic" });
@@ -11239,8 +11690,8 @@ Run it: `npm run example -- utility-demand-letter`, or paste it to an assistant 
  *
  * Every rate is a default with its citation: give `sewerRates`, `meterSchedule`
  * or `peakFactor` to use the serving utility's own, which govern. The table on
- * the sheet is marked PRELIMINARY, FOR COORDINATION ONLY: a licensed engineer
- * reviews it before it goes to a utility.
+ * the sheet is marked PRELIMINARY, FOR COORDINATION ONLY: check it
+ * before it goes to a utility.
  *
  * The templates' fixture units are illustrative: use the firm's adopted
  * private-use values (the code's table, IPC Table E103.3(2), is not in the
@@ -11284,7 +11735,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     ctx.label("Utility demand summary for a service-availability letter");
-    ctx.note({ publicNote: "Preliminary water and sewer demand for the utility's service-availability letter, for coordination; a licensed engineer reviews it before it is sent." });
+    ctx.note({ publicNote: "Preliminary water and sewer demand for the utility's service-availability letter, for coordination; check it before it is sent." });
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
 
     building.loadTemplate(ctx, unitTemplate("P801-1BR", "P-801 One bedroom", 1));
@@ -14670,7 +15121,7 @@ Run it: `npm run example -- structural-load-path`, or paste it to an assistant c
  * and deflection and each footing's load, the same numbers the beam, column
  * and footing fields show. A member with no counted load reports null, not a
  * zero nobody calculated. One service-level case (dead + live + equipment,
- * unfactored): a licensed engineer checks it before anyone relies on it.
+ * unfactored): check it before relying on it.
  *
  * Set `showcase` to true to read the Showcase frame instead (sheet S-301's
  * Beam Schedule shows the same deflections); it changes nothing.
@@ -15143,7 +15594,7 @@ Run it: `npm run example -- envelope-code-check-1a`, or paste it to an assistant
  * (`climateZone: "1A"`): without it the site's own zone is used, estimated from
  * its latitude/longitude with a warning when the site does not set one.
  *
- * The IECC values are for review by a licensed professional against the
+ * Check the IECC values against the
  * edition and amendments the authority having jurisdiction adopted.
  *
  * Run it: `npm run example -- envelope-code-check-1a`.
@@ -17117,7 +17568,7 @@ Run it: `npm run example -- concrete-foundation-design`, or paste it to an assis
  * Loads are service dead and live; each calc factors them (the larger of
  * 1.4D and 1.2D + 1.6L) and reports every check with its clause. The
  * allowable bearing pressure is the geotechnical report's number: 4,000 psf
- * here is an assumption for the example. A licensed engineer reviews any
+ * here is an assumption for the example. Check any
  * result before it is used.
  *
  * Set showcase to true on the Showcase model to check pad footing F2B with
@@ -17150,7 +17601,7 @@ export default defineScript({
         largestDemandOverCapacity: v("max_utilisation")?.value ?? v("utilisation")?.value,
         values: Object.fromEntries(keys.map((k) => [k, `${v(k)?.value} ${v(k)?.unit === "1" ? "" : (v(k)?.unit ?? "")}`.trim()])),
         errors,
-        // A passing ratio still needs the engineer's review and the limits of the method.
+        // A passing ratio still rests on the inputs and the limits of the method.
         notices: r.run.issues.filter((i) => i.severity !== "error").map((i) => i.message),
       };
     };
@@ -17209,7 +17660,7 @@ export default defineScript({
 
 ## Wood header size check (NDS 2018)
 
-Tries a two-ply wood header at four depths with struct.wood_beam (bending with beam stability, shear, bearing, live and total deflection by allowable stress design), reports what governs each, draws the shallowest one within its limits and places its live calculation on a new sheet. The loads and design values are sample numbers: replace them with the values for your species and grade. A licensed engineer must review the result.
+Tries a two-ply wood header at four depths with struct.wood_beam (bending with beam stability, shear, bearing, live and total deflection by allowable stress design), reports what governs each, draws the shallowest one within its limits and places its live calculation on a new sheet. The loads and design values are sample numbers: replace them with the values for your species and grade.
 
 Run it: `npm run example -- wood-header-check`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wood-header-check.ts`](../../packages/bim-script/examples/wood-header-check.ts).
 
@@ -17223,7 +17674,7 @@ Run it: `npm run example -- wood-header-check`, or paste it to an assistant conn
  * The loads and design values below are round SAMPLE numbers. Replace Fb, Fv,
  * Fc-perp, E, Emin and CF with the values for your species and grade, and say
  * where they come from: the calc has no built-in table and refuses if one is
- * missing. A licensed engineer must review any result before it is used.
+ * missing. Check any result before it is used.
  *
  * Run it: `npm run example -- wood-header-check`.
  */
@@ -17256,7 +17707,7 @@ const HEADER = {
 export default defineScript({
   kind: "layout",
   reads: { levels: true },
-  notes: { publicNote: "Header H-1 sized with a wood beam check on sample loads and design values. A licensed engineer must review it." },
+  notes: { publicNote: "Header H-1 sized with a wood beam check on sample loads and design values." },
   parameters: { span_ft: { type: "number", label: "Header design span, ft", default: 6 } },
   run(ctx, { span_ft }) {
     const tried = DEPTHS.map((size) => {
@@ -18108,30 +18559,34 @@ export default defineScript({
       into: dhwMain.segment(1),
     });
 
-    // Domestic Hot Water Return (DHWR) loop at 9'-0" AFF along y=16 ft back to
-    // WH-1, past its west-facing return inlet (x=4.6 ft), which joins it.
-    const dhwrMain = routes.along(ctx, {
+    // Tee the dedicated return off the hot supply near the last fixture.
+    // Drop from the underside to 9 ft, then turn west toward the heater.
+    const recirc = routes.branch(ctx, {
+      trunk: dhwMain.segment(1),
+      face: "bottom",
       level: L1,
       domain: "pipe",
       size: routes.pipe(inch(0.75), "copper"),
       system: { id: "dhwr-1", kind: "domestic_hot_water_return", name: "Domestic Hot Water Return" },
       height: ft(9.0),
       points: [
-        { x: ft(42), y: ft(16) },
+        { x: ft(41), y: ft(14) },
+        { x: ft(41), y: ft(16) },
         { x: ft(2), y: ft(16) },
       ],
     });
-    routes.connectInto(ctx, { from: [{ elementId: wh.id, port: "hwr" }], into: dhwrMain.segment(1) });
+    const returnHeader = recirc.segment(3);
+    routes.connectInto(ctx, { from: [{ elementId: wh.id, port: "hwr" }], into: returnHeader });
 
     // Balancing valve and check valve on the DHWR loop near the water heater.
     plumbing.placeAccessory(ctx, {
-      segment: dhwrMain.segment(1),
+      segment: returnHeader,
       at: ft(24),
       kind: "balancing_valve",
       mark: "CBV-1",
     });
     plumbing.placeAccessory(ctx, {
-      segment: dhwrMain.segment(1),
+      segment: returnHeader,
       at: ft(28),
       kind: "check_valve",
       mark: "CV-1",
@@ -19443,7 +19898,7 @@ Run it: `npm run example -- rtu-real-performance`, or paste it to an assistant c
  * The humidity targets are parameters: change them and run again.
  *
  * Every number for the unit is synthetic. Use the submitted unit's own tables,
- * at its own altitude and airflow. Needs licensed review.
+ * at its own altitude and airflow.
  *
  * Run it: `npm run example -- rtu-real-performance`.
  */
@@ -19765,8 +20220,8 @@ Run it: `npm run example -- hvac-energy-code-check`, or paste it to an assistant
  * `energy-code-option-missing` warns about it too, once the project records its
  * energy code and the site states its climate zone.
  *
- * Every number is synthetic. For review by a licensed professional against the
- * locally adopted, amended code.
+ * Every number is synthetic. Check a real result against the locally adopted,
+ * amended code.
  *
  * Run it: `npm run example -- hvac-energy-code-check`.
  */
@@ -19872,8 +20327,7 @@ Run it: `npm run example -- energy-code-local-amendment`, or paste it to an assi
  * rule `energy-code-option-missing` follows the same record.
  *
  * The city, its amendments and the unit are made up. Transcribe real ones from
- * the adopted text, say where you read them in `source`, and have a licensed
- * professional review the result.
+ * the adopted text, and say where you read them in `source`.
  *
  * Run it: `npm run example -- energy-code-local-amendment`.
  */
@@ -19980,7 +20434,6 @@ Run it: `npm run example -- co2-outdoor-air-control`, or paste it to an assistan
  * EnergyPlus carries CO2 and one other contaminant in a run. Give the other one
  * its source rate, outdoor level and limit from a test report or a named
  * standard. There is no built-in rate. Every number for the unit is synthetic.
- * Needs licensed review.
  *
  * Run it: `npm run example -- co2-outdoor-air-control`.
  */
@@ -20106,8 +20559,7 @@ Run it: `npm run example -- return-plenum`, or paste it to an assistant connecte
  *    means Btu/h. Do not count lighting twice or add it to a coil result.
  *
  * The share of the lights' heat that goes to the return air is an input: take
- * it from the light's data. Every number for the unit is synthetic. Needs
- * licensed review.
+ * it from the light's data. Every number for the unit is synthetic.
  *
  * Run it: `npm run example -- return-plenum`.
  */
@@ -20570,7 +21022,7 @@ export default defineScript({
 
 ## HVAC systems in epJSON
 
-One apartment with a ducted split heat pump air handler serving two rooms, a PTAC with electric heat and a heat-pump VPAK, each type carrying its ratings (PartBuilder.hvacRatings). Compiles epJSON with hvacMode auto and checks the split is one AirLoopHVAC with one UnitarySystem and a terminal per room, the PTAC is a PackagedTerminalAirConditioner and the VPAK a PackagedTerminalHeatPump, and reports each unit's control zone and what is hard-sized from product data or autosized.
+One apartment with a ducted split heat pump air handler serving two rooms, a PTAC with electric heat and a heat-pump VPAK, each type carrying its ratings (PartBuilder.hvacRatings). Compiles epJSON with hvacMode auto and checks the split is one AirLoopHVAC with one UnitarySystem and a terminal per room, the PTAC is a PackagedTerminalAirConditioner and the VPAK a PackagedTerminalHeatPump, and reports what is hard-sized from product data or autosized. A room temperature sensor linked with controls.link picks the split's control zone; a thermostat that runs a radiant panel doesn't.
 
 Run it: `npm run example -- hvac-zone-map`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/hvac-zone-map.ts`](../../packages/bim-script/examples/hvac-zone-map.ts).
 
@@ -20597,8 +21049,11 @@ Run it: `npm run example -- hvac-zone-map`, or paste it to an assistant connecte
  * with no stated heating is left out and reported (`unmapped: heating type
  * unknown`), never guessed.
  *
- * AHU-1's control zone: no thermostat or design loads here, so the zone with
- * the largest floor area (Living). The row says so.
+ * AHU-1's control zone is Bedroom: a room temperature sensor there is linked to
+ * the unit with `controls.link`. Living is larger and has a thermostat, but
+ * that one runs a radiant panel. With nothing linked, a lone unlinked
+ * thermostat decides, then the largest design cooling load, then the largest
+ * floor area. The row says which.
  *
  * The roof takes a type of its own: `create_element_type` with
  * `forKinds: ["architecture.roof"]`, then `building.roof(..., { typeId })`.
@@ -20608,7 +21063,7 @@ Run it: `npm run example -- hvac-zone-map`, or paste it to an assistant connecte
  *
  * Run it: `npm run example -- hvac-zone-map`.
  */
-import { building, defineScript, equipment, mechanical, parts, routes, thermal, units } from "@permitzip/bim-script";
+import { building, controls, defineScript, equipment, mechanical, parts, routes, thermal, units } from "@permitzip/bim-script";
 
 const ft = units.ft;
 const inch = units.in;
@@ -20677,6 +21132,20 @@ export default defineScript({
     const run = routes.along(ctx, { id: "ahu1-sa", level, domain: "duct", size: routes.round(inch(10)), system: { id: "ahu1-supply", kind: "supply_air", name: "AHU-1 supply" }, height: ft(9.5), from: ahu1.connector("sa"), points: [at(24, 12), at(1.5, 12)] });
     mechanical.connectDiffusers(ctx, { from: diffusers, into: run.segment(3) });
 
+    // A temperature sensor in the bedroom runs AHU-1. The living room's thermostat runs a radiant panel, not AHU-1.
+    const box = (typeId: string, name: string, size: number, sections: { id: string; name: string; role: string; params?: Record<string, string> }[]) => {
+      const part = parts.part(name, { type: "Wall", category: "mechanical_equipment", assembly: { sections } });
+      part.box({ length: inch(size), width: inch(2), height: inch(size) });
+      ctx.edit({ type: "save_part_types", label: name, types: [{ typeId, definition: part.build() }] });
+      return typeId;
+    };
+    const reads = { sensor_kind: "temperature" };
+    const sensor = equipment.place(ctx, { level, type: box("example.room-sensor", "Room sensor", 4, [{ id: "room", name: "Room temperature", role: "sensor", params: reads }]), at: at(30, 10), height: ft(4), mark: "TS-1" });
+    const stat = equipment.place(ctx, { level, type: box("example.thermostat", "Thermostat", 5, [{ id: "room", name: "Room temperature", role: "sensor", params: reads }]), at: at(2, 10), height: ft(4), mark: "T-1" });
+    const panel = equipment.place(ctx, { level, type: box("example.radiant-panel", "Electric radiant panel", 24, [{ id: "element", name: "Element", role: "heating_coil", params: { medium: "electric" } }]), at: at(9, 1), height: ft(1), mark: "ERP-1" });
+    controls.link(ctx, { controller: ahu1, devices: [sensor], description: "Bedroom temperature" });
+    controls.link(ctx, { controller: stat, devices: [panel], description: "Radiant panel" });
+
     // 4. Compile and check the object graph: this apartment's three units (a model can hold others).
     const compiled = thermal.compileEpJson(ctx, { hvacMode: "auto" });
     const mine = [ahu1.id, ptac1.id, vpak1.id];
@@ -20692,6 +21161,7 @@ export default defineScript({
     check(ahuRow?.systemObject === "AirLoopHVAC:UnitarySystem" && [...ahuRow.zoneNames].sort().join() === [zoneOf(living), zoneOf(bedroom)].sort().join(), "AHU-1 is one unitary system serving 101 and 102");
     check(ahuRow?.terminals?.length === 2 && count("AirLoopHVAC") === 1 && count("AirLoopHVAC:UnitarySystem") === 1, "one air loop, one unitary system, a terminal in each room");
     check(count("Fan:OnOff") === 1 && count("AirTerminal:SingleDuct:ConstantVolume:NoReheat") === 2, "one supply fan and two terminals on the loop");
+    check(ahuRow?.controlZone === zoneOf(bedroom), "the bedroom's sensor runs AHU-1");
     check(byMark.get("PTAC-1")?.systemObject === "ZoneHVAC:PackagedTerminalAirConditioner" && byMark.get("PTAC-1")?.zoneNames.join() === zoneOf(studio), "PTAC-1 is a PTAC in 103");
     check(byMark.get("VPAK-1")?.systemObject === "ZoneHVAC:PackagedTerminalHeatPump" && byMark.get("VPAK-1")?.zoneNames.join() === zoneOf(office), "VPAK-1 is a PTHP in 104");
     check(!rows.some((u) => u.unmapped), "every unit is in the simulation");
@@ -20704,6 +21174,7 @@ export default defineScript({
         zones: u.zoneNames,
         controlZone: u.controlZone,
         controlZoneBasis: u.controlZoneBasis,
+        controlZoneDetail: u.controlZoneDetail,
         heating: u.heating?.type,
         capacity: u.sizing?.coolingCapacity?.source,
         airflow: u.sizing?.airflow.source,
@@ -20711,7 +21182,7 @@ export default defineScript({
         terminals: u.terminals?.map((t) => `${t.zoneName}: ${t.airflow.detail}`),
       })),
     );
-    ctx.label("AHU-1 one air loop for 101 and 102; PTAC-1 in 103; VPAK-1 a heat pump in 104; roof typed");
+    ctx.label("AHU-1 one air loop for 101 and 102, run by the sensor in 102; PTAC-1 in 103; VPAK-1 a heat pump in 104; roof typed");
   },
 });
 ```
@@ -21413,6 +21884,75 @@ export default defineScript({
       return;
     }
     documents.exportModel(ctx, { format: "ifc", fileName: "model.ifc" });
+  },
+});
+```
+
+## Connector flows in an IFC export, in each system's unit
+
+A boiler (gas 300 MBH, heating water 40 gpm) and a fixture (cold water 4 WSFU, waste 3 DFU) exported as IFC: only the gpm connector's port gets a VolumetricFlowRate; the gas input goes on its port as MutinyBIM_Run.GasLoad in watts, fixture units as MutinyBIM_FixtureUnits.
+
+Run it: `npm run example -- ifc-connector-flow-units`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ifc-connector-flow-units.ts`](../../packages/bim-script/examples/ifc-connector-flow-units.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A part's pipe connectors in an IFC export, each number in the unit its
+ * system counts it in.
+ *
+ * A connector's `flow` is what its system sums: gallons per minute on heating
+ * water, the appliance's gas input in MBH on natural gas, water supply fixture
+ * units on cold water and drainage fixture units on sanitary. The IFC export
+ * writes a port's `VolumetricFlowRate` only where the system counts gallons per
+ * minute. A gas connector's MBH goes on its port as `MutinyBIM_Run.GasLoad` in
+ * watts, and fixture units as `MutinyBIM_FixtureUnits`, as a pipe on the same
+ * system carries them. A system that names no unit leaves the number out, with
+ * a line in the export's warnings. Reading the file back gives each connector
+ * the number it had.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- ifc-connector-flow-units`.
+ * On the tool server, check the export manifest in the preview and approve the
+ * edit; the file's link arrives with the successful apply.
+ */
+import { defineScript, units, building, equipment, parts, routes, documents } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // A boiler: 300 MBH of gas in, 40 gpm of heating water out.
+    const boiler = parts.part("Example boiler", { type: "300 MBH", category: "mechanical_equipment" });
+    boiler.box({ length: inch(30), width: inch(24), height: inch(48) });
+    boiler.connector("front", { id: "gas", label: "Gas", domain: "pipe", systemKind: "natural_gas", shape: "round", diameter: inch(1), flowDirection: "in", role: "load", endType: "plumbing_gas.threaded", flow: 300, offset: [inch(-6), inch(0)] });
+    boiler.connector("front", { id: "hws", label: "Heating water supply", domain: "pipe", systemKind: "heating_water_supply", shape: "round", diameter: inch(1.5), flowDirection: "out", role: "source", endType: "plumbing_gas.threaded", flow: 40, offset: [inch(6), inch(0)] });
+
+    // A fixture: 4 water supply fixture units in, 3 drainage fixture units out.
+    const fixture = parts.part("Example fixture", { type: "one", category: "plumbing_fixture" });
+    fixture.box({ length: inch(24), width: inch(20), height: inch(36) });
+    fixture.connector("back", { id: "cw", label: "Cold water", domain: "pipe", systemKind: "domestic_cold_water", shape: "round", diameter: inch(0.5), flowDirection: "in", role: "load", endType: "plumbing_gas.threaded", flow: 4, offset: [inch(-4), inch(0)] });
+    fixture.connector("bottom", { id: "w", label: "Waste", domain: "pipe", systemKind: "sanitary", shape: "round", diameter: inch(2), flowDirection: "out", role: "load", endType: "plumbing_gas.no_hub", flow: 3 });
+
+    ctx.edit({ type: "save_part_types", label: "Example boiler and fixture", types: [{ typeId: "example.ifc-flow.boiler", definition: boiler.build() }, { typeId: "example.ifc-flow.fixture", definition: fixture.build() }] });
+    const b = equipment.place(ctx, { level, type: "example.ifc-flow.boiler", at: { x: ft(5), y: ft(5) }, mark: "B-1" });
+    equipment.place(ctx, { level, type: "example.ifc-flow.fixture", at: { x: ft(5), y: ft(20) }, mark: "F-1" });
+    // The gas pipe off the boiler carries the same 300 MBH, written on the pipe as its gas load.
+    routes.along(ctx, { level, domain: "pipe", size: routes.pipe(inch(1), "black_steel"), system: { id: ctx.id("gas"), kind: "natural_gas", name: "Natural gas" }, height: ft(2), from: b.connector("gas"), points: [{ x: ft(15), y: ft(4.5) }] });
+
+    documents.exportModel(ctx, { format: "ifc", fileName: "connector-flows.ifc" });
+    ctx.report("Where each connector's number goes in the IFC file", [
+      { connector: "B-1 Gas", flow: "300 MBH", ifc: "MutinyBIM_Run.GasLoad, in watts" },
+      { connector: "B-1 Heating water supply", flow: "40 gpm", ifc: "Pset_DistributionPortTypePipe.VolumetricFlowRate" },
+      { connector: "F-1 Cold water", flow: "4 WSFU", ifc: "MutinyBIM_FixtureUnits.SupplyFixtureUnits" },
+      { connector: "F-1 Waste", flow: "3 DFU", ifc: "MutinyBIM_FixtureUnits.DrainageFixtureUnits" },
+    ]);
+    ctx.label("Built a boiler and a fixture and queued an IFC export with each connector's number in its system's unit");
   },
 });
 ```
@@ -26589,7 +27129,7 @@ export default defineScript({
 
 ## Prestressed double tee check
 
-A field-topped 12DT34-like double tee over a 60 ft parking bay, checked with struct.prestressed_member to ACI 318-19: strand stresses, concrete stresses at transfer and service (Class U / T / C), φMn against Mu, 1.2 Mcr, shear at h/2, camber with the PCI long-time multipliers and live-load deflection. The same check goes on sheet S-502 as a live calculation block that reads the span from the tee. Needs licensed review.
+A field-topped 12DT34-like double tee over a 60 ft parking bay, checked with struct.prestressed_member to ACI 318-19: strand stresses, concrete stresses at transfer and service (Class U / T / C), φMn against Mu, 1.2 Mcr, shear at h/2, camber with the PCI long-time multipliers and live-load deflection. The same check goes on sheet S-502 as a live calculation block that reads the span from the tee.
 
 Run it: `npm run example -- prestressed-double-tee`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/prestressed-double-tee.ts`](../../packages/bim-script/examples/prestressed-double-tee.ts).
 
@@ -26599,7 +27139,7 @@ Run it: `npm run example -- prestressed-double-tee`, or paste it to an assistant
 // stresses at transfer and service, φMn against Mu, 1.2 Mcr, shear at h/2, camber and live deflection.
 // The section properties are an idealised 12DT34 (not the PCI table): a precast section catalogue is
 // issue #1209. The live calc block on S-502 reads the span from the tee it names as its subject.
-// Needs licensed review: a licensed structural engineer has not reviewed this method.
+// A design aid: check the loads, the inputs and the result before relying on it.
 import { building, defineScript, documents, units } from "@permitzip/bim-script";
 
 /** The member and its loads in the calc's own inputs (plain numbers, unit in the name). */
@@ -26845,7 +27385,7 @@ Run it: `npm run example -- sequence-of-operation`, or paste it to an assistant 
  * - the live sheets BA-102 and BA-103.
  *
  * Every value here is made up for the example. The words are a start for the
- * engineer to edit, and the result needs licensed review.
+ * engineer to edit.
  *
  * Run it: `npm run example -- sequence-of-operation`.
  */
@@ -26972,7 +27512,8 @@ Run it: `npm run example -- unit-operating-model`, or paste it to an assistant c
  * `thermal.unitOperatingModel`. The EnergyPlus export reads the same answer.
  *
  * Demonstrates:
- * - each mode with its supply airflow, outdoor airflow and capacity;
+ * - each mode with its supply airflow, outdoor airflow and capacity. This unit
+ *   states another outdoor airflow for heating (`heatingOutdoorAirCfm`);
  * - each setting with its source: the unit, its sequence, the run, or a stated
  *   assumption;
  * - `gaps`: the compressor's minimum off time is left out on purpose, so it is
@@ -26981,7 +27522,7 @@ Run it: `npm run example -- unit-operating-model`, or paste it to an assistant c
  * - both put right with `controls.addPoints` and `controls.setPoint`;
  * - sheet BA-107, which prints the modes and settings live.
  *
- * Every number is made up for the example. Needs licensed review.
+ * Every number is made up for the example.
  *
  * Run it: `npm run example -- unit-operating-model`.
  */
@@ -27012,7 +27553,7 @@ function rooftopUnit(ctx: ScriptContext): string {
   unit.box({ length: inch(90), width: inch(54), height: inch(42) });
   unit.connector("bottom", { id: "sa", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: inch(20), height: inch(14), offset: [inch(-24), inch(0)], flowDirection: "out" });
   unit.connector("bottom", { id: "ra", label: "Return", domain: "duct", systemKind: "return_air", shape: "rect", width: inch(20), height: inch(16), offset: [inch(24), inch(0)], flowDirection: "in" });
-  unit.hvacRatings({ heating: "electric_resistance", coolingBtuh: 57_000, heatingBtuh: 51_200, airflowCfm: 1900, outdoorAirCfm: 300, seer2: 14 });
+  unit.hvacRatings({ heating: "electric_resistance", coolingBtuh: 57_000, heatingBtuh: 51_200, airflowCfm: 1900, outdoorAirCfm: 300, heatingOutdoorAirCfm: 375, seer2: 14 });
   unit.coolingCapacityTables({
     basis: "gross",
     source: "Synthetic table SYN-EXAMPLE, not a manufacturer's data",
@@ -27073,9 +27614,167 @@ export default defineScript({
 });
 ```
 
+## A rooftop unit's cooling tables as the maker prints them, with estimated cells marked
+
+Two classrooms on a made-up two-stage rooftop unit. Its catalog tables are blank where the wet bulb would be above the dry bulb, print subcooling at 80 °F and hot gas reheat at 75 °F entering dry bulb with the coil's bypass factors, and have many reheat rows with sensible below zero. One impossible row is left out and estimated. Reports what isn't the maker's own (PartBuilder.coolingTableReport), what the unit selection and the load report say about it, and the reheat EnergyPlus runs from a humidity setpoint stated only in the sequence. Sheet M-615 prints the tables live with the cells marked.
+
+Run it: `npm run example -- published-cooling-tables`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/published-cooling-tables.ts`](../../packages/bim-script/examples/published-cooling-tables.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Type in a rooftop unit's cooling tables the way its maker prints them.
+ *
+ * A catalog table is not a full grid:
+ *
+ * - it is blank where the wet bulb would be above the dry bulb, which can't
+ *   happen. Leave those rows out;
+ * - a reheat table can be printed at one entering dry bulb, with the coil's
+ *   bypass factor at each airflow to correct it to others (`dryBulbCorrection`).
+ *   Its sensible capacity can be below zero while the unit dries the air: hot
+ *   gas reheat then heats the room. Type it in as it is printed;
+ * - one row here prints a sensible capacity above the total, which can't be
+ *   right. It is left out, and `extrapolateMissing` works it out from the rows
+ *   beside it. It stays marked as an estimate wherever it is read.
+ *
+ * `coolingTableReport()` says what in the tables isn't the maker's own. So do
+ * `mechanical.selectUnit`, the load calculation report, the warnings of
+ * `thermal.compileEpJson`, and sheet M-615, which marks the cells.
+ *
+ * The humidity that calls for reheat is stated only in the unit's sequence of
+ * operation. The EnergyPlus model reads it from there.
+ *
+ * Every number for the unit is made up. Use the submitted unit's own tables,
+ * at its own altitude and airflow. Compare the numbers with the maker's own table.
+ *
+ * Run it: `npm run example -- published-cooling-tables`.
+ */
+import { building, controls, defineScript, documents, equipment, mechanical, parts, routes, sequence, thermal, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+const degF = (v: number) => units.of("temperature", v, "degF");
+// An isolated area, away from the building and other Showcase demos.
+const at = (x: number, y: number) => ({ x: ft(2600 + x), y: ft(1500 + y) });
+
+const WET_BULB = [62, 67, 72, 77];
+const OUTDOOR = [85, 95, 105];
+/** Two compressor stages. The bypass factor is the share of the air that passes the coil untouched. */
+interface Stage { readonly airflowCfm: number; readonly btuh: number; readonly bypassFactors: Readonly<Record<number, number>> }
+const STAGES: readonly Stage[] = [
+  { airflowCfm: 1300, btuh: 38_000, bypassFactors: { 1100: 0.05, 1300: 0.06, 1500: 0.08 } },
+  { airflowCfm: 1900, btuh: 60_000, bypassFactors: { 1600: 0.06, 1900: 0.08, 2200: 0.11 } },
+];
+
+/** Made-up rows at the dry bulbs a table is printed at, in hundreds of Btu/h. `share` of the cooling comes back from the reheat coil as heat. */
+function printed(stage: Stage, dryBulbs: readonly number[], share = 0) {
+  const { airflowCfm: rated, btuh, bypassFactors } = stage;
+  const hundred = (v: number) => Math.round(v / 100) * 100;
+  return Object.keys(bypassFactors).map(Number).flatMap((airflowCfm) => WET_BULB.flatMap((ewbF) => dryBulbs.filter((edbF) => edbF >= ewbF).flatMap((edbF) => OUTDOOR.map((odbF) => {
+    const total = btuh * (1 + 0.012 * (ewbF - 67)) * (1 - 0.006 * (odbF - 95)) * (1 + (0.1 * (airflowCfm - rated)) / rated);
+    const sensible = Math.min(total, total * (0.72 + 0.03 * (edbF - 80) - 0.035 * (ewbF - 67)));
+    return { airflowCfm, ewbF, edbF, odbF, totalBtuh: hundred(total * (1.04 - share) - (share ? 0 : 0.04 * total)), sensibleBtuh: hundred(sensible - share * total) };
+  }))));
+}
+
+function rooftopUnit() {
+  const path = parts.unitAirPath({ fan: "draw_through", economizer: false, reheat: "hot_gas", heat: "electric", coolingStages: 2 });
+  const unit = parts.part("Rooftop unit", { type: "Catalog tables, two-stage with reheat (made up)", category: "mechanical_equipment", assembly: { ...path, sections: path.sections.map((s) => (s.role === "heating_coil" ? { ...s, params: { ...s.params, stages: 1 } } : s)) } });
+  unit.box({ length: inch(90), width: inch(54), height: inch(42) });
+  unit.connector("bottom", { id: "sa", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: inch(20), height: inch(14), offset: [inch(-24), inch(0)], flowDirection: "out" });
+  unit.connector("bottom", { id: "ra", label: "Return", domain: "duct", systemKind: "return_air", shape: "rect", width: inch(20), height: inch(16), offset: [inch(24), inch(0)], flowDirection: "in" });
+  unit.hvacRatings({ heating: "electric_resistance", coolingBtuh: 57_000, heatingBtuh: 51_200, airflowCfm: 1900, outdoorAirCfm: 300, seer2: 14 });
+  unit.coolingCapacityTables({
+    basis: "gross",
+    source: "Made-up catalog table CAT-EXAMPLE, not a manufacturer's data",
+    stages: STAGES.map((stage) => ({
+      airflowCfm: stage.airflowCfm,
+      rows: printed(stage, [75, 80, 85]),
+      subcooling: { rows: printed(stage, [80], 0.25), dryBulbCorrection: { tableDryBulbF: 80, bypassFactors: stage.bypassFactors } },
+      hotGasReheat: {
+        // The made-up catalog prints sensible above total in this row, so it is left out and estimated.
+        rows: printed(stage, [75], 0.65).filter((r) => !(r.airflowCfm === 2200 && r.ewbF === 62 && r.odbF === 105)),
+        extrapolateMissing: true,
+        dryBulbCorrection: { tableDryBulbF: 75, bypassFactors: stage.bypassFactors },
+      },
+    })),
+  });
+  return unit;
+}
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Load a rooftop unit's cooling tables as the maker prints them, and list every cell that isn't the maker's own." },
+  reads: { all: true, calc: ["mech.load_calculation_report", "mech.unit_selection"] },
+  parameters: { reheat_setpoint: { type: "number", label: "Humidity that calls for reheat, in the sequence, %", default: 55 } },
+  run(ctx, { reheat_setpoint }) {
+    // A model with no weather yet gets a made-up site; one with its own keeps it.
+    if (thermal.compileEpJson(ctx).summary.defaultDesignDays) {
+      building.setSiteLocation(ctx, {
+        location: { latitudeDeg: 37.5, longitudeDeg: -77.3, elevation: ft(160), timeZoneOffsetHours: -5, label: "Made-up site" },
+        climate: { climateZone: "4A" },
+        designConditions: [
+          { id: "summer", label: "Summer", season: "summer", basis: "cooling_dry_bulb", dryBulb: degF(95), wetBulb: degF(76), dailyRange: units.of("temperature_delta", 20, "delta_degF"), month: 7, day: 21 },
+          { id: "winter", label: "Winter", season: "winter", basis: "heating_dry_bulb", dryBulb: degF(18), month: 1, day: 21 },
+        ],
+      });
+    }
+
+    // 1. The unit's type, and what in its tables isn't the maker's own.
+    const rtu = rooftopUnit();
+    const { tables, notes } = rtu.coolingTableReport();
+    ctx.report("Capacity tables", notes);
+    ctx.report("Cells", tables.map((t) => ({ stage: t.stage, mode: t.mode, published: t.published, corrected: t.corrected, estimated: t.extrapolated.length, cannotHappen: t.impossible, heldAtTotal: t.heldAtTotal })));
+    ctx.edit({ type: "save_part_types", label: "Rooftop unit with catalog tables", types: [{ typeId: "example.catalog-rtu", definition: rtu.build() }] });
+
+    // 2. Two classrooms, with the unit on the roof over them.
+    const level = building.level(ctx, { name: "Catalog unit classrooms", elevation: ft(0) });
+    const outline = [at(0, 0), at(56, 0), at(56, 24), at(0, 24)];
+    building.walls(ctx, { level, points: outline, closed: true, thickness: inch(8), height: ft(12) });
+    building.wall(ctx, { level, from: at(28, 0), to: at(28, 24), thickness: inch(5), height: ft(12) });
+    const rooms = [at(14, 12), at(42, 12)].map((inside, i) => building.spaceInWalls(ctx, { level, inside, number: `20${i + 1}`, name: "Classroom", use: "classroom_9_plus" }));
+    building.roof(ctx, { level, points: outline, form: "flat", baseOffset: ft(12) });
+    const unit = equipment.place(ctx, { level, type: "example.catalog-rtu", at: at(5, 9), height: ft(13), mark: "RTU-K1" });
+    const diffusers = [8, 20, 36, 48].map((x, i) => equipment.place(ctx, { level, type: "builtin:supply-diffuser-10@1", at: at(x, 6), height: ft(9), mark: `SD-K${i + 1}`, values: { airflow: 475 } }));
+    const main = routes.along(ctx, { id: "rtuk1-sa", level, domain: "duct", size: routes.rect(inch(20), inch(14)), system: { id: "rtuk1-supply", kind: "supply_air", name: "RTU-K1 supply" }, height: ft(10.5), from: unit.connector("sa"), points: [at(3, 9), at(52, 9)] });
+    mechanical.connectDiffusers(ctx, { from: diffusers, into: main.segment(2) });
+    ctx.edit({ type: "create_zone", zoneId: "zone-catalog-unit", name: "Classrooms 201 and 202", purpose: "thermal", spaceIds: rooms, servedBy: unit.id });
+
+    // 3. Its sequence of operation: the only place the reheat humidity is stated.
+    controls.addPoints(ctx, { device: unit, points: controls.starterPoints(ctx, unit) });
+    sequence.addStarter(ctx, unit, { setpoints: { uhsp: "62", ucsp: "84", hdif: "1", cdif: "1", cs2t: "300", cs2d: "2", con: "180", coff: "300", rhsp: String(reheat_setpoint), rhrel: String(reheat_setpoint - 5) } });
+
+    // 4. Who reads the tables, and what each says about the cells that aren't published.
+    const selection = mechanical.selectUnit(ctx, {
+      unit: unit.id,
+      room: { dryBulb: degF(75), relativeHumidityPct: 50, maxRelativeHumidityPct: 60, humiditySetpointPct: reheat_setpoint },
+      outdoorAir: 300,
+      roomLoad: { sensible: 26_000, latent: 9_000 },
+      fan: { watts: 850, position: "draw_through", stageWatts: [{ stage: 1, watts: 330 }] },
+    });
+    ctx.report("Selection", selection.ok ? { verdict: selection.verdict, issues: selection.issues } : { problem: selection.summary });
+    const loads = mechanical.loadCalculationReport(ctx, { spaceIds: rooms.map(String) });
+    ctx.report("Load report, to confirm on the unit", loads.ok ? loads.toConfirm.filter((i) => i.topic === "equipment") : { problem: loads.problem });
+    const { summary } = thermal.compileEpJson(ctx, { hvacMode: "auto" });
+    const row = summary.hvacTopology?.equipment.find((e) => e.equipmentId === unit.id);
+    if (!row?.coolingTable?.dehumidification?.simulated) throw new Error(`RTU-K1's reheat isn't in the EnergyPlus model: ${JSON.stringify(row)}`);
+    ctx.report("EnergyPlus reheat", row.coolingTable.dehumidification);
+    // Runs on a host with an EnergyPlus worker.
+    thermal.runEnergyPlus(ctx, { label: "RTU-K1 on its design days", hvacMode: "auto", writeback: false });
+
+    // 5. The tables on a sheet, read from the model each time it is drawn, with the cells marked.
+    const viewId = ctx.id("view");
+    ctx.edit({ type: "create_view", viewId, name: "RTU-K1 cooling capacity tables", viewType: "detail", props: { discipline: "mechanical", diagram: { kind: "mechanical.capacity_table", hints: { roots: [unit.id] } } } });
+    const sheet = documents.sheet(ctx, { number: "M-615", name: "RTU-K1 COOLING CAPACITY TABLES", discipline: "mechanical" });
+    documents.place(ctx, sheet, viewId, { x: units.mm(407), y: units.mm(305) });
+    ctx.label(`RTU-K1: ${tables.length} capacity tables, ${tables.reduce((n, t) => n + t.extrapolated.length, 0)} estimated cells`);
+  },
+});
+```
+
 ## Path of travel from every seat of a full dining room
 
-A 12 m by 8 m dining room with eight four-seat tables, a host stand and two 36 in. exit doors, routed from every seat to the nearest exit for a 36 in. body narrowing to 32 in. in a doorway (building.pathOfTravel): empty, then full, with each seated guest kept clear as a zone 19 in. out from the table's edge. Empty, every seat has a route; full, the side seats between tables and the back row's north seats are shut in. Reports each route's length, the 75 ft limit, the narrowest width and what bounds it, and puts the full room's routes on sheet A-901. A layout check, not a code determination: needs licensed review.
+A 12 m by 8 m dining room with eight four-seat tables, a host stand and two 36 in. exit doors, routed from every seat to the nearest exit for a 36 in. body narrowing to 32 in. in a doorway (building.pathOfTravel): empty, then full, with each seated guest kept clear as a zone 19 in. out from the table's edge. Empty, every seat has a route; full, the side seats between tables and the back row's north seats are shut in. Reports each route's length, the 75 ft limit, the narrowest width and what bounds it, and puts the full room's routes on sheet A-901. A layout check, not a code determination.
 
 Run it: `npm run example -- path-of-travel`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/path-of-travel.ts`](../../packages/bim-script/examples/path-of-travel.ts).
 
@@ -27101,7 +27800,7 @@ Run it: `npm run example -- path-of-travel`, or paste it to an assistant connect
  * Each route is checked exactly: every straight piece keeps 18 in. clear of
  * everything, or 16 in. inside a doorway. A "not_found" seat is one the search
  * could not route at its grid step, which is not a proof that no route exists.
- * This is a layout check, not a code determination: it needs licensed review.
+ * This is a layout check, not a code determination.
  *
  * The plan with the full room's routes goes on sheet A-901.
  *
@@ -27304,9 +28003,9 @@ export default defineScript({
 });
 ```
 
-## Typed roof with a courtyard opening
+## Typed roof with a courtyard and a curb opening
 
-Cuts a rectangular hole out of a sloping roof and changes its assembly from R1 to R2 while keeping the opening.
+Draws a sloping roof with a courtyard through it, cuts an opening for a rooftop curb with building.roofOpening, and changes the roof's assembly from R1 to R2. Both openings stay.
 
 Run it: `npm run example -- roof-opening`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/roof-opening.ts`](../../packages/bim-script/examples/roof-opening.ts).
 
@@ -27322,7 +28021,7 @@ export default defineScript({
   reads: { levels: true, kinds: ["architecture.roof", "element_type"] },
   parameters: {},
   run(ctx) {
-    ctx.note({ publicNote: "Keep the courtyard open as the roof changes from assembly R1 to R2." });
+    ctx.note({ publicNote: "Cut a curb opening, and keep it and the courtyard open as the roof changes from assembly R1 to R2." });
     const level = building.level(ctx, { name: "Courtyard roof", elevation: mm(5000), buildingStory: false });
     const r1 = building.roofType(ctx, { id: "courtyard-r1", name: "R1", thickness: mm(180) });
     const r2 = building.roofType(ctx, { id: "courtyard-r2", name: "R2", thickness: mm(240), values: { "architecture.assembly_name": "R2 insulated deck" } });
@@ -27331,14 +28030,11 @@ export default defineScript({
       points: [at(0, 0), at(10000, 0), at(10000, 8000), at(0, 8000)],
       holes: [[at(4000, 3000), at(6000, 3000), at(6000, 5000), at(4000, 5000)]],
     });
+    // An opening for a rooftop curb, 1 in clear all round. Its sides are plumb and its size is level, as the curb is.
+    building.roofOpening(ctx, { roof, center: at(8000, 1500), width: units.in(50), depth: units.in(38) });
     building.setType(ctx, roof, r2);
-    const covered = (x: number) => building.surfacesAt(ctx, { level, at: at(x, 4000) }).roof?.source;
-    const courtyard = covered(5000);
-    const deck = covered(2000);
-    ctx.report("Roof coverage", {
-      courtyardOpen: courtyard?.kind !== "element" || courtyard.id !== roof,
-      deckPresent: deck?.kind === "element" && deck.id === roof,
-    });
+    const covered = (x: number) => building.surfacesAt(ctx, { level, at: at(x, 4000) }).roof !== null;
+    ctx.report("Roof coverage", { courtyardOpen: !covered(5000), deckPresent: covered(2000) });
   },
 });
 ```

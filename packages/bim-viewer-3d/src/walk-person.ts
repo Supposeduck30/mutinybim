@@ -16,6 +16,8 @@ const HIP_M = 0.93;
 const THIGH_M = 0.43;
 const SHIN_M = 0.42;
 const FACE_PX = 256;
+/** How far each joint turns to sit at a wheel, radians. */
+const SIT = { thigh: 1.45, shin: -1.3, upperArm: 0.7, foreArm: 0.6 } as const;
 
 const NAVY = 0x27364d;
 const BOOT = 0x4a3526;
@@ -208,6 +210,7 @@ export class PersonFigure implements Figure {
   private clock = 0;
   private stride = 0;
   private air = 0;
+  private sit = 0;
 
   constructor({ name, color, picture }: Person) {
     this.own = new THREE.MeshStandardMaterial({ color, vertexColors: true, roughness: 0.55 });
@@ -239,17 +242,18 @@ export class PersonFigure implements Figure {
       joint(foreArm, "hand", 0, -0.262, 0, side > 0 ? "Right glove" : "Left glove");
       return { side, upperArm, foreArm, thigh, shin, foot: joint(shin, "foot", 0, -SHIN_M) };
     });
-    this.step({ seconds: 0, movedM: 0, pitch: 0, eyeHeightM: STANDING_EYE_M, crouched: false, airborne: false, reach: 0 });
+    this.step({ seconds: 0, movedM: 0, pitch: 0, eyeHeightM: STANDING_EYE_M, crouched: false, airborne: false, seated: false, reach: 0 });
   }
 
-  step({ seconds, movedM, pitch, eyeHeightM, airborne, reach }: FigureStep): void {
+  step({ seconds, movedM, pitch, eyeHeightM, airborne, seated, reach }: FigureStep): void {
     const ease = 1 - Math.exp(-10 * seconds);
     const speed = seconds > 0 ? movedM / seconds : 0;
     this.clock += seconds;
     this.phase += movedM * 3.6;
     this.stride += ((airborne ? 0 : Math.min(1, speed / 2.6)) - this.stride) * ease;
     this.air += (Number(airborne) - this.air) * ease;
-    const { stride, air } = this;
+    this.sit += (Number(seated) - this.sit) * ease;
+    const { stride, air, sit } = this;
     // The eyes say how far down a person is, so a walker from an older version crouches too.
     const crouch = THREE.MathUtils.clamp((STANDING_EYE_M - eyeHeightM) / CROUCH_DROP_M, 0, 1) * (1 - air);
     const breath = Math.sin(this.clock * 1.7);
@@ -264,10 +268,15 @@ export class PersonFigure implements Figure {
       const lift = Math.max(0, side * Math.cos(this.phase));
       thigh.rotation.x = (swing * 0.62 + 0.12) * stride + bend - this.hips.rotation.x + 0.35 * air * (side > 0 ? 1 : 0.2);
       shin.rotation.x = -(0.12 + lift * 0.95) * stride - bend * 1.62 - 0.6 * air;
+      // Thighs along the seat, shins down, and both hands on the wheel.
+      thigh.rotation.x += SIT.thigh * sit;
+      shin.rotation.x += SIT.shin * sit;
       foot.rotation.x = -(thigh.rotation.x + shin.rotation.x + this.hips.rotation.x) * (1 - 0.4 * stride - 0.7 * air);
       upperArm.rotation.x = -swing * 0.5 * stride + 0.5 * crouch + 0.02 * breath;
       upperArm.rotation.z = side * (0.09 + 0.012 * breath + 0.75 * air);
       foreArm.rotation.x = 0.16 + 0.5 * stride + 0.8 * crouch + 0.25 * air;
+      upperArm.rotation.x += SIT.upperArm * sit;
+      foreArm.rotation.x += SIT.foreArm * sit;
       if (side < 0 || !reach) continue;
       // The right arm goes out along their gaze, however they lean.
       const out = Math.PI / 2 + THREE.MathUtils.clamp(pitch, -0.9, 0.8) - this.hips.rotation.x;

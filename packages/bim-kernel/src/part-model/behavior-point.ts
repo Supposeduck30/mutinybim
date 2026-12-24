@@ -7,10 +7,11 @@ import type { PartIssue } from "../parts";
 import { AVATAR_BEHAVIOR } from "./avatar";
 import type { BehavingDefinition, PartBehaviorRow, PartBehaviorSubject } from "./behaviors";
 import { DRIVE_BEHAVIOR } from "./drive";
+import { RIDES_BEHAVIOR } from "../use/ride-schema";
 
 export const MAX_PART_BEHAVIORS = 16;
 
-const BUILT_IN: readonly PartBehaviorRow[] = [DRIVE_BEHAVIOR, AVATAR_BEHAVIOR];
+const BUILT_IN: readonly PartBehaviorRow[] = [DRIVE_BEHAVIOR, AVATAR_BEHAVIOR, RIDES_BEHAVIOR];
 
 /** What part types can do (`kernel.part_behavior` v1). An add-on contributes a kind, and reads it back with `behaviorReader`. */
 export const PART_BEHAVIOR_POINT = defineExtensionPoint<PartBehaviorRow>({

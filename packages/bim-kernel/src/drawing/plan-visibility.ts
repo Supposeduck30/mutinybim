@@ -1,6 +1,5 @@
 import { cropIsOn } from "../crop";
 import { elementInCrop } from "./element-in-crop";
-import { keynoteTagFilter } from "../annotation/keynotes";
 import { classesHiddenAboveCut, elementClass, elementLook } from "../categories/element";
 import { elementMarkText } from "../annotation/annotations";
 import { documentIndex } from "../commands/views";
@@ -106,7 +105,6 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
     });
   }
 
-  const showKeynote = keynoteTagFilter(model, view);
   const tags: PlanVisibilityTag[] = [];
   let annotationShown: ReturnType<typeof planTagAnnotationFilter> | undefined;
   let suppressed = 0;
@@ -117,7 +115,7 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
     const hostAllowsTag = planTagDrawn(host, eligible, aboveCut);
     if (!hostAllowsTag) suppressed++;
     annotationShown ??= planTagAnnotationFilter(model, view);
-    tags.push({ itemId: item.id, hostId: item.tag.elementId, hostDrawn, drawn: hostAllowsTag && showKeynote(item.tag) && annotationShown(item) });
+    tags.push({ itemId: item.id, hostId: item.tag.elementId, hostDrawn, drawn: hostAllowsTag && annotationShown(item) });
   }
 
   const range = planHeightRange(view, 0, model);

@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, DRIVE_START, driveControls, driveOf, MAX_DRIVE_CONTROLS, exampleFoldingLeaves, executeCommand, PARTS_BEHAVIORS_FEATURE, PartPlay, partTypeDefinitionSchema, partTypeIssues, partTypeProtocolFeatures, stepDrive, stepDriveControl, withUpgradePolicy, type DriveInput, type DrivePose, type DriveState, type ModelState, type PartDrive, type PartTypeDefinition } from "../src";
+import { DEFAULT_SETTINGS, DEFAULT_WALKER_BODY, DRIVE_START, driveControls, driveControlValuesSchema, driveFollowers, driveOf, drivePoseSchema, DRIVER_EYE_MM, driverEyeMm, driveSeat, easeDrive, exampleFoldingLeaves, executeCommand, GROUND_BODY, MAX_DRIVE_CONTROLS, PartPlay, partPoser, PARTS_BEHAVIORS_FEATURE, partTypeDefinitionSchema, partTypeIssues, partTypeProtocolFeatures, readDriveControls, rolledMm, steeredBy, stepDrive, stepDriveControl, stepDriveFollowers, travelDrive, withUpgradePolicy, type DriveInput, type DrivePose, type DriveState, type ModelState, type PartDrive, type PartTypeDefinition } from "../src";
 
 const cart: PartDrive = {
   name: "Cart", seat: { x: 0, y: 0, z: 900 }, topSpeedMmPerSec: 4000, accelerationMmPerSec2: 2000, turnDegPerSec: 90,
@@ -26,11 +26,19 @@ describe("a drive on a part type", () => {
     expect(partTypeProtocolFeatures(leaves)).not.toContain(PARTS_BEHAVIORS_FEATURE);
   });
 
+  it("says what each hand holds, whichever hands that is", () => {
+    const grips = { right: { kind: "bar", at: [150, 200, 1100], out: [0, -0.5, 0.87], along: [0, 1, 0], thicknessMm: 28 } };
+    const def = driven({ ...cart, grips });
+    expect(partTypeIssues(def)).toEqual([]);
+    expect(driveOf(partTypeDefinitionSchema.parse(def))?.grips).toEqual(grips);
+  });
+
   it.each([
     ["no top speed", { ...cart, topSpeedMmPerSec: 0 }],
     ["a speed nothing could follow", { ...cart, topSpeedMmPerSec: 1e6 }],
     ["a seat that isn't anywhere", { ...cart, seat: { x: NaN, y: 0, z: 0 } }],
     ["a key that isn't a letter", { ...cart, controls: [{ name: "Leaves", param: "fold_q", perSecond: 1, keys: ["Space", "F"] }] }],
+    ["a grip that follows a parameter", { ...cart, grips: { left: { kind: "bar", at: [{ param: "fold_q" }, 0, 900], out: [0, 0, 1] } } }],
     ["too many controls", { ...cart, controls: Array.from({ length: 9 }, () => ({ name: "Leaves", param: "fold_q", perSecond: 1 })) }],
   ])("can't be read with %s", (_why, how) => {
     expect(partTypeDefinitionSchema.safeParse(driven(how)).success).toBe(false);
@@ -45,6 +53,7 @@ describe("a drive on a part type", () => {
     ["a key used twice", driven({ ...cart, controls: [{ name: "Leaves", param: "fold_q", perSecond: 1, keys: ["R", "R"] }] }), /already does something else/],
     ["an interaction over the whole part", driven(cart, { interactions: [{ id: "a", name: "Door", trigger: "use", states: [{ name: "Shut", values: { fold_q: 0 } }, { name: "Open", values: { fold_q: 1 } }] }] }), /can't be got on/],
     ["an interaction called what getting on is", driven(cart, { interactions: [{ id: "drive", name: "Door", trigger: "use", body: "leaf_1", states: [{ name: "Shut", values: { fold_q: 0 } }, { name: "Open", values: { fold_q: 1 } }] }] }), /another one/],
+    ["a seat on a body the part doesn't have", driven({ ...cart, seatBody: "deck" }), /seat is on the body deck, which the part doesn't have \(it has ground, /],
     ["no bodies", driven(cart, { model: undefined, geometry: [{ kind: "box", center: [0, 0, 0], size: [1, 1, 1] }] } as unknown as Partial<PartTypeDefinition>), /bodies and joints/],
   ])("is refused with %s", (_why, def, message) => {
     expect(partTypeIssues(def).map((i) => i.message).join("\n")).toMatch(message);
@@ -65,7 +74,34 @@ describe("a drive on a part type", () => {
     expect(keys([control, { ...control, keys: ["F", "R"] }])).toEqual(["TG", "FR"]);
     // Saved before a walk took one of its keys: it gets a free pair.
     expect(keys([{ ...control, keys: ["Y", "H"] }])).toEqual(["RF"]);
+    expect(keys([{ ...control, keys: ["N", "M"] }])).toEqual(["RF"]);
     expect(keys(Array.from({ length: MAX_DRIVE_CONTROLS }, () => control))).toHaveLength(MAX_DRIVE_CONTROLS);
+  });
+});
+
+describe("where the driver is", () => {
+  const seatAt = (how: PartDrive, fold_q: number) => {
+    const bodies = partPoser(leaves)?.({ fold_q });
+    if (!bodies) throw new Error("the leaves can't stand there");
+    return driveSeat(how, bodies);
+  };
+
+  it("goes with the body the seat is on, and stays where it was drawn without one", () => {
+    // The first leaf turns a quarter about the pivot at the part's origin, so its far end comes round to the side.
+    const far = { ...cart, seat: { x: 1000, y: 0, z: 900 } };
+    const on = { ...far, seatBody: "first" };
+    expect(partTypeIssues(driven(on))).toEqual([]);
+    expect(seatAt(on, 0)).toEqual(far.seat);
+    const turned = seatAt(on, 1);
+    expect(turned.x).toBeCloseTo(0);
+    expect(Math.abs(turned.y)).toBeCloseTo(1000);
+    expect(turned.z).toBeCloseTo(900);
+    for (const still of [far, { ...far, seatBody: GROUND_BODY }]) expect(seatAt(still, 1)).toEqual(far.seat);
+  });
+
+  it("sees from a seated person's eyes, or a standing one's", () => {
+    expect(driverEyeMm(cart)).toBe(DRIVER_EYE_MM);
+    expect(driverEyeMm({ ...cart, standing: true })).toBe(DEFAULT_WALKER_BODY.eyeHeightMm);
   });
 });
 
@@ -148,5 +184,156 @@ describe("driving", () => {
     expect(play.valuesOf("cart").fold_q).toBe(0.4);
     expect(play.usedIds()).toEqual(["cart"]);
     expect(values).toEqual({ fold_q: 0 });
+  });
+});
+
+describe("a part someone else drives", () => {
+  it("goes a share of the way to where they have it, the short way round, and comes to rest there", () => {
+    const from: DriveState = { xMm: 0, yMm: 0, headingDeg: 170, speedMmPerSec: 0 };
+    const to = { xMm: 1000, yMm: -500, headingDeg: -170 };
+    const half = easeDrive(from, to, 0.5);
+    expect(half).toMatchObject({ xMm: 500, yMm: -250 });
+    expect(Math.abs(half.headingDeg)).toBeCloseTo(180);
+    let at = from;
+    for (let i = 0; i < 100; i++) at = easeDrive(at, to, 0.25);
+    expect(at).toEqual({ ...to, speedMmPerSec: 0 });
+  });
+
+  it("takes only its own controls, within their limits", () => {
+    const def = driven(cart);
+    const limit = def.instanceParams.find((p) => p.name === "fold_q")?.max;
+    expect(readDriveControls(def, cart, { fold_q: 1e9, width: 5 })).toEqual({ fold_q: limit });
+    expect(readDriveControls(def, cart, {})).toEqual({});
+  });
+
+  it("reads a pose and controls from outside only within bounds", () => {
+    expect(drivePoseSchema.safeParse({ xMm: 1, yMm: 2, headingDeg: 3 }).success).toBe(true);
+    for (const bad of [{ xMm: Infinity }, { yMm: 1e9 }, { headingDeg: 720 }, { xMm: "1" }]) expect(drivePoseSchema.safeParse({ xMm: 1, yMm: 2, headingDeg: 3, ...bad }).success).toBe(false);
+    expect(driveControlValuesSchema.safeParse(Object.fromEntries(Array.from({ length: MAX_DRIVE_CONTROLS + 1 }, (_, i) => [`c${i}`, 1]))).success).toBe(false);
+    expect(driveControlValuesSchema.safeParse({ "not a name": 1 }).success).toBe(false);
+  });
+});
+
+describe("what a drive sets as it goes", () => {
+  // Reading an unused pair of the leaves' own parameters is enough: the values are only numbers here.
+  const rolling: PartDrive = { ...cart, rolled: "rolled", steered: "steer" };
+  const cartType: PartTypeDefinition = {
+    ...driven(rolling),
+    instanceParams: [
+      ...leaves.instanceParams,
+      { name: "rolled", label: "Rolled", kind: "length", unit: "mm", min: 0, max: 1000, default: 0 },
+      { name: "steer", label: "Steered", kind: "angle", min: -30, max: 40, default: 0 },
+    ],
+  };
+  const followers = driveFollowers(cartType, rolling);
+  if (!followers) throw new Error("the cart sets two parameters");
+  const at = (xMm: number, yMm = 0, headingDeg = 0): DrivePose => ({ xMm, yMm, headingDeg });
+  const { min: right, max: left } = followers.steered ?? { min: 0, max: 0 };
+
+  /** Drive for a while, as the driver sees it and as someone does who only hears where the cart is. */
+  function ride(input: DriveInput, seconds: number, from: DriveState = DRIVE_START, start: Record<string, number> = {}) {
+    let state = from;
+    let mine: Record<string, number> = { rolled: 0, steer: 0, ...start };
+    let theirs = mine;
+    for (let i = 0; i < Math.round(seconds * 60); i++) {
+      const { state: next, travel } = travelDrive(rolling, state, input, 1 / 60, anywhere);
+      mine = { ...mine, ...stepDriveFollowers(rolling, followers as NonNullable<typeof followers>, mine, { ...travel, steer: input.steer }) };
+      theirs = { ...theirs, ...stepDriveFollowers(rolling, followers as NonNullable<typeof followers>, theirs, { from: state, to: next, seconds: 1 / 60 }) };
+      state = next;
+    }
+    return { state, mine, theirs };
+  }
+
+  it("rolls by the ground covered, forward and back, and never past its limits", () => {
+    const roll = (now: number, from: DrivePose, to: DrivePose) => stepDriveFollowers(rolling, followers, { rolled: now }, { from, to, seconds: 0.1 })?.rolled;
+    expect(roll(0, at(0), at(250))).toBe(250);
+    expect(roll(100, at(0), at(-250))).toBe(850);
+    expect(roll(900, at(0), at(5250))).toBeCloseTo(150);
+    // Along its heading, whichever way that is, and across a half turn.
+    expect(roll(0, at(0, 0, 90), at(0, 80, 90))).toBeCloseTo(80);
+    expect(roll(0, at(0, 0, 179), at(-80, 0, -179))).toBeCloseTo(80);
+    // Pushed sideways, or stopped at a wall however hard the throttle is held.
+    expect(roll(0, at(0), at(0, 80))).toBeUndefined();
+    const stuck = stepDrive(rolling, { ...DRIVE_START, speedMmPerSec: 3000 }, { throttle: 1, steer: 0 }, 0.1, () => false);
+    expect(roll(0, DRIVE_START, stuck)).toBeUndefined();
+    const long = ride({ throttle: 1, steer: 0 }, 30);
+    expect(long.state.xMm).toBeGreaterThan(100_000);
+    expect(long.mine.rolled).toBeGreaterThanOrEqual(0);
+    expect(long.mine.rolled).toBeLessThan(1000);
+    expect(long.mine.rolled).toBeCloseTo(long.state.xMm % 1000, 3);
+  });
+
+  it("steers to its limit and straightens when the driver lets go or gets off", () => {
+    const turning = ride({ throttle: 1, steer: 1 }, 1);
+    expect(turning.mine.steer).toBe(left);
+    expect(ride({ throttle: 1, steer: -1 }, 1).mine.steer).toBe(right);
+    expect(ride({ throttle: 1, steer: 0 }, 1, turning.state, turning.mine).mine.steer).toBe(0);
+    // Turned while it stands, which only the driver can see.
+    expect(ride({ throttle: 0, steer: 1 }, 1)).toMatchObject({ mine: { steer: left, rolled: 0 }, theirs: { steer: 0, rolled: 0 } });
+    // Off it, with nothing moving: straight in a moment, and then nothing more to draw.
+    const still = { rolledMm: 0, seconds: 0.5, steer: 0 };
+    expect(stepDriveFollowers(rolling, followers, turning.mine, still)).toEqual({ steer: 0 });
+    expect(stepDriveFollowers(rolling, followers, { ...turning.mine, steer: 0 }, still)).toBeNull();
+  });
+
+  it.each([["forward to the left", 1, 1], ["forward to the right", 1, -1], ["back to the left", -1, 1], ["back to the right", -1, -1]])("shows whoever watches the same, going %s", (_way, throttle, steer) => {
+    const { mine, theirs } = ride({ throttle, steer }, 2);
+    // Within half a millimetre after two seconds: theirs is worked out from where the cart was.
+    expect(theirs.rolled).toBeCloseTo(mine.rolled ?? NaN, 0);
+    expect(theirs.steer).toBeCloseTo(mine.steer ?? NaN, 6);
+    expect(Math.sign(theirs.steer ?? 0)).toBe(steer);
+  });
+
+  it.each([["coarse", 0.1], ["fine", 1 / 60], ["very slow", 0.5]])("rolls by exactly the ground covered in %s frames, turning as hard as a drive can", (_how, frame) => {
+    // At its top speed, on a tight circle: straight lines between frames would lose 65 mm in every 4 m.
+    const spinning: PartDrive = { ...rolling, turnDegPerSec: 360 };
+    let state: DriveState = { ...DRIVE_START, speedMmPerSec: 4000 };
+    let [covered, seen, time] = [0, 0, 0];
+    for (let i = 0; i < 12; i++) {
+      const { state: next, travel } = travelDrive(spinning, state, { throttle: 1, steer: 1 }, frame, anywhere);
+      covered += travel.rolledMm;
+      time += travel.seconds;
+      seen += rolledMm(state, next);
+      state = next;
+    }
+    // A frame moves it for a tenth of a second at most.
+    expect(time).toBeCloseTo(12 * Math.min(frame, 0.1));
+    expect(covered).toBeCloseTo(4000 * time);
+    // Someone watching has only the two ends of each frame: near enough.
+    expect(Math.abs(seen / covered - 1)).toBeLessThan(0.002);
+  });
+
+  it("rolls only as far as it got when something stops it part of the way", () => {
+    const from: DriveState = { ...DRIVE_START, speedMmPerSec: 4000 };
+    const blocked = travelDrive(rolling, from, { throttle: 1, steer: 0 }, 0.1, ({ xMm }) => xMm <= 250);
+    expect(blocked.state).toMatchObject({ xMm: 200, speedMmPerSec: 0 });
+    expect(blocked.travel.rolledMm).toBe(200);
+    // Turning on into a wall, the wheels still turn by what it covered.
+    const turning = travelDrive(rolling, from, { throttle: 1, steer: 1 }, 0.1, ({ xMm }) => xMm <= 250);
+    expect(turning.travel.rolledMm).toBeCloseTo(200);
+    expect(stepDriveFollowers(rolling, followers, { rolled: 0 }, { ...turning.travel, steer: 1 })?.rolled).toBeCloseTo(200);
+  });
+
+  it("sets nothing for a drive that names neither, and reads tracks turning on the spot", () => {
+    expect(driveFollowers(cartType, cart)).toBeNull();
+    const tracked = { ...rolling, turnsInPlace: true };
+    expect(steeredBy(tracked, at(0), at(0, 0, 9), 0.1)).toBe(1);
+    expect(steeredBy(rolling, at(0), at(0, 0, 9), 0.1)).toBe(0);
+    expect(steeredBy(tracked, at(0), at(-100, 0, -9), 0.1)).toBe(1);
+  });
+
+  it.each([
+    ["a parameter it doesn't have", { rolled: "wheels" }, /how far it has rolled with wheels, which isn't a length/],
+    ["an angle rolled", { rolled: "steer" }, /which isn't a length/],
+    ["a length steered", { steered: "rolled" }, /which isn't an angle/],
+    ["one that works itself out", { steered: "fold_deg" }, /which isn't an angle that a placed part can set/],
+    ["one of its own controls", { rolled: "rolled", controls: [{ name: "Reach", param: "rolled", perSecond: 1 }] }, /one of its controls already moves/],
+    ["steering that can't go straight", { steered: "bent" }, /can't be 0, straight ahead/],
+    ["no end to go round at", { rolled: "endless" }, /to go round between/],
+  ])("is refused with %s", (_why, how, message) => {
+    const odd = { ...cartType, instanceParams: [...cartType.instanceParams, { name: "bent", label: "Bent", kind: "angle", min: 5, max: 40, default: 5 }, { name: "endless", label: "Endless", kind: "length", unit: "mm", min: 0, default: 0 }] } as PartTypeDefinition;
+    const issues = (more: object) => partTypeIssues({ ...odd, behaviors: [{ kind: "drive", ...cart, ...more }] }).map((i) => i.message);
+    expect(issues({ rolled: "rolled", steered: "steer" })).toEqual([]);
+    expect(issues(how).join("\n")).toMatch(message);
   });
 });

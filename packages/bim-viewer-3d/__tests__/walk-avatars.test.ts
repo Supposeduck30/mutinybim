@@ -208,8 +208,8 @@ describe("what a walker wears themselves", () => {
 
     const hands = new WalkHands(new THREE.Scene(), "walker-1");
     const mesh = hands.group.children[0];
-    if (!(mesh instanceof THREE.InstancedMesh)) throw new Error("the hands are one instanced mesh");
-    const tints = () => Array.from(mesh.instanceColor?.array ?? []);
+    if (!(mesh instanceof THREE.SkinnedMesh)) throw new Error("the hands are one skinned mesh");
+    const tints = () => Array.from(mesh.geometry.getAttribute("color").array);
     const plainGloves = tints();
     hands.wear(clawed);
     expect(tints()).not.toEqual(plainGloves);

@@ -291,8 +291,11 @@ describe("set_element_placement on an add-on kind", () => {
     const shaped = { ...roof, values: { "architecture.roof_form": form } };
     expect(m.refused({ ...roof, placement: { ...roof.placement, spanDirectionDeg: 0 } })).toMatch(/omit the span direction/);
     expect(m.head).toBe(empty);
+    m.ok({ ...shaped, elementId: "roof-2", placement: withHole });
+    expect(asRoof(element(m.head, "roof-2"))).toMatchObject({ form, holes });
     m.ok(shaped);
     m.ok({ type: "set_element_placement", elementId: "roof-1", placement: { ...withHole, levelId: "L2", offsetMm: 0, vertical: "bottom" } });
+    expect(asRoof(element(m.head, "roof-1"))).toMatchObject({ form, holes, slope: { rise: 0.5 } });
     expect(measuredPlanRings(element(m.head, "roof-1"))?.netAreaMm2).toBe(19_000_000);
     m.ok({ ...roof, kind: "slab", elementId: "slab-1", placement: { ...withHole, spanDirectionDeg: 0 }, size: { thicknessMm: 150 } });
     expect(element(m.head, "slab-1")).toMatchObject({ placement: { holes, spanDirectionDeg: 0 } });

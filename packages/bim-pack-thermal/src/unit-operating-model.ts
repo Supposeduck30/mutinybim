@@ -3,6 +3,7 @@ import { asElementId, orderedPartSections, paramValue, type BimElement, type Ele
 import { measure, type Measure, type Quantity } from "@permitzip/bim-units";
 import {
   coolingCapacityAt,
+  coolingTableNotes,
   coolingCapacityCurveKey,
   coolingStageAirflowParam,
   DEHUMIDIFICATION_MODES,
@@ -54,6 +55,8 @@ export type UnitModeCapacity =
       readonly curves: { readonly total: string; readonly sensible: string; readonly power: string | null; readonly fan: string | null };
       /** Gross total capacity at 80/67 °F entering and 95 °F outdoors, when the table covers it. */
       readonly atRating: Measure | null;
+      /** What this table holds beyond the maker's published cells, in words. Left out when it is all published. */
+      readonly notes?: readonly string[];
     }
   | { readonly kind: "rating"; readonly total: Measure; readonly from: string }
   | { readonly kind: "missing"; readonly reason: string };
@@ -185,11 +188,14 @@ export function readUnitOperation(input: UnitOperationInput): UnitOperation {
       : none(hasOutdoorConnection ? "not stated" : "the unit has no outdoor air connection");
   if (outdoor.value === null && hasOutdoorConnection) missing("outdoor_airflow", `The unit has an outdoor air connection and no stated outdoor airflow. Set ${HVAC_RATING_PARAMS.outdoorAirCfm} on the unit.`);
 
+  // A unit that states one outdoor airflow brings it in whatever it is doing.
+  const heatingOutdoor: UnitValue = data.heatingOutdoorAirM3s ? stated(airflow(data.heatingOutdoorAirM3s.value), "unit", data.heatingOutdoorAirM3s.from) : outdoor;
+
   const modes: UnitOperatingMode[] = [];
   const addMode = (kind: UnitModeKind, stage: number | null, supplyAirflow: UnitValue, capacity: UnitModeCapacity | null): void => {
     const id = stage === null ? kind : `${kind}_stage_${stage}`;
     const label = stage === null ? MODE_WORDS[kind] : `${MODE_WORDS[kind]}, stage ${stage}`;
-    modes.push({ id, kind, stage, label, supplyAirflow, outdoorAirflow: outdoor, capacity });
+    modes.push({ id, kind, stage, label, supplyAirflow, outdoorAirflow: kind === "heating" || kind === "supplemental_heating" ? heatingOutdoor : outdoor, capacity });
     if (supplyAirflow.value === null) missing(`${id}.supply_airflow`, `${label} has no stated supply airflow. ${kind === "cooling" && stage !== null ? `Set ${coolingStageAirflowParam(stage)}, or give the unit its capacity table.` : `Set ${HVAC_RATING_PARAMS.airflowCfm} on the unit.`}`);
     if (capacity?.kind === "missing") missing(`${id}.capacity`, `${label} has no stated capacity: ${capacity.reason}.${kind !== "heating" ? " Give the unit its capacity table (coolingCapacityTables)." : data.heatingCapacityW ? "" : ` Set ${HVAC_RATING_PARAMS.heatingCapacityBtuh} on the unit.`}`);
   };
@@ -203,6 +209,7 @@ export function readUnitOperation(input: UnitOperationInput): UnitOperation {
       basis: t.basis,
       curves: { total: key("total_capacity"), sensible: key("sensible_capacity"), power: t.power ? key("compressor_power") : null, fan: t.fan ? key("fan_power") : null },
       atRating: at.ok ? measure("thermal_power", at.grossTotalBtuh, "Btu/h") : null,
+      ...(t.cells ? { notes: coolingTableNotes(t) } : {}),
     };
   };
 

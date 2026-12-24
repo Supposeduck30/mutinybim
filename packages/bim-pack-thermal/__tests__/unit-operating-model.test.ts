@@ -174,6 +174,28 @@ describe("a unit's operating model", () => {
   });
 });
 
+describe("an outdoor airflow of its own for heating", () => {
+  const outdoor = (m: UnitOperatingModel) => m.modes.map((x) => [x.kind, x.outdoorAirflow.value && Math.round(measureIn(x.outdoorAirflow.value, "cfm")), x.outdoorAirflow.from] as const);
+  const compile = (values: Record<string, unknown>) => withSequence([], () => compileModelToEpJson(modelWith(values), { hvacMode: "auto" }));
+
+  it("holds in the heating modes only", () => {
+    const rows = outdoor(operating(modelWith({ heating_outdoor_cfm: 310 })));
+    expect(rows.filter(([kind]) => kind === "heating").every(([, cfm, from]) => cfm === 310 && from === "heating_outdoor_cfm")).toBe(true);
+    expect(rows.filter(([kind]) => kind !== "heating").every(([, cfm, from]) => cfm === 250 && from === "outdoor_cfm")).toBe(true);
+    // One airflow stated: it holds in every mode.
+    expect(outdoor(operating(modelWith())).every(([, cfm]) => cfm === 250)).toBe(true);
+  });
+
+  it("EnergyPlus's outdoor air controller has no input for it, so the run is unchanged and says so", () => {
+    const [plain, stated] = [compile({}), compile({ heating_outdoor_cfm: 310 })];
+    expect(JSON.stringify(stated.epJson)).toBe(JSON.stringify(plain.epJson));
+    const said = (r: typeof plain) => r.warnings.filter((w) => /outdoor airflow for heating/.test(w));
+    expect(said(plain)).toEqual([]);
+    expect(said(stated)).toEqual(["RTU-1: its outdoor airflow for heating (310 cfm, heating_outdoor_cfm) isn't in the simulation. EnergyPlus takes one minimum outdoor airflow for this unit, so 250 cfm is used in heating too. The heating loads and energy are for that airflow."]);
+    expect(said(compile({ heating_outdoor_cfm: 250 }))).toEqual([]);
+  });
+});
+
 describe("the energy export reads the operating model", () => {
   const compile = (values: Record<string, unknown>, sequence: readonly SequenceControlSetting[]) => {
     const out = withSequence(sequence, () => compileModelToEpJson(modelWith(values), { hvacMode: "auto" }));

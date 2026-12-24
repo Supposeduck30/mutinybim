@@ -8,6 +8,7 @@ import {
   CHART_KIND_POINT,
   DEFAULT_SETTINGS,
   asRevision,
+  buildSheetBaseScene,
   chartKind,
   chartKinds,
   chartPrimitives,
@@ -18,8 +19,10 @@ import {
   installModelSetupHost,
   lookupTable1D,
   lookupTable2D,
+  planCommit,
   withUpgradePolicy,
   type ChartKind,
+  type Command,
   type ModelState,
 } from "../src";
 import { estimateTextWidthMm } from "../src/drawing/table-blocks";
@@ -36,6 +39,48 @@ function emptyModel(): ModelState {
 }
 
 describe("CHART_KIND_POINT (kernel.chart_kind)", () => {
+  it("refreshes a sheet chart when its source view changes without a viewport", () => {
+    const kind: ChartKind = {
+      id: "sample.energy",
+      label: "Annual energy",
+      evaluate(model) {
+        const source = model.elements["months"];
+        if (source?.kind !== "view") return { reason: "Missing source" };
+        const axis = { label: "Units", min: 0, max: 1, step: 1 };
+        return { title: source.name, x: axis, y: axis, series: [], markers: [] };
+      },
+    };
+    const pack = definePack(
+      { id: "sample", version: "1.0.0", kernel: "^1.0.0", name: "Sample" },
+      [contribute(CHART_KIND_POINT, [kind])],
+    );
+    withPackSet(PackSet.create([pack]), () => {
+      let model = emptyModel();
+      function edit(command: Command) {
+        const result = planCommit(model, [], {
+          idempotencyKey: `chart-${model.revision}`, baseRevision: model.revision,
+          actor: { id: "author", name: "Author", kind: "human" }, command,
+        });
+        if (!result.ok) throw new Error(result.error.message);
+        model = result.model;
+      }
+      edit({ type: "create_view", viewId: "months", name: "First run", viewType: "schedule",
+        props: { schedule: { category: "sheet_list", columns: [{ field: "number" }] } } });
+      edit({ type: "create_sheet", sheetId: "analysis", name: "Study", number: "AN-01" });
+      edit({ type: "create_sheet", sheetId: "other", name: "Other", number: "AN-02" });
+      edit({ type: "add_drawing_item", itemId: "energy", ownerId: "analysis", shape: "figure",
+        figure: { kind: "chart", chart: kind.id }, points: [{ x: 50, y: 50 }, { x: 250, y: 190 }] });
+      const scene = (id: string) => buildSheetBaseScene(model, id, { projectName: "Example" });
+      const labels = () => scene("analysis").primitives.flatMap(p => p.kind === "text" ? [p.text] : []);
+      expect(labels()).toContain("First run");
+      const other = scene("other");
+      edit({ type: "rename_view", viewId: "months", name: "Second run" });
+      expect(labels()).toContain("Second run");
+      expect(labels()).not.toContain("First run");
+      expect(scene("other")).toBe(other);
+    });
+  });
+
   it.each([90, 300])("fits wide glyphs inside a %d mm chart legend", (width) => {
     const label = "MM-001 × 1250.5 mm WIDE SAMPLE";
     const axis = { label: "Sample", min: 0, max: 1, step: 1 };

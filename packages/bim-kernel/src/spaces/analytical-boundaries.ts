@@ -16,7 +16,7 @@ import { signedArea } from "../propose/perimeter";
 import { isBuildingStoryLevel, isRoofDatumLevel } from "../routing/levels-across";
 import { elementsOfKind, recordsOfKinds } from "../store";
 import { elementLevel, surfaceFaceKinds, surfaceFaceRow } from "../surfaces/faces";
-import { surfacesAt, type LinkedSurfaceSource, type SurfaceOrigin } from "../surfaces/surfaces-at";
+import { roofedPointIn, surfacesAt, type LinkedSurfaceSource, type SurfaceOrigin } from "../surfaces/surfaces-at";
 import type { BimElement, ElementId, Level, MaterialLayerSet, ModelState, Opening, Vec2, Wall, WallBodyPoint } from "../types";
 import { boundaryFactsIn, sideBeyondEdge, type BoundaryFact } from "./boundary-facts";
 import {
@@ -982,7 +982,7 @@ export function resolveSpaceVerticalBounds(
   const baseElevationMm = level?.elevationMm ?? 0;
 
   const outlines = spaceOutlines(elements, space).map(normalizeCcwOutline).filter((o) => o.length >= 3);
-  const probe = outlines[0] ? interiorPointOfOutline(outlines[0]) : { x: 0, y: 0 };
+  const probe = outlines[0] ? roofedPointIn(model, outlines[0], interiorPointOfOutline(outlines[0])) : { x: 0, y: 0 };
 
   const at = surfacesAt(
     model,
@@ -1910,11 +1910,15 @@ function extractOutlineSurfaces(
         : { kind: "outside" };
   }
 
-  const atProbe = surfacesAt(
+  const readAt = (point: Vec2) => surfacesAt(
     model,
-    { point: probe, ...(spaceLevelIdOf(space) ? { levelId: spaceLevelIdOf(space) } : {}), elevationMm: baseZ },
+    { point, ...(spaceLevelIdOf(space) ? { levelId: spaceLevelIdOf(space) } : {}), elevationMm: baseZ },
     opts?.linked ?? [],
   );
+  const atProbe = readAt(probe);
+  // The roof is read off its openings, as the room's height is, so both come from one roof.
+  const roofProbe = roofedPointIn(model, outline2, probe);
+  const atRoof = roofProbe === probe ? atProbe : readAt(roofProbe);
   const floorSourceId = !spaceIsVoid && atProbe.ok && atProbe.floor ? originElementId(atProbe.floor.source) : undefined;
   const floorSourceEl = floorSourceId ? elements[floorSourceId] : undefined;
   const floorLayerSetId = materialLayerSetIdOf(elements, floorSourceEl);
@@ -1970,8 +1974,8 @@ function extractOutlineSurfaces(
       : { kind: "outside" };
   }
 
-  const roofAboveId = !aboveIsVoid && atProbe.ok && atProbe.roof ? originElementId(atProbe.roof.source) : undefined;
-  const structAboveId = !aboveIsVoid && atProbe.ok && atProbe.structureAbove ? originElementId(atProbe.structureAbove.source) : undefined;
+  const roofAboveId = !aboveIsVoid && atRoof.ok && atRoof.roof ? originElementId(atRoof.roof.source) : undefined;
+  const structAboveId = !aboveIsVoid && atRoof.ok && atRoof.structureAbove ? originElementId(atRoof.structureAbove.source) : undefined;
   const topElId = aboveIsVoid
     ? undefined
     : topCategory === "roof"

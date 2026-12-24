@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { withDefaultModelStatePacks } from "@permitzip/bim-kernel/packs";
-import type { ModelState, Steps } from "@permitzip/bim-kernel";
+import { timedWork, type ModelState, type Steps } from "@permitzip/bim-kernel";
 
 export { finishSteps as finish, type Steps } from "@permitzip/bim-kernel";
 
@@ -21,7 +21,7 @@ export async function inTurns<T>(steps: Steps<T>, signal?: AbortSignal): Promise
   try {
     for (;;) {
       signal?.throwIfAborted();
-      const step = steps.next();
+      const step = timedWork("other steps of a check", undefined, () => steps.next());
       if (step.done) return step.value;
       if (now() - since < PAUSE_AFTER_MS) continue;
       await new Promise<void>((resume) => setTimeout(resume, 0));

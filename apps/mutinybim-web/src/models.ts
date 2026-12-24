@@ -22,7 +22,7 @@ import type { Db } from "./db";
 import { HostedMerges, type MergeRecords } from "./hosted-merges";
 import { ModelFileBytes, writeParts } from "./model-file-bytes";
 import { adoptStarterTemplate } from "./starter-template";
-import { canonicalJson, DEFAULT_SETTINGS, executeCommand, parseBranchModelId, type ModelState } from "@permitzip/bim-kernel";
+import { canonicalJson, DEFAULT_SETTINGS, executeCommand, parseBranchModelId, timedWork, type ModelState } from "@permitzip/bim-kernel";
 import { lineageChain, lineageModelId, lineageRole, mergeTarget, type Lineage } from "@permitzip/bim-kernel/lineages";
 import { FIRST_PARTY_ADDONS } from "@permitzip/bim-first-party";
 import { copyOfShowcase, prepareShowcaseCopies, SHOWCASE_OUTLINE, starterOutlineOf, type StarterOutline } from "@permitzip/bim-first-party/seed";
@@ -316,6 +316,8 @@ export class ModelStore {
     private readonly onSaved: (modelId: string) => void = () => {},
     private readonly writeFileSafely?: ModelFileWriter,
     private readonly db?: Db,
+    /** False turns voice off in every project's meetings. */
+    private readonly meetingVoice = true,
   ) {}
 
   private file(modelId: string): string {
@@ -331,7 +333,7 @@ export class ModelStore {
 
   private async load(modelId: string): Promise<{ readonly head: ModelState; readonly host: InMemoryHostSnapshot | null; readonly copyShares: readonly CopyShare[]; readonly records?: MergeRecords }> {
     const raw = await readFile(this.file(modelId), "utf8");
-    const parsed: unknown = JSON.parse(raw);
+    const parsed = timedWork("parse a saved model", undefined, (): unknown => JSON.parse(raw));
     if (isModelFile(parsed)) return { head: parsed.host.main.head, host: parsed.host, ...(parsed.mergeRecords ? { records: parsed.mergeRecords } : {}), copyShares: readCopyShares(parsed.privateCopyShares) };
     if (isModelState(parsed)) return { head: parsed, host: null, copyShares: [] };
     throw new Error(`[mutinybim-web] the saved file for model ${modelId} is not a model`);
@@ -430,7 +432,7 @@ export class ModelStore {
       return writing;
     }, records => { opened.records = records; }) : null;
     // An edit is durable, and its author answered, once the write that holds it has landed (#519).
-    const host = await InMemoryBranchHost.start(saved.head, {}, merges?.bind ?? null, {
+    const host = await InMemoryBranchHost.start(saved.head, { meetingVoice: this.meetingVoice }, merges?.bind ?? null, {
       pullRules: () => opened.records.protection,
     }, saved.host ?? undefined, { save: () => saver.save() });
     const stopSaving = host.onChange((what) => {

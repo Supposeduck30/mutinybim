@@ -537,7 +537,7 @@ export default defineScript({
 
 ## plumbing.requiredFixtures
 
-Required plumbing fixtures for an occupant load, from a table the person supplies with its source, against the fixtures modelled. Unknown, never zero, when a load or group can't be read. Needs licensed review.
+Required plumbing fixtures for an occupant load, from a table the person supplies with its source, against the fixtures modelled. Unknown, never zero, when a load or group can't be read.
 
 ```ts
 requiredFixtures(ctx: ScriptContext, spec: RequiredFixturesSpec): RequiredFixturesResult
@@ -551,7 +551,7 @@ Topics: plumbing, fixture count, required fixtures, occupant load, water closets
 // SPDX-License-Identifier: Apache-2.0
 // Compare the modelled plumbing fixtures with the counts a fixture table requires for an occupant load.
 // The table below is synthetic: replace its rows and source with the ones your code official accepts.
-// The kit ships no code table. Needs a licensed reviewer before a result is relied on.
+// The kit ships no code table. Check the table and the result before relying on them.
 import { building, defineScript, equipment, plumbing, units } from "@permitzip/bim-script";
 
 export default defineScript({

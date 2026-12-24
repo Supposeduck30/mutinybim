@@ -140,6 +140,26 @@ export function findHold(index: ColliderSpatialIndex, body: Climber, climbable?:
   return deep.length >= RUNGS_NEEDED ? null : { distance, rungs: true };
 }
 
+/** Half a rung's thickness. */
+export const RUNG_HALF_M = 0.013;
+/** How far to its side of the body each hand takes a rung. */
+const HAND_APART_M = 0.12;
+
+/** The rungs of a run to one side of the body (-1 left, 1 right), highest first: the middle of each. One ray. */
+export function rungsBeside(index: ColliderSpatialIndex, body: Climber, hold: Hold, side: -1 | 1): THREE.Vector3[] {
+  const { x, z, dir, footY, radiusM } = body;
+  if (!hold.rungs) return [];
+  const at = hold.distance + RUNG_HALF_M;
+  const px = x + dir.x * at - dir.z * side * HAND_APART_M, pz = z + dir.z * at + dir.x * side * HAND_APART_M;
+  const out: THREE.Vector3[] = [];
+  for (const hit of cast(index.query(x, z, radiusM + 0.3), px, footY + 2.1, pz, DOWN, 1.3)) {
+    // The rung drawing and its edges can both report one top.
+    const y = hit.point.y - RUNG_HALF_M;
+    if (facesUp(hit) && Math.abs((out.at(-1)?.y ?? Infinity) - y) > 0.005) out.push(hit.point.clone().setY(y));
+  }
+  return out;
+}
+
 /** Whether a body can pass out over an edge this far. Two rays. */
 export function clearAhead(index: ColliderSpatialIndex, at: { readonly x: number; readonly z: number }, footY: number, dir: Climber["dir"], distance: number): boolean {
   const near = index.query(at.x, at.z, distance);

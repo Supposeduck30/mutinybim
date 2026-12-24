@@ -9,7 +9,7 @@
  * Before this change the text, the balance and the results were fixed for one
  * 2,000 CFM gas unit.
  */
-import { asElementId, type Command, type LibraryEntry, type ModelState, type PartSection, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { asElementId, type BimElement, type Command, type ElementId, type LibraryEntry, type ModelState, type PartInstance, type PartSection, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { CFM_TO_M3S } from "@permitzip/bim-pack-thermal";
 import { FT, K15Model } from "../../bim-kernel/__tests__/k15-fixtures";
@@ -17,6 +17,7 @@ import { Drawing } from "../src/automation/drawing-paper";
 import { drawModes, drawTests } from "../src/automation/drawing-program";
 import { CREATE_CONTROL_POINTS, POINT } from "../src/controls/points";
 import { starterPointsOf } from "../src/controls/starter";
+import { airBalanceOf } from "../src/sequence/balance";
 import { sequenceRules } from "../src/sequence/lint";
 import { drawControlStrip } from "../src/automation/drawing-strip";
 import { sequenceProgramOf } from "../src/sequence/program";
@@ -226,6 +227,27 @@ describe("sequence of operation", () => {
     expect(sheet).toContain("SHORT 200");
     // The boosted airflow isn't given, so its row says so and never prints zero.
     expect(sheet).toMatch(/Outdoor\n1,000\n500\n500\nMISSING\n3,200/);
+  });
+
+  it("adds the heating case only for a unit that states its own outdoor airflow for heating", () => {
+    const m = new Plant();
+    m.unit("u1", HEAT_PUMP_LIKE, 0, "RTU-1");
+    m.unit("u2", HEAT_PUMP_LIKE, 20 * FT, "RTU-2");
+    m.place("ef", FAN, 40 * FT, 0, 12 * FT, "EF-1");
+    m.ok(as({ type: "set_parameters", id: "t-fan", scope: "type", values: { exhaust_cfm: 700 } }));
+    m.ok(as({ type: CREATE_CONTROL_POINTS, points: [{ id: "ef-start", hostId: "ef", sectionId: "fan", name: "Exhaust start", tag: "EF-C", type: "BO", interlockIds: ["u1.supply_fan.proof", "u2.supply_fan.proof"] }] }));
+    m.starter("u1");
+    const heatingRows = (elements: ModelState["elements"]) => airBalanceOf(elements, "u1")!.rows.filter((r) => r.case.startsWith("Heating")).map((r) => [r.case, r.supply, r.outdoor, r.exhaust, r.relief, r.recirculated, r.short]);
+    expect(heatingRows(m.head.elements)).toEqual([]);
+    // RTU-1 brings in 650 cfm while heating. RTU-2 states one airflow, 500 cfm, so it brings that in then too.
+    const u1 = m.head.elements["u1" as ElementId] as PartInstance;
+    const type = m.head.elements[u1.typeId] as Extract<BimElement, { kind: "part_type" }>;
+    const typed = { ...type, id: "t-own" as ElementId, definition: { ...type.definition, instanceParams: [...type.definition.instanceParams, { name: "heating_outdoor_cfm", label: "Outdoor airflow, heating", kind: "number" as const, unit: "cfm" }] } };
+    const elements = { ...m.head.elements, "t-own": typed, u1: { ...u1, typeId: typed.id, values: { ...u1.values, heating_outdoor_cfm: 650 } } } as ModelState["elements"];
+    expect(heatingRows(elements)).toEqual([
+      ["Heating", 3200, 1150, 700, 450, 2050, 0],
+      ["Heating, only RTU-1", 1600, 650, 700, 0, 950, 50],
+    ]);
   });
 
   it("claims a simulated result only for the unit the simulation runs", () => {

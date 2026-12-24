@@ -1,7 +1,7 @@
 'use client'
 
 import { boundsRooms, elementsOfKind, keepsOwnHeight, elementValueSource, ROOM_BOUNDING_INSTANCE_KEY, starterElementTypes, unitSystemOf, type BimElement, type ElementTypeElement, type ModelState, type Opening, type ParamValue } from '@permitzip/bim-kernel'
-import { doorBottomRailMm, GLAZED_LEAF_KEY, GLAZING_DIVIDERS_KEY, hasBottomRail, hasGlazedLeaf, resolveDoorOperation } from '@permitzip/bim-pack-architecture'
+import { asRoof, doorBottomRailMm, GLAZED_LEAF_KEY, GLAZING_DIVIDERS_KEY, hasBottomRail, hasGlazedLeaf, resolveDoorOperation } from '@permitzip/bim-pack-architecture'
 import { formatRating, ratingKindRow, ratingOf, ratingSourceOf } from '@permitzip/bim-kernel/rated-routes'
 import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Badge } from '../../ui/badge'
@@ -22,6 +22,7 @@ import { BottomRailField } from './BottomRailField'
 import { OpeningSillField } from './OpeningSillField'
 import { CeilingThicknessField } from './CeilingThicknessField'
 import { ComponentHeightField } from './ComponentHeightField'
+import { RoofOpeningsField } from './RoofOpeningsField'
 import { feetText } from '../placement'
 
 const TYPED_KINDS: ReadonlySet<string> = new Set(['wall', 'opening', 'slab', 'ceiling', 'column', 'beam'])
@@ -462,9 +463,10 @@ function ArchAddonInspector({ model, el, submit, editBlocked, notify }: { readon
     )
   }
   if (String(el.kind) === 'architecture.roof') {
-    const r = el as unknown as { readonly form?: string; readonly slopeRise?: number; readonly thicknessMm?: number; readonly baseOffsetMm?: number }
-    const form = r.form ?? ((r.slopeRise ?? 0) > 0 ? 'shed' : 'flat')
-    const pitch = typeof r.slopeRise === 'number' && r.slopeRise > 0 ? `${Math.round(r.slopeRise * 120) / 10} in 12` : 'Flat (0 in 12)'
+    const roof = asRoof(el)
+    const rise = roof?.slope?.rise ?? 0
+    const form = roof?.zones ? 'falls to drains' : (roof?.form ?? (rise > 0 ? 'shed' : 'flat'))
+    const pitch = roof?.zones ? `${roof.zones.length} slope zones` : rise > 0 ? `${Math.round(rise * 120) / 10} in 12` : 'Flat (0 in 12)'
     return (
       <FieldGroup data-testid="architecture-roof-properties">
         <Field orientation="horizontal">
@@ -475,6 +477,7 @@ function ArchAddonInspector({ model, el, submit, editBlocked, notify }: { readon
           <FieldLabel>Pitch</FieldLabel>
           <Badge variant="outline">{pitch}</Badge>
         </Field>
+        <RoofOpeningsField key={`openings-${el.id}`} model={model} el={el} submit={submit} editBlocked={editBlocked} notify={notify} />
         <MaterialField key={`mat-${el.id}`} model={model} el={el} what="roof" submit={submit} editBlocked={editBlocked} notify={notify} />
         <FieldDescription>
           To trim exterior walls cleanly to this roof&apos;s underside, select any wall and set <strong>Wall top → Roof</strong>.

@@ -32,7 +32,7 @@ export interface UnitFacts {
   readonly economizerLimit: EconomizerHighLimit;
   readonly relief: "barometric" | "powered" | null;
   readonly smoke: readonly PartSection[];
-  readonly airflow: { readonly supply: Airflow; readonly outdoor: Airflow; readonly stages: readonly number[] };
+  readonly airflow: { readonly supply: Airflow; readonly outdoor: Airflow; /** Only when the unit states one of its own for heating. */ readonly heatingOutdoor?: number; readonly stages: readonly number[] };
 }
 
 function numberOf(elements: Elements, part: PartInstance, names: readonly string[]): number | null {
@@ -81,7 +81,7 @@ export function unitFactsOf(elements: Elements, unitId: string): UnitFacts | nul
     economizerLimit: described.economizerLimit,
     relief,
     smoke: sections.filter((s) => s.role === "smoke_detector" || (s.role === "sensor" && s.params?.sensor_kind === "smoke")),
-    airflow: { supply: airflow.supply, outdoor: airflow.outdoor, stages },
+    airflow: { supply: airflow.supply, outdoor: airflow.outdoor, ...(airflow.heatingOutdoor !== undefined ? { heatingOutdoor: airflow.heatingOutdoor } : {}), stages },
   };
 }
 

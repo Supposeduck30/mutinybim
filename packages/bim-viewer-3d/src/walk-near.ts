@@ -123,6 +123,8 @@ export class WalkMarkers {
   private readonly position = new THREE.BufferAttribute(new Float32Array(MAX_MARKERS * 3), 3);
   private readonly color = new THREE.BufferAttribute(new Float32Array(MAX_MARKERS * 4).fill(1), 4);
   private readonly at = new THREE.Vector3();
+  /** Where the key goes on the thing itself, whatever `clearOf` did with it for this drawing. */
+  private readonly keyAt = new THREE.Vector3(Infinity);
   private readonly nearest = new THREE.Vector3();
   private items: readonly WalkUsable[] = [];
 
@@ -167,7 +169,8 @@ export class WalkMarkers {
       const distance = this.at.subVectors(eye, point).length();
       this.at.multiplyScalar(Math.min(item.standoff / Math.max(distance, 0.01), 0.5)).add(point);
       if (item.id === ready) {
-        if (!this.key.position.equals(this.at)) changed = true;
+        if (!this.keyAt.equals(this.at)) changed = true;
+        this.keyAt.copy(this.at);
         this.key.position.copy(this.at);
         key = true;
         continue;
@@ -187,6 +190,11 @@ export class WalkMarkers {
     this.dots.geometry.setDrawRange(0, count);
     this.dots.visible = count > 0;
     return changed;
+  }
+
+  /** Show the key here in this drawing: something in front of the thing says its value, and the key would cover it. */
+  clearOf(at: THREE.Vector3): void {
+    this.key.position.copy(at);
   }
 
   dispose(): void {

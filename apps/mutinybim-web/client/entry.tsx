@@ -13,9 +13,10 @@ import { Ellipsis, Sparkles } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@permitzip/bim-editor/ui/dropdown-menu'
 import { hostedReferences } from './ifc-references'
 import { uploadFile } from './upload'
+import { meetingRelay } from './meeting-relay'
 import type { EditorDataHost } from '@permitzip/bim-editor-host'
 import { EditorHostProvider } from '@permitzip/bim-editor/host'
-import { editorIfcExport } from '../../../packages/bim-editor/demo/browser-exports'
+import { editorIfcExport, meetingVoiceWorker } from '../../../packages/bim-editor/demo/browser-exports'
 import { createLocalEditorHost, createLocalShellHost } from '@permitzip/bim-editor/host/local'
 import { PortalContainerProvider } from '@permitzip/bim-editor/ui/overlay-boundary'
 import { TooltipProvider } from '@permitzip/bim-editor/ui/tooltip'
@@ -89,6 +90,7 @@ const editor = createLocalEditorHost({
   displayName: data.displayName,
   // Export IFC writes the file in this browser from the saved model, as Export 3D does: anyone who can open the model can download it, view-only included.
   ifcExport: editorIfcExport(data.displayName),
+  meetingVoiceWorker,
   pageBuild: pageBuildPort,
   token: 'session',
 })
@@ -146,6 +148,7 @@ const host = {
   ...localHost,
   data: {
     ...localHost.data,
+    meetingRelay: meetingRelay(data.modelId),
     responsibilities: hostedResponsibilities(data.modelId, data.userId),
     ...(data.access === 'view' ? {} : { pullRequests: hostedPullRequests(data.modelId, data.userId) }),
   },

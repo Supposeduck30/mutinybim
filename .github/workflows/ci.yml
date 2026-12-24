@@ -401,9 +401,16 @@ jobs:
           persist-credentials: false
       # The gitleaks binary from its container image: no license key and no token needed.
       # --redact keeps every secret out of the log, the report and the summary.
+      # Pull requests and the merge queue scan only the commits they would merge, so
+      # a finding on someone else's branch can't block them. In the queue, base_sha is
+      # the entry ahead (or main), and that entry has its own scan. Pushes to main and
+      # manual runs scan every branch.
       - name: gitleaks
         env:
-          LOG_RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || '--all' }}
+          LOG_RANGE: >-
+            ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha)
+            || github.event_name == 'merge_group' && format('{0}..{1}', github.event.merge_group.base_sha, github.event.merge_group.head_sha)
+            || '--all' }}
         run: |
           mkdir -p "$RUNNER_TEMP/ci-artifacts/gitleaks" && chmod 777 "$RUNNER_TEMP/ci-artifacts/gitleaks"
           $REPORT --kind gitleaks --name "gitleaks" --json "$RUNNER_TEMP/ci-artifacts/gitleaks/report.json" -- \

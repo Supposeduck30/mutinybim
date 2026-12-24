@@ -10,6 +10,8 @@ export interface FigureStep {
   readonly eyeHeightM: number;
   readonly crouched: boolean;
   readonly airborne: boolean;
+  /** At the wheel of something: their eyes are where a seated person's are. */
+  readonly seated: boolean;
   /** 0 at rest, 1 with a hand out to what they are using. */
   readonly reach: number;
 }

@@ -108,12 +108,14 @@ export interface ZoneServingUnit {
   readonly mark: string;
   /** The unit's outdoor air (its `outdoor_cfm` parameter), when typed. */
   readonly outdoorAir: Quantity<"flow_air"> | null;
+  /** The unit's outdoor air while it supplies warm air, when it states one of its own. `comparison` then covers both. */
+  readonly outdoorAirWarm?: Quantity<"flow_air">;
   /** Zones this unit serves. More than one: a multiple-zone system (see `systemNote`). */
   readonly zoneCount: number;
   readonly comparison: "meets" | "short" | "unknown";
   /** What the unit's whole system needs with cool supply air, which `outdoorAir` is compared with. Null or absent: not known. */
   readonly required?: Quantity<"flow_air"> | null;
-  /** The need with warm supply air, when it differs. `outdoorAir` is the cooling figure, so the two are not compared. */
+  /** The need with warm supply air, when it differs. `outdoorAir` is the cooling figure; only `outdoorAirWarm` is compared with this. */
   readonly requiredWarm?: Quantity<"flow_air"> | null;
   /** `required` is only the least the system can need. */
   readonly requiredAtLeast?: true;

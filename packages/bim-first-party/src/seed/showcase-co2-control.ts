@@ -54,7 +54,7 @@ export function showcaseCo2ControlSheet(): readonly Command[] {
         { runs: [{ text: "HOW IT IS SIMULATED", bold: true }] },
         { runs: [{ text: `EnergyPlus ${RECORDED_CO2_CONTROL.engineVersion} design days with ${SHOWCASE_CO2_RUN.outdoorCo2Ppm} ppm outdoors. Each unit's setpoint, release and airflows are read from its sequence of operation. The ${ppm(SHOWCASE_CO2_RUN.co2LimitPpm)} ppm line is this study's own, not a code limit.` }] },
         { runs: [{ text: "RTU-1's sensor is not in the conference room, so it does not see the room's peak. Place the sensor where the people are, or give the conference room its own control." }] },
-        { runs: [{ text: "A script runs one with thermal.runEnergyPlus(ctx, { hvacMode: \"auto\", ventilation: { outdoorCo2Ppm }, writeback: true }) and draws it with thermal.placeVentilationChart. The charts follow the last saved run. The tables are from the recorded one. Needs licensed review." }] },
+        { runs: [{ text: "A script runs one with thermal.runEnergyPlus(ctx, { hvacMode: \"auto\", ventilation: { outdoorCo2Ppm }, writeback: true }) and draws it with thermal.placeVentilationChart. The charts follow the last saved run. The tables are from the recorded one." }] },
       ],
     },
   ];

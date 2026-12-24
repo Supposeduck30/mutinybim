@@ -85,7 +85,7 @@ export function ventilationZoneRow(z: ZoneVentilation): VentilationZoneRow {
     voz: cfmText(g.voz),
     byStandard: standardsOf(z.governing.standard, (id) => z.standards[id].voz),
     unit: z.servedBy?.mark ?? null,
-    unitOa: z.servedBy ? (z.servedBy.outdoorAir === null ? 'not typed on the unit' : cfmText(z.servedBy.outdoorAir)) : '—',
+    unitOa: z.servedBy ? `${z.servedBy.outdoorAir === null ? 'not typed on the unit' : cfmText(z.servedBy.outdoorAir)}${z.servedBy.outdoorAirWarm !== undefined ? ` (${cfmText(z.servedBy.outdoorAirWarm)} with warm supply air)` : ''}` : '—',
     unitNeeds: z.servedBy?.required
       ? `${z.servedBy.requiredAtLeast ? 'at least ' : ''}${cfmText(z.servedBy.required)}${z.servedBy.requiredWarm ? ` (${cfmText(z.servedBy.requiredWarm)} with warm supply air)` : ''}`
       : null,
