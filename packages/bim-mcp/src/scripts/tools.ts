@@ -135,6 +135,7 @@ import { buildLineExcerpt, buildReplaceFailedExcerpt, extractErrorLineNumber, gr
 import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed } from "./tier";
 import { canStillReadLines, quotedLines, readBranchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS } from "../branch-questions";
 import { abandonedRunSignal, applyApprovalHooks, createApplyLedger, pinApplyAccess, pinApplyLines, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
+import { APPROVAL_STAGE, noteScriptMs, stage, withStages } from "./stages";
 
 /** The script tools' host (kept under its first name for the hosts that already build one). */
 export type ScriptToolHelpers = ScriptToolHost;
@@ -523,7 +524,11 @@ async function scriptText(store: ScriptPreviewStore | null, ownerId: string, arg
 }
 
 /** Keeps a script on a host that keeps them; a store that fails is logged and the answer goes on without an id. */
-async function keepQuietly(store: ScriptPreviewStore | null, ownerId: string, source: string, reads: ScriptReads, now: number): Promise<KeptScript | null> {
+async function keepQuietly(...input: Parameters<typeof keepScriptNow>): ReturnType<typeof keepScriptNow> {
+  return stage("read or keep the script", () => keepScriptNow(...input));
+}
+
+async function keepScriptNow(store: ScriptPreviewStore | null, ownerId: string, source: string, reads: ScriptReads, now: number): Promise<KeptScript | null> {
   if (!store) return null;
   try {
     return await keepScript(store, ownerId, source, reads, now);
@@ -548,7 +553,11 @@ function authoredBy(item: ScriptItem, callerId: string): boolean {
   return item.authors.some((a) => a.subject === callerId || a.onBehalfOf?.subject === callerId);
 }
 
-async function resolveScript(helpers: ScriptToolHost, extra: unknown, lib: ScriptLibrary, arg: ScriptArg): Promise<Resolved> {
+async function resolveScript(...input: Parameters<typeof findScriptNow>): ReturnType<typeof findScriptNow> {
+  return stage("read or keep the script", () => findScriptNow(...input));
+}
+
+async function findScriptNow(helpers: ScriptToolHost, extra: unknown, lib: ScriptLibrary, arg: ScriptArg): Promise<Resolved> {
   const checked = validateScriptArg(arg);
   if (!checked.ok) return { ok: false, message: checked.message };
   const safeArg = checked.script;
@@ -615,7 +624,11 @@ function landingRun(script: ResolvedScript, call: { project_id: string; model_id
 }
 
 /** Notes a successful preview on its kept script; false (logged) when the host's store failed, and the answer then carries the whole script. */
-async function notePreviewQuietly(store: ScriptPreviewStore | null, script: KeptScript | null, preview: KeptPreview): Promise<boolean> {
+async function notePreviewQuietly(...input: Parameters<typeof notePreviewNow>): ReturnType<typeof notePreviewNow> {
+  return stage("read or keep the script", () => notePreviewNow(...input));
+}
+
+async function notePreviewNow(store: ScriptPreviewStore | null, script: KeptScript | null, preview: KeptPreview): Promise<boolean> {
   if (!store || !script) return false;
   try {
     await notePreview(store, script, preview);
@@ -1081,6 +1094,14 @@ async function changesSince(session: AgentSession, from: number | undefined, to:
   return undefined;
 }
 
+/** Linked models come from other hosts, each with its own time limit. */
+function readLinked(helpers: Pick<ScriptToolHelpers, "linkedSurfaces">, ...input: Parameters<NonNullable<ScriptToolHelpers["linkedSurfaces"]>>): ReturnType<NonNullable<ScriptToolHelpers["linkedSurfaces"]>> {
+  return stage("read linked models", () => {
+    if (!helpers.linkedSurfaces) throw new Error(NO_LINKED_GEOMETRY);
+    return helpers.linkedSurfaces(...input);
+  });
+}
+
 /** Read the identical allowed slice for a preview, re-run and a post-approval freshness check. */
 async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: { project_id: string; model_id?: string; branch?: string; level?: string; zone?: string; selection?: string[]; selection_context?: AssistantSelectionContext; seedRevision?: number; baseRevision?: number }, script: ResolvedScript): Promise<ScriptInput> {
   const pin = args.selection_context;
@@ -1132,10 +1153,10 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
       } else {
         try {
           const fetched = pins
-            ? await helpers.linkedSurfaces(extra, args.project_id, head.modelId, script.reads.linkedPoints, pins)
+            ? await readLinked(helpers, extra, args.project_id, head.modelId, script.reads.linkedPoints, pins)
             : script.reads.linkedPoints
-            ? await helpers.linkedSurfaces(extra, args.project_id, head.modelId, script.reads.linkedPoints)
-            : await helpers.linkedSurfaces(extra, args.project_id, head.modelId);
+            ? await readLinked(helpers, extra, args.project_id, head.modelId, script.reads.linkedPoints)
+            : await readLinked(helpers, extra, args.project_id, head.modelId);
           linkedSamples = fetched.samples;
           hostLinkedSources = fetched.sources;
           currentRevisions = fetched.currentRevisions;
@@ -1258,7 +1279,7 @@ function withDiscardReport(output: Extract<ScriptOutput, { kind: "edits" }>, hea
 
 /** Runs against the model (or, with no model, an empty slice: part scripts read nothing). */
 async function runScriptFor(helpers: ScriptToolHelpers, extra: unknown, args: { project_id: string; model_id?: string; branch?: string; level?: string; zone?: string; selection?: string[]; selection_context?: AssistantSelectionContext; seedRevision?: number; baseRevision?: number }, script: ResolvedScript, values: RunValues, skip?: Skip): Promise<RunOnModel> {
-  const input = await scriptInputFor(helpers, extra, args, script);
+  const input = await stage("read the model", () => scriptInputFor(helpers, extra, args, script));
   const skipped = skip?.(input.slice);
   if (skipped) return { ...input, result: skipped };
   return runScriptInput(helpers, extra, args, script, values, input);
@@ -1276,7 +1297,8 @@ async function readPullRequests(host: ScriptToolHost, modelId: string, selection
 async function runScriptInput(helpers: ScriptToolHelpers, extra: unknown, args: { project_id: string }, script: ResolvedScript, values: RunValues, input: ScriptInput): Promise<RunOnModel> {
   const allowed = await helpers.authorize(extra, { action: "script.run", projectId: args.project_id });
   if (!allowed.ok) throw new ScriptToolRefusal(`The script wasn't run: ${allowed.reason}`);
-  const result = await helpers.runner(extra).run({ source: script.source, scriptHash: script.seed, values, slice: input.slice }, helpers.scope(extra, args.project_id));
+  const result = await stage("wait for a script turn", () => helpers.runner(extra).run({ source: script.source, scriptHash: script.seed, values, slice: input.slice }, helpers.scope(extra, args.project_id)));
+  noteScriptMs(result.ms);
   if (input.verifyLinks) {
     if (!await input.verifyLinks()) throw new ScriptToolRefusal("IFC access or registration changed during the run. Read Main again.");
     // Pinned sheet output is cut from Main's linked plans at exactly these revisions. An edit is
@@ -1415,7 +1437,11 @@ function refusedBatch(check: OutputCheck) {
 }
 
 /** The run's output, checked and summarised. */
-async function checked(
+async function checked(...input: Parameters<typeof checkRun>): ReturnType<typeof checkRun> {
+  return stage("check the output", () => checkRun(...input));
+}
+
+async function checkRun(
   helpers: ScriptToolHost,
   run: RunOnModel,
   clashOptions?: RawClashReportOptions | null,
@@ -1443,7 +1469,7 @@ async function checked(
       return clashLinkedSources;
     }
     try {
-      const fetched = await helpers.linkedSurfaces(clashContext.extra, clashContext.projectId, run.head.modelId);
+      const fetched = await readLinked(helpers, clashContext.extra, clashContext.projectId, run.head.modelId);
       clashLinkedSources = fetched.sources;
       if (fetched.note) {
         clashLinkedNote = fetched.note;
@@ -2390,7 +2416,7 @@ async function staleIdsSince(session: AgentSession, proposal: ApprovalProposal, 
 async function gate(helpers: ScriptToolHost, server: McpServer, extra: unknown, proposal: ApprovalProposal, deniedBody = {}, fresh?: GateFreshness, approved?: { by?: string }): Promise<ToolResult | null> {
   const approvals = gateFor(helpers.approvals, { exportsFiles: Boolean(proposal.exportDetails?.length), changesBranchApprovals: Boolean(proposal.changesBranchApprovals) });
   setApplyPhase("approval");
-  const decision = await approvals.decide(extra, proposal, { ...approvalIo(server), ...applyApprovalHooks() });
+  const decision = await stage(APPROVAL_STAGE, () => approvals.decide(extra, proposal, { ...approvalIo(server), ...applyApprovalHooks() }));
   if (decision.approved) {
     setApplyPhase("saving");
     if (approved) approved.by = decision.by;
@@ -2735,7 +2761,8 @@ function callerLeft(helpers: ScriptToolHost, extra: unknown): AbortSignal | unde
 /** A preview and a check after a save both index the whole model. Hold only one such index at a time in this process. */
 let lastClashCheck: Promise<unknown> = Promise.resolve();
 export function oneClashCheckAtATime<T>(work: () => Promise<T>): Promise<T> {
-  const mine = lastClashCheck.then(work);
+  const ahead = lastClashCheck;
+  const mine = stage("wait for another clash check", () => ahead).then(() => stage("check clashes", work));
   lastClashCheck = mine.catch(() => undefined);
   return mine;
 }
@@ -2763,7 +2790,7 @@ function verificationAfterSave(
   access: ApplyAccess,
   preview: { readonly base: ModelState; readonly after: ModelState; readonly changedIds: readonly string[]; readonly alternate?: () => ModelState | undefined },
 ): Parameters<ModelAccess["edit"]>[5] {
-  return async (saved, readFile) => {
+  return (saved, readFile) => stage("compare the save with its preview", async () => {
     try {
       const unavailable = (why: string) => ({
         verification_note: "Saved Rev " + saved.revision + " could not be verified. " + why + " Read the saved model before reporting changes.",
@@ -2786,7 +2813,7 @@ function verificationAfterSave(
       let linkedNote: string | undefined;
       if (helpers.linkedSurfaces && landedNeedsClashCheck(preview.base, after, diff)) {
         try {
-          const fetched = await helpers.linkedSurfaces(extra, args.project_id, after.modelId);
+          const fetched = await readLinked(helpers, extra, args.project_id, after.modelId);
           linked = fetched.sources;
           linkedNote = fetched.note ?? undefined;
         } catch {
@@ -2804,7 +2831,7 @@ function verificationAfterSave(
     } catch {
       return { verification_note: "The edit was saved, but independent readback or comparison failed. Read the saved model before reporting changes." };
     }
-  };
+  });
 }
 
 /** Where a hosted product runs scripts, as bim_run_script says it. */
@@ -3004,7 +3031,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       extra,
       left: callerLeft(helpers, extra),
       modelId,
-      work,
+      work: () => withStages(kind === "apply" ? "bim_apply_output" : "bim_run_script", work),
       distinctCreation: Boolean(resume && args.branch_creation_id),
       stillAllowed: async access => modelId === undefined
         ? !helpers.canReadApplyResult || await helpers.canReadApplyResult(extra)
@@ -3537,7 +3564,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                   renderNote = "This host provides no linked geometry. The 3D render shows the model only.";
                 } else {
                   try {
-                    const fetched = await helpers.linkedSurfaces(extra, args.project_id, run.head.modelId);
+                    const fetched = await readLinked(helpers, extra, args.project_id, run.head.modelId);
                     linkedSources = fetched.sources;
                     renderNote = fetched.note ?? undefined;
                   } catch (err) {
@@ -4580,7 +4607,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           if (branchRule && !(await branchRuleFor(helpers, extra, normArgs.project_id, runForAttempt.head.modelId))) {
             return { editResult: json({ status: "refused", message: RULE_CHANGED, nothing_changed: true }), mismatchObserved: null };
           }
-          const editResult = await helpers.edit(
+          const editResult = await stage("save", () => helpers.edit(
             SCRIPT_APPLY_TOOL,
             extra,
             // The person may have decided slowly: nothing saves if a rebase renumbered the branch meanwhile.
@@ -4607,7 +4634,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               exportsAfterSave(helpers, extra, normArgs, runForAttempt.head, exportsForAttempt, () => drawingEngine(helpers)),
               analysesAfterSave(helpers, server, extra, normArgs, runForAttempt.head, analysesForAttempt),
             ),
-          );
+          ));
           return {
             editResult,
             mismatchObserved: mismatchObserved as { readonly currentRevision: number; readonly modelChanged: boolean } | null,
@@ -5216,7 +5243,11 @@ function branchRuleEligible(change: ScriptChangeReport, extras: { readonly expor
  * Read from Main's head at the time it's asked (one session on Main's
  * shared records), so the owner's change takes effect on the next apply.
  */
-async function branchRuleFor(helpers: ScriptToolHost, extra: unknown, projectId: string, ranOn: string | undefined,
+async function branchRuleFor(...input: Parameters<typeof readBranchRule>): ReturnType<typeof readBranchRule> {
+  return stage("read the branch's approval rule", () => readBranchRule(...input));
+}
+
+async function readBranchRule(helpers: ScriptToolHost, extra: unknown, projectId: string, ranOn: string | undefined,
   merge?: { readonly source: BranchRef; readonly target: BranchRef } | null): Promise<BranchRuleGrant | undefined> {
   const on = ranOn ? parseBranchModelId(ranOn) : null;
   if (!on || (merge && (merge.target.modelId !== ranOn || merge.source.baseModelId !== on.baseModelId))) return undefined;

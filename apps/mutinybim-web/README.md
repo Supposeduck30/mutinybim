@@ -1020,6 +1020,16 @@ ending at that timestamp with failed health checks and request timeouts.
 
 The warning holds no ids, names, addresses or anything else a person typed.
 
+A script preview or apply that takes over five seconds, not counting a person's approval,
+writes `[bim-mcp] a slow script call` when it ends, even if the loop was never late:
+
+- `stages` is where its time went: reading the model and linked models, waiting for a script
+  turn, handing the script to the script machine and waiting for its answer, waiting for
+  another clash check, checking, approval, saving, and comparing the save with its preview.
+  Each has its own time, without the stages inside it. Two stages can run at once.
+- `scriptMs` is what the script itself took. It is part of the stages that wait for it.
+- `unnamedMs` is time in none of the stages.
+
 Check machine CPU and memory charts alongside those readings. A delayed tick alone
 cannot prove which request was slow, or that memory ran out. A process that never
 resumes cannot write this warning. Check machine exits and proxy errors too.
