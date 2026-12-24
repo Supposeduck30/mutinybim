@@ -11,10 +11,12 @@ import { kindRowOf } from "../kinds/rows";
 import { sectionOutlineBox } from "./member-section";
 import { catalogueSectionOf, incompatibleSection, memberCatalogues } from "./member-catalogue";
 import { componentHeightRefusal, keepsOwnHeight, roundedComponentHeightMm, storedComponentHeightMm } from "./component-box";
-import { withPackParameters } from "../fields/pack-parameters";
+import { withPackParameters, yieldingValueRefusal } from "../fields/pack-parameters";
 import { PACK_PARAMETER_KEY, PARAM_TEXT_DEFAULT_MAX, PARAM_TEXT_LONG_MAX, PARTS_LONG_TEXT_VALUES_FEATURE, PARTS_PACK_VALUES_FEATURE } from "../parts";
 import { KEYNOTE_FIELD } from "../annotation/keynotes";
 import { isKernelMaterialValueKey, validateKernelMaterialValue } from "../materials";
+import { runLabel } from "../routing/run-label";
+import type { RunFitting } from "../routing/types";
 import { applyTextReplaces, textReplaceOpsSchema } from "../annotation/text-patch";
 import "../part-model/unit-gate";
 import "./discipline-gate";
@@ -43,7 +45,7 @@ import { voidAboveWallTop } from "../hosting/voids";
 import { OPENING_CUT_KEYS, OPENING_SHAPE_KEY, OPENING_SILL_KEY, OPENING_VOID_ROW, hasOpeningCut, hostLineOf, openingCutValuesProblem, openingHoleProblem, openingHoleSpan, openingSillMm, openingWallFit, roundOpening } from "../hosting/rows";
 import { hostedIds } from "../qto/hosted";
 import { asElementId, KNOWN_LOCK_STATES, type BimElement, type Component, type ElementId, type ElementTypeElement, type ElementTypeSize, type ModelState, type Opening, type ParamValue, type PartInstance, type SlabEdgeThickening, type Vec2 } from "../types";
-import { coreElementName, ELEMENT_CORE_KINDS, ELEMENT_TYPES_FEATURE, elementCoreWritable, elementName, peerReads, isClassifiedElement, isCoreElement, type ClassifiedElement, type CoreElement, type ElementCoreKind } from "./feature";
+import { coreElementName, ELEMENT_CORE_KINDS, ELEMENT_TYPES_FEATURE, elementCoreWritable, elementName, FITTING_FINISH_FEATURE, peerReads, isClassifiedElement, isCoreElement, type ClassifiedElement, type CoreElement, type ElementCoreKind } from "./feature";
 import { checkedKindPlacement, checkSurfaceBindings, createCommandSchemas, executeCreateCommand, isCreateCommand, surfaceBindingSchema, toBinding } from "./create";
 import { withLockChange } from "./lock";
 import { upgradeToElementCore } from "./upgrade";
@@ -304,6 +306,15 @@ function classTarget(reader: TrackedReader, id: string): CoreElement | Classifie
   if (!isCoreElement(el) && !isClassifiedElement(el)) refuse("wrong_kind", `${id} is a ${el.kind.replace(/_/g, " ")}; classes are for building elements, zones, spaces, systems, run segments and parts`, [el.id]);
   writable(el);
   return el;
+}
+
+/**
+ * Why a run fitting can't store this value, or null. A fitting takes a material and its texture as a straight does;
+ * what it is and its size come from its family and the runs it joins, so nothing else is stored on it.
+ */
+function fittingValueRefusal(model: ModelState, fitting: RunFitting, key: string, value: ParamValue | null): string | null {
+  if (isKernelMaterialValueKey(key)) return validateKernelMaterialValue(key, value);
+  return `${key} can't be set on the ${runLabel(model.elements, fitting)}: a fitting takes only a material and its texture (material.id, material.uv_scale_u, ...). Set ${key} on the runs it joins, or change the fitting's type with swap_fitting`;
 }
 
 /** Anything that takes element-core values: the building kinds, zones, spaces, systems and run segments. Parts take theirs through their type's parameters. */
@@ -984,7 +995,7 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
     const reader = new TrackedReader(model);
     const working = draftElements(model.elements);
     const touched: ElementId[] = [];
-    const write = (el: CoreElement | ClassifiedElement, next: CoreElement | ClassifiedElement): void => {
+    const write = (el: CoreElement | ClassifiedElement | RunFitting, next: CoreElement | ClassifiedElement | RunFitting): void => {
       working[el.id] = next;
       touched.push(el.id);
     };
@@ -1094,7 +1105,19 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
         break;
       }
       case "set_element_type": {
-        const targets = core();
+        // The building kinds, and add-on kinds whose row says how a type resizes them (a roof).
+        const addOn: BimElement[] = [];
+        const targets: CoreElement[] = [];
+        for (const id of ids) {
+          const el = reader.get(asElementId(id));
+          if (isCoreElement(el)) {
+            writable(el);
+            targets.push(el);
+          } else if (el.kind.includes(".") && kindRowOf(el.kind)?.applyTypeSize) {
+            if (!elementCoreWritable()) refuse("invalid_value", `${id} ${OLDER_SERVER}`, [el.id]);
+            addOn.push(el);
+          } else refuse("wrong_kind", `${id} is a ${el.kind.replace(/_/g, " ")}; types are for walls, slabs, openings, rooms, grids, columns, beams, components and add-on kinds that take a type, such as roofs`, [el.id]);
+        }
         let adopted: string | null = null;
         if (command.typeId !== null) {
           const existing = reader.find(asElementId(command.typeId));
@@ -1113,11 +1136,15 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
           }
           const type = found;
           if (!type) refuse("element_not_found", `${command.typeId} isn't a type in this model`);
+          const firstAddOn = addOn[0];
+          if (firstAddOn && type.kind !== "element_type") refuse("invalid_value", `${command.typeId} isn't a shared element type, so ${firstAddOn.id} can't take it`, [firstAddOn.id]);
           const self = targets.find((t) => t.id === type.id);
           if (self) refuse("invalid_value", `${coreElementName(self)} can't be its own type`, [type.id]);
           if (type.kind === "element_type" && type.forKinds) {
             const wrong = targets.find((t) => !type.forKinds?.includes(t.kind));
             if (wrong) refuse("invalid_value", `${type.name} is a type for ${type.forKinds.map((k) => `${k}s`).join(" and ")}; ${coreElementName(wrong)} is a ${wrong.kind}`, [wrong.id]);
+            const wrongAddOn = addOn.find((t) => !type.forKinds?.includes(t.kind));
+            if (wrongAddOn) refuse("invalid_value", `${type.name} is a type for ${type.forKinds.map((k) => `${k}s`).join(" and ")}; ${wrongAddOn.id} is a ${wrongAddOn.kind}`, [wrongAddOn.id]);
           }
         }
         // Every typed core kind takes its new type's name and stated drawn size (as creating an element of that type would).
@@ -1128,6 +1155,14 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
         let resizedWalls = 0;
         let wallThicknessMm: number | undefined;
         let resizedOther = 0;
+        for (const el of addOn) {
+          const oldTypeId = (el as { readonly typeId?: string }).typeId;
+          const resized = command.typeId !== null && drawnSize && oldTypeId !== command.typeId ? kindRowOf(el.kind)?.applyTypeSize?.(el, drawnSize) : undefined;
+          if (resized && resized !== el) resizedOther++;
+          const { typeId: _old, ...rest } = (resized ?? el) as BimElement & { readonly typeId?: string };
+          working[el.id] = (command.typeId === null ? rest : { ...rest, typeId: command.typeId }) as BimElement;
+          touched.push(el.id);
+        }
         for (const el of targets) {
           const base = current(el);
           if (command.typeId === null) {
@@ -1158,7 +1193,7 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
             : totalResized > 0
               ? `; resized ${plural(totalResized, "element")} to match`
               : "";
-        summary = command.typeId === null ? `Cleared the type of ${plural(targets.length, "element")}` : `Set the type of ${plural(targets.length, "element")}${resizedWords}${adopted ? `. ${adopted}` : ""}`;
+        summary = command.typeId === null ? `Cleared the type of ${plural(targets.length + addOn.length, "element")}` : `Set the type of ${plural(targets.length + addOn.length, "element")}${resizedWords}${adopted ? `. ${adopted}` : ""}`;
         break;
       }
       case "set_element_values": {
@@ -1171,6 +1206,10 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
         }
         const targets = ids.map((id) => {
           const found = reader.find(asElementId(id));
+          if (found?.kind === "run_fitting") {
+            if (!peerReads(FITTING_FINISH_FEATURE)) refuse("invalid_value", `The ${runLabel(model.elements, found)} can't take a finish of its own yet: the model server this model is open on, or someone connected to it, is on an older version. Try again once it is updated, or set the finish on the runs it joins: a fitting looks like its runs when they agree`, [found.id]);
+            return found;
+          }
           if (found && (found.kind === "ceiling" || !isCoreElement(found) && !isClassifiedElement(found) && found.kind.includes("."))) {
             return found;
           }
@@ -1185,6 +1224,8 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
             }
             merged[k] = applyTextReplaces(cur, ops, `${el.id}.${k}`, [el.id]);
           }
+          const why = yieldingValueRefusal(isCoreElement(el) || isClassifiedElement(el) ? elementName(el) : el.id, existingValues, merged);
+          if (why) refuse("invalid_value", why, [el.id]);
           return merged;
         };
         let redrawn = 0;
@@ -1212,6 +1253,19 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
               else values[k] = v;
             }
             write(el, { ...el, values });
+            continue;
+          }
+          if (el.kind === "run_fitting") {
+            const effValues = resolveChangesFor(el, el.values ?? {});
+            const values: Record<string, ParamValue> = { ...el.values };
+            for (const [k, v] of Object.entries(effValues)) {
+              const why = fittingValueRefusal(model, el, k, v);
+              if (why) refuse("invalid_value", why, [el.id]);
+              if (v === null) delete values[k];
+              else values[k] = v;
+            }
+            const { values: _cleared, ...bare } = el;
+            write(el, Object.keys(values).length === 0 ? bare : { ...el, values });
             continue;
           }
           if (!isCoreElement(el) && !isClassifiedElement(el)) {

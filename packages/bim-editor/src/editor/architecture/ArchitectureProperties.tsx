@@ -1,7 +1,7 @@
 'use client'
 
 import { boundsRooms, elementsOfKind, keepsOwnHeight, elementValueSource, ROOM_BOUNDING_INSTANCE_KEY, starterElementTypes, unitSystemOf, type BimElement, type ElementTypeElement, type ModelState, type Opening, type ParamValue } from '@permitzip/bim-kernel'
-import { GLAZED_LEAF_KEY, GLAZING_DIVIDERS_KEY, resolveDoorOperation } from '@permitzip/bim-pack-architecture'
+import { doorBottomRailMm, GLAZED_LEAF_KEY, GLAZING_DIVIDERS_KEY, hasBottomRail, hasGlazedLeaf, resolveDoorOperation } from '@permitzip/bim-pack-architecture'
 import { formatRating, ratingKindRow, ratingOf, ratingSourceOf } from '@permitzip/bim-kernel/rated-routes'
 import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Badge } from '../../ui/badge'
@@ -18,6 +18,7 @@ import { instanceRatingField } from './type-fields'
 import { doorFlipCommand } from './tools/door-flips'
 import { typeDescription } from './tools/tool-types'
 import { WallBaseField, WallTopField } from './WallTopField'
+import { BottomRailField } from './BottomRailField'
 import { OpeningSillField } from './OpeningSillField'
 import { CeilingThicknessField } from './CeilingThicknessField'
 import { ComponentHeightField } from './ComponentHeightField'
@@ -307,7 +308,9 @@ function DoorFlips({ model, el, submit, editBlocked, notify }: { readonly model:
   const op = resolveDoorOperation(el, model.elements)
   const singleSwing = op === 'SINGLE_SWING_LEFT' || op === 'SINGLE_SWING_RIGHT'
   const glazing = elementValueSource(model.elements, el, GLAZED_LEAF_KEY)
+  const glazed = hasGlazedLeaf(el, model.elements)
   const dividers = elementValueSource(model.elements, el, GLAZING_DIVIDERS_KEY)
+  const bottomRail = doorBottomRailMm(el, model.elements)
   const setGlazing = (value: boolean | null) => {
     const err = submit({ type: 'set_element_values', elementIds: [el.id], values: { [GLAZED_LEAF_KEY]: value } }, 'Change door leaf glazing')
     if (err) notify(err, 'error')
@@ -324,9 +327,9 @@ function DoorFlips({ model, el, submit, editBlocked, notify }: { readonly model:
           Flip swing
         </Button>
       </div>
-      {singleSwing ? (
+      {op.includes('SWING') ? (
         <div className="flex items-center gap-2">
-          <Switch id="architecture-glazed-leaf" disabled={editBlocked !== null} checked={glazing.value === true} onCheckedChange={setGlazing} />
+          <Switch id="architecture-glazed-leaf" disabled={editBlocked !== null} checked={glazed} onCheckedChange={setGlazing} />
           <FieldLabel htmlFor="architecture-glazed-leaf">Glazed leaf</FieldLabel>
           {glazing.from === 'instance' ? (
             <Button type="button" size="sm" variant="ghost" disabled={editBlocked !== null} onClick={() => setGlazing(null)}>Reset</Button>
@@ -334,8 +337,9 @@ function DoorFlips({ model, el, submit, editBlocked, notify }: { readonly model:
         </div>
       ) : null}
       <FieldDescription>{editBlocked ?? hingeWhy ?? 'Hinge: the jamb it hangs on. Swing: the side of the wall it opens to.'}</FieldDescription>
+      {hasBottomRail(el, model.elements) ? <BottomRailField key={JSON.stringify([el.id, bottomRail])} model={model} el={el} submit={submit} blocked={editBlocked !== null} /> : null}
       {singleSwing && glazing.value === true ? (
-        <GlazingDividerFields key={JSON.stringify([el.id, el.width, el.height, dividers.from, dividers.value])} el={el} source={dividers} units={unitSystemOf(model)} submit={submit} blocked={editBlocked !== null} />
+        <GlazingDividerFields key={JSON.stringify([el.id, el.width, el.height, bottomRail, dividers.from, dividers.value])} el={el} source={dividers} bottomRailMm={bottomRail} units={unitSystemOf(model)} submit={submit} blocked={editBlocked !== null} />
       ) : null}
     </Field>
   )

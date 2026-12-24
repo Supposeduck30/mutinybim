@@ -5,6 +5,7 @@
  * and an optional quote link.
  * One Node process, no framework; see README.md.
  */
+import { GuestWalks } from "./guest-walk";
 import { byteRange, mediaType, uploadInput } from "./uploads";
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
@@ -226,15 +227,16 @@ export function scriptMachineFor(
 }
 
 /** The scripts setting as a runner: the sealed box (default; on the script machine when one is set), off, or this computer's own runner (loopback servers only). */
-function scriptsFor(config: WebConfig): HostedScripts {
+function scriptsFor(config: WebConfig): { readonly scripts: HostedScripts; readonly dispose?: () => void } {
   const chosen = config.scripts ?? { mode: "sealed" };
-  if (chosen.mode === "off") return scriptsOff("Scripts are off on this server. Turn on a tool family with bim_enable_pack and use its tools, or run the script with the open-source kit on your own computer and send its output to bim_apply_output.");
+  if (chosen.mode === "off") return { scripts: scriptsOff("Scripts are off on this server. Turn on a tool family with bim_enable_pack and use its tools, or run the script with the open-source kit on your own computer and send its output to bim_apply_output.") };
   if (chosen.mode === "local") {
     console.warn("[mutinybim-web] scripts run in plain local processes (MUTINYBIM_WEB_SCRIPTS=local): for one person's own computer only");
-    return localScripts(new LocalScriptRunner({ repoRoot: path.resolve(APP_DIR, "../..") }));
+    const runner = new LocalScriptRunner({ repoRoot: path.resolve(APP_DIR, "../..") });
+    return { scripts: localScripts(runner), dispose: () => runner.dispose() };
   }
   const box = () => new ScriptSandbox({ runnerDir: chosen.runnerDir ?? DEFAULT_RUNNER_DIR, workDir: path.join(os.tmpdir(), "mutinybim-script-requests"), ...(chosen.maxRunning ? { maxRunning: chosen.maxRunning } : {}) });
-  return scriptMachineFor(config, box) ?? sealedScripts(box());
+  return { scripts: scriptMachineFor(config, box) ?? sealedScripts(box()) };
 }
 
 export interface App<Models extends WebModels = ModelStore> {
@@ -450,6 +452,9 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   const libraryWrites = new Throttle(60, 60_000);
   const libraryUploads = new Throttle(12, 60_000);
   const siteContextHandler = createSiteContextHandler();
+  const walks = new GuestWalks(db);
+  const joins = new Throttle(60, 60_000);
+  const starts = new Throttle(12, 60_000);
   const throttle = new Throttle(20, 10 * 60_000);
   const mailer = options.mailer !== undefined ? options.mailer : config.mail ? smtpMailer(config.mail) : null;
   // A few reset emails per address per hour, so nobody can flood an inbox or keep replacing its link.
@@ -1128,6 +1133,43 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     if (!options.withVerifiedSession && await assistantTools.handle(req, res, url)) return;
 
     if (method === "POST" && !sameOrigin(req)) throw new Refusal(403, "That form came from another site, so it was not accepted. Reload this app and try again.");
+
+    if (editor && method === "GET" && pathname === "/walk") {
+      return html(res, 200, editorHtml("Guest walkthrough", "{}", "system"), { "referrer-policy": "no-referrer", "x-robots-tag": "noindex" });
+    }
+    if (method === "POST" && (pathname === "/api/walk/join" || pathname === "/api/walk/pulse")) {
+      const entering = pathname === "/api/walk/join";
+      if (entering && !joins.allow(ipOf(req))) throw new Refusal(429, "Too many guests at once. Try again in one minute.");
+      const text = await readBody(req);
+      let input: unknown;
+      try { input = JSON.parse(text); }
+      catch { throw new Refusal(400, "Reopen the walkthrough link."); }
+      if (entering) {
+        const result = await walks.enter(input);
+        if ("error" in result) throw new Refusal(result.status, result.error);
+        const zipped = req.headers["accept-encoding"]?.split(",").some(v => v.trim() === "gzip");
+        const body = zipped ? await compress(result.bytes, { level: 1 }) : result.bytes;
+        return send(res, 200, "model/gltf-binary", body, {
+          "x-walk-session": result.session, "x-walk-start": result.start, "x-content-type-options": "nosniff",
+          vary: "Accept-Encoding", ...(zipped ? { "content-encoding": "gzip" } : {}),
+        });
+      }
+      const result = await walks.pulse(input);
+      if ("error" in result) throw new Refusal(result.status, result.error);
+      return json(res, 200, result);
+    }
+    const walk = pathname.match(/^\/api\/models\/([a-z0-9-]+)\/walk\/(copy|status|end)$/);
+    if (method === "POST" && walk?.[1] && walk[2]) {
+      if (!user) throw new Refusal(401, "Sign in to manage guest links.");
+      const model = await ownModel(user, walk[1]);
+      if (walk[2] === "copy" && !starts.allow(user.id)) throw new Refusal(429, "Wait a minute before copying again.");
+      const result = await walks.manage(model.id, user.id, walk[2], async () => {
+        const head = await models.head(model.id);
+        return await models.confirmSavedRevision(model.id, head.revision) ? head : null;
+      });
+      if ("error" in result) throw new Refusal(result.status, result.error);
+      return json(res, 200, result);
+    }
 
     const reference = pathname.match(/^\/api\/models\/([a-z0-9-]+)\/uploads\/ifc(?:\/([a-f0-9-]{36}))?$/);
     const upload = reference ?? pathname.match(/^\/api\/models\/([a-z0-9-]+)\/uploads(?:\/([a-f0-9-]{36})(?:\/(commit|cancel|content))?)?$/);
@@ -2666,7 +2708,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
 <link rel="icon" type="image/svg+xml" href="/assets/bim-ui/mutiny-icon.svg">
 <link rel="stylesheet" href="/dist/styles.css">
 <script type="application/json" id="mutinybim-page">${pageData}</script>
-</head><body><div id="app"><p style="font:15px system-ui,sans-serif;padding:24px;color:#5d6670" id="loading">Opening the editor…</p></div>
+</head><body><div id="app"><p style="font:15px system-ui,sans-serif;padding:24px;color:#5d6670" id="loading">Opening MutinyBIM…</p></div>
 <script type="module" src="/dist/app.js"></script></body></html>`;
   }
 
@@ -3028,7 +3070,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   const attach: AttachModel = (person, actorId, modelFromUrl, endpoint, savedSnapshotReceipts) =>
     attachConnection(person, actorId, modelFromUrl, endpoint, savedSnapshotReceipts, { kind: "assistant" });
 
-  const hostedScripts = options.scripts ?? scriptsFor(config);
+  const { scripts: hostedScripts, dispose: disposeScripts } = options.scripts ? { scripts: options.scripts, dispose: undefined } : scriptsFor(config);
   const renderer = renderMachineFor(config);
   const thermalAnalysisRunner = createDefaultThermalAnalysisRunner({
     resolveWorker: () => resolveThermalWorkerEnv(process.env),
@@ -3135,6 +3177,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     } finally {
       await closed;
       while (inFlight.size || afterReply.size) await Promise.allSettled([...inFlight, ...afterReply]);
+      disposeScripts?.();
       await closeStorage(db, storage);
     }
   }
