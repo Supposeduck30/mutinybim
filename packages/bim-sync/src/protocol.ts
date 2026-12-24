@@ -198,7 +198,8 @@ export type ClientMessageRead =
   | { readonly ok: true; readonly message: ClientMessage }
   | { readonly ok: false; readonly code: MessageErrorCode; readonly messageType: string | null };
 
-const KNOWN_CLIENT_TYPES: ReadonlySet<string> = new Set(
+/** Every message type this server knows. */
+export const KNOWN_CLIENT_TYPES: ReadonlySet<string> = new Set(
   clientMessageSchema.options.map((option) => option.shape.type.value),
 );
 

@@ -5,17 +5,19 @@ import { messagesNamed, startRequest, startToolCall, watchLoopDelay } from "../s
 
 type Seen = (list: { getEntries(): readonly object[] }) => void;
 let seen: Seen = () => {};
+let watchingMemory = 0;
 jest.mock("node:perf_hooks", () => ({
   ...jest.requireActual<object>("node:perf_hooks"),
   PerformanceObserver: class {
     constructor(callback: Seen) { seen = callback; }
-    observe() {}
+    observe() { watchingMemory += 1; }
+    disconnect() { watchingMemory -= 1; }
   },
 }));
 
 let clock = 0;
 let warn: jest.SpyInstance;
-let timer: NodeJS.Timeout;
+let stop: () => void;
 const tick = (elapsed: number) => {
   clock += elapsed;
   // The line is written two turns after the tick, and a turn is 1 ms on this clock.
@@ -29,17 +31,15 @@ beforeEach(() => {
   jest.useFakeTimers({ doNotFake: ["performance"] });
   warn = jest.spyOn(console, "warn").mockImplementation(() => {});
   jest.spyOn(performance, "now").mockImplementation(() => clock);
-  timer = watchLoopDelay();
+  stop = watchLoopDelay();
 });
 afterEach(() => {
-  clearInterval(timer);
-  onTimedWork(null);
+  stop();
   jest.restoreAllMocks();
   jest.useRealTimers();
 });
 
 it("warns on late ticks without accumulating drift or logging request data", () => {
-  expect(timer.hasRef()).toBe(false);
   tick(1000);
   tick(2999);
   tick(2999);
@@ -54,7 +54,7 @@ it("warns on late ticks without accumulating drift or logging request data", () 
   expect(warn).toHaveBeenCalledTimes(1);
   tick(3000);
   expect(warn).toHaveBeenCalledTimes(2);
-  clearInterval(timer);
+  stop();
   tick(8000);
   expect(warn).toHaveBeenCalledTimes(2);
 });
@@ -125,15 +125,86 @@ it("names the requests, tools and messages under way, and those that ended in th
   called();
 });
 
-it("never logs a name that came from outside", async () => {
-  startRequest({ method: "GET", url: "/secret-token/x" });
-  startRequest({ method: "GET", url: "/mcp" });
-  startToolCall({ method: "tools/call", params: { name: "person@example.test" } });
-  startToolCall({ method: "someone's words" });
-  startToolCall(null);
-  void handledBy(new Promise<void>(() => {})).receive('{"modelId":"private-model"}');
+it.each<[string, () => unknown]>([
+  ["GET /other", () => startRequest({ method: "GET", url: "/secret-token/x" })],
+  ["other /api", () => startRequest({ method: "PRIVATE", url: "/api" })],
+  ["nothing", () => startRequest({ method: "GET", url: "/mcp" })],
+  ["tool other", () => startToolCall({ method: "tools/call", params: { name: "person@example.test" } })],
+  ["tool other", () => startToolCall({ method: "tools/call", params: { name: "bim_private_project" } })],
+  ["tool server other", () => startToolCall({ method: "private/project" })],
+  ["tool server other", () => startToolCall({ method: "notifications/private_project" })],
+  ["tool server message", () => startToolCall(null)],
+  ["model message other", () => handledBy(Promise.resolve()).receive('{"modelId":"private-model"}')],
+  ["model message other", () => handledBy(Promise.resolve()).receive('{"type":"private_project"}')],
+])("never logs a name that came from outside, however well it is spelled: %s", (logged, start) => {
+  start();
   tick(5000);
-  expect(last().doing.split("; ").map((one) => one.replace(/ [\d.]+ s$/, "")).sort()).toEqual([
-    "GET /other", "model message other", "tool other", "tool server message", "tool server other",
+  expect(last().doing.replace(/ [\d.]+ s$/, "")).toBe(logged);
+});
+
+it("knows the names the code lists itself", () => {
+  startRequest({ method: "DELETE", url: "/m/some-model" });
+  startToolCall({ method: "notifications/initialized" });
+  startToolCall({ method: "tools/call", params: { name: "bim_enable_pack" } });
+  startToolCall({ method: "tools/call", params: { name: "bim_schedule_fields" } });
+  void handledBy(Promise.resolve()).receive('{"type":"heartbeat","lastRevision":4}');
+  tick(4000);
+  expect(last().doing.replace(/ [\d.]+ s/g, "").split("; ").sort()).toEqual([
+    "DELETE /m", "model message heartbeat", "tool bim_enable_pack", "tool bim_schedule_fields", "tool server notifications/initialized",
   ]);
+});
+
+it("collects nothing while nobody watches", () => {
+  const answered = startRequest({ method: "GET", url: "/api" });
+  stop();
+  expect(watchingMemory).toBe(0);
+  answered();
+  startRequest({ method: "GET", url: "/api" })();
+  startToolCall({ method: "tools/list" });
+  timedWork("model checks", undefined, () => { clock += 900; });
+  stop = watchLoopDelay();
+  tick(5000);
+  expect(last()).toMatchObject({ work: "none timed", doing: "nothing", doingCount: 0 });
+});
+
+it("counts once after a stop and a start, and an old stop leaves the new watch alone", () => {
+  const first = stop;
+  first();
+  watchLoopDelay();
+  // A second watch takes over from one still running.
+  stop = watchLoopDelay();
+  first();
+  expect(watchingMemory).toBe(1);
+  startRequest({ method: "GET", url: "/api" })();
+  timedWork("model checks", undefined, () => { clock += 500; });
+  tick(4000);
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(last()).toMatchObject({ work: "model checks: 500 ms", doingCount: 1 });
+});
+
+it("writes nothing once stopped, not even a line already begun", () => {
+  clock += 5000;
+  jest.advanceTimersByTime(1000);
+  stop();
+  jest.advanceTimersByTime(10);
+  expect(warn).not.toHaveBeenCalled();
+});
+
+it("keeps each piece's own time right when the listener changes inside one", () => {
+  const first: string[] = [];
+  const second: string[] = [];
+  const heard = (to: string[]) => onTimedWork(({ what, ms }) => { to.push(`${what} ${ms}`); });
+  const spend = (what: string, ms: number, inner = () => {}) => timedWork(what, undefined, () => { clock += ms; inner(); });
+  const end = heard(first);
+  spend("outer", 100, () => {
+    spend("before", 10);
+    end();
+    spend("nobody listens", 20);
+    heard(second);
+    spend("after", 30);
+  });
+  spend("next", 40, () => spend("in it", 5));
+  onTimedWork(() => {})();
+  // The outer piece ran under two listeners, so neither hears a time that would be wrong.
+  expect({ first, second }).toEqual({ first: ["before 10"], second: ["after 30", "in it 5", "next 40"] });
 });

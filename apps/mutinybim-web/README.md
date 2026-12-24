@@ -1021,7 +1021,8 @@ ending at that timestamp with failed health checks and request timeouts.
 - `doing` lists the requests, model messages and tools under way or just answered, newest
   first, each with its age. Being on the list doesn't prove that one held the loop.
 
-The warning holds no ids, names, addresses or anything else a person typed.
+The warning holds no ids, names, addresses or anything else a person typed. Tools, messages
+and methods are named only when the code lists them, and `other` stands for the rest.
 
 A script preview or apply that takes over five seconds, not counting a person's approval,
 writes `[bim-mcp] a slow script call` when it ends, even if the loop was never late:

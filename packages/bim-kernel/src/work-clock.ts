@@ -10,27 +10,39 @@ export interface WorkPiece {
   readonly records?: number;
 }
 
-let listener: ((piece: WorkPiece) => void) | null = null;
-/** Time the pieces inside the one now running took. */
-let inside = 0;
+type Hear = (piece: WorkPiece) => void;
 
-/** A server hears of every timed piece. Everywhere else timing is off and costs a null check. */
-export function onTimedWork(next: ((piece: WorkPiece) => void) | null): void {
-  listener = next;
+interface Listening {
+  readonly hear: Hear;
+  /** Time the pieces inside the one now running took. */
+  inside: number;
 }
 
-/** Runs `work`, telling a listening server what it was and how long it took. */
+let listening: Listening | null = null;
+
+/**
+ * A server hears of every timed piece until it calls the function this returns. A newer listener takes over from an
+ * older one. Everywhere else timing is off and costs a null check.
+ */
+export function onTimedWork(hear: Hear): () => void {
+  const mine: Listening = { hear, inside: 0 };
+  listening = mine;
+  return () => { if (listening === mine) listening = null; };
+}
+
+/** Runs `work`, telling a listening server what it was and how long it took. A piece the listener changed in isn't told. */
 export function timedWork<T>(what: string, records: number | undefined, work: () => T): T {
-  if (!listener) return work();
-  const outer = inside;
-  inside = 0;
+  const mine = listening;
+  if (!mine) return work();
+  const outer = mine.inside;
+  mine.inside = 0;
   const since = performance.now();
   try {
     return work();
   } finally {
     const took = performance.now() - since;
-    listener?.({ what, ms: took - inside, ...(records === undefined ? {} : { records }) });
-    inside = outer + took;
+    if (listening === mine) mine.hear({ what, ms: took - mine.inside, ...(records === undefined ? {} : { records }) });
+    mine.inside = outer + took;
   }
 }
 
