@@ -240,6 +240,9 @@ export interface MechanicalSystemDesignSpec {
   readonly fittingDefaults?: SetSystemDesignCmd["fittingDefaults"];
 }
 
+/** How many ducts a `sizeDucts` report line names before it counts the rest. */
+const MAX_DUCTS_NAMED = 10;
+
 export interface SizeDuctsSpec {
   /** Duct system id or name (sizes all segments carrying airflow in that system). */
   readonly system?: string;
@@ -258,7 +261,11 @@ export interface SizeDuctsSpec {
   readonly maxAspectRatio?: number;
   /** Apply proposed sizes via `resize_stretch` (default `false` — propose only). */
   readonly apply?: boolean;
-  /** Rethrow on unresizable short-stub refusals instead of skipping them cleanly (default `false`). */
+  /**
+   * With `apply: true`: stop the run on the first resize the model refuses (for example a leg too short for
+   * the fittings the new size needs) instead of leaving that segment as it is and listing it in `skipped`
+   * (default `false`).
+   */
   readonly strict?: boolean;
   /** Optional deterministic id prefix for `resize_stretch`. */
   readonly idPrefix?: string;
@@ -274,6 +281,12 @@ export interface DuctSizeProposal {
   readonly applied: boolean;
   readonly velocityFpm: number | null;
   readonly frictionInPer100Ft: number | null;
+  /** Rectangular: the depth the sizing held (`holdHeight`, else the segment's own), mm; `null` when none was held. */
+  readonly holdHeight: number | null;
+  /** Whether `suggested` is at `holdHeight`. `false`: no width at that depth meets the criteria, so `suggested` is the least sheet metal at any depth (see `note`). `null` when no depth was held. */
+  readonly heightHeld: boolean | null;
+  /** Why the depth was not held, when it was not. */
+  readonly note?: string;
 }
 
 export interface SizeDuctsResult {
@@ -281,6 +294,7 @@ export interface SizeDuctsResult {
   readonly applied: boolean;
   readonly appliedCount: number;
   readonly segments: readonly DuctSizeProposal[];
+  /** Segments not sized or not resized, and why. With `apply: true` the run's report also lists them. */
   readonly skipped: readonly { readonly segmentId: string; readonly reason: string }[];
 }
 
@@ -1549,6 +1563,11 @@ export const mechanical = {
    * level or zone. A partial read is refused, unless `cfm` is given.
    */
   sizeDucts(ctx: ScriptContext, spec: SizeDuctsSpec): SizeDuctsResult {
+    const holdOf = (ans: Record<string, unknown>): Pick<DuctSizeProposal, "holdHeight" | "heightHeld" | "note"> => ({
+      holdHeight: typeof ans.holdHeightMm === "number" ? ans.holdHeightMm : null,
+      heightHeld: typeof ans.heightHeld === "boolean" ? ans.heightHeld : null,
+      ...(typeof ans.note === "string" ? { note: ans.note } : {}),
+    });
     const holdHeightMm = spec.holdHeight !== undefined ? lengthMm(spec.holdHeight, "Duct holdHeight") : undefined;
     // A script can pass null from a read. Only an actual override can skip the flow check.
     const explicitCfm = spec.cfm ?? undefined;
@@ -1604,6 +1623,7 @@ export const mechanical = {
             applied: false,
             velocityFpm: typeof pick?.velocityFpm === "number" ? pick.velocityFpm : null,
             frictionInPer100Ft: typeof pick?.frictionInPer100Ft === "number" ? pick.frictionInPer100Ft : null,
+            ...holdOf(ans),
           },
         ],
         skipped: [],
@@ -1622,6 +1642,9 @@ export const mechanical = {
       applied: boolean;
       velocityFpm: number | null;
       frictionInPer100Ft: number | null;
+      holdHeight: number | null;
+      heightHeld: boolean | null;
+      note?: string;
     }> = [];
     const skipped: Array<{ readonly segmentId: string; readonly reason: string }> = [];
     const prefix = spec.idPrefix ?? ctx.id("dsize");
@@ -1669,6 +1692,7 @@ export const mechanical = {
         applied: false,
         velocityFpm: typeof pick?.velocityFpm === "number" ? pick.velocityFpm : null,
         frictionInPer100Ft: typeof pick?.frictionInPer100Ft === "number" ? pick.frictionInPer100Ft : null,
+        ...holdOf(ans),
       });
     }
 
@@ -1778,6 +1802,22 @@ export const mechanical = {
         if (p) p.applied = true;
       }
       appliedCount = appliedIds.size;
+
+      // Say in the run's report what the apply did not do as asked, not only in the return value.
+      // One line each, with a few ids: a run's report is capped, and a large system must not fill it.
+      const some = (items: readonly string[], where: string): string =>
+        items.length > MAX_DUCTS_NAMED ? `${items.slice(0, MAX_DUCTS_NAMED).join("; ")}; and ${items.length - MAX_DUCTS_NAMED} more, listed in the result's ${where}` : items.join("; ");
+      const offDepth = proposals.filter((p) => p.applied && p.heightHeld === false);
+      if (offDepth.length > 0) {
+        ctx.report("mechanical.sizeDucts", `Resized without holding the depth: ${some(offDepth.map((p) => `${p.segmentId} (${p.note ?? "no width at that depth meets the criteria"})`), "segments")}`);
+      }
+      if (skipped.length > 0) {
+        const wanted = proposals.filter((p) => p.changed).length;
+        ctx.report(
+          "mechanical.sizeDucts",
+          `Resized ${appliedCount} of ${wanted} duct segment${wanted === 1 ? "" : "s"} that needed a new size. Left as they were: ${some(skipped.map((k) => `${k.segmentId} (${k.reason})`), "skipped")}.${appliedCount < wanted ? " Pass strict: true to stop the run at a refused resize instead." : ""}`,
+        );
+      }
     }
 
     return {

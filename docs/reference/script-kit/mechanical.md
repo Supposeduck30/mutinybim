@@ -69,7 +69,7 @@ export default defineScript({
 
 ## mechanical.sizeDucts
 
-Sizes duct segments (or computes a standalone CFM lookup) via `mechanical.duct_size` using the system's equal-friction, velocity, and height constraints, optionally applying `resize_stretch` when `apply: true`. Sizing from the airflow a drawn duct carries needs its whole system: put `run_segment`, `run_fitting` and `part` in reads.kinds, and leave out the run's level and zone. A partial read is refused, unless you give `cfm`.
+Sizes duct segments (or computes a standalone CFM lookup) via `mechanical.duct_size` using the system's equal-friction, velocity, and height constraints, optionally applying `resize_stretch` when `apply: true`. Sizing from the airflow a drawn duct carries needs its whole system: put `run_segment`, `run_fitting` and `part` in reads.kinds, and leave out the run's level and zone. A partial read is refused, unless you give `cfm`. When no width at the held depth meets the criteria, a proposal has `heightHeld: false` and a `note`, and `suggested` is the least sheet metal at any depth. An apply can be partial: a segment the model refuses to resize (for example a short leg between two elbows) stays as it is and is listed in `skipped` and in the run's report; `strict: true` stops the run instead.
 
 ```ts
 sizeDucts(ctx: ScriptContext, spec: SizeDuctsSpec): SizeDuctsResult
