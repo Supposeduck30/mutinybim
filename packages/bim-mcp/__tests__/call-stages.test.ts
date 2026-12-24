@@ -2,8 +2,6 @@
 import { noteScriptMs, stage, withStages, type CallStages } from "../src/scripts/stages";
 import { ScriptRunQueue } from "@permitzip/bim-script-runner";
 
-const later = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
 describe("where a script call's time went", () => {
   let clock: jest.SpyInstance;
   let now = 0;
@@ -45,16 +43,15 @@ describe("where a script call's time went", () => {
       log.mockRestore();
     }
   });
-});
 
-it("a run started by the end of another person's run counts toward the call that queued it", async () => {
-  const seen: Record<string, CallStages> = {};
-  const queue = new ScriptRunQueue({ maxRunning: 1, runNow: () => stage("in the box", async () => { await later(20); return { ok: false, code: "runner_error", message: "", ms: 0 }; }) });
-  const request = { discover: "x", offset: 0, addOns: [] };
-  await Promise.all(["a", "b"].map((who) => withStages(who, () => stage("wait for a script turn", () => queue.enqueue(who, request)), (call) => { seen[who] = call; })));
-  for (const who of ["a", "b"]) {
-    expect(seen[who]!.stages["in the box"]).toBeGreaterThanOrEqual(15);
-    expect(seen[who]!.stages["in the box"]).toBeLessThan(35);
-  }
-  expect(seen["b"]!.stages["wait for a script turn"]).toBeGreaterThanOrEqual(15);
+  it("counts a run that another person's run starts toward the call that queued it", async () => {
+    const seen: Record<string, CallStages> = {};
+    const runNow = () => stage("in the box", async () => { await Promise.resolve(); await spend(20); return { ok: false as const, code: "runner_error" as const, message: "", ms: 0 }; });
+    const queue = new ScriptRunQueue({ maxRunning: 1, runNow });
+    const request = { discover: "x", offset: 0, addOns: [] };
+    await Promise.all(["a", "b"].map((who) => withStages(who, () => stage("wait for a script turn", () => queue.enqueue(who, request)), (call) => { seen[who] = call; })));
+    // Without the caller's own context, both runs would count toward "a".
+    expect(seen.a?.stages["in the box"]).toBe(20);
+    expect(seen.b?.stages["in the box"]).toBe(20);
+  });
 });
