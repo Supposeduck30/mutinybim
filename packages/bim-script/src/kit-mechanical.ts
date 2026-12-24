@@ -78,6 +78,7 @@ import { airLinkMembers, isAirSource } from "./link-members";
 import { onCompleteWorking, onWorking, requireWholeRuns, sliceOf, withWorkingEdits } from "./working";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { ductAcoustics, roomCrosstalk, type DuctAcousticsResult, type DuctAcousticsSpec, type RoomCrosstalkResult, type RoomCrosstalkSpec } from "./kit-duct-acoustics";
+import { fabricDuct, fabricDuctOutlets, type FabricDuctOutletsResult, type FabricDuctOutletsSpec, type FabricDuctResult, type FabricDuctSpec } from "./kit-fabric-duct";
 import { indoorAirQuality, saveIndoorAirQualityDesign, type IndoorAirQualityReport, type IndoorAirQualitySpec } from "./kit-indoor-air-quality";
 import { unitFlows, type UnitFlowsOptions, type UnitFlowsReport } from "./kit-unit-flow";
 
@@ -2514,6 +2515,22 @@ export const mechanical = {
    */
   roomCrosstalk(ctx: ScriptContext, spec: RoomCrosstalkSpec): RoomCrosstalkResult {
     return roomCrosstalk(ctx, spec);
+  },
+
+  /**
+   * The airflow out of every outlet of a fabric duct, the static pressure
+   * along it, throw and air speed. With `part`, the placed duct takes the
+   * airflow (up its run), the static pressure it needs (into the fan's
+   * external static) and the results its schedule prints. Needs
+   * `mech.fabric_duct_airflow` in reads.calc.
+   */
+  fabricDuct(ctx: ScriptContext, spec: FabricDuctSpec): FabricDuctResult {
+    return withWorkingEdits(ctx, "mechanical.fabricDuct", () => fabricDuct(ctx, spec, mechanical));
+  },
+
+  /** How many outlets, or what size, pass the airflow at a static pressure. Needs `mech.fabric_duct_outlets` in reads.calc. */
+  fabricDuctOutlets(ctx: ScriptContext, spec: FabricDuctOutletsSpec): FabricDuctOutletsResult {
+    return fabricDuctOutlets(ctx, spec);
   },
 
   /**

@@ -5443,6 +5443,21 @@ export default defineScript({
     topics: ["indoor air quality", "IAQ", "save", "design record", "engineered ventilation", "air cleaner", "sources"],
   },
   {
+    name: "mechanical.fabricDuct",
+    summary: "Fabric (textile) duct airflow: the CFM and velocity of every outlet (orifices, nozzles, micro-perforation, porous cloth) and the static pressure along the duct, with friction and static regain, so the outlets add up to the inlet airflow. Works for any round duct with outlets along it. Gives the static pressure needed at the inlet, how uneven the outlets are, throw to `terminalVelocity` and the air speed at `speedAtHeight`; `conditions` adds cool and warm air for outlets pointing straight down or up, one outlet on its own. With `part`, a placed air terminal takes the airflow (so its duct run, `sizeDucts` and the unit carry it), the inlet static pressure (so the fan's external static counts it) and the results its schedule prints: `mechanical:schedule_template:fabric_duct_schedule`. No coefficient is built in: each is `{ value, source }` or `{ value, assumed: true }`, and the result and schedule name the assumed ones. Refuses in words what can't work. An estimate from ASHRAE Handbook methods: check it against the manufacturer's data. Not covered: throw from micro-perforation or cloth, angled or merged warm and cool jets, noise.",
+    signature: "fabricDuct(ctx: ScriptContext, spec: FabricDuctSpec): FabricDuctResult",
+    example: kitExampleSource("fabric-duct-airflow"),
+    topics: ["mechanical", "hvac", "fabric duct", "textile duct", "duct sock", "air sock", "sock duct", "cloth duct", "air dispersion", "perforated duct", "perforated", "nozzle", "orifice", "permeable", "porous cloth", "static regain", "throw", "terminal velocity", "outlet velocity", "draft", "cfm", "air distribution", "fabric duct schedule"],
+    searchPhrases: ["fabric duct cfm calculation", "airflow out of each nozzle", "static pressure along a perforated duct"],
+  },
+  {
+    name: "mechanical.fabricDuctOutlets",
+    summary: "The reverse of `mechanical.fabricDuct`: how many equal outlets of `outletDiameter`, or what size for `outletsPerRow`, pass the airflow at the static pressure available, with one row at each clock position in `clocks` (6 is straight down). A count is rounded up, so the duct needs no more than that pressure. Says when no layout fits, or when the cloth alone passes the airflow. Give the result to `mechanical.fabricDuct`.",
+    signature: "fabricDuctOutlets(ctx: ScriptContext, spec: FabricDuctOutletsSpec): FabricDuctOutletsResult",
+    example: kitExampleSource("fabric-duct-airflow"),
+    topics: ["mechanical", "hvac", "fabric duct", "textile duct", "duct sock", "outlet size", "number of nozzles", "number of orifices", "perforated duct", "nozzle", "static pressure", "size outlets"],
+  },
+  {
     name: "mechanical.ductAcoustics",
     summary: "What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss. Name drawn ducts and elbows by `elementId` and their clear size, liner, length and air speed are read. With `sources` (the manufacturer's sound power and where it is from, never a default) and a `room` it gives the room level, NC and dBA, checked against `target`. Unknowns are null with reasons in `issues`. A missing manufacturer value can hide a gain, so it withholds the bound too. A short boot is withheld: an elbow that changes size, or has less lined duct beside it than its own width, needs a tested insertion loss (a `data` piece). An engineering estimate from UFC 3-450-01, not a measurement, a rating or an STC. Not covered: noise the air makes, duct breakout, RC.",
     signature: "ductAcoustics(ctx: ScriptContext, spec: DuctAcousticsSpec): DuctAcousticsResult",

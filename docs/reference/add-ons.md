@@ -114,10 +114,10 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 
 | What it contributes | Items |
 | --- | --- |
-| Add-on library rows | 6 |
+| Add-on library rows | 7 |
 | Block tables | 7 |
 | Built-in part types | 44 |
-| Calculations | 20 |
+| Calculations | 22 |
 | Catalog record types | 2 |
 | Clearance purposes | 1 |
 | Code provision sets | 1 |
@@ -147,7 +147,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Occupant diversity | 1 |
 | Outdoor-air readers | 1 |
 | Pack reads | 13 |
-| Parameter sets | 6 |
+| Parameter sets | 7 |
 | Pressure targets | 1 |
 | Route constraints | 3 |
 | Schematic role glyphs | 33 |

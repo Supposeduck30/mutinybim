@@ -269,3 +269,15 @@ describe("bim_run_script and bim_apply_output: 600 walls in one step answer in a
     }
   }, 180_000);
 });
+
+describe("a save's changes that have no element id", () => {
+  const change = (more: object) => editResultBody({ ...saved([]), ...more } as Parameters<typeof editResultBody>[0], "demo");
+
+  it("names changed settings and counts connections, and keeps the rebase", () => {
+    expect(change({ changedSettings: ["unitSystem"] }).message).toBe("Saved as Rev 2. Changed: model settings (unitSystem).");
+    expect(change({ changedConnections: { made: 1, cut: 2 }, rebased: true })).toMatchObject({
+      message: "Saved as Rev 2 (applied on top of newer changes that did not overlap). Changed: 1 connection made; 2 connections cut.",
+      changedConnections: { made: 1, cut: 2 }, rebased: true,
+    });
+  });
+});
