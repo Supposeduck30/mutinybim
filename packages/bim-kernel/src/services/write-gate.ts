@@ -232,7 +232,7 @@ function checkConnectors(working: Record<string, BimElement>, next: Extract<BimE
 
 interface PartFeatureGate {
   readonly feature: string;
-  readonly needed: (def: PartTypeElement["definition"]) => boolean;
+  readonly needed: (def: PartTypeElement["definition"], prior?: PartTypeElement["definition"]) => boolean;
   readonly unchanged: (next: PartTypeElement["definition"], prior: PartTypeElement["definition"]) => boolean;
   readonly cant: string;
 }
@@ -282,7 +282,8 @@ const PART_FEATURE_GATES: readonly PartFeatureGate[] = [
   },
   {
     feature: PARTS_SUPPORT_SOLIDS_FEATURE,
-    needed: marksSupports,
+    // A whole replacement from an older editor can omit every support mark.
+    needed: (d, prior) => marksSupports(d) || (prior !== undefined && marksSupports(prior)),
     unchanged: (n, p) => sameJson(p.model, n.model) && sameJson(p.geometry, n.geometry),
     cant: "doesn't store which solids are supports",
   },
@@ -304,7 +305,7 @@ function checkPartTypeFeatures(next: PartTypeElement, prior: BimElement | undefi
     refuse("invalid_value", `${recordName(next)}'s named datum frames can't be changed from this older model version. Update the server and connected peers before editing datum frames`, [next.id]);
   }
   for (const gate of PART_FEATURE_GATES) {
-    if (!gate.needed(def)) continue;
+    if (!gate.needed(def, prior?.kind === "part_type" ? prior.definition : undefined)) continue;
     if (prior?.kind === "part_type" && gate.unchanged(def, prior.definition)) continue;
     if (peerReadsServiceFeature(gate.feature)) continue;
     refuse("invalid_value", `${recordName(next)} can't be saved yet: the model server this model is open on is an older version that ${gate.cant}. Try again once the server is updated`, [next.id]);

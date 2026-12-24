@@ -74,6 +74,16 @@ describe.each([["simple shapes", panel], ["sketched features and their pattern c
     expect(partTypeProtocolFeatures(build({}))).not.toContain(PARTS_SUPPORT_SOLIDS_FEATURE);
   });
 
+  it("protects existing support marks from a whole replacement by an older peer", () => {
+    const m = twoLevels("part-supports");
+    withUpgradePolicy(() => true, () => m.ok({ type: "save_part_types", types: [{ typeId: "t", definition: build(SUPPORT) }] }));
+    const remove = () => executeCommand(m.head, { type: "save_part_types", types: [{ typeId: "t", definition: build({}) }] });
+    const legacy = withUpgradePolicy((f) => f !== PARTS_SUPPORT_SOLIDS_FEATURE, remove);
+    expect(legacy.ok).toBe(false);
+    if (!legacy.ok) expect(legacy.error.message).toMatch(/which solids are supports/);
+    expect(withUpgradePolicy(() => true, remove).ok).toBe(true);
+  });
+
   it("is refused by an older model server, which would drop the mark", () => {
     expect(partTypeProtocolFeatures(build(SUPPORT))).toContain(PARTS_SUPPORT_SOLIDS_FEATURE);
     const m = twoLevels("part-supports");
@@ -145,6 +155,12 @@ describe("a hung panel in a model", () => {
     const seen = dashed(m, "sec");
     expect(seen.box).toEqual({ min: { x: 1700, y: BASE + 80 }, max: { x: 2300, y: BASE + 230 } });
     expect(seen.words).not.toContain("WIRING");
+  });
+
+  it("clips a rotated clearance to the section before measuring the visible width", () => {
+    // The leftmost corner is behind the viewer. At y = 0 the 600 mm short side limits x to 2000 - 300√2.
+    const m = hung(panel(SUPPORT), { rotationDeg: 45 });
+    expect(dashed(m, "sec").box).toEqual({ min: { x: 1576, y: BASE + 80 }, max: { x: 2636, y: BASE + 230 } });
   });
 
   it("leaves it out of a section that looks away from it or stops short of it", () => {

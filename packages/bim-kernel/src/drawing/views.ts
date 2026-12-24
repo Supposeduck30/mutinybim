@@ -122,7 +122,7 @@ import { linkedContextSolids } from "./linked-3d";
 import { drawViewGraphics } from "../layout/view-graphics-point";
 import { GRID_HEAD_STUB_MM, gridHeadKey, layoutGridHeads, type GridHeadLayout, type GridHeadInput } from "../annotation/grid-heads";
 import { drawCallout, drawElevationMark, drawSectionMark, drawViewTitleBubble, gridBubbleEndpoints, planReferenceClip, planReferenceViews, referencingSheet, viewportTitleLayout } from "../annotation/callouts";
-import { clipPolygonToPieces, clipSegmentToPolygon, decomposePolygonConvex, pointInPolygon, type ConvexClipPiece } from "./polygon-clip";
+import { clipPolygonToConvex, clipPolygonToPieces, clipSegmentToPolygon, decomposePolygonConvex, pointInPolygon, type ConvexClipPiece } from "./polygon-clip";
 import { proofViewports, type ProofViewports, type ProofViewport } from "./proof-viewports";
 import { inkGreyTextOnFills } from "./text-ground";
 import { typicalCopiesOf } from "../organization/typicals";
@@ -2655,15 +2655,21 @@ interface SectionClearance {
 /** The zone's outline in a section, or null when it is in front of the cut, past the far clip or off either end. */
 function clearanceInSection(zone: PlacedClearance, projector: Projector, cutLen: number): Omit<SectionClearance, "tone"> | null {
   const seen = zone.corners.map((c) => projector.project({ x: c.x, y: c.y, z: zone.bottomMm }));
-  const u0 = Math.min(...seen.map((q) => q.u));
-  const u1 = Math.max(...seen.map((q) => q.u));
-  const nearest = Math.max(...seen.map((q) => q.near));
-  const farthest = Math.min(...seen.map((q) => q.near));
-  if (u1 <= 0 || u0 >= cutLen || nearest <= projector.nearMin || farthest >= projector.nearMax) return null;
+  // A rotated footprint may have its widest points outside the section strip.
+  const lo = projector.nearMin;
+  const hi = projector.nearMax;
+  const footprint = clipPolygonToConvex(seen.map((q) => ({ x: q.u, y: q.near })), [
+    { x: 0, y: lo }, { x: cutLen, y: lo }, { x: cutLen, y: hi }, { x: 0, y: hi },
+  ]);
+  if (footprint.length < 3) return null;
+  const u0 = Math.min(...footprint.map((q) => q.x));
+  const u1 = Math.max(...footprint.map((q) => q.x));
+  const nearest = Math.max(...footprint.map((q) => q.y));
+  if (u1 <= u0 || nearest <= Math.min(...footprint.map((q) => q.y))) return null;
   return {
     name: clearanceLabel(zone),
     corners: [{ x: u0, y: zone.bottomMm }, { x: u1, y: zone.bottomMm }, { x: u1, y: zone.topMm }, { x: u0, y: zone.topMm }],
-    near: Math.min(nearest, projector.nearMax),
+    near: nearest,
   };
 }
 
