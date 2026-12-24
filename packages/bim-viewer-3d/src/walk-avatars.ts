@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { AvatarGait, avatarOf, DEFAULT_AVATAR_EYE_HEIGHT_MM, GROUND_BODY, builtinPartType, builtinPartTypes, materialOf, partPoser, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { AvatarGait, avatarOf, DEFAULT_AVATAR_EYE_HEIGHT_MM, GROUND_BODY, builtinPartType, builtinPartTypes, partMaterial, partPoser, type MaterialTextureMaps, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { DEFAULT_GAME_WALK_CONFIG, type GameWalkController } from "./game-walk";
 import type { PartTypeMesh } from "./native-geometry";
+import { paintedGeometry } from "./paint-geometry";
 import { ensureBoxUVs } from "./procedural-textures";
 import type { Figure, FigureStep } from "./walk-figure";
 import type { HandColors } from "./walk-hands";
@@ -24,6 +25,8 @@ export interface WardrobeHost {
   types(): Iterable<readonly [id: string, definition: PartTypeDefinition]>;
   meshes(definition: PartTypeDefinition): readonly PartTypeMesh[];
   material(mesh: PartTypeMesh): THREE.Material;
+  /** Its material's textures, for a painting to be laid on the body. */
+  textures?(mesh: PartTypeMesh): MaterialTextureMaps | undefined;
 }
 
 /** An avatar to choose: one of the model's part types, or a built-in one. */
@@ -42,11 +45,11 @@ interface Shapes {
 /** Turns the part's own frame (+x front, +y left, +z up) to a walker's (-z front, -x left, +y up). */
 const PART_TO_WALKER = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, -1), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 0));
 
-function drawnGeometry({ mesh }: PartTypeMesh): THREE.BufferGeometry {
+function drawnGeometry({ mesh }: PartTypeMesh, textures: MaterialTextureMaps | undefined): THREE.BufferGeometry {
   const raw = new THREE.BufferGeometry();
   raw.setAttribute("position", new THREE.BufferAttribute(Float32Array.from(mesh.positions, (v) => v * MM), 3));
   raw.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
-  const geometry = toCreasedNormals(raw, SMOOTH_RAD);
+  const geometry = paintedGeometry(toCreasedNormals(raw, SMOOTH_RAD), textures, [mesh]);
   ensureBoxUVs(geometry);
   return geometry;
 }
@@ -86,7 +89,7 @@ export class Wardrobe {
     if (!worn) return null;
     let shapes = this.shapes.get(definition);
     if (!shapes) {
-      const pieces = this.host.meshes(definition).map((mesh) => ({ bodyId: mesh.bodyId, geometry: drawnGeometry(mesh), material: this.host.material(mesh), top: mesh.mesh.bounds.max[2] * MM }));
+      const pieces = this.host.meshes(definition).map((mesh) => ({ bodyId: mesh.bodyId, geometry: drawnGeometry(mesh, this.host.textures?.(mesh)), material: this.host.material(mesh), top: mesh.mesh.bounds.max[2] * MM }));
       if (pieces.length === 0) return null;
       this.shapes.set(definition, (shapes = { pieces, topM: Math.max(...pieces.map((p) => p.top)), wearers: 0 }));
     }
@@ -150,6 +153,8 @@ export class WalkAvatars {
   readonly wardrobe: Wardrobe;
   readonly group = new THREE.Group();
   private chosen: string | null = null;
+  /** What a game dresses them in, over what they chose. */
+  private costume: string | null = null;
   private shown: { readonly body: ReturnType<typeof avatar>; left: number } | null = null;
 
   constructor(host: WardrobeHost) {
@@ -160,20 +165,25 @@ export class WalkAvatars {
 
   /** What others should draw this person as. Undefined: the default. */
   worn(): string | undefined {
-    return this.chosen !== null && this.wardrobe.wearable(this.chosen) ? this.chosen : undefined;
+    return [this.costume, this.chosen].find((id): id is string => id !== null && this.wardrobe.wearable(id) !== null);
   }
 
   wear(typeId: string | null): void {
     this.chosen = typeId;
   }
 
+  /** Dress them for a game; null gives them back what they chose. */
+  dress(typeId: string | null): void {
+    this.costume = typeId;
+  }
+
   /** The colours of the hands this person sees in front of them. Null, for the default person and an avatar that names none: gloves in the colour others see them in. */
   hands(): HandColors | null {
-    const type = this.wardrobe.wearable(this.chosen ?? undefined);
+    const type = this.wardrobe.wearable(this.worn());
     const hands = type && avatarOf(type)?.hands;
     if (!hands) return null;
     const color = (ref: string | undefined) => {
-      const of = materialOf(ref)?.color;
+      const of = partMaterial(type, ref)?.color;
       return of === undefined ? null : new THREE.Color(of);
     };
     const hand = color(hands.hand);
@@ -183,7 +193,7 @@ export class WalkAvatars {
   /** See from the avatar's own eyes. The body that meets walls and stairs stays the walk's. */
   fitEyes(walker: GameWalkController): void {
     const { eyeHeightM, crouchEyeHeightM } = DEFAULT_GAME_WALK_CONFIG;
-    const type = this.wardrobe.wearable(this.chosen ?? undefined);
+    const type = this.wardrobe.wearable(this.worn());
     const eye = type ? Math.min(MAX_WEARER_EYE_M, (avatarOf(type)?.eyeHeightMm ?? DEFAULT_AVATAR_EYE_HEIGHT_MM) * MM) : eyeHeightM;
     walker.setEyeHeight(eye, eye * (crouchEyeHeightM / eyeHeightM));
   }

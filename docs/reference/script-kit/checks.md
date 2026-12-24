@@ -760,13 +760,13 @@ export default defineScript({
 
 ## checks.doorClearance
 
-Door clearance coordination for beams, pipes, ducts, fittings, accessories, parts and floor-standing components. Checks the drawn native leaf swing up to its head and both landings up to the lower of the head or 80 in. For a hit on one landing of a native door, the finding can flag a solid wall across the landing between the door and the item. Verify clear depth to the wall. Linked IFC doors use an estimated footprint frame with no swing. A project can select a depth preset (IRC R311.3 / VRC 36 in. or 2021 IBC 1010.1.5 / VCC 44 in.; "IBC 1010.1.5 Exception" 36 in. for Groups R-3, U and within individual R-2 units) or set landingDepth. IBC 1010.1.6 remains a legacy 44 in. preset. Check ADA maneuvering clearances separately. Default width allowance is 3 in. per jamb. A shallow projection up to 4 in. with its bottom at least 27 in. high is screened out of the landing. This heuristic cannot verify attachment, an exception or code compliance. Native rolling doors are excluded. Confirm the edition, occupancy, exterior status, accessibility and required clear dimensions. A warning (rule architecture.door_clearance); an error under its own rule id (architecture.exterior_door_landing) when the door is exterior (architecture.is_external on the door or its wall; a linked door named exterior or with a room on one side only) and the element is in its landing, so an accepted warning never hides the error. Each finding names the door and element (a linked door by its GlobalId in linked) and cites the code basis. It runs those two rules alone: they run in checks.clashes too (types: ["door_clearance"], in the coordination rule set by default), and their parameters (code_basis, landing_depth_in, width_allowance_in, the same on both) are listed by checks.rules, stored with checks.configureRules, or set for one check with checks.clashes ruleParams by rule id.
+Door clearance coordination for beams, pipes, ducts, fittings, accessories, parts and floor-standing components. Checks the drawn native leaf swing up to its head and both landings up to the lower of the head or 80 in. For a hit on one landing of a native door, the finding can flag a solid wall across the landing between the door and the item. Verify clear depth to the wall. Linked IFC doors use an estimated footprint frame with no swing. A project can select a depth preset (IRC R311.3 / VRC 36 in. or 2021 IBC 1010.1.5 / VCC 44 in.; "IBC 1010.1.5 Exception" 36 in. for Groups R-3, U and within individual R-2 units) or set landingDepth. IBC 1010.1.6 remains a legacy 44 in. preset. Check ADA maneuvering clearances separately. Default width allowance is 3 in. per jamb. A shallow projection up to 4 in. with its bottom at least 27 in. high is screened out of the landing. This heuristic cannot verify attachment, an exception or code compliance. A native door's own frame, levers or panic bar drawn as a part is not reported once its type is declared opening_accessory and it is mounted at the door (equipment.place onWall). A solid of it over 4 in. proud of the wall, or in the clear width below 34 in., still is. Native rolling doors are excluded. Confirm the edition, occupancy, exterior status, accessibility and required clear dimensions. A warning (rule architecture.door_clearance); an error under its own rule id (architecture.exterior_door_landing) when the door is exterior (architecture.is_external on the door or its wall; a linked door named exterior or with a room on one side only) and the element is in its landing, so an accepted warning never hides the error. Each finding names the door and element (a linked door by its GlobalId in linked) and cites the code basis. It runs those two rules alone: they run in checks.clashes too (types: ["door_clearance"], in the coordination rule set by default), and their parameters (code_basis, landing_depth_in, width_allowance_in, the same on both) are listed by checks.rules, stored with checks.configureRules, or set for one check with checks.clashes ruleParams by rule id.
 
 ```ts
 doorClearance(ctx: ScriptContext, spec?: DoorClearanceSpec): readonly Finding[]
 ```
 
-Topics: door clearance, beam across door, girt blocking door, low beam, door landing beam, door, doorway, door landing, landing, clear floor, door swing, leaf swing, swing clearance, blocked door, in front of door, in front of a door, pipe in front of door, egress, exterior door, entry door, IRC R311.3, IBC 1010.1.5, VRC, VCC, linked door, IFC door, linked IFC, drain stack, washer box, P-trap, standpipe, plumbing, MEP, door_clearance, ruleParams, clash check misses, coordination
+Topics: door clearance, beam across door, girt blocking door, low beam, door landing beam, door, doorway, door landing, landing, clear floor, door swing, leaf swing, swing clearance, blocked door, in front of door, in front of a door, pipe in front of door, egress, exterior door, entry door, IRC R311.3, IBC 1010.1.5, VRC, VCC, linked door, IFC door, linked IFC, drain stack, washer box, P-trap, standpipe, door hardware, door frame, lever, panic bar, opening_accessory, plumbing, MEP, door_clearance, ruleParams, clash check misses, coordination
 
 <details><summary>Example script</summary>
 
@@ -783,12 +783,16 @@ Topics: door clearance, beam across door, girt blocking door, low beam, door lan
 // An element in the landing of an exterior door is an error (architecture.exterior_door_landing), otherwise a
 // warning (architecture.door_clearance): two rule ids, so an accepted warning never hides the error.
 //
+// A door's own frame, levers or panic bar drawn as a separate part is not an obstruction once the model says it is
+// the door's: declare its type an opening accessory (`opening_accessory`) and mount it on the wall at the door. A
+// solid of it more than 4 in. proud of the wall, or in the clear width below 34 in., is still reported.
+//
 // `checks.doorClearance` runs the rule alone; `checks.clashes` runs it with every other coordination rule.
 // It checks doors in a linked architectural IFC the same way (both landings; a linked door's swing
 // isn't in the link). With a linked model attached, the last report lists those findings.
 //
 // Run with `bim_run_script` or `npm run example -- door-clearance-mep`.
-import { building, checks, defineScript, equipment, routes, units } from "@permitzip/bim-script";
+import { building, checks, defineScript, equipment, parts, routes, units } from "@permitzip/bim-script";
 
 const { ft } = units;
 const inch = units.in;
@@ -825,6 +829,16 @@ export default defineScript({
     const girt = building.beam(ctx, { level, from: at(3, -21), to: at(9, -21), mark: "DC-B1",
       width: inch(4), depth: inch(4), baseOffset: ft(3) });
 
+    // The door's own frame and levers as one part: from the wall's inside face, x along it and y into the room.
+    const kit = parts.part("Door frame and levers", { type: "36 x 80 in., 6 in. wall", category: "generic", hosting: "wall_face" });
+    kit.param("opening_accessory", { label: "Opening accessory", value: true });
+    const solid = (l: number, w: number, h: number, x: number, y: number, base: number) => kit.box({ length: inch(l), width: inch(w), height: inch(h) }, { x: inch(x), y: inch(y), base: inch(base) });
+    solid(2, 8.5, 80, -17, -3, 0);
+    solid(2, 8.5, 80, 17, -3, 0);
+    solid(32, 8.5, 2, 0, -3, 78);
+    solid(4.5, 2.75, 1, 13, 1.375, 38.5);
+    const hardware = equipment.place(ctx, { id: "door-clearance-hardware", level, type: "example.door-frame-and-levers", definition: kit.build(), onWall: { wall, along: ft(6), side: 1 }, mark: "DC-H1" });
+
     // The check on what this script drew, then the same check under the IBC landing depth.
     const found = checks.clashes(ctx, { types: ["door_clearance"], scope: "touched", maxFindings: 50 });
     // checks.doorClearance runs that rule alone; ruleParams on checks.clashes sets the same parameters by rule id.
@@ -842,6 +856,8 @@ export default defineScript({
       throw new Error("The pipe above the head and the sink beside the door clear the doorway.");
     }
 
+    if (found.some((f) => f.elementIds.includes(hardware.id))) throw new Error("The door's own frame and levers are not an obstruction.");
+
     // Doors in a linked architectural model, when one is attached: every element in their landings, model-wide.
     const linkedDoors = ctx.model.linkedOpenings({ levelId: ctx.model.levels().find((l) => l.name === "Level 1")?.id, kind: "door" });
     const linked = linkedDoors.length > 0 ? checks.clashes(ctx, { onlyRules: RULES, scope: "all", maxFindings: 50 }).filter((f) => (f.linked?.length ?? 0) > 0) : [];
@@ -856,8 +872,8 @@ export default defineScript({
       linkedDoors: linkedDoors.length,
       linkedFindings: linked.map((f) => ({ severity: f.severity, door: f.linked?.[0]?.globalId, elements: f.elementIds, message: f.message })),
     });
-    ctx.note({ publicNote: "Check a low beam, a drain stack, an overhead pipe and a sink against a door's swing and landing." });
-    ctx.label(`Door DC-1: ${onStack.length} clearance finding(s) on the drain stack and one on the low beam. Overhead pipe and sink clear`);
+    ctx.note({ publicNote: "Check a low beam, a drain stack, an overhead pipe, a sink and the door's own hardware against a door's swing and landing." });
+    ctx.label(`Door DC-1: ${onStack.length} clearance finding(s) on the drain stack and one on the low beam. Overhead pipe, sink and the door's own hardware clear`);
   },
 });
 ```

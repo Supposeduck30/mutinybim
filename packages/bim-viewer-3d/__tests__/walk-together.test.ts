@@ -97,9 +97,10 @@ it("applies the newest interaction per connection once without echoing it", () =
   share.receive("one", peer, 1);
   share.receive("one", { ...peer, pose: { ...pose, action: { ...action, seq: 8 } } }, 2);
   expect(receive).toHaveBeenCalledTimes(1);
-  expect(receive).toHaveBeenCalledWith(action, pose);
+  expect(receive).toHaveBeenLastCalledWith(action, pose, "one");
   share.receive("two", peer, 3);
   expect(receive).toHaveBeenCalledTimes(2);
+  expect(receive).toHaveBeenLastCalledWith(action, pose, "two");
   share.receive("one", null);
   share.receive("one", peer, 4);
   expect(receive).toHaveBeenCalledTimes(3);

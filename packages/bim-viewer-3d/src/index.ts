@@ -30,6 +30,7 @@ export * from "./ies-cookie";
 export * from "./render-backend";
 export * from "./game-walk";
 export type { AvatarChoice } from "./walk-avatars";
+export type { WalkGameControls, WalkGameView } from "./walk-game";
 export * from "./atmosphere-controller";
 export * from "./site-context";
 export * from "./asset-thumbnail";

@@ -33,8 +33,9 @@ import { GEOMETRY_PART_MECHANISM_1_FEATURE, partModelSchemaVersion } from "./par
 import { PARTS_POSITION_VALUES_FEATURE } from "./part-model/clearance";
 import { PARTS_INTERACTION_GRIPS_FEATURE } from "./part-model/grips";
 import { partBehaviorIssues, partBehaviorsSchema } from "./part-model/behavior-point";
+import { isPartMaterialRef, PARTS_MATERIALS_FEATURE, partMaterialsSchema, partOwnMaterial } from "./materials/part-materials";
 import { PARTS_BEHAVIORS_FEATURE, type PartBehaviorSubject } from "./part-model/behaviors";
-import { interactionNeedsFeature2, PARTS_INTERACTIONS_2_FEATURE, PARTS_INTERACTIONS_FEATURE, partInteractionsSchema } from "./part-model/interactions";
+import { CARRY_TRIGGER, interactionNeedsFeature2, PARTS_INTERACTIONS_2_FEATURE, PARTS_INTERACTIONS_FEATURE, partInteractionsSchema } from "./part-model/interactions";
 import { PARTS_SECTIONS_FEATURE, partSectionCurveRefSchema, partSectionIssues, partSectionLinkSchema, partSectionLinksIssues, partSectionSchema } from "./part-model/sections";
 import { PARTS_SCHEMATIC_FEATURE, partSchematicIssues, partSchematicSchema } from "./part-model/schematic";
 
@@ -591,6 +592,8 @@ export const partTypeDefinitionSchema = z.object({
   interactions: partInteractionsSchema.optional(),
   /** What else it does while someone walks through the model, one entry a kind: be driven, be worn, or what an add-on adds (`parts:behaviors_1`, part-model/behaviors.ts). */
   behaviors: partBehaviorsSchema.optional(),
+  /** Materials the part brings with it, which its bodies name as `part.<word>` (`parts:materials_1`, materials/part-materials.ts). */
+  materials: partMaterialsSchema.optional(),
   /** Ordered internal sections / sub-components along a flow or assembly path (`parts:sections_1`). */
   sections: z.array(partSectionSchema).max(64).optional(),
   /** Directed internal links between external connectors and internal section ports (`parts:schematic_1`). */
@@ -680,7 +683,8 @@ function visitPartDimensions(def: PartTypeDefinition, visit: (field: string, dim
   }
 }
 
-function referencedParams(def: PartTypeDefinition): Set<string> {
+/** The parameters a definition's shape, mechanism and connections read. */
+export function referencedParams(def: PartTypeDefinition): Set<string> {
   const out = new Set<string>();
   visitPartDimensions(def, (_field, dim) => dimParams(dim, out));
   return out;
@@ -735,6 +739,11 @@ export function partTypeIssues(def: PartTypeDefinition, units?: UnitSystem): Par
       const why = checkParamValue(p, p.default);
       if (why) issues.push({ field: p.name, message: `Default: ${why}` });
     }
+  }
+  const modelFeatures: readonly object[] = def.model && "features" in def.model ? def.model.features : [];
+  const bodyMaterials = new Set([...def.geometry, ...modelFeatures].map((b: object) => ("material" in b && typeof b.material === "string" ? b.material : "")));
+  for (const ref of bodyMaterials) {
+    if (isPartMaterialRef(ref) && !partOwnMaterial(def, ref)) issues.push({ field: "materials", message: `A body names ${ref}, which isn't one of the part's own materials` });
   }
   const typeNames = new Map(def.typeParams.map((p) => [p.name, p]));
   for (const [name, value] of Object.entries(def.typeValues)) {
@@ -910,7 +919,7 @@ function interactionIssues(def: PartTypeDefinition, pose: boolean, units: UnitSy
     if (seen.has(i.id)) issues.push({ field: at, message: `Interaction ${i.id} is defined twice` });
     seen.add(i.id);
     if (i.body !== undefined && !bodies.has(i.body)) issues.push({ field: `${at}.body`, message: `${i.name} names the body ${i.body}, which the part doesn't have${bodies.size > 0 ? ` (it has ${[...bodies].join(", ")})` : "; give the part bodies and joints"}` });
-    if (!i.states && !i.level && i.bounceMm === undefined && i.signal === undefined && i.trigger !== "climb") issues.push({ field: at, message: `${i.name} does nothing; give it states to move between, a level to turn, a bounce or a signal` });
+    if (!i.states && !i.level && i.bounceMm === undefined && i.signal === undefined && i.trigger !== "climb" && i.trigger !== CARRY_TRIGGER) issues.push({ field: at, message: `${i.name} does nothing; give it states to move between, a level to turn, a bounce or a signal` });
     if (i.states && i.level) issues.push({ field: `${at}.level`, message: `${i.name} has both states and a level; give it one of them` });
     if (i.level && modelShapeParams(def).has(i.level.param)) issues.push({ field: `${at}.level`, message: `${i.name}: ${i.level.param} changes a body's drawn shape rather than only moving its joints; a level sets a joint parameter, or a name of its own` });
     if (i.how !== undefined && i.mover === undefined) issues.push({ field: `${at}.how`, message: `${i.name} says how to move but not what moves it; name a mover` });
@@ -921,7 +930,12 @@ function interactionIssues(def: PartTypeDefinition, pose: boolean, units: UnitSy
       const link = [...def.instanceParams, ...def.typeParams].find((p) => p.name === i.signal);
       if (!link || (link.kind !== "text" && link.kind !== "choice")) issues.push({ field: `${at}.signal`, message: `${i.name}'s signal is ${i.signal}, which ${link ? "isn't a text parameter" : "isn't a parameter of the part"}; name a text parameter, whose value is shared by the parts that work together` });
     }
-    if (i.grip && i.trigger !== "use") issues.push({ field: `${at}.grip`, message: `${i.name} isn't used by hand, so it takes no grip; its trigger would be use` });
+    if ((i.trigger === "run" || i.trigger === "follow") && !i.states) issues.push({ field: `${at}.states`, message: `${i.name} moves while the part runs, so it names the states it moves between` });
+    if (i.turns && !i.states && !i.level) issues.push({ field: `${at}.turns`, message: `${i.name} turns something on and off, so give it states to move between, or a level` });
+    if (i.turns?.off !== undefined && i.states && !i.states.some((s) => s.name === i.turns?.off)) issues.push({ field: `${at}.turns`, message: `${i.name} is off in its state "${i.turns.off}", which it doesn't have (it has ${i.states.map((s) => s.name).join(", ")})` });
+    if (i.grip && i.trigger !== "use" && i.trigger !== "climb" && i.trigger !== CARRY_TRIGGER) issues.push({ field: `${at}.grip`, message: `${i.name} isn't used by hand, so it takes no grip; its trigger would be use, climb or carry` });
+    if (i.grip && !i.grip.along && i.trigger === "climb") issues.push({ field: `${at}.grip`, message: `Hands go along ${i.name} as a person climbs it; say which way its grip runs, such as along: [0, 0, 1]` });
+    if (i.trigger === CARRY_TRIGGER && !i.grip) issues.push({ field: `${at}.grip`, message: `${i.name} is about carrying the part, so it says where a hand holds it; give it a grip` });
     if (i.grip?.kind === "hook" && !i.grip.free) issues.push({ field: `${at}.grip`, message: `${i.name} is held by an edge; say which way its free side is, such as free: [1, 0, 0]` });
     // Another add-on's mover draws it, so its values are that mover's and not the part's joints.
     if (i.mover !== undefined) continue;
@@ -2052,6 +2066,7 @@ export function partTypeProtocolFeatures(def: PartTypeDefinition): string[] {
   if (def.interactions?.some((i) => i.grip)) out.push(PARTS_INTERACTION_GRIPS_FEATURE);
   if (def.interactions?.some(interactionNeedsFeature2)) out.push(PARTS_INTERACTIONS_2_FEATURE);
   if (def.behaviors) out.push(PARTS_BEHAVIORS_FEATURE);
+  if (def.materials) out.push(PARTS_MATERIALS_FEATURE);
   if ((def.sections && def.sections.length > 0) || (def.curves && Object.keys(def.curves).length > 0) || def.scheduleKey) {
     out.push(PARTS_SECTIONS_FEATURE);
   }

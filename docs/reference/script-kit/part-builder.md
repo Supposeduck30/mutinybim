@@ -9,13 +9,14 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`PartBuilder.mechanism`](#partbuildermechanism): Groups named solid features into rigid bodies and gives them fixed, revolute or prismatic joints.
 - [`PartBuilder.datumFrame`](#partbuilderdatumframe): Adds a unique part-owned point and upright yaw in local axes.
 - [`PartBuilder.position`](#partbuilderposition): Names a parked pose with instance parameter values, or a travel with an instance parameter and its sweep range.
-- [`PartBuilder.interaction`](#partbuilderinteraction): Says what a person can do with the part while walking through the model in 3D: open a door, throw a breaker, press a button, bounce on a trampoline. trigger is use (face it within 2.5 m and press E), stand (feet come down on it), signal (another part's interaction with the same link value) or climb (walk into it to climb it: a net, a climbing wall; ladders with rungs need nothing). states name 2 to 12 sets of instance parameter values that move the part's joints, so call mechanism first; each use goes to the next one. body limits it to one body, seconds is how long the move takes, returnAfterSeconds sends it back by itself, and bounce throws a person standing on it that high. signal names a text parameter: parts that share its value work together. level turns a value up and down in place of states, delaySeconds waits before it moves, clear keeps it from going back onto a person that close, and mover hands its drawing to an add-on.
+- [`PartBuilder.interaction`](#partbuilderinteraction): Says what a person can do with the part while walking through the model in 3D: open a door, throw a breaker, press a button, bounce on a trampoline. trigger is use (face it within 2.5 m and press E), stand (feet come down on it), signal (another part's interaction with the same link value), climb (walk into it to climb it: a net, a climbing wall, a pole; ladders with rungs need nothing) or carry (they carry the part in a game: its grip says how a hand holds it, one for one hand and two for both; without it the hands go by its shape). states name 2 to 12 sets of instance parameter values that move the part's joints, so call mechanism first; each use goes to the next one. body limits it to one body, seconds is how long the move takes, returnAfterSeconds sends it back by itself, and bounce throws a person standing on it that high. signal names a text parameter: parts that share its value work together. level turns a value up and down in place of states, delaySeconds waits before it moves, clear keeps it from going back while a person is that close, and mover hands its drawing to an add-on.
 - [`PartBuilder.drive`](#partbuilderdrive): Lets a person get on the part and drive it while walking through the model in 3D: a forklift, a scissor lift, a cart, a digger.
 - [`PartBuilder.rides`](#partbuilderrides): Says how the part goes along when what it is put on moves in a walk, such as hardware kept as a part of its own on a door.
 - [`PartBuilder.still`](#partbuilderstill): Nobody can use the part while walking, even though it has parked positions.
 - [`PartBuilder.avatar`](#partbuilderavatar): Makes the part an avatar: anything a person can wear while walking through the model with others, such as a worker, a robot, an animal, a dragon or a mascot.
 - [`PartBuilder.behavior`](#partbuilderbehavior): Says what an add-on's own rule lets the part do while people walk, as plain data. kind names the rule (<pack>.<name>); the add-on contributes it at the kernel.part_behavior extension point and reads it back.
 - [`PartBuilder.planSymbol`](#partbuilderplansymbol): In hidden-line floor plans, paper and minimum-paper symbols on native and linked wall faces print above overhead runs in symbol-only mode.
+- [`PartBuilder.material`](#partbuildermaterial): Gives the part a finish of its own, plain or painted: a logo, a face, a label, stitching, wear, a wood floor.
 - [`PartBuilder.param`](#partbuilderparam): Declare a type parameter.
 - [`PartBuilder.box`](#partbuilderbox): A box standing on the base.
 - [`PartBuilder.cylinder`](#partbuildercylinder): A cylinder along x, y or z (default "z", standing on the base): a tank, a water heater, a fan.
@@ -192,13 +193,13 @@ export default defineScript({
 
 ## PartBuilder.interaction
 
-Says what a person can do with the part while walking through the model in 3D: open a door, throw a breaker, press a button, bounce on a trampoline. trigger is use (face it within 2.5 m and press E), stand (feet come down on it), signal (another part's interaction with the same link value) or climb (walk into it to climb it: a net, a climbing wall; ladders with rungs need nothing). states name 2 to 12 sets of instance parameter values that move the part's joints, so call mechanism first; each use goes to the next one. body limits it to one body, seconds is how long the move takes, returnAfterSeconds sends it back by itself, and bounce throws a person standing on it that high. signal names a text parameter: parts that share its value work together. level turns a value up and down in place of states, delaySeconds waits before it moves, clear keeps it from going back onto a person that close, and mover hands its drawing to an add-on. To change a door or a placed part, use use.set. The walker's hand takes hold of the body that moves in a way that suits its shape; grip says where and how when that guess is wrong (kind lever, bar, push, knob, press, flick, hook or carry, the point at, the direction out toward the person, and optionally along, free and thickness), and parts.grip shows which one it will use. Play never edits the model, and leaving the walk puts every part back. A part with two or more parked positions that set values can be used between them without this. See playable-parts.
+Says what a person can do with the part while walking through the model in 3D: open a door, throw a breaker, press a button, bounce on a trampoline. trigger is use (face it within 2.5 m and press E), stand (feet come down on it), signal (another part's interaction with the same link value), climb (walk into it to climb it: a net, a climbing wall, a pole; ladders with rungs need nothing) or carry (they carry the part in a game: its grip says how a hand holds it, one for one hand and two for both; without it the hands go by its shape). states name 2 to 12 sets of instance parameter values that move the part's joints, so call mechanism first; each use goes to the next one. body limits it to one body, seconds is how long the move takes, returnAfterSeconds sends it back by itself, and bounce throws a person standing on it that high. signal names a text parameter: parts that share its value work together. level turns a value up and down in place of states, delaySeconds waits before it moves, clear keeps it from going back while a person is that close, and mover hands its drawing to an add-on. Bodies stop short of anyone in their way by themselves and go on once they step aside: whoever has a hand on what moves is not in its way, and whoever stands on it goes up with it. To change a door or a placed part, use use.set. The walker's hand takes hold of the body that moves in a way that suits its shape; grip says where and how when that guess is wrong (kind lever, bar, push, knob, press, flick, hook or carry, the point at, the direction out toward the person, and optionally along, free and thickness), and parts.grip shows which one it will use. Climbing hands find what they can reach: they close round a rung or a strand, go over a block, or lie flat on a wall. A climb's own grip replaces that, and they hold it anywhere along its along: a pole, a rail. In a model with circuits, needsSupply keeps a motor still while its circuit is off, and turns makes a drawn breaker or switch work the circuit or switch leg the model gives it. Trigger run goes round the states while the part runs, such as a fan's blades from 0 to 360, and follow stands in the last state while it runs (see use.follow and wired-room). Play never edits the model, and leaving the walk puts every part back. A part with two or more parked positions that set values can be used between them without this. See playable-parts.
 
 ```ts
 interaction(spec: PartInteractionSpec): PartBuilder
 ```
 
-Topics: interactive parts, interaction, game, play, walk, use key, open a door, switch, breaker, button, trampoline, bounce, signal, gate, elevator, climb, ladder, hand, grip, handle, lever, knob
+Topics: interactive parts, interaction, game, play, walk, use key, open a door, switch, breaker, button, trampoline, bounce, signal, gate, elevator, climb, ladder, power door, motor, fan, needsSupply, turns, follow, hand, grip, handle, lever, knob
 
 <details><summary>Example script</summary>
 
@@ -232,7 +233,7 @@ export default defineScript({
 
 ## PartBuilder.drive
 
-Lets a person get on the part and drive it while walking through the model in 3D: a forklift, a scissor lift, a cart, a digger. E gets on and off, W A S D drives it, Space brakes, and it stops at walls, columns, racking and edges. seat is the top of the seat, and its body names the moving body it is on, so the driver goes up with a platform and round with a cab. standing: true for someone who drives on their feet, with seat where the feet are. topSpeed and acceleration are distances per second, turnDegPerSec is full lock, turnsInPlace is for tracks, and reverses: false goes only forward. controls move up to 8 instance parameters with keys (R and F, then T and G, or your own), each between that parameter's min and max: forks, a mast, a boom. rolled and steered name a length and an angle that the drive itself sets as it goes, for wheels that turn and steer: rolled goes round between its min and max, a whole number of turns apart, and steered runs from its min at full right to its max at full left. grips says what each of the driver's hands closes round until they get off, such as the two sides of a wheel ({ left, right }, each as an interaction's grip, in fixed sizes). Call mechanism first, and give each control's parameter a min and a max. Each body meets the building as a box around it, so forks need a body apart from the carriage behind them. One person at a time drives it, and everyone else in the walk sees it move with them in the seat. Driving never edits the model, and leaving the walk puts the part back. See drivable-forklift.
+Lets a person get on the part and drive it while walking through the model in 3D: a forklift, a scissor lift, a cart, a digger. E gets on and off, W A S D drives it, Space brakes, and it stops at walls, columns, racking and edges. seat is the top of the seat, and its body names the moving body it is on, so the driver goes up with a platform and round with a cab. standing: true for someone who drives on their feet, with seat where the feet are: up high they get off onto a floor beside them at that height, or stay on the platform. topSpeed and acceleration are distances per second, turnDegPerSec is full lock, turnsInPlace is for tracks, and reverses: false goes only forward. controls move up to 8 instance parameters with keys (R and F, then T and G, or your own), each between that parameter's min and max: forks, a mast, a boom. rolled and steered name a length and an angle that the drive itself sets as it goes, for wheels that turn and steer: rolled goes round between its min and max, a whole number of turns apart, and steered runs from its min at full right to its max at full left. grips says what each of the driver's hands closes round until they get off, such as the two sides of a wheel ({ left, right }, each as an interaction's grip, in fixed sizes; its body names what that hand is on, so hands turn with a wheel whose joint follows steered). Call mechanism first, and give each control's parameter a min and a max. Each body meets the building as a box around it, so forks need a body apart from the carriage behind them. One person at a time drives it, and everyone else in the walk sees it move with them in the seat. Driving never edits the model, and leaving the walk puts the part back. See drivable-forklift.
 
 ```ts
 drive(spec: PartDriveSpec): PartBuilder
@@ -490,6 +491,41 @@ export default defineScript({
     b.box({ length: units.in(3), width: units.in(1), height: units.in(4.5) });
     b.planSymbol([{ kind: "line", from: [0, 0], to: [0, 1.4], pen: "medium", units: "paper" }, { kind: "circle", center: [0, 2.8], radius: 1.4, fill: "mask", pen: "medium", units: "paper" }, { kind: "text", at: [0, 2.8], text: "WS", heightMm: 1.5, mask: true, units: "paper" }]);
     ctx.parts.define("acme.wall_sensor.24v", b.build());
+  },
+});
+```
+
+</details>
+
+## PartBuilder.material
+
+Gives the part a finish of its own, plain or painted: a logo, a face, a label, stitching, wear, a wood floor. Returns the name to put on bodies as material, so call it first. It is saved in the part type, so it looks the same in every model, in a library and on an avatar, and it moves with the part's joints. It takes what rendering.defineMaterial takes (color, roughness, metalness, clearcoat, …) and paint: { color, relief, roughness, glow }, each a painting. relief is height (#808080 is flat), roughness is black for polished and white for matt, glow is light on black. Paintings are data, `{ width, height, marks }` in pixels with x right and y down from the top left (8 to 2048 a side). Marks go on in order: rect, ellipse (x, y is its centre), path (points [x, y, x, y, …], closed, smooth), text (x, y is its middle), speckle (dots from a seed), picture (a file the project keeps, by fileId and its sha384 contentHash; it stays in that project when the part is saved to a library), repeat (its marks again, dx and dy apart, in columns and rows) and ring (its marks count times round x, y). fill is a colour or { from, to, angleDeg }, and stroke, strokeWidth, opacity, turnDeg and erase: true (shows the material's colour) work on shapes. fit: "repeat" lays it at its real size, one tile wide. fit: "once" fits it to each side of a body, upright, and faces keeps it to some sides: front is +x and left is +y. Draw smaller than you think you need: one part holds 40 materials and 16 million painted pixels at most, and one painting's marks cover its sheet at most 100 times over. See painted-trampoline.
+
+```ts
+material(spec: PartMaterialSpec): string
+```
+
+Topics: material, finish, texture, paint, painting, picture, image, logo, label, decal, sticker, stitching, face, draw on a part, skin, wood grain, detailed part, high detail, photorealistic, avatar clothes, painted-trampoline
+
+Search phrases: draw a logo on a part, give a part a texture, paint a face on an avatar, make a part look realistic
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "part",
+  reads: {},
+  parameters: { width: { type: "quantity", kind: "length", unit: "in", label: "Width", default: units.in(24) } },
+  run(ctx, v) {
+    const b = parts.part("Crate", { type: "Painted", category: "generic" });
+    const wood = b.material({ id: "wood", color: "#c79a63", roughness: 0.8, fit: "once", faces: ["front"], paint: { color: { width: 256, height: 256, marks: [
+      { kind: "repeat", dx: 0, dy: 64, columns: 1, rows: 4, marks: [{ kind: "rect", x: 0, y: 0, width: 256, height: 3, fill: "#7d5a33" }] },
+      { kind: "ellipse", x: 128, y: 128, rx: 80, ry: 80, fill: "#d62828", stroke: "#ffffff", strokeWidth: 8 },
+      { kind: "text", text: "TOP", x: 128, y: 128, height: 60, bold: true, fill: "#ffffff" },
+    ] } } });
+    b.box({ length: units.mm(600), width: units.mm(600), height: units.mm(600) }, { material: wood });
+    ctx.parts.define("example.crate", b.build());
   },
 });
 ```

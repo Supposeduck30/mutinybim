@@ -24,6 +24,8 @@ import {
   isIdentityMaterialUvTransform,
   isProjectAssetRef,
   libraryMaterialBody,
+  paintPictures,
+  picturesLeftWords,
   materialIn,
   partVisualAssetSchema,
   projectAssetProvenance,
@@ -360,7 +362,7 @@ export function MaterialFinishPanel({
     try {
       const body = libraryMaterialBody(mat, { scope: 'personal', provenance: projectAssetProvenance(model.elements, mat.id) })
       const res = await fetch(`${libraryApiBase}/materials`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-      if (res.ok) notify(`Saved ${mat.name} to your library.`)
+      if (res.ok) notify(`Saved ${mat.name} to your library.${picturesLeftWords(mat.textures?.paint ? paintPictures(mat.textures.paint).length : 0)}`)
       else {
         const answer = (await res.json().catch(() => null)) as { readonly error?: string } | null
         notify(answer?.error ?? `The library didn't take ${mat.name} (${res.status}).`, 'error')

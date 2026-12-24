@@ -1,4 +1,5 @@
 import type { ViewCategory } from "../documents";
+import type { KindPlayFace } from "../play/face";
 import type { KernelErrorCode } from "../model";
 import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet } from "../packs/scope";
@@ -252,6 +253,12 @@ export interface ElementKindItem {
   readonly scheduleCategory?: string;
   /** Contract 1.12.0: the built-in class (`mep.air_terminal`) its records are, joined to that class's recognition. Absent: only classes that name the kind recognise it. */
   readonly classId?: string;
+  /**
+   * What someone let in by a guest link gets of one record (play/face.ts).
+   * `false`: nothing, and nobody needs telling. Absent: a physical kind stays
+   * out of a guest's copy too, and the host is told how many there were.
+   */
+  readonly play?: KindPlayFace | false;
 }
 
 /** Peers that read and write add-on-owned kinds in their parameter form. A writer upgrades a record to it only when the peers advertise it. */

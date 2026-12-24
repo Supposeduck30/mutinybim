@@ -43,7 +43,7 @@ import { strictCommands } from "../strict-commands";
 import { GLOBAL_PARTITION } from "../partition";
 import { voidAboveWallTop } from "../hosting/voids";
 import { DRIVE_USE_ID } from "../part-model/drive";
-import { isRideSetting, settableUse, USE_SETTING_PREFIX, useSettingsProblem } from "../use/settings";
+import { isTieSetting, settableUse, USE_SETTING_PREFIX, useSettingsProblem } from "../use/settings";
 import { usablesOf } from "../use/usable";
 import { OPENING_CUT_KEYS, OPENING_SHAPE_KEY, OPENING_SILL_KEY, OPENING_VOID_ROW, hasOpeningCut, hostLineOf, openingCutValuesProblem, openingHoleProblem, openingHoleSpan, openingSillMm, openingWallFit, roundOpening } from "../hosting/rows";
 import { hostedIds } from "../qto/hosted";
@@ -354,7 +354,7 @@ function useSettingsRefusal(el: BimElement, incoming: Readonly<Record<string, Pa
   if (why) return why;
   if (el.kind === "element_type") return null;
   // A part goes along with something else whether or not it does anything itself.
-  const wanted = el.kind === "part" ? set.filter(([key]) => !isRideSetting(key)) : set;
+  const wanted = el.kind === "part" ? set.filter(([key]) => !isTieSetting(key)) : set;
   if (wanted.length === 0) return null;
   const name = isCoreElement(el) || isClassifiedElement(el) ? elementName(el) : el.id;
   const uses = usablesOf(elements, el.id, false);

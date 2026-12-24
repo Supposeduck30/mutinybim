@@ -21,7 +21,6 @@
     "./pan-buttons": "./src/pan-buttons.ts",
     "./walk-keys": "./src/walk-keys.ts",
     "./wheel-zoom": "./src/wheel-zoom.ts",
-    "./walk-scene": "./src/walk-scene.ts",
     "./realistic-pipeline": "./src/realistic-pipeline.ts",
     "./visual-assets": "./src/visual-assets.ts",
     "./game-runtime": "./src/game-runtime.ts",

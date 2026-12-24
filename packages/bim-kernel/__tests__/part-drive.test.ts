@@ -1,4 +1,5 @@
-import { DEFAULT_SETTINGS, DEFAULT_WALKER_BODY, DRIVE_START, driveControls, driveControlValuesSchema, driveFollowers, driveOf, drivePoseSchema, DRIVER_EYE_MM, driverEyeMm, driveSeat, easeDrive, exampleFoldingLeaves, executeCommand, GROUND_BODY, MAX_DRIVE_CONTROLS, PartPlay, partPoser, PARTS_BEHAVIORS_FEATURE, partTypeDefinitionSchema, partTypeIssues, partTypeProtocolFeatures, readDriveControls, rolledMm, steeredBy, stepDrive, stepDriveControl, stepDriveFollowers, travelDrive, withUpgradePolicy, type DriveInput, type DrivePose, type DriveState, type ModelState, type PartDrive, type PartTypeDefinition } from "../src";
+import { applyMat4 } from "../src/part-model/mat4";
+import { DEFAULT_SETTINGS, DEFAULT_WALKER_BODY, DRIVE_START, driveControls, driveControlValuesSchema, driveFollowers, driveOf, drivePoseSchema, DRIVER_EYE_MM, driverEyeMm, driveSeat, driveSeatMove, easeDrive, exampleFoldingLeaves, executeCommand, GROUND_BODY, MAX_DRIVE_CONTROLS, PartPlay, partPoser, PARTS_BEHAVIORS_FEATURE, partTypeDefinitionSchema, partTypeIssues, partTypeProtocolFeatures, readDriveControls, rolledMm, steeredBy, stepDrive, stepDriveControl, stepDriveFollowers, travelDrive, withUpgradePolicy, type DriveInput, type DrivePose, type DriveState, type ModelState, type PartDrive, type PartTypeDefinition } from "../src";
 
 const cart: PartDrive = {
   name: "Cart", seat: { x: 0, y: 0, z: 900 }, topSpeedMmPerSec: 4000, accelerationMmPerSec2: 2000, turnDegPerSec: 90,
@@ -33,6 +34,19 @@ describe("a drive on a part type", () => {
     expect(driveOf(partTypeDefinitionSchema.parse(def))?.grips).toEqual(grips);
   });
 
+  it("takes each hand with the body its grip names, and with the seat when it names none", () => {
+    const grip = { kind: "bar", at: [1000, 0, 900] as [number, number, number], out: [0, 0, 1] as [number, number, number] };
+    const drive = driveOf(driven({ ...cart, grips: { left: { ...grip, body: "first" }, right: grip } }));
+    const bodies = partPoser(leaves)?.({ fold_q: 1 });
+    if (!drive?.grips || !bodies) throw new Error("the leaves can't stand there");
+    const { left, right } = drive.grips;
+    const at = (how: PartDrive, hand: typeof left) => applyMat4(driveSeatMove(how, bodies, hand), grip.at).map((n) => Math.round(Math.abs(n)));
+    expect(at(drive, left)).toEqual([0, 1000, 900]);
+    expect(at(drive, right)).toEqual([1000, 0, 900]);
+    expect(at({ ...drive, seatBody: "first" }, right)).toEqual([0, 1000, 900]);
+    expect(at({ ...drive, seatBody: "first" }, { ...grip, body: GROUND_BODY })).toEqual([1000, 0, 900]);
+  });
+
   it.each([
     ["no top speed", { ...cart, topSpeedMmPerSec: 0 }],
     ["a speed nothing could follow", { ...cart, topSpeedMmPerSec: 1e6 }],
@@ -54,6 +68,7 @@ describe("a drive on a part type", () => {
     ["an interaction over the whole part", driven(cart, { interactions: [{ id: "a", name: "Door", trigger: "use", states: [{ name: "Shut", values: { fold_q: 0 } }, { name: "Open", values: { fold_q: 1 } }] }] }), /can't be got on/],
     ["an interaction called what getting on is", driven(cart, { interactions: [{ id: "drive", name: "Door", trigger: "use", body: "leaf_1", states: [{ name: "Shut", values: { fold_q: 0 } }, { name: "Open", values: { fold_q: 1 } }] }] }), /another one/],
     ["a seat on a body the part doesn't have", driven({ ...cart, seatBody: "deck" }), /seat is on the body deck, which the part doesn't have \(it has ground, /],
+    ["a hand on a body the part doesn't have", driven({ ...cart, grips: { right: { kind: "bar", at: [0, 0, 900], out: [0, 0, 1], body: "tiller" } } }), /right hand is on the body tiller, which the part doesn't have \(it has ground, /],
     ["no bodies", driven(cart, { model: undefined, geometry: [{ kind: "box", center: [0, 0, 0], size: [1, 1, 1] }] } as unknown as Partial<PartTypeDefinition>), /bodies and joints/],
   ])("is refused with %s", (_why, def, message) => {
     expect(partTypeIssues(def).map((i) => i.message).join("\n")).toMatch(message);

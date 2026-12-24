@@ -223,6 +223,7 @@ export interface ScriptLibrary {
   scripts(): Promise<readonly StoredScriptItem[]>;
   partTypes(): Promise<readonly StoredPartTypeItem[]>;
   saveScript(scope: string, script: ScriptItem): Promise<LibrarySaveResult>;
+  /** `items` as `partTypeItemsFromRun` makes them, which leaves pictures in their project. */
   savePartTypesFromRun(scope: string, items: readonly PartTypeItem[]): Promise<readonly LibrarySaveResult[]>;
   readonly approvals: Pick<ScriptApprovalStore, "approvalOf">;
 }

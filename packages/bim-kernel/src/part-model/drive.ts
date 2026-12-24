@@ -44,8 +44,16 @@ export const driveControlSchema = z.looseObject({
 });
 export type DriveControl = z.infer<typeof driveControlSchema>;
 
-/** A grip in fixed sizes: what a driver holds changes no shape, it goes where the seat goes. */
-const drivenGrip = partGripSchema.extend({ at: z.tuple([mm, mm, mm]), thicknessMm: z.number().positive().max(200).optional() });
+const bodyId = z.string().min(1).max(80);
+
+/** A grip in fixed sizes: what a driver holds changes no shape, it only moves. */
+const drivenGrip = partGripSchema.extend({
+  at: z.tuple([mm, mm, mm]),
+  thicknessMm: z.number().positive().max(200).optional(),
+  /** The body it is on, by id: a wheel that turns, a lever. The hand goes where it goes. Absent: the body the seat is on. */
+  body: bodyId.optional(),
+});
+export type DrivenGrip = z.infer<typeof drivenGrip>;
 
 export const partDriveSchema = z.looseObject({
   /** What a person gets on, as the prompt names it. */
@@ -53,7 +61,7 @@ export const partDriveSchema = z.looseObject({
   /** The top of the seat in the part's own frame as drawn (every joint at 0), millimetres. Where the feet are, when the driver stands. */
   seat: z.object({ x: mm, y: mm, z: mm }),
   /** The body the seat is on, by id: the driver goes where it goes. Absent: the part's fixed piece. */
-  seatBody: z.string().min(1).max(80).optional(),
+  seatBody: bodyId.optional(),
   /** They stand to drive it. Absent: they sit. */
   standing: z.boolean().optional(),
   /** Which way is forward, degrees counterclockwise from the part's x axis. Absent: 90, along its y axis. */
@@ -67,7 +75,7 @@ export const partDriveSchema = z.looseObject({
   /** False: it only goes forward. Absent: it reverses, at half its top speed. */
   reverses: z.boolean().optional(),
   controls: z.array(driveControlSchema).max(MAX_DRIVE_CONTROLS).optional(),
-  /** What each of the driver's hands holds, in the part's own frame as drawn: the sides of a wheel, a pair of levers. It goes with the body the seat is on. Absent: nothing. */
+  /** What each of the driver's hands holds, in the part's own frame as drawn: the sides of a wheel, a pair of levers. Absent: nothing. */
   grips: z.looseObject({ left: drivenGrip.optional(), right: drivenGrip.optional() }).optional(),
   /** The length parameter that says how far it has rolled, backward down. It goes round between that parameter's min and max, so whole turns apart they look the same. */
   rolled: z.string().regex(PARAM_NAME).optional(),
@@ -93,9 +101,13 @@ export function driveControls(drive: PartDrive): (DriveControl & { readonly keys
 /** How high the driver's eyes are above the seat, millimetres. */
 export const driverEyeMm = (drive: PartDrive): number => (drive.standing ? DEFAULT_WALKER_BODY.eyeHeightMm : DRIVER_EYE_MM);
 
-/** How the body the seat is on has moved, with the part's bodies where they are now (`partPoser`): the driver goes with it, and so does what they hold. */
-export function driveSeatMove({ seatBody }: PartDrive, bodies: readonly Pick<ResolvedBody, "id" | "transform">[]): Mat4Tuple {
-  return (seatBody === undefined ? undefined : bodies.find(({ id }) => id === seatBody)?.transform) ?? IDENTITY_MAT4;
+/**
+ * How the body the driver goes with has moved, with the part's bodies where
+ * they are now (`partPoser`). With a grip, how the one that hand is on has.
+ */
+export function driveSeatMove({ seatBody }: PartDrive, bodies: readonly Pick<ResolvedBody, "id" | "transform">[], grip?: { readonly body?: string }): Mat4Tuple {
+  const on = grip?.body ?? seatBody;
+  return (on === undefined ? undefined : bodies.find(({ id }) => id === on)?.transform) ?? IDENTITY_MAT4;
 }
 
 /** Where the seat is with the part's bodies where they are now, in the part's own frame, millimetres. */
@@ -103,6 +115,12 @@ export function driveSeat(drive: PartDrive, bodies: readonly Pick<ResolvedBody, 
   const { seat } = drive;
   const [x, y, z] = applyMat4(driveSeatMove(drive, bodies), [seat.x, seat.y, seat.z]);
   return { x, y, z };
+}
+
+/** How high the driver's feet are above the floor the part is on, millimetres: where they stand, or how far a seat has been raised. */
+export function driverFootMm(drive: PartDrive, bodies: readonly Pick<ResolvedBody, "id" | "transform">[]): number {
+  const { z } = driveSeat(drive, bodies);
+  return drive.standing ? z : z - drive.seat.z;
 }
 
 /** What is wrong with the parameters a drive sets by itself as it goes (drive-follow.ts). */
@@ -132,10 +150,12 @@ function driveIssues(drive: PartDrive, part: PartBehaviorSubject): PartIssue[] {
     if (id === DRIVE_USE_ID) issues.push({ field: "", message: `Getting on ${drive.name} is the use "${DRIVE_USE_ID}", so give the interaction with that id another one` });
     else if (trigger === "use" && body === undefined) issues.push({ field: "", message: `${drive.name} can't be got on, because an interaction is used wherever a person faces the part; name that interaction's body` });
   }
-  const { seatBody } = drive;
-  if (seatBody !== undefined && definition.model && isPartModel3(definition.model)) {
+  if (definition.model && isPartModel3(definition.model)) {
     const bodies = [GROUND_BODY, ...definition.model.bodies.map((b) => b.id)];
-    if (!bodies.includes(seatBody)) issues.push({ field: "seatBody", message: `${drive.name}'s seat is on the body ${seatBody}, which the part doesn't have (it has ${bodies.join(", ")})` });
+    const { seatBody, grips } = drive;
+    for (const [field, what, body] of [["seatBody", "seat", seatBody], ["grips.left", "left hand", grips?.left?.body], ["grips.right", "right hand", grips?.right?.body]] as const) {
+      if (body !== undefined && !bodies.includes(body)) issues.push({ field, message: `${drive.name}'s ${what} is on the body ${body}, which the part doesn't have (it has ${bodies.join(", ")})` });
+    }
   }
   const keys = new Set<string>();
   for (const { name: control, param, keys: own } of drive.controls ?? []) {

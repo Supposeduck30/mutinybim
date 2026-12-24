@@ -40,6 +40,10 @@ export interface HandHold {
   readonly frame: THREE.Object3D;
   /** How long after the walker acted it goes on moving (s). The hand lets go then, or sooner when it is carried out of reach. */
   readonly seconds: number;
+  /** How long the hand takes to get there (s). Absent: as long as a use takes. */
+  readonly contact?: number;
+  /** They hang from it, so the hand stays square across it however the arm comes. */
+  readonly hanging?: boolean;
 }
 
 /** What the left and the right hand hold on to for as long as this stays the same: a wheel, two rungs. Their `seconds` is Infinity. */
@@ -88,9 +92,11 @@ function bend(out: THREE.Matrix4, parent: THREE.Matrix4, length: number, angle: 
 
 /**
  * Lay a finger round a bar: each bone in turn lies along the bar's side, as
- * far as its joint bends. `y`, `z` is the bar's middle in the hand's frame.
+ * far as its joint bends. `y`, `z` is the bar's middle in the hand's frame. A
+ * bar at a slant cuts the finger's plane in an ellipse, `stretch` times as
+ * long along the hand as it is deep.
  */
-function wrap(finger: Digit, pose: HandPose, from: number, y: number, z: number, radius: number): void {
+function wrap(finger: Digit, pose: HandPose, from: number, y: number, z: number, radius: number, stretch: number): void {
   let jy = finger.at[1], jz = finger.at[2], heading = 0;
   for (let i = 0; i < 3; i++) {
     const length = finger.bones[i] ?? 0;
@@ -99,7 +105,9 @@ function wrap(finger: Digit, pose: HandPose, from: number, y: number, z: number,
     const away = Math.hypot(dy, dz);
     // The way to the bar's middle, turned back until the bone just clears it.
     const toward = Math.atan2(-dz, dy);
-    let angle = toward - Math.asin(clamp(clear / Math.max(away, 1e-6), -1, 1)) - heading;
+    let along = toward - Math.asin(clamp(clear / Math.max(away, 1e-6), -1, 1));
+    if (stretch !== 1) for (let round = 0; round < 4; round++) along = toward - Math.asin(clamp((clear * Math.hypot(stretch * Math.sin(along), Math.cos(along))) / Math.max(away, 1e-6), -1, 1));
+    let angle = along - heading;
     while (angle < -Math.PI / 2) angle += 2 * Math.PI;
     angle = clamp(angle, i === 0 ? -0.15 : 0, BEND[i] ?? 0);
     pose[from + 1 + i] = angle;
@@ -211,49 +219,74 @@ export interface Grasp {
 }
 
 const BAR_Y = 0.0815;
+/** How far off square a hand lies across what it holds. */
+const MAX_SLANT = degToRad(30);
+/** What a hand can lie across at a slant and still have hold of. */
+const SLANTS: ReadonlySet<HandShapeKind> = new Set(["bar", "lever", "hook", "lift"]);
 const grasps = new Map<string, Grasp>();
+
+const roundedRadius = (radius: number) => Math.round(clamp(radius, 0.002, 0.06) * 1000) / 1000;
 
 /** The hand for a grip. The same thickness, to the millimetre, is worked out once. */
 export function graspFor(kind: HandShapeKind, radius: number): Grasp {
-  const r = Math.round(clamp(radius, 0.002, 0.06) * 1000) / 1000;
+  const r = roundedRadius(radius);
   const key = `${kind} ${r}`;
   let grasp = grasps.get(key);
   if (!grasp) grasps.set(key, (grasp = shape(kind, r)));
   return grasp;
 }
 
-function shape(kind: HandShapeKind, r: number): Grasp {
+const slantedPoses = new Map<Grasp, readonly [HandPose, HandPose]>();
+
+/** A grasp closed as far off square as a hand lies: `way` is above 0 when the hand is turned counterclockwise, seen from its back. Worked out when a hand first slants on it. */
+export function slantedPose(kind: HandShapeKind, radius: number, way: number): HandPose {
+  const grasp = graspFor(kind, radius);
+  let both = slantedPoses.get(grasp);
+  if (!both) {
+    const r = roundedRadius(radius), slope = Math.tan(MAX_SLANT);
+    slantedPoses.set(grasp, (both = [shape(kind, r, -slope, grasp.closed).closed, shape(kind, r, slope, grasp.closed).closed]));
+  }
+  return both[way > 0 ? 0 : 1];
+}
+
+/** `slope` is how much what is held rises toward the little finger, for each metre across the hand. The thumb settles from where it is in `start`. */
+function shape(kind: HandShapeKind, r: number, slope = 0, start: HandPose = OPEN_POSE): Grasp {
   switch (kind) {
     case "lever":
     case "bar": {
       const centre = new THREE.Vector3(0, BAR_Y, -(PALM_HALF_M + r));
-      const closed = OPEN_POSE.slice();
+      const closed = start.slice();
       FINGERS.forEach((finger, i) => {
         closed[4 * i] = degToRad(2 - 1.5 * i);
-        wrap(finger, closed, 4 * i, centre.y, centre.z, r);
+        wrap(finger, closed, 4 * i, centre.y + slope * finger.at[0], centre.z, r, Math.hypot(1, slope));
       });
-      const bar = { a: new THREE.Vector3(-0.2, centre.y, centre.z), b: new THREE.Vector3(0.2, centre.y, centre.z), radius: r };
-      const reach = r + THUMB.radii[3];
-      placeThumb(closed, new THREE.Vector3(-0.046, centre.y - 0.4 * reach, centre.z - 0.92 * reach), [bar, ...fingerSolids(closed, [0, 1])]);
+      const bar = { a: new THREE.Vector3(-0.2, centre.y - 0.2 * slope, centre.z), b: new THREE.Vector3(0.2, centre.y + 0.2 * slope, centre.z), radius: r };
+      // The thumb goes round the other way and shuts over the ends of the first two fingers.
+      const fingers = fingerSolids(closed, [0, 1]);
+      const over = fingers[2]?.b.clone().setX(0) ?? centre.clone();
+      const from = new THREE.Vector3(0, centre.y, centre.z);
+      const goal = over.add(over.clone().sub(from).setLength(FINGERS[0].radii[3] + THUMB.radii[3])).setX(-0.024);
+      goal.y -= 0.024 * slope;
+      placeThumb(closed, goal, [bar, ...fingers]);
       return { open: OPEN_POSE, closed, centre, beside: 0 };
     }
     case "hook": {
       // The edge comes in at the fingers' roots, and they fold down behind what it is the edge of.
       const centre = new THREE.Vector3(0, 0.1085 - r, -0.0105);
-      const closed = OPEN_POSE.slice();
+      const closed = start.slice();
       FINGERS.forEach((finger, i) => {
         const [first, second, third] = finger.bones;
-        const gap = finger.at[1] + first - finger.radii[1] - (centre.y + r);
+        const gap = finger.at[1] + first - finger.radii[1] - (centre.y + slope * finger.at[0] + r);
         closed.set([degToRad(2 - 1.5 * i), 0, Math.PI / 2 + Math.asin(clamp(gap / (second + third), -0.2, 0.75)), degToRad(4)], 4 * i);
       });
-      placeThumb(closed, new THREE.Vector3(-0.024, centre.y - r - THUMB.radii[3], centre.z - 0.03), []);
+      placeThumb(closed, new THREE.Vector3(-0.024, centre.y - 0.024 * slope - r - THUMB.radii[3], centre.z - 0.03), []);
       return { open: OPEN_POSE, closed, centre, beside: 0 };
     }
     case "lift": {
       const centre = new THREE.Vector3(0, 0.1, -(r + 0.0112));
       const closed = LIFT_POSE.slice();
-      const top = { a: new THREE.Vector3(-0.2, centre.y + r, centre.z), b: new THREE.Vector3(0.2, centre.y + r, centre.z), radius: r };
-      placeThumb(closed, new THREE.Vector3(-0.045, centre.y + 0.012, centre.z - r - THUMB.radii[3]), [top]);
+      const top = { a: new THREE.Vector3(-0.2, centre.y - 0.2 * slope + r, centre.z), b: new THREE.Vector3(0.2, centre.y + 0.2 * slope + r, centre.z), radius: r };
+      placeThumb(closed, new THREE.Vector3(-0.045, centre.y - 0.045 * slope + 0.012, centre.z - r - THUMB.radii[3]), [top]);
       return { open: OPEN_POSE, closed, centre, beside: 0 };
     }
     case "knob": {
@@ -295,6 +328,7 @@ const over = new THREE.Vector3();
 const arm = new THREE.Vector3();
 const X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3();
 const basis = new THREE.Matrix4();
+const PALM_OUT = new THREE.Vector3(0, 0, 1);
 
 /** The part of `v` square to `axis`, one long. Falls back when nothing of it is left. */
 function square(result: THREE.Vector3, v: THREE.Vector3, axis: THREE.Vector3, otherwise: THREE.Vector3): THREE.Vector3 {
@@ -389,4 +423,33 @@ export function seat(result: THREE.Quaternion, kind: HandShapeKind, now: GripNow
   X.crossVectors(Y, Z).normalize();
   Z.crossVectors(X, Y);
   return result.setFromRotationMatrix(basis.makeBasis(X, Y, Z));
+}
+
+/** How much of the forearm's direction lies in the palm's own plane, from 0 to 1, for a slant to help all it can. */
+const SLANT_HELPS = 0.85;
+const turnBack = new THREE.Quaternion();
+
+/**
+ * How far a seated hand lies across what it holds, toward the `forearm` behind
+ * it: by as much as the wrist can't bend. So the elbow hangs where it would,
+ * and doesn't swing up beside the eye. It is a share of the most a hand does,
+ * more than 0 counterclockwise seen from its back, and 0 when the wrist can
+ * make it.
+ */
+export function slantFor(turn: THREE.Quaternion, kind: HandShapeKind, forearm: THREE.Vector3, wristBend: number): number {
+  if (!SLANTS.has(kind)) return 0;
+  arm.copy(forearm).applyQuaternion(turnBack.copy(turn).invert());
+  // In the hand's own axes: the fingers are along y, and it turns about z.
+  const level = Math.hypot(arm.x, arm.y);
+  const off = Math.atan2(-arm.x, arm.y);
+  const within = Math.cos(wristBend);
+  // An arm that comes square at the palm is no nearer for a slant, so there it fades out.
+  const helps = THREE.MathUtils.smoothstep(level, within, SLANT_HELPS);
+  const by = helps * Math.min(Math.abs(off) - Math.acos(Math.min(1, within / Math.max(level, 1e-6))), MAX_SLANT);
+  return by <= 0 ? 0 : (Math.sign(off) * by) / MAX_SLANT;
+}
+
+/** Turn a seated hand about its own palm by such a share. */
+export function slantBy(turn: THREE.Quaternion, share: number): void {
+  turn.multiply(turnBack.setFromAxisAngle(PALM_OUT, share * MAX_SLANT));
 }

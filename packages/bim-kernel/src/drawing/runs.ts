@@ -1503,8 +1503,8 @@ export function drawRunFitting(model: ModelState, f: RunFitting, line: LineFn, v
 }
 
 /** A modeled part seen from above: its sharp and outline edges, with the ones it hides itself left out. */
-function drawPartModelPlan(model: ModelState, part: PartInstance, line: LineFn): void {
-  const solid = elementSolid(model, part, 0);
+function drawPartModelPlan(model: ModelState, part: PartInstance, line: LineFn, detail: DetailLevel): void {
+  const solid = elementSolid(model, part, 0, "display", undefined, detail);
   if (!solid?.mesh) return;
   const projected = projectSolid(solid, planProjector(false));
   if (projected.faces.length === 0) return;
@@ -1721,7 +1721,7 @@ export function drawPartSymbol(
   const resolved = opts.resolvedPlan === undefined ? resolvePartPlan(model, part, planSymbol, detail, viewScale, symScale) : opts.resolvedPlan;
   if (!resolved) return;
   const w = (q: Vec2) => partToWorld(part, q);
-  if (resolved.planDisplay === "model" || resolved.planDisplay === "both") drawPartModelPlan(model, part, line);
+  if (resolved.planDisplay === "model" || resolved.planDisplay === "both") drawPartModelPlan(model, part, line, detail);
   const symbols = resolved.symbols;
   const fill = opts.fill;
   const bb = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };

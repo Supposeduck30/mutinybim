@@ -18,7 +18,11 @@ import {
   partConnectorWarnings,
   partDefinition,
   paramValue,
+  paintPart,
+  partMaterialSchema,
   partModelSchema2,
+  type PaintWhere,
+  type PartMaterial,
   partTypeDefinitionSchema,
   partTypeIssues,
   previewPartReloadImpact,
@@ -114,6 +118,7 @@ import {
   type SYSTEM_ZONINGS,
 } from "@permitzip/bim-pack-thermal";
 import { ScriptRunError, type ScriptContext } from "./context";
+import { firstIssue, materialFields, MATERIAL_SPEC_OPTIONS, type MaterialSpec } from "./kit-material-spec";
 import { previewParameterDefinitions } from "./kit-part-parameter-review";
 import { partConnectorAt, partPlacement } from "./kit-part-reads";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -1082,7 +1087,7 @@ export interface PartGripSpec {
    * straight on. `flick`: one finger beside it, pushing it over. `hook`: fingers round a free edge. `carry`: the palm on its side.
    */
   readonly kind: PartGripKind;
-  /** The middle of what is held, or the point touched. */
+  /** The middle of what is held, or the point touched. On something to climb, one point of it: hands go anywhere along `along` from there. */
   readonly at: readonly [Length, Length, Length];
   /** Out of its face, toward the person: [0, 1, 0]. */
   readonly out: readonly [number, number, number];
@@ -1099,7 +1104,7 @@ export interface PartInteractionSpec {
   readonly id: string;
   /** What the person uses, as the prompt names it: "Panel door". */
   readonly name: string;
-  /** `use`: they face it and press E. `stand`: their feet come down on it. `signal`: a part with the same link value was used. `climb`: they walk into it and climb it. */
+  /** `use`: they face it and press E. `stand`: their feet come down on it. `signal`: a part with the same link value was used. `climb`: they walk into it and climb it. `carry`: they carry the part in a game, and `grip` says how a hand holds it: one for one hand, two for both. `run`: it goes round its states while the part runs. `follow`: it stands in its last state while the part runs, and in its first while it doesn't. */
   readonly trigger: InteractionTrigger;
   /** The one body this is about. Absent: any of the part. */
   readonly body?: string;
@@ -1112,7 +1117,7 @@ export interface PartInteractionSpec {
   readonly returnAfterSeconds?: number;
   /** It starts to move this long after it is used. */
   readonly delaySeconds?: number;
-  /** It waits to go back to its first state while a person is this close. */
+  /** It waits to go back to its first state while a person is this close. Without it, it still stops short of touching anyone. */
   readonly clear?: Length;
   /** What moves its drawing, by an add-on's id. Absent: the part's own bodies and joints. */
   readonly mover?: string;
@@ -1124,6 +1129,14 @@ export interface PartInteractionSpec {
   readonly signal?: string;
   /** Where a hand takes hold. Absent: worked out from the shape of the body that moves. */
   readonly grip?: PartGripSpec;
+  /** It moves only while the part's circuit is on (a door with a motor). Absent: it moves by hand. */
+  readonly needsSupply?: boolean;
+  /**
+   * What it turns on and off in the model's own links: its switch leg, or on a panel the circuit at `position` (without
+   * one, the main). `off` names the state that is off. Without it, a breaker or a switch is on where it starts and off
+   * anywhere else, and a thermostat calls anywhere but where it starts.
+   */
+  readonly turns?: { readonly off?: string; readonly position?: number };
 }
 
 function gripOf({ kind, at, out, along, free, thickness }: PartGripSpec): NonNullable<PartInteraction["grip"]> {
@@ -1149,6 +1162,12 @@ export interface PartGripQuery {
 }
 
 const PART_GRIP_QUERY = knownOptionKeys<PartGripQuery>({ interaction: true, eye: true, facing: true, from: true, turn: true });
+
+/** What one of a driver's hands holds. */
+export interface DriveGripSpec extends PartGripSpec {
+  /** The moving body it is on, by id: the hand goes round with a wheel and over with a lever. Default: the body the seat is on. */
+  readonly body?: string;
+}
 
 /** How a person drives a part while walking (`PartBuilder.drive`). */
 export interface PartDriveSpec {
@@ -1181,8 +1200,8 @@ export interface PartDriveSpec {
     /** The key that raises it and the key that lowers it. Default: R and F, then T and G, U and J. A walk needs W, A, S, D, E, Q, C and H. */
     readonly keys?: readonly [DriveKey, DriveKey];
   }[];
-  /** What each of the driver's hands holds while they drive: the sides of a wheel, a pair of levers. Fixed sizes, in the part's own frame as drawn. They go with the body the seat is on. */
-  readonly grips?: { readonly left?: PartGripSpec; readonly right?: PartGripSpec };
+  /** What each of the driver's hands holds while they drive: the sides of a wheel, a pair of levers. Fixed sizes, in the part's own frame as drawn (every joint at 0). Hands turn with a wheel when its joint follows `steered` and each grip's `body` names it. */
+  readonly grips?: { readonly left?: DriveGripSpec; readonly right?: DriveGripSpec };
   /** A length parameter it sets to how far it has rolled, round and round between that parameter's min and max: make them whole turns apart, as min 0 and max 2 × π × the radius. A wheel's joint is then the formula rolled / radius * 57.2958. The driver sees exactly the ground covered; anyone watching sees an estimate, worked out from where the part was and is. */
   readonly rolled?: string;
   /** An angle parameter it sets to how far it is steered: its max at full left, 0 straight ahead, its min at full right. */
@@ -1196,11 +1215,12 @@ function fixedMm(value: Length, what: string): number {
 }
 
 /** A driver's grip, whose sizes can't follow a parameter. */
-function heldGrip({ at: [x, y, z], thickness, ...grip }: PartGripSpec) {
+function heldGrip({ at: [x, y, z], thickness, body, ...grip }: DriveGripSpec) {
   const { kind, out, along, free } = gripOf({ ...grip, at: [x, y, z] });
   return {
     kind, at: [fixedMm(x, "A grip's x"), fixedMm(y, "A grip's y"), fixedMm(z, "A grip's z")] satisfies [number, number, number], out,
     ...(along ? { along } : {}), ...(free ? { free } : {}), ...(thickness !== undefined ? { thicknessMm: fixedMm(thickness, "A grip's thickness") } : {}),
+    ...(body !== undefined ? { body } : {}),
   };
 }
 
@@ -1211,6 +1231,48 @@ export function wornTypeId(model: Pick<ModelState, "elements">, typeId: string, 
   if (!definition) throw new ScriptRunError(`${what}: no part type "${typeId}" in what this script reads. Read it, save it first (parts.define), or use a built-in one.`);
   if (!avatarOf(definition)) throw new ScriptRunError(`${what}: "${typeId}" can't be worn. Give the type an avatar (PartBuilder.avatar).`);
   return typeId;
+}
+
+/** A material a part type brings with it (`PartBuilder.material`, `parts.paint`). */
+export interface PartMaterialSpec extends MaterialSpec {
+  /** Lower case letters, digits or underscores: `"seat"`. Solids name it as `part.seat`, with or without the `part.` here. */
+  readonly id: string;
+  /** Its words from the id when left out. */
+  readonly name?: string;
+}
+
+const PAINT_WHERE_OPTIONS = knownOptionKeys<PaintWhere>({ bodies: true, replaces: true });
+
+/** The materials a part type's solids name now. */
+function partFinishes({ geometry, model }: PartTypeDefinition): string[] {
+  const solids: readonly object[] = [...geometry, ...(model?.features ?? [])];
+  return [...new Set(solids.flatMap((s) => ("material" in s && typeof s.material === "string" ? [s.material] : [])))];
+}
+
+const PART_MATERIAL_SPEC_OPTIONS = knownOptionKeys<PartMaterialSpec>({ id: true, name: true, ...MATERIAL_SPEC_OPTIONS });
+
+function ownMaterial(spec: PartMaterialSpec, helper: string): PartMaterial {
+  assertKnownOptions(spec, PART_MATERIAL_SPEC_OPTIONS, helper);
+  const word = String(spec.id).replace(/^part\./, "");
+  const read = partMaterialSchema.safeParse({ id: `part.${word}`, name: spec.name ?? word.replaceAll("_", " "), ...materialFields(spec, `${helper} ${word}`) });
+  if (!read.success) throw new ScriptRunError(`${helper} ${word}: ${firstIssue(read.error)}.`);
+  return read.data;
+}
+
+/** A part type by id, by family and type name, or by a placed part's id or mark. */
+function partTypeAt(model: ModelState, ref: string) {
+  const low = ref.trim().toLowerCase();
+  const types = Object.values(model.elements).filter((e): e is Extract<typeof e, { kind: "part_type" }> => e.kind === "part_type");
+  const type =
+    types.find((t) => t.id === ref) ??
+    types.find((t) => t.id.toLowerCase() === low) ??
+    types.find((t) => `${t.definition.familyName} ${t.definition.typeName}`.trim().toLowerCase() === low) ??
+    types.find((t) => t.definition.familyName.trim().toLowerCase() === low);
+  if (type) return type;
+  const placed = Object.values(model.elements).find((e): e is Extract<typeof e, { kind: "part" }> => e.kind === "part" && (e.id === ref || e.mark.trim().toLowerCase() === low));
+  const of = placed && model.elements[placed.typeId];
+  if (of?.kind === "part_type") return of;
+  throw new Error(`Part type "${ref}" was not found in the model.`);
 }
 
 /** How a part moves when a person wears it while walking (`PartBuilder.avatar`). */
@@ -1251,6 +1313,7 @@ export class PartBuilder {
   private readonly positions: PartPosition[] = [];
   private interactions: PartInteraction[] | undefined;
   private readonly behaviors = new Map<string, PartBehavior>();
+  private readonly materials = new Map<string, PartMaterial>();
   private readonly rideLines: PartRide[] = [];
   private readonly datumFrames: NonNullable<PartTypeDefinition["datumFrames"]> = [];
   private envelope: { readonly length: Dim; readonly width: Dim; readonly height: Dim; readonly x: Dim; readonly y: Dim; readonly base: Dim } | null = null;
@@ -1367,6 +1430,17 @@ export class PartBuilder {
   behavior(spec: PartBehavior): this {
     this.behaviors.set(spec.kind, spec);
     return this;
+  }
+
+  /**
+   * A material of the part's own, plain or painted. It goes wherever the part
+   * goes: placed, worn, saved to a library or copied to another model. Returns
+   * what a solid takes as its `material`. Saying an id again changes it.
+   */
+  material(spec: PartMaterialSpec): string {
+    const material = ownMaterial(spec, "PartBuilder.material");
+    this.materials.set(material.id, material);
+    return material.id;
   }
 
   /** An upright named datum in this part's frame, not a reference to a mesh face. */
@@ -2391,6 +2465,7 @@ export class PartBuilder {
       ...(this.positions.length > 0 ? { positions: [...this.positions] } : {}),
       ...(this.interactions ? { interactions: [...this.interactions] } : {}),
       ...(this.behaviors.size > 0 ? { behaviors: [...this.behaviors.values()] } : {}),
+      ...(this.materials.size > 0 ? { materials: [...this.materials.values()] } : {}),
       ...(this.datumFrames.length > 0 ? { datumFrames: [...this.datumFrames] } : {}),
     });
   };
@@ -2657,26 +2732,7 @@ export const parts = {
   ): { readonly typeId: string } {
     const normalized = primitives.map(normalizePlanSymbolPrimitive);
     const resolved = onWorking(ctx, "parts.setPlanSymbol", (model) => {
-      const low = partTypeRef.trim().toLowerCase();
-      const types = Object.values(model.elements).filter(
-        (e): e is Extract<typeof e, { kind: "part_type" }> => e.kind === "part_type",
-      );
-      let pt =
-        types.find((t) => t.id === partTypeRef) ??
-        types.find((t) => t.id.toLowerCase() === low) ??
-        types.find((t) => `${t.definition.familyName} ${t.definition.typeName}`.trim().toLowerCase() === low) ??
-        types.find((t) => t.definition.familyName.trim().toLowerCase() === low);
-      if (!pt) {
-        const placed = Object.values(model.elements).find(
-          (e): e is Extract<typeof e, { kind: "part" }> =>
-            e.kind === "part" && (e.id === partTypeRef || e.mark.trim().toLowerCase() === low),
-        );
-        if (placed) {
-          const fromPlaced = model.elements[placed.typeId];
-          if (fromPlaced?.kind === "part_type") pt = fromPlaced;
-        }
-      }
-      if (!pt) throw new Error(`Part type "${partTypeRef}" was not found in the model.`);
+      const pt = partTypeAt(model, partTypeRef);
       const nextDef: PartTypeDefinition = {
         ...pt.definition,
         symbol: normalized,
@@ -2692,6 +2748,27 @@ export const parts = {
       types: [{ typeId: resolved.typeId, definition: resolved.definition }],
     });
     return { typeId: resolved.typeId };
+  },
+  /**
+   * Gives a part type or an avatar already in the model a finish of its own:
+   * a colour, a painted logo, a picture, wear. `bodies` and `replaces` choose
+   * the solids; without them all take it. Every placed part of the type and
+   * everyone who wears it shows it, and it is one undo step.
+   */
+  paint(ctx: ScriptContext, partTypeRef: string, spec: PartMaterialSpec, where: PaintWhere = {}): { readonly typeId: string; readonly material: string } {
+    assertKnownOptions(where, PAINT_WHERE_OPTIONS, "parts.paint");
+    const material = ownMaterial(spec, "parts.paint");
+    const { typeId, definition } = onWorking(ctx, "parts.paint", (model) => {
+      const type = partTypeAt(model, partTypeRef);
+      const painted = paintPart(type.definition, material, where);
+      if (!painted) {
+        const bodies = type.definition.model && "bodies" in type.definition.model ? type.definition.model.bodies.map((b) => b.id) : [];
+        throw new Error(`No solid of ${type.id} matches. Its bodies: ${bodies.join(", ") || "none, so leave bodies out"}. Its materials: ${partFinishes(type.definition).join(", ") || "none"}.`);
+      }
+      return { typeId: type.id, definition: painted };
+    });
+    ctx.edit({ type: "save_part_types", label: `Paint ${typeId}`, types: [{ typeId, definition }] });
+    return { typeId, material: material.id };
   },
   /**
    * Mark one connector on a placed part as intentionally open (`"open_as_designed"`, `"capped"`, `"future"`),

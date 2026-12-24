@@ -108,3 +108,4 @@ export * from "./blocks/load-report-table";
 export * from "./calc/load-report";
 export { thermalDesignDayLoadsCalc, THERMAL_DESIGN_DAY_CALCS, type DesignDayLoadsDetail, type DesignDaySpaceLoadRow } from "./calc/thermal-loads-plugin";
 export { MECHANICAL_MATERIAL, MECHANICAL_MATERIALS } from "./materials";
+export { MECHANICAL_EFFECTS } from "./controls/effects";

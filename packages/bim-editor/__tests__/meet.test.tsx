@@ -5,12 +5,14 @@ import { TooltipProvider } from '../src/ui/tooltip'
 import { WalkControls } from '../src/editor/WalkControls'
 import { MeetButton } from '../src/editor/meet/MeetButton'
 import MeetPanel from '../src/editor/meet/MeetPanel'
-import { useMeet, type MeetInput } from '../src/editor/meet/use-meet'
+import type { MeetRoom, RoomState } from '../src/editor/meet/room'
+import type { GuestInvite } from '../src/editor/meet/use-guest-link'
+import { useMeet, type Meet, type MeetInput } from '../src/editor/meet/use-meet'
 
 jest.mock('sonner', () => ({ toast: Object.assign(jest.fn(), { error: jest.fn() }) }))
 
 /** The editor around the meeting: a model connection, and Walk a frame after it is asked for. */
-function rig(first: Partial<MeetInput> = {}) {
+function rig(first: Partial<MeetInput> = {}, invite: GuestInvite | null = null) {
   const sent: MeetingAct[] = []
   const calls: string[] = []
   const followEnds: Array<(why: 'moved' | 'lost' | 'over') => void> = []
@@ -27,6 +29,7 @@ function rig(first: Partial<MeetInput> = {}) {
     shareWalk: () => { calls.push('share'); return () => { calls.push('unshare') } },
     followWalker: (id, ended) => { calls.push(`follow ${id}`); followEnds.push(ended); return () => { calls.push('stop') } },
     comeToWalker: (id, place) => { calls.push(`come ${id} at ${place}`) },
+    hearWalker: () => null,
   }
   const input: MeetInput = {
     session, branch: null, online: true, denied: false, walking: false, joinOnOpen: false, onJoined: () => calls.push('joined'),
@@ -37,7 +40,7 @@ function rig(first: Partial<MeetInput> = {}) {
     return (
       <TooltipProvider>
         <MeetButton meet={meet} panelOpen onTogglePanel={() => undefined} />
-        {meet.room && <MeetPanel meet={meet} room={meet.room} link={() => 'https://bim.example/m/clinic?meet=1'} onClose={() => undefined} />}
+        {meet.room && <MeetPanel meet={meet} room={meet.room} {...(props.joinOnly ? {} : { link: () => 'https://bim.example/m/clinic?meet=1' })} invite={invite} onClose={() => undefined} />}
         {props.walking && <WalkControls flying={false} onPoint={() => {}} />}
       </TooltipProvider>
     )
@@ -55,6 +58,8 @@ function rig(first: Partial<MeetInput> = {}) {
 
 const people = (...names: string[]) => names.map((id) => ({ id, actorId: id, name: id, muted: true, talking: false, voice: `voice-${id}` }))
 const state = (you: string, host: string, ...names: string[]): MeetingEvent => ({ kind: 'state', you, host, startedAt: 1, people: people(...names), canEnd: false })
+
+const inviting = () => ({ link: null, busy: false, copied: false, byHand: null, copy: jest.fn(), endsSoon: false, keep: jest.fn(), end: jest.fn(), refresh: jest.fn() }) satisfies GuestInvite
 
 async function inMeeting(you: string, host: string, ...names: string[]) {
   const r = rig()
@@ -178,4 +183,72 @@ test('someone whose access is taken away is told so and is out, not left waiting
   await waitFor(() => expect(screen.queryByTestId('meet-panel')).toBeNull())
   expect(jest.mocked(toast)).toHaveBeenCalledWith('You no longer have access to this project.')
   expect(r.calls.at(-1)).toBe('unshare')
+})
+
+test('a guest joins the meeting as soon as one is on, is told why when there is no place, and gets one with a click', async () => {
+  const r = rig({ joinOnly: true, joinOnOpen: true })
+  expect(screen.queryByTestId('meet')).toBeNull()
+  r.status(3)
+  await waitFor(() => expect(r.sent).toEqual([{ kind: 'join', start: true }]))
+  r.event({ kind: 'refused', act: 'join', message: 'All 6 places for guests are taken.' })
+  expect(toast).toHaveBeenCalledWith('All 6 places for guests are taken.')
+  fireEvent.click(screen.getByTestId('meet'))
+  await waitFor(() => expect(r.sent).toHaveLength(2))
+  r.event({ ...state('sam', 'avery', 'avery', 'sam'), people: people('avery', 'sam').map((p) => (p.id === 'sam' ? { ...p, guest: true } : p)) } as MeetingEvent)
+  expect(screen.getByTestId('meet-people')).toHaveTextContent('sam (guest) (you)')
+  // Their link is not theirs to pass on, and nothing here is the host's.
+  expect(screen.queryByRole('button', { name: /Copy a link/ })).toBeNull()
+  expect(screen.queryByTestId('meet-invite')).toBeNull()
+  expect(screen.queryByTestId('meet-end')).toBeNull()
+})
+
+test('taking a guest out says the link lets nobody else in, and what to do about it', async () => {
+  const invite = inviting()
+  const r = rig({}, invite)
+  fireEvent.click(screen.getByTestId('meet'))
+  await waitFor(() => expect(r.sent).toHaveLength(1))
+  r.event({ ...state('avery', 'avery', 'avery', 'sam'), people: people('avery', 'sam').map((p) => (p.id === 'sam' ? { ...p, guest: true } : p)) } as MeetingEvent)
+  expect(screen.getByTestId('meet-invite')).toHaveTextContent(/walk, play and talk in this building for two hours, without an account.*hidden ones too, and the names shown on parts.*No drawings, notes or files/)
+  fireEvent.click(screen.getByTestId('meet-invite-copy'))
+  expect(invite.copy).toHaveBeenCalledTimes(1)
+  fireEvent.click(screen.getByRole('button', { name: 'Take sam out of the meeting' }))
+  expect(r.sent.at(-1)).toEqual({ kind: 'remove', id: 'sam' })
+  expect(toast).toHaveBeenCalledWith('Removed. The link no longer lets anyone in. Copy a new one to invite more people.')
+  expect(invite.refresh).toHaveBeenCalledTimes(1)
+})
+
+test('asks how people are heard in plain words, with everyone at full volume chosen first', () => {
+  const chosen: boolean[] = []
+  let now: RoomState = {
+    you: 'blake', host: 'avery', startedAt: 1, people: people('avery', 'blake'), canEnd: false, muted: true, noVoice: null, direct: false,
+    fading: false, chat: [], soundBlocked: false, failed: [], notice: null, passing: null,
+  }
+  const listeners = new Set<() => void>()
+  const room = {
+    subscribe: (listen: () => void) => { listeners.add(listen); return () => listeners.delete(listen) },
+    snapshot: () => now,
+    fadeVoices: (fading: boolean) => { chosen.push(fading); now = { ...now, fading }; for (const listen of listeners) listen() },
+  } as unknown as MeetRoom
+  const meet: Meet = { available: true, people: 2, joining: false, room, walking: true, canStart: true, turnedAway: null, following: null, join: jest.fn(), follow: jest.fn(), stopFollowing: jest.fn() }
+  render(<TooltipProvider><MeetPanel meet={meet} room={room} link={() => ''} onClose={() => undefined} /></TooltipProvider>)
+  const choice = screen.getByRole('radiogroup', { name: 'How you hear people' })
+  const full = within(choice).getByRole('radio', { name: 'Everyone at full volume' })
+  const fade = within(choice).getByRole('radio', { name: 'Voices fade with distance' })
+  expect(full).toBeChecked()
+  // Pressing the one that is on must not leave neither chosen.
+  fireEvent.click(full)
+  expect(full).toBeChecked()
+  expect(screen.queryByText(/sound quieter/)).toBeNull()
+  fireEvent.click(fade)
+  expect(fade).toBeChecked()
+  expect(screen.getByText(/sound quieter/)).toBeInTheDocument()
+  fireEvent.click(full)
+  expect(chosen).toEqual([false, true, false])
+})
+
+test('says how people are heard only where there is voice', async () => {
+  await inMeeting('blake', 'avery', 'avery', 'blake')
+  // This meeting has no voice key, so nobody is heard at all.
+  expect(screen.getByTestId('meet-no-voice')).toBeInTheDocument()
+  expect(screen.queryByRole('radiogroup', { name: 'How you hear people' })).toBeNull()
 })

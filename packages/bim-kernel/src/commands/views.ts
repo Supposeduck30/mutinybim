@@ -72,6 +72,7 @@ import { CHART_SIZE_MM, VIEW_CHART_FEATURE, chartDefinitionSchema } from "../cha
 import { ALIGNMENT_GUIDES_FEATURE, TITLE_BLOCK_BORDERS_FEATURE, titleBlockNeedsInlineImages, titleBlockRowSchema } from "../drawing/title-block-definition";
 import { viewAtmosphereSchema } from "../view-atmosphere";
 import { VIEW_FLYTHROUGH_FEATURE, flythroughSchema } from "../flythrough";
+import { VIEW_WALK_GAME_FEATURE, walkGameSchema } from "../walk/game";
 import { cropForWindow, effectiveCrop, fitCrop, rectCenter, sectionDefaultCrop, viewCrop, viewWindow, windowPaperSize, type Rect } from "../crop";
 import { distance, round, roundVec } from "../geometry";
 import { KernelError, TrackedReader, isKind } from "../model";
@@ -504,6 +505,8 @@ const viewPropsPatchObject = z
     atmosphere: viewAtmosphereSchema.nullable(),
     /** 3D views: a saved presentation flythrough (shots, captions, title cards, soundtrack); null clears it. */
     flythrough: flythroughSchema.nullable(),
+    /** 3D views: a game to play while walking (roles, objectives, scoring); null clears it. */
+    walkGame: walkGameSchema.nullable(),
   })
   .partial()
   // An add-on's record under its view graphics row's `hintsKey` passes through to the row's own schema; any other key is refused by name.
@@ -537,6 +540,9 @@ function checkGridHeadsPatch(gridHeads: unknown, viewId: string): void {
 
 const LIST_FILTERS_UNREAD = "Schedule filters with several values can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 
+/** What a 3D view holds for a walk, and the peers that can store it. */
+const WALK_SETTINGS = [["walkCourse", VIEW_WALK_COURSE_FEATURE, "walk course"], ["walkGame", VIEW_WALK_GAME_FEATURE, "walk game"]] as const;
+
 /** Shared by writes, document restore and collaborative undo. Preserve settings
  * when only an unrelated field changes, even with an older peer connected. */
 export function documentRestoreRefusal(restored: BimElement, current: BimElement | undefined): string | null {
@@ -545,14 +551,13 @@ export function documentRestoreRefusal(restored: BimElement, current: BimElement
   }
   if ((restored.kind !== "view" && restored.kind !== "view_template") || restored.deleted) return null;
   const existing = current?.kind === restored.kind && !current.deleted ? current.props : undefined;
-  if (restored.props && "walkCourse" in restored.props && restored.props.walkCourse !== undefined) {
-    if (restored.kind !== "view" || restored.viewType !== "three_d") return "Only a 3D view can carry a walk course.";
-    if (!peersReadStoredFeature(VIEW_WALK_COURSE_FEATURE)) {
-      const prior = current?.kind === "view" && !current.deleted ? current.props?.walkCourse : undefined;
-      if (!prior || canonicalJson(prior) !== canonicalJson(restored.props.walkCourse)) {
-        return "Update the model server and all open pages before saving a walk course.";
-      }
-    }
+  for (const [key, feature, noun] of WALK_SETTINGS) {
+    const wanted = restored.props && (restored.props as ViewProps)[key];
+    if (wanted === undefined) continue;
+    if (restored.kind !== "view" || restored.viewType !== "three_d") return `Only a 3D view can carry a ${noun}.`;
+    if (peersReadStoredFeature(feature)) continue;
+    const prior = current?.kind === "view" && !current.deleted ? current.props?.[key] : undefined;
+    if (!prior || canonicalJson(prior) !== canonicalJson(wanted)) return `Update the model server and all open pages before saving a ${noun}.`;
   }
   if (restored.kind === "view" && restored.props) {
     const unread = walkerWriteRefusal(restored.props, current?.kind === "view" && !current.deleted ? current.props : undefined, peersReadStoredFeature);
@@ -1200,7 +1205,7 @@ function replacedScheduleKinds(current: ViewProps | undefined, patch: z.infer<ty
 
 /** Patch fields replace; `discipline: null` clears the discipline (everything prints in ink). `diagramHints` merges into `diagram.hints`. */
 function mergeProps(current: ViewProps | undefined, patch: z.infer<typeof viewPropsPatch>): ViewProps {
-  const { gridHeads, discipline, workingAngleDeg, viewBottomMm, viewTopMm, viewTopRef, viewTemplateId, browserGroup, sortOrder, categoryOverrides, cropPolygon, hiddenElementIds, detailSource, linkedElementIds, linkedSystemIds, lastReviewedRevision, atmosphere, flythrough, diagramHints, hiddenDrafting, hideDrafting, siteImagery, ...rest } = patch;
+  const { gridHeads, discipline, workingAngleDeg, viewBottomMm, viewTopMm, viewTopRef, viewTemplateId, browserGroup, sortOrder, categoryOverrides, cropPolygon, hiddenElementIds, detailSource, linkedElementIds, linkedSystemIds, lastReviewedRevision, atmosphere, flythrough, walkGame, diagramHints, hiddenDrafting, hideDrafting, siteImagery, ...rest } = patch;
   let merged: ViewProps = { ...current, ...rest };
   if (siteImagery !== undefined) {
     const { siteImagery: _oldImagery, ...withoutImagery } = merged;
@@ -1222,6 +1227,10 @@ function mergeProps(current: ViewProps | undefined, patch: z.infer<typeof viewPr
   if (flythrough !== undefined) {
     const { flythrough: _oldFly, ...withoutFly } = merged;
     merged = flythrough === null ? withoutFly : { ...withoutFly, flythrough };
+  }
+  if (walkGame !== undefined) {
+    const { walkGame: _oldGame, ...withoutGame } = merged;
+    merged = walkGame === null ? withoutGame : { ...withoutGame, walkGame };
   }
   if (diagramHints !== undefined && merged.diagram) {
     merged = {

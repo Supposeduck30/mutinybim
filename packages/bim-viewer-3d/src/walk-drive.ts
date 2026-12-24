@@ -1,8 +1,9 @@
 import * as THREE from "three";
-import { OBB } from "three/examples/jsm/math/OBB.js";
-import { DEFAULT_DRIVE_FORWARD_DEG, DRIVE_START, driveFollowers, driveHeading, driverEyeMm, driveSeat, driveSeatMove, easeDrive, travelDrive, type DriveFloor, type DriveFollowers, type DriveInput, type DrivePose, type DriveState, type DriveTravel, type PartDrive, type PartGrip, type PartInstance, type PartTypeDefinition, type ResolvedBody } from "@permitzip/bim-kernel";
+import type { OBB } from "three/examples/jsm/math/OBB.js";
+import { DEFAULT_DRIVE_FORWARD_DEG, DRIVE_START, driveFollowers, driveHeading, driverEyeMm, driverFootMm, driveSeat, driveSeatMove, easeDrive, travelDrive, type DrivenGrip, type DriveFloor, type DriveFollowers, type DriveInput, type DrivePose, type DriveState, type DriveTravel, type PartDrive, type PartInstance, type PartTypeDefinition, type ResolvedBody } from "@permitzip/bim-kernel";
 import type { HandHold, Held } from "./walk-grip";
 import { handGrip, METRES } from "./walk-hold";
+import { comesToTouch, looksAlong, reachOf, type Feet } from "./walk-people";
 
 const MM = 0.001;
 /** A driven part rolls up or down this much at once: a threshold, a ramp's start. More is a kerb or an edge. */
@@ -17,38 +18,13 @@ const FOLLOW_RATE = 16;
 /** Further off than this it is put there, as a walker is. A fast part may cover more between two messages. */
 const JUMP_M = 4;
 const JUMP_SECONDS = 0.25;
-/** The room a person standing in its way needs, round and up. It starts at their feet: forks can be 50 mm off the floor. */
-const PERSON_M = { radius: 0.25, from: 0.02, to: 1.7 } as const;
-/** Whoever is in the way is looked for at least this often along any move: less than a person is wide, so none is skipped. */
-const SWEEP_M = 0.2;
-/** A move longer than this many looks is cut short there. */
-const MAX_LOOKS = 64;
-const PERSON = new OBB();
-type Point = { readonly x: number; readonly y: number; readonly z: number };
-/** Whether a body is where the person with these feet stands, or in the `under` metres below them. */
-function touchesPerson(body: OBB, { x, y, z }: Point, under = 0): boolean {
-  const { radius, from, to } = PERSON_M;
-  PERSON.center.set(x, y + (to + from - under) / 2, z);
-  PERSON.halfSize.set(radius, (to - from + under) / 2, radius);
-  return body.intersectsOBB(PERSON);
-}
-/** The furthest any point of a body goes between two places, or a little more. */
-function movedM(from: OBB, to: OBB): number {
-  const [a, b] = [from.rotation.elements, to.rotation.elements];
-  const turned = [from.halfSize.x, from.halfSize.y, from.halfSize.z].map((half, k) => half * Math.hypot(...[0, 1, 2].map((n) => (b[3 * k + n] ?? 0) - (a[3 * k + n] ?? 0))));
-  return from.center.distanceTo(to.center) + turned.reduce((sum, by) => sum + by, 0);
-}
-/** The furthest any of its bodies goes. */
-const furthestM = (from: readonly OBB[], to: readonly OBB[]) => to.reduce((most, body, i) => { const was = from[i]; return was ? Math.max(most, movedM(was, body)) : most; }, 0);
-/** How far out from the middle of the part its bodies come. */
-const reachOf = (bodies: readonly OBB[]) => bodies.reduce((far, { center, halfSize }) => Math.max(far, Math.hypot(center.x, center.z) + halfSize.length()), 0);
 const DOWN = new THREE.Vector3(0, -1, 0);
 const RAY = new THREE.Raycaster();
 const FROM = new THREE.Vector3();
 const TO = new THREE.Vector3();
 const ALONG = new THREE.Vector3();
 const TO_LOCAL = new THREE.Matrix4();
-const ALONG_SEAT = new THREE.Matrix4();
+const ALONG_BODY = new THREE.Matrix4();
 const IN_METRES = new THREE.Vector3(1 / MM, 1 / MM, 1 / MM);
 
 /** A driven part's bodies as the scene has them where the part was placed. */
@@ -80,13 +56,14 @@ export class DrivenPart {
   readonly carry = new THREE.Matrix4();
   /** What each of the driver's hands holds. The same for as long as it is driven, so a redraw of the model doesn't make them let go. */
   readonly hands: Held;
-  /** The part's own axes, in metres, carried along by the body the seat is on: what the hands go along with. */
-  private readonly atSeat = new THREE.Object3D();
-  private readonly placed = new THREE.Matrix4();
+  /** Each grip with the part's own axes, in metres, carried along by the body that hand is on. */
+  private readonly held: { readonly grip: DrivenGrip; readonly frame: THREE.Object3D; readonly placed: THREE.Matrix4 }[] = [];
   private readonly frame = new THREE.Matrix4();
   private readonly unframe = new THREE.Matrix4();
   private readonly here = new THREE.Matrix4();
   private readonly eyeAt = new THREE.Vector3();
+  /** How high above the floor it is on the driver's feet are. */
+  footUp = 0;
   /** How far the seat has turned with the body it is on, counterclockwise. */
   private seatYaw = 0;
   /** What the drive sets by itself as it goes: wheels that turn and steer. */
@@ -111,8 +88,13 @@ export class DrivenPart {
 
   private constructor(readonly id: string, readonly drive: PartDrive, definition: PartTypeDefinition) {
     this.followers = driveFollowers(definition, drive);
-    this.atSeat.matrixAutoUpdate = false;
-    const hold = (grip: PartGrip | undefined): HandHold | null => (grip ? { grip: handGrip(grip, METRES), frame: this.atSeat, seconds: Infinity } : null);
+    const hold = (grip: DrivenGrip | undefined): HandHold | null => {
+      if (!grip) return null;
+      const frame = new THREE.Object3D();
+      frame.matrixAutoUpdate = false;
+      this.held.push({ grip, frame, placed: new THREE.Matrix4() });
+      return { grip: handGrip(grip, METRES), frame, seconds: Infinity };
+    };
     this.hands = [hold(drive.grips?.left), hold(drive.grips?.right)];
   }
 
@@ -120,6 +102,20 @@ export class DrivenPart {
   static of(id: string, drive: PartDrive, bodies: DrivenBodies): DrivenPart | null {
     const part = new DrivenPart(id, drive, bodies.definition);
     return part.fit(bodies) ? part : null;
+  }
+
+  /** Whether it is still driven by these settings, with the same wheels turning. */
+  drivenBy(drive: PartDrive, definition: PartTypeDefinition): boolean {
+    return JSON.stringify([drive, driveFollowers(definition, drive)]) === JSON.stringify([this.drive, this.followers]);
+  }
+
+  /** Go on from where this part had got to, now that it drives another way. */
+  goOnFrom({ state, floor, drawn }: DrivenPart): this {
+    this.state = state;
+    Object.assign(this.floor, floor);
+    Object.assign(this.drawn, drawn);
+    this.place(state);
+    return this;
   }
 
   /** Read its place and bodies again: the model was redrawn, or a control moved a body. */
@@ -157,19 +153,27 @@ export class DrivenPart {
     // Nothing turns it unless a joint does: no rounding for a seat that stands still.
     this.seatYaw = drive.seatBody === undefined || Math.hypot(ahead.x - x, ahead.y - y) < 1 ? 0 : Math.atan2(Math.sin(turned), Math.cos(turned));
     this.eyeAt.set(x, y, z + driverEyeMm(drive)).applyMatrix4(partToScene).applyMatrix4(this.unframe);
-    this.placed.copy(partToScene).multiply(ALONG_SEAT.fromArray(driveSeatMove(drive, posed))).scale(IN_METRES);
+    this.footUp = driverFootMm(drive, posed) * MM;
+    for (const { grip, placed } of this.held) placed.copy(partToScene).multiply(ALONG_BODY.fromArray(driveSeatMove(drive, posed, grip))).scale(IN_METRES);
     this.placeHands();
   }
 
   private placeHands(): void {
-    this.atSeat.matrix.multiplyMatrices(this.carry, this.placed);
-    this.atSeat.matrixWorldNeedsUpdate = true;
+    for (const { frame, placed } of this.held) {
+      frame.matrix.multiplyMatrices(this.carry, placed);
+      frame.matrixWorldNeedsUpdate = true;
+    }
   }
 
   /** Take stock of what is around it before the first move. */
   start(near: (radius: number) => THREE.Object3D[]): void {
-    const around = near(this.reach());
     this.state = { ...this.state, speedMmPerSec: 0 };
+    this.lookRound(near);
+  }
+
+  /** What is around it changed while it was driven. It keeps its speed. */
+  lookRound(near: (radius: number) => THREE.Object3D[]): void {
+    const around = near(this.reach());
     this.floating = !this.floorUnder(this.state, around);
     this.wedged = !this.clearAt(this.state, around);
     this.settleFloor(this.state, around);
@@ -211,13 +215,18 @@ export class DrivenPart {
     return at ? at.distanceTo(local.origin) : null;
   }
 
-  /** Places beside it a person could step down to, nearest the seat first. */
-  *beside(clearM: number): Generator<THREE.Vector3> {
+  /** Where someone who drives it standing has their feet, in the scene. */
+  footing(into: THREE.Vector3): THREE.Vector3 {
+    return into.set(this.eyeAt.x, this.footUp, this.eyeAt.z).applyMatrix4(this.here);
+  }
+
+  /** Places beside it and `up` above its floor where a person could stand, nearest the seat first. */
+  *beside(clearM: number, up = 0): Generator<THREE.Vector3> {
     const all = this.outline;
     const left = all.min.z - clearM;
     const right = all.max.z + clearM;
     const spots = [[this.eyeAt.x, left], [this.eyeAt.x, right], [this.back, left], [this.back, right], [this.front, left], [this.front, right], [all.min.x - clearM, 0], [all.max.x + clearM, 0]] as const;
-    for (const [x, z] of spots) yield new THREE.Vector3(x, 0, z).applyMatrix4(this.here);
+    for (const [x, z] of spots) yield new THREE.Vector3(x, up, z).applyMatrix4(this.here);
   }
 
   /** Move for one frame. True when it went anywhere or is still settling on the floor. `near` reads what is around its middle. */
@@ -292,74 +301,28 @@ export class DrivenPart {
     if (this.people.length === 0) return false;
     const { last } = this;
     const [x, y, turn] = [pose.xMm - last.xMm, pose.yMm - last.yMm, driveHeading(pose.headingDeg - last.headingDeg)];
-    const looks = Math.ceil((Math.hypot(x, y) * MM + THREE.MathUtils.degToRad(Math.abs(turn)) * reachOf(this.solid)) / SWEEP_M);
+    const looks = looksAlong(Math.hypot(x, y) * MM + THREE.MathUtils.degToRad(Math.abs(turn)) * reachOf(this.solid));
     for (let i = 1; i < looks; i++) {
       const share = i / looks;
-      if (this.meetsAnyone(this.solid, { xMm: last.xMm + x * share, yMm: last.yMm + y * share, headingDeg: last.headingDeg + turn * share })) return true;
+      if (this.meetsAnyone({ xMm: last.xMm + x * share, yMm: last.yMm + y * share, headingDeg: last.headingDeg + turn * share })) return true;
     }
-    return this.meetsAnyone(this.solid, pose);
+    return this.meetsAnyone(pose);
   }
 
-  /**
-   * How much of a control's step, 0 to 1, its bodies can go before one comes
-   * to touch someone. `values` says how the part is posed that far along.
-   */
-  clearOfPeople(bodies: DrivenBodies, degrees: number, values: (share: number) => PartInstance["values"]): number {
-    if (!this.people.length) return 1;
-    // Most often nobody is near, and one look says so: a step this small strays less from the straight line than it goes.
-    if (degrees <= 45) {
-      const end = bodies.solid(this.unframe, values(1));
-      if (!end) return 0;
-      const far = Math.max(reachOf(this.solid), reachOf(end)) + furthestM(this.solid, end) + 1;
-      if (!this.people.some((feet) => { const { x, z } = this.fromPose(this.state, this.local(feet)); return Math.hypot(x, z) < far; })) return 1;
-    }
-    // An offset pivot can swing well beyond both endpoints. A full turn can
-    // also end where it began, so split by the commanded angle before measuring travel.
-    const spans = Math.max(4, Math.ceil(degrees / 45));
-    let before = this.solid;
-    let budget = MAX_LOOKS;
-    for (let i = 0; i < spans; i++) {
-      if (!budget) return i / spans;
-      const end = bodies.solid(this.unframe, values((i + 1) / spans));
-      if (!end) return i / spans;
-      const most = furthestM(before, end);
-      // At 45 degrees the arc is less than 1.027 times its chord.
-      const looks = Math.max(1, Math.ceil(most * (degrees ? 1.027 : 1) / SWEEP_M));
-      for (let j = 1; j <= looks; j++) {
-        const safe = (i + (j - 1) / looks) / spans;
-        if (!budget) return safe;
-        budget--;
-        const there = j === looks ? end : bodies.solid(this.unframe, values((i + j / looks) / spans));
-        if (!there || this.meetsAnyone(there, this.state)) return safe;
-      }
-      before = end;
-    }
-    return 1;
-  }
-
-  /**
-   * The one rule for people: none of its bodies may come to touch someone.
-   * One that already does may move on, or off them, and one that comes up
-   * under someone's feet lifts them. `solid` and `pose` are where it would be.
-   */
-  private meetsAnyone(solid: readonly OBB[], pose: DrivePose): boolean {
+  private meetsAnyone(pose: DrivePose): boolean {
     return this.people.some((feet) => {
       const local = this.local(feet);
-      const now = this.fromPose(this.state, local);
-      const then = this.fromPose(pose, local);
-      return solid.some((body, i) => {
-        const was = this.solid[i];
-        return was !== undefined && touchesPerson(body, then) && !touchesPerson(was, now, STEP_M);
-      });
+      return comesToTouch(this.solid, this.fromPose(this.state, local), this.solid, this.fromPose(pose, local));
     });
   }
+
 
   private local(feet: THREE.Vector3): THREE.Vector3 {
     return TO.copy(feet).applyMatrix4(this.unframe);
   }
 
   /** A point of its frame as the part has it at `pose`, up from the floor under it there. */
-  private fromPose(pose: DrivePose, { x: atX, y, z: atZ }: THREE.Vector3): Point {
+  private fromPose(pose: DrivePose, { x: atX, y, z: atZ }: THREE.Vector3): Feet {
     const turn = THREE.MathUtils.degToRad(pose.headingDeg);
     const [dx, dz] = [atX - pose.xMm * MM, atZ + pose.yMm * MM];
     const x = dx * Math.cos(turn) - dz * Math.sin(turn);

@@ -86,6 +86,9 @@
       "@permitzip/bim-kernel/intake": [
         "./bim-kernel/src/propose/intake.ts"
       ],
+      "@permitzip/bim-kernel/received-files": [
+        "./bim-kernel/src/received-files.ts"
+      ],
       "@permitzip/bim-kernel/rated-routes": [
         "./bim-kernel/src/routing/rated-routes.ts"
       ],
@@ -136,6 +139,7 @@
     "./bim-kernel/src/policy/index.ts",
     "./bim-kernel/src/propose/intake.ts",
     "./bim-kernel/src/questions/index.ts",
+    "./bim-kernel/src/received-files.ts",
     "./bim-kernel/src/registry/index.ts",
     "./bim-kernel/src/routing/rated-routes.ts",
     "./bim-kernel/src/schedules/engine/index.ts",

@@ -25,6 +25,7 @@ import {
   type MaterialDef,
   type MaterialUvTransform,
 } from "./contract";
+import { partOwnMaterial, type OwnsMaterials } from "./part-materials";
 import { projectLayerSetOf, projectMaterialOf } from "./project";
 
 type Elements = Readonly<Record<string, BimElement>>;
@@ -575,4 +576,9 @@ export function resolveElementPlanarReflection(
   const rawOpacity = resolveNumericKey(model, el, MATERIAL_PLANAR_REFLECTION_OPACITY_KEY) ?? mat?.planarReflectionOpacity ?? 0.45;
   const opacity = Math.min(1, Math.max(0, Number.isFinite(rawOpacity) ? rawOpacity : 0.45));
   return { enabled, opacity };
+}
+
+/** What a part type's body names: its own material (`part.<word>`), or an add-on's. A model's own (`project.<word>`) is read with `materialIn`. */
+export function partMaterial(definition: OwnsMaterials, ref: string | undefined): MaterialDef | null {
+  return partOwnMaterial(definition, ref) ?? materialOf(ref);
 }

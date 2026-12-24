@@ -10,6 +10,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`parts.typeChangeImpact`](#partstypechangeimpact): Before changing a part type's values (`set_parameters` with `scope: "type"`): every placed part of the type, with each parameter and connector flow, voltage or size that part would read differently, and the parts that would read the same.
 - [`parts.part`](#partspart): Build a part such as a rooftop unit with optional sizes, plan graphics and an assembly of components.
 - [`parts.unitAirPath`](#partsunitairpath): A packaged rooftop unit's or air handler's air path, for `parts.part(name, { …, assembly: parts.unitAirPath({ … }) })`: outdoor air hood and damper, return air and damper, relief (`barometric` or `powered`), economizer mixing box, filter (`filterMerv`), supply fan before or after the coil (`fan: "blow_through" | "draw_through"`), DX coil, `reheat` coil (`hot_gas` or `electric`), `heat` (`electric` or `gas`) and `smokeDetectors` (`supply`, `return`). `damperActuators` is `linked` (one motor on both economizer dampers) or `separate`; left out, no motor is drawn and the drawing says it isn't stated. `coolingStages` is the number of compressor stages. `economizerHighLimitF` and `economizerHighLimitBtuLb` are the outdoor conditions the economizer closes above; the energy export and the sequence of operation both read them. `connectors` names the unit's supply and return duct connectors (default `sa`, `ra`), and its `outdoor` and `relief` ones when it has them: the coil load needs the outdoor air connector. `mechanical.createSchematicView` with kind `hvac_system_schematic` draws the cutaway from it; `mechanical.selectUnit` with `saveToUnit` adds numbered air states and airflows.
+- [`parts.paint`](#partspaint): Changes how a part type already in the model looks, whoever made it and however its shape was drawn: repaint it, add a badge, put a picture on it, give an avatar other clothes.
 - [`parts.setPlanSymbol`](#partssetplansymbol): Updates the 2D plan symbol (`definition.symbol`, plus optional `planDisplay: "symbol" | "model" | "both"`) on an existing `part_type` in the model (by type id, family/type name, or placed part id/mark) without losing 3D geometry, connectors, or placed instances.
 - [`parts.faces`](#partsfaces): The faces a connector can go on: top, bottom, front, back, left, right.
 - [`parts.rect`](#partsrect): A rectangle profile (width along the view's first axis, height along its second), centred unless center moves it; corners filleted or chamfered.
@@ -327,6 +328,35 @@ export default defineScript({
 
 </details>
 
+## parts.paint
+
+Changes how a part type already in the model looks, whoever made it and however its shape was drawn: repaint it, add a badge, put a picture on it, give an avatar other clothes. It writes a finish of the part's own, as PartBuilder.material does, onto its solids and saves the type, so every copy of it changes in one undo step. bodies takes the ids of moving bodies and replaces a material the part wears now, to change only those. With neither, the whole part takes it. A finish nothing wears any more goes. Name the type by id, by its names, or by a placed part's id or mark. To change one copy, save the type under another id first.
+
+```ts
+paint(ctx: ScriptContext, partTypeRef: string, spec: PartMaterialSpec, where?: { bodies?: string[]; replaces?: string }): { typeId: string; material: string }
+```
+
+Topics: repaint, paint, texture, picture, logo, recolor, change finish, change colour, part finish, avatar clothes, customize, skin, photo on a part
+
+Search phrases: change the color of a part already in the model, put a picture on a part, customize an avatar
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const range = equipment.place(ctx, { level: "L1", type: "builtin:plumbing-gas-range@1", at: { x: units.ft(10), y: units.ft(6) }, mark: "GR-1" });
+    parts.paint(ctx, range.id, { id: "enamel", name: "Red enamel", color: "#a4161a", roughness: 0.25, clearcoat: 0.6, fit: "once", faces: ["front"], paint: { color: { width: 256, height: 128, marks: [{ kind: "text", text: "HOT", x: 128, y: 64, height: 48, bold: true, fill: "#ffffff" }] } } });
+  },
+});
+```
+
+</details>
+
 ## parts.setPlanSymbol
 
 Updates the 2D plan symbol (`definition.symbol`, plus optional `planDisplay: "symbol" | "model" | "both"`) on an existing `part_type` in the model (by type id, family/type name, or placed part id/mark) without losing 3D geometry, connectors, or placed instances. Automatically updates every floor plan AND every Live Legend on every sheet.
@@ -530,7 +560,7 @@ export default defineScript({
 
 ## parts.grip
 
-How a walker's hand will take hold of a part when they use it: the body it moves with, and the grip's kind, point, directions and thickness in the part's own frame (mm). It is the interaction's own grip, or the one worked out from the shape of the body that moves and which way it goes, by the same rule a building's doors use. eye is where the person's eyes are and facing the point they look at, both in the part's frame. from says where the part is: a state by name (the first by default), or a level's value (where the part stands by default), and turn ("up" or "down") which way a level goes. At its limit a level is held as though it went on. Check it before a walk, and give the interaction a grip when the guess is wrong. Null when nothing it moves can be held.
+How a walker's hand will take hold of a part when they use it: the body it moves with, and the grip's kind, point, directions and thickness in the part's own frame (mm). It is the interaction's own grip, or the one worked out from the shape of the body that moves and which way it goes, by the same rule a building's doors use. eye is where the person's eyes are and facing the point they look at, both in the part's frame. from says where the part is: a state by name (the first by default), or a level's value (where the part stands by default), and turn ("up" or "down") which way a level goes. At its limit a level is held as though it went on. For something to climb it is the hold nearest facing. Check it before a walk, and give the interaction a grip when the guess is wrong. Null when nothing it moves can be held.
 
 ```ts
 grip(definition: PartTypeDefinition, spec: PartGripQuery): InteractionGrip | null

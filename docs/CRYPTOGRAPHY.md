@@ -61,6 +61,7 @@ Voice between people in a project meeting travels over WebRTC. The browser picks
 - **Certificates.** RSA-3072 with SHA-256, the interim allowed above. Chromium refuses P-384 here. A browser that can't make one gets no voice, never its P-256 default.
 - **Our own layer.** Every audio frame is encrypted with AES-256-GCM before the browser's encryption. The model server makes a random 256-bit key for the meeting. Each connection's key comes from it through HKDF-SHA-384, bound to the key's number and to an id that is never used twice. Replayed and altered frames are dropped. The key changes whenever someone leaves, is taken out or loses access. The old one is accepted for five more seconds.
 - **No layer, no voice.** Voice stays off without that layer. Without a key, a worker or browser support, no audio is sent or played. The rest of the meeting works.
+- **Guests.** It includes guests let in by the owner's link. Their names aren't verified. The model server gives them the meeting's key while they are in the meeting, and changes it when they leave. Without the encryption layer a guest has no voice, as for everyone else. Only Chromium was measured, as above, and screen sharing is still not covered.
 - **Its limit.** The model server hands out the keys, so this keeps voice from relays and networks, not from that server.
 - **Approval.** Approved by the repository owner on 2026-12-24. Review it once browsers choose an AES-256 SRTP profile and an AES-256 DTLS cipher.
 

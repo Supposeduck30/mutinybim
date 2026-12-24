@@ -4,6 +4,7 @@ import { Eye, EyeOff, Link2, LogOut, MessageSquare, Mic, MicOff, Send, UserX, Us
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { WALK_LETTERS } from '@permitzip/bim-kernel/walk-keys'
+import { ToggleGroup, ToggleGroupItem } from '@permitzip/bim-ui'
 import { MEETING_CHAT_CHARS } from '@permitzip/bim-sync/meetings'
 import { Button } from '../../ui/button'
 import { cn } from '../../ui/cn'
@@ -11,19 +12,23 @@ import { Input } from '../../ui/input'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip'
 import { typingInField } from '../input/typing-in-field'
 import { useWalkControlsHidden } from '../walk-controls-hidden'
-import type { MeetRoom, RoomState } from './room'
+import { shownName, type MeetRoom, type RoomState } from './room'
+import { InviteGuests } from './InviteGuests'
+import type { GuestInvite } from './use-guest-link'
 import type { Meet } from './use-meet'
 
 interface Props {
   readonly meet: Meet
   readonly room: MeetRoom
-  /** This project's address that joins on open. */
-  readonly link: () => string
+  /** This project's address that joins on open, for people who can open it. A guest can't. */
+  readonly link?: (() => string) | undefined
+  /** Set for whoever may let guests in. */
+  readonly invite?: GuestInvite | null | undefined
   readonly onClose: () => void
 }
 
 /** People, voice and chat. Small, beside the walk, and gone with the other walk controls when H hides them. */
-export default function MeetPanel({ meet, room, link, onClose }: Props) {
+export default function MeetPanel({ meet, room, link, invite, onClose }: Props) {
   const state = useSyncExternalStore(room.subscribe, room.snapshot, () => null)
   const hidden = useWalkControlsHidden() && meet.walking
   const [chatOpen, setChatOpen] = useState(false)
@@ -61,7 +66,7 @@ export default function MeetPanel({ meet, room, link, onClose }: Props) {
 
   return (
     <section aria-label="Meeting" data-testid="meet-panel"
-      className="pointer-events-auto absolute left-3 top-16 z-30 flex max-h-[calc(100%-9rem)] w-64 flex-col gap-2 overflow-y-auto rounded-xl border bg-background/95 p-2.5 text-xs text-foreground shadow-md">
+      className="pointer-events-auto flex min-h-28 w-64 max-w-full flex-col gap-2 overflow-y-auto rounded-xl border bg-background/95 p-2.5 text-xs text-foreground shadow-md">
       <div className="flex items-center justify-between gap-2">
         <strong>Meeting · {state.people.length}</strong>
         <IconButton label="Hide this panel. You stay in the meeting" onClick={onClose}><X /></IconButton>
@@ -78,7 +83,7 @@ export default function MeetPanel({ meet, room, link, onClose }: Props) {
                 {muted ? <MicOff /> : <Mic />}
               </span>
               <span className="min-w-0 flex-1 truncate">
-                {p.name}
+                {shownName(p)}
                 <span className="text-muted-foreground">{me ? ' (you)' : ''}{p.id === state.host ? ' · Host' : ''}</span>
               </span>
               {!me && (
@@ -88,7 +93,7 @@ export default function MeetPanel({ meet, room, link, onClose }: Props) {
                 </IconButton>
               )}
               {!me && hosting && !p.muted && <IconButton label={`Mute ${p.name}`} onClick={() => room.act({ kind: 'mute', id: p.id })}><MicOff /></IconButton>}
-              {!me && hosting && <IconButton label={`Take ${p.name} out of the meeting`} onClick={() => room.act({ kind: 'remove', id: p.id })}><UserX /></IconButton>}
+              {!me && hosting && <IconButton label={`Take ${p.name} out of the meeting`} onClick={() => { if (room.act({ kind: 'remove', id: p.id }) && p.guest) guestRemoved(invite) }}><UserX /></IconButton>}
             </li>
           )
         })}
@@ -98,6 +103,7 @@ export default function MeetPanel({ meet, room, link, onClose }: Props) {
       {state.notice && <p role="status" data-testid="meet-notice">{state.notice}</p>}
       {state.soundBlocked && <Button size="sm" className="h-7 text-xs" onClick={blurred(() => room.listen())}>Click to hear everyone</Button>}
       {state.failed.length > 0 && <Button size="sm" variant="outline" className="h-7 text-xs" onClick={blurred(() => room.retry())}>Retry voice</Button>}
+      {state.direct && !state.noVoice && <p role="status" data-testid="meet-direct">Voice connects people directly, so they can see each other&apos;s internet address.</p>}
       {state.noVoice && <p role="status" data-testid="meet-no-voice">{state.noVoice}</p>}
       <div className="flex flex-wrap gap-1">
         <Button size="sm" variant={state.muted ? 'outline' : 'default'} className="h-7 flex-1 px-2 text-xs" disabled={state.noVoice !== null} aria-pressed={!state.muted} data-testid="meet-mic" onClick={blurred(() => void room.toggleMic())}>
@@ -110,11 +116,13 @@ export default function MeetPanel({ meet, room, link, onClose }: Props) {
             setRead(last)
             setChatOpen(false)
           }}><MessageSquare /></IconButton>
-        <IconButton label="Copy a link that joins this meeting. It only works for people who can open the project" onClick={() => {
+        {link && <IconButton label="Copy a link that joins this meeting. It only works for people who can open the project" onClick={() => {
           navigator.clipboard.writeText(link()).then(() => toast('Link copied. It works for anyone who can open this project.'), () => toast.error("The link couldn't be copied."))
-        }}><Link2 /></IconButton>
+        }}><Link2 /></IconButton>}
         <IconButton label="Leave the meeting" onClick={() => room.leave()} testId="meet-leave"><LogOut /></IconButton>
       </div>
+      {state.noVoice === null && <VoiceDistance fading={state.fading} choose={(on) => room.fadeVoices(on)} />}
+      {invite && <InviteGuests invite={invite} />}
       {hosting && others.length > 0 && (
         <Button size="sm" variant="outline" className="h-7 text-xs" disabled={!meet.walking} title={meet.walking ? undefined : 'Walk first, so they have somewhere to come'} data-testid="meet-gather"
           onClick={blurred(() => room.act({ kind: 'gather' }))}>
@@ -129,7 +137,29 @@ export default function MeetPanel({ meet, room, link, onClose }: Props) {
   )
 }
 
-const nameOf = (state: RoomState, id: string) => state.people.find((p) => p.id === id)?.name ?? 'Someone'
+/** The server closes the link to newcomers, or the same person would be back with one click. */
+function guestRemoved(invite: GuestInvite | null | undefined): void {
+  toast(`Removed. The link no longer lets anyone in. ${invite ? 'Copy a new one' : "The project's owner can copy a new one"} to invite more people.`)
+  invite?.refresh()
+}
+
+const nameOf = (state: RoomState, id: string) => {
+  const person = state.people.find((p) => p.id === id)
+  return person ? shownName(person) : 'Someone'
+}
+
+function VoiceDistance({ fading, choose }: { readonly fading: boolean; readonly choose: (fading: boolean) => void }) {
+  const item = 'h-7 w-full px-2 text-xs'
+  return (
+    <div className="flex flex-col gap-1">
+      <ToggleGroup type="single" aria-label="How you hear people" className="w-full flex-col" value={fading ? 'fade' : 'full'}>
+        <ToggleGroupItem value="full" className={item} onClick={blurred(() => choose(false))}>Everyone at full volume</ToggleGroupItem>
+        <ToggleGroupItem value="fade" className={item} onClick={blurred(() => choose(true))}>Voices fade with distance</ToggleGroupItem>
+      </ToggleGroup>
+      {fading && <p className="text-muted-foreground">While you both walk, people further away sound quieter and come from where they stand. You can always hear everyone.</p>}
+    </div>
+  )
+}
 
 /** Space jumps while walking, so a clicked button must not keep the focus. */
 const blurred = (act: () => void) => (e: React.MouseEvent<HTMLButtonElement>) => {

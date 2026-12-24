@@ -247,8 +247,7 @@ function matchOpening(model: ModelState, el: BimElement, wall: Extract<BimElemen
     if (v.profile.length < 3) continue;
     if (v.role !== "open") {
       if (accessoryStationMm === undefined) continue;
-      const { x0, x1 } = voidBox(v);
-      if (accessoryStationMm < x0 - OPENING_FIT_MM || accessoryStationMm > x1 + OPENING_FIT_MM) continue;
+      if (!mountedAtVoid(v, accessoryStationMm)) continue;
     }
     const cut = model.elements[v.elementId];
     if (!cut || !phaseCoversOverlap(organizationOf(model), cut, el, wall)) continue;
@@ -285,6 +284,30 @@ function matchOpening(model: ModelState, el: BimElement, wall: Extract<BimElemen
 function wallMountStation(el: BimElement, wall: BimElement): number | undefined {
   return wall.kind === "wall" && el.kind === "part" && el.host?.kind === "wall_face" && el.host.elementId === wall.id
     ? el.host.stationMm : undefined;
+}
+
+/** Where along `wall` a declared opening accessory (`isOpeningAccessory`) seated on its face is mounted; undefined for anything else. */
+function openingAccessoryStation(model: ModelState, part: BimElement, wall: BimElement): number | undefined {
+  const station = wallMountStation(part, wall);
+  if (part.kind !== "part" || station === undefined) return undefined;
+  const type = model.elements[part.typeId];
+  return type?.kind === "part_type" && isOpeningAccessory(type.definition) && hostState(model, part).status === "seated" ? station : undefined;
+}
+
+function mountedAtVoid(v: Pick<OpenVoid, "profile">, stationMm: number): boolean {
+  const { x0, x1 } = voidBox(v);
+  return stationMm >= x0 - OPENING_FIT_MM && stationMm <= x1 + OPENING_FIT_MM;
+}
+
+/**
+ * Whether the model states that this part belongs to this door or window: its type is declared an opening accessory
+ * and it is seated on a face of the opening's wall, at the opening. The hard clash check and the door clearance check
+ * both take the answer from here. It says whose the part is, never that it fits: each check still tests the solid.
+ */
+export function isAccessoryOfOpening(model: ModelState, part: BimElement, opening: Extract<BimElement, { kind: "opening" }>): boolean {
+  const wall = model.elements[opening.hostId];
+  const station = wall && openingAccessoryStation(model, part, wall);
+  return station !== undefined && hostVoidsOf(model.elements, opening.hostId).some((v) => v.elementId === opening.id && v.profile.length >= 3 && mountedAtVoid(v, station));
 }
 
 /** Copies for loads round the axis and thickness separately to whole mm.
@@ -433,14 +456,7 @@ export function solidInWallOpening(model: ModelState, pieces: readonly Convex[],
   // Wall mounting alone does not authorize a penetration through glass
   // or a door leaf. Only the opening's own accessories can share the cut.
   if (voids.length === 0) return null;
-  let accessoryStationMm: number | undefined;
-  const station = wallMountStation(part, wall);
-  if (part.kind === "part" && station !== undefined) {
-    const type = model.elements[part.typeId];
-    if (type?.kind === "part_type" && isOpeningAccessory(type.definition) && hostState(model, part).status === "seated") {
-      accessoryStationMm = station;
-    }
-  }
+  const accessoryStationMm = openingAccessoryStation(model, part, wall);
   if (accessoryStationMm === undefined && !voids.some((v) => v.role === "open")) return null;
   // Clip skewed pieces as well as ignoring flush flanges. A free end
   // outside the wall can extend beyond the jamb without touching it.

@@ -14,6 +14,7 @@ export interface RecipePlanning {
 
 // Keep classifications keyed by the exact worked recipe title, not a heuristic on search words.
 const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
+  "Make something people can play with": { stage: "model" },
   "Part definition": { stage: "model" },
   "Rooftop unit": { stage: "model", packs: ["mechanical"] },
   "Water heater": { stage: "model", packs: ["plumbing_gas"] },

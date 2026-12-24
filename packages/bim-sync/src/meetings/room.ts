@@ -1,5 +1,5 @@
 import { Budget } from "../budget";
-import { MEETING_MAX_PEOPLE, type MeetingAct, type MeetingEvent, type MeetingKey, type MeetingOver, type MeetingPerson, type MeetingServerMessage } from "./protocol";
+import { MEETING_MAX_GUESTS, MEETING_MAX_PEOPLE, type MeetingAct, type MeetingEvent, type MeetingKey, type MeetingOver, type MeetingPerson, type MeetingServerMessage } from "./protocol";
 
 /** Who a connection is, decided by the server: its sign-in, or a guest it let in. Never by the browser. */
 export interface MeetingActor {
@@ -24,6 +24,8 @@ export interface MeetingPort {
   announce(message: MeetingServerMessage): void;
   /** This connection isn't keeping up, so skip what can be sent again. */
   behind(connectionId: string): boolean;
+  /** The host took this person out. */
+  removed?(connectionId: string): void;
   now(): number;
   /** False: no voice on this server. People still meet, chat, follow and gather. */
   voice(): boolean;
@@ -72,6 +74,10 @@ export class MeetingRoom {
     return this.live?.people.size ?? 0;
   }
 
+  has(id: string): boolean {
+    return this.live?.people.has(id) ?? false;
+  }
+
   status(): MeetingServerMessage {
     return { type: "meeting_status", people: this.people() };
   }
@@ -114,6 +120,7 @@ export class MeetingRoom {
     }
     if (them.verified) live.removed.add(them.actorId);
     this.drop(them.id, "removed");
+    this.port.removed?.(them.id);
   }
 
   /** The connection closed or lost its access. It hears nothing more about the meeting. */
@@ -143,6 +150,9 @@ export class MeetingRoom {
     const before = actor.verified ? [...live.people.values()].find((p) => p.actorId === actor.actorId) : undefined;
     if (!before && live.people.size >= MEETING_MAX_PEOPLE) {
       return this.refuse(id, { kind: "join" }, `This meeting is full. It holds ${MEETING_MAX_PEOPLE} people.`);
+    }
+    if (actor.guest && [...live.people.values()].filter((p) => p.guest).length >= MEETING_MAX_GUESTS) {
+      return this.refuse(id, { kind: "join" }, `All ${MEETING_MAX_GUESTS} places for guests are taken. You can still walk and play, and join when somebody leaves.`);
     }
     const person: Member = { id, actorId: actor.actorId, name: actor.name, muted: true, talking: false, voice: crypto.randomUUID(), verified: actor.verified, ...(actor.guest ? { guest: true } : {}) };
     live.people.set(id, person);

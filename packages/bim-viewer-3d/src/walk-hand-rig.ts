@@ -18,7 +18,8 @@ class RestingSkeleton extends THREE.Skeleton {
   }
 }
 
-const MAX_WRIST_BEND = THREE.MathUtils.degToRad(48);
+/** A wrist bends this far and no further. */
+export const MAX_WRIST_BEND = THREE.MathUtils.degToRad(48);
 const position = new THREE.Vector3();
 const fingers = new THREE.Vector3();
 const thumbward = new THREE.Vector3();
@@ -32,6 +33,23 @@ const bend = new THREE.Quaternion();
 const drawn = new THREE.Vector3();
 const local = new THREE.Matrix4();
 const triple = [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()] as const;
+
+/**
+ * Which way a relaxed forearm points with the wrist at `at`: its elbow low and
+ * out to the side, whatever the hand holds. Answers how long the forearm is.
+ */
+export function relaxedForearm(result: THREE.Vector3, at: THREE.Vector3, shoulder: THREE.Vector3, side: 1 | -1): number {
+  result.subVectors(at, shoulder);
+  const distance = Math.max(result.length(), 1e-4);
+  result.divideScalar(distance);
+  const forearm = Math.max(FOREARM_M, (distance * FOREARM_M) / (FOREARM_M + UPPER_ARM_M));
+  const upper = Math.max(UPPER_ARM_M, distance - forearm);
+  const toElbow = THREE.MathUtils.clamp((distance * distance + upper * upper - forearm * forearm) / (2 * distance), -upper, upper);
+  pole.set(side * 0.85, -0.7, 0.1).addScaledVector(result, -pole.dot(result)).normalize();
+  elbow.copy(shoulder).addScaledVector(result, toElbow).addScaledVector(pole, Math.sqrt(Math.max(0, upper * upper - toElbow * toElbow)));
+  result.subVectors(at, elbow).normalize();
+  return forearm;
+}
 
 /** The same turn and place on the other hand: mirrored across X. */
 function mirror(m: THREE.Matrix4): THREE.Matrix4 {
@@ -84,16 +102,7 @@ export class HandBones {
 
   private reachBack(palm: THREE.Matrix4, at: THREE.Vector3, shoulder: THREE.Vector3): void {
     palm.extractBasis(thumbward, fingers, back);
-    // Where the elbow would be with both bones at length, dropped and out to the side.
-    along.subVectors(at, shoulder);
-    const distance = Math.max(along.length(), 1e-4);
-    along.divideScalar(distance);
-    const forearm = Math.max(FOREARM_M, (distance * FOREARM_M) / (FOREARM_M + UPPER_ARM_M));
-    const upper = Math.max(UPPER_ARM_M, distance - forearm);
-    const toElbow = THREE.MathUtils.clamp((distance * distance + upper * upper - forearm * forearm) / (2 * distance), -upper, upper);
-    pole.set(this.side * 0.85, -0.7, 0.1).addScaledVector(along, -pole.dot(along)).normalize();
-    elbow.copy(shoulder).addScaledVector(along, toElbow).addScaledVector(pole, Math.sqrt(Math.max(0, upper * upper - toElbow * toElbow)));
-    along.subVectors(at, elbow).normalize();
+    const forearm = relaxedForearm(along, at, shoulder, this.side);
     // A wrist only bends so far. Past that the elbow comes round instead.
     const bent = along.angleTo(fingers);
     if (bent > MAX_WRIST_BEND) along.lerp(fingers, 1 - MAX_WRIST_BEND / bent).normalize();

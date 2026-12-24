@@ -39,6 +39,7 @@
     "./calc-sheets": "./src/calc-sheets/index.ts",
     "./policy": "./src/policy/index.ts",
     "./intake": "./src/propose/intake.ts",
+    "./received-files": "./src/received-files.ts",
     "./rated-routes": "./src/routing/rated-routes.ts",
     "./typicals": "./src/organization/typicals-extras.ts",
     "./schedules": "./src/schedules/engine/index.ts",

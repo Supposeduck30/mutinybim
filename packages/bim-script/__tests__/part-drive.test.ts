@@ -38,6 +38,8 @@ describe("PartBuilder.drive", () => {
     const stored = (x: number) => ({ kind: "bar", at: [x, 170, 1219.2], out: [0, 0, 1], along: [0, 1, 0], thicknessMm: 28 });
     expect(def.behaviors?.[0]).toMatchObject({ grips: { left: stored(-150), right: stored(150) } });
     expect(partTypeIssues(def)).toEqual([]);
+    expect(lift().drive({ ...how, grips: { left: { ...side(0), body: "deck" } } }).build().behaviors?.[0]).toMatchObject({ grips: { left: { ...stored(0), body: "deck" } } });
+    expect(() => lift().drive({ ...how, grips: { left: { ...side(0), body: "tiller" } } }).build()).toThrow(/left hand is on the body tiller/);
     expect(() => lift().drive({ ...how, grips: { left: { ...side(0), at: [{ param: "raise" }, mm(0), mm(0)] } } })).toThrow(PartBuildError);
   });
 

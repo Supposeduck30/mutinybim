@@ -1,4 +1,4 @@
-# MutinyBIM pack contract, version 1.28.0
+# MutinyBIM pack contract, version 1.33.0
 
 **Internal, versioned, enforced. Not a public promise** until MutinyBIM is
 open-sourced (product decision, Oct 29 2026). Pack authors import `@permitzip/bim-pack`
@@ -65,6 +65,8 @@ Agent tool names can't hold dots: they are `<pack>_<verb>` (`struct_size_beam`).
 | `kernel.facet` | `FACET_POINT` | `FacetDef` | Its words may not repeat a built-in facet's. |
 | `kernel.symbol` | `SYMBOL_POINT` | `SymbolDef` | |
 | `kernel.component_form` | `COMPONENT_FORM_POINT` | `ComponentFormDef` (`id` of a symbol row, `options: ComponentOptionDef[]`, `size?(options, given)`, `draw(options, size)` → `{ prims, labels? }`) | 1.14.0: a parametric detail component. A placement stores only the options set (`ComponentPlacement.options`, at most 16; a length in mm), checked by `add_drawing_item` / `update_drawing_item` with a refusal in words. The symbol row stays its default form: a reader without the pack, or a form that throws, draws that row. Storing options needs the `drafting:component_options` protocol feature. |
+| `kernel.walk_word` | `WALK_WORD_POINT` | `WalkWordRow` (`id` as `<pack>.<name>`, `use` and one function: `when` → `happens(word, event, now)`, `if` → `holds(word, now, event)`, `do` → `does(word, now, event)` returning the kernel's own `WalkDo` actions, eight at most) | 1.29.0: a word for the rules of a walk game. A row reads what the play knows and answers with yes, no or actions a rule already has, so it can't reach the model or the scene. A function that throws counts as no. A reader without the pack keeps the word and never fires it. |
+| `kernel.play_values` | `PLAY_VALUES_POINT` | `PlayValuesRow` (`id` as `<pack>.<name>`, `keys`, `read?(key, value)`, `unseenKinds?`) | 1.33.0: which of an add-on's `values` someone with a guest link gets, because what they walk in reads them. Name whole keys. `material.*` and `use.*` always go, and nothing else goes unless a row names it. `read` cuts down a value that says more than a walk needs. |
 | `kernel.agent_tool` | `AGENT_TOOL_POINT` | `AgentToolDescriptor` | Data only: name, title, description, JSON Schema input, `read` or `write`, and the kernel command or read it maps to. The host may expose it within its tool budget. |
 | `lint.rule` | `LINT_RULE_POINT` | `RuleDef` | `pack` must be the pack's id; pack rules run in the default and issue checks. An element rule's `reads` (element kinds) re-runs it on every element it lints when an edit changes one of those kinds. |
 | `calc.calc` | `CALC_POINT` | `RegisteredCalc` (build with `defineCalc`) | `domain` is open (use the pack id). A value's `unit` is a calc unit or any bim-units code (`lbf`, `cfs`); a unit neither knows fails the run in words. |
@@ -100,6 +102,7 @@ are gone: what they installed is a contribution read per model.
 | `kernel.outdoor_air_reader` | `OUTDOOR_AIR_READER_POINT` | `VentilationReader` | The last row in set order is in force (a model's pack overrides the first-party engine). |
 | `kernel.occupant_density_source` | `OCCUPANT_DENSITY_SOURCE_POINT` | `OccupantDensitySource` (`id`, `libraryId`, `row(useId)` → density and its citation or null, `minimum`, `exception`) | 1.24.0. The table a space-use library's occupant densities come from, and the clauses `occupancyOf` prints beside a count that departs from it. The last row for a library is in force. |
 | `kernel.usable_source` | `USABLE_SOURCE_POINT` | `UsableSourceRow` (`kinds`, `classes?`, `ofType?(type)`, `ofElement?(el, elements)` → `Usable[]`, `carries?(carrier, part, elements)`) | 1.27.0. What people can use in a walk: a door, a dial, an add-on's own kind. A usable has `states` to go round or a `level` to turn, how it is aimed at, and the `mover` that draws it. A part type's own `interactions` stand in place of any row. `ofElement` reads the records it depends on by id, and is asked again only when one of them changes. `carries` (1.27.1) says whether a placed part is put on this, so it goes along when this moves. |
+| `kernel.effect_source` | `EFFECT_SOURCE_POINT` | `EffectSourceRow` (`kinds`, `along?: "links"`, `read(record, elements)` → `EffectRead` or null, `readGroup?(group, records, elements)`) | 1.31.0. What is on or off in a model and what follows it, asked about one record at a time. An answer has `nodes` (each on or off, following others by `all`, `any` or `each`), `uses` (elements that work only while a node is on, as a `supply` or a `control`), `handles` (what a person turns on an element, by numbered position) and `unstated` (links the model leaves open, in words). `groups` puts a record in groups by name, and `readGroup` says what the records of one state together. Several answers may state one node: what each says it follows is taken together. Every record an answer looks up in `elements` is noted, so after an edit only the answers that read what changed are asked for again. A handle becomes one of the things people use on its element. A walk asks a little in each frame, nearest first. With `along: "links"` a row promises that what it says of a record hangs only on the links that lead to it, so what is near is known without asking about everything; without it, a walk asks the row about every record before it says anything. State only links the records give: an element no row names works as before. |
 | `viewer.walk_mover` | `WALK_MOVER_POINT` from `@permitzip/bim-viewer-3d/walk-mover-point` | `WalkMover` (`start?(job)` → `WalkMoverMotion`, `readout?(scene)` → `WalkReadout`) | **Version 2** since 1.28.0. Draws what a usable's `mover` names: where it stands now (`step`), and what a hand holds while it is used (`hold`, or `press` for a readout's keys). |
 | `kernel.pressure_target` | `PRESSURE_TARGET_POINT` | `PressureTargetRow` (`id`, `target`) | The last row in set order is in force. |
 | `kernel.drawn_source` | `DRAWN_SOURCE_POINT` | `DrawnSourceRow` (`id`, `check(elements, hostId, sourceId)` → true, false or null) | Whether the network drawn to a piped load comes from the source it names (`load-status-mismatch`). The first row that can tell answers; with none, a piped load is never a mismatch for that reason. |
@@ -1241,6 +1244,24 @@ own words. Every name is trade-neutral.
   says which parts are put on an element, and a mover may call the optional `riders` in place of `take`
   to get what goes along piece by piece (`WalkRider`: `mesh`, `ride`). A readout's optional `key` says where the
   use key shows so it doesn't cover the value. `viewer.walk_mover` and `kernel.usable_source` stay v1.
+- 1.33.0 (Dec 24 2026), additive: what someone with a guest link gets of an add-on. They walk in a copy
+  of the building that holds only what a walk reads. `ElementKindItem.play` says it for a kind: the
+  `fields` that go as they are, `blank` for fields a reader expects, and `shape` for the rest. `false`
+  says nobody sees the kind in a walk. A kind that says nothing stays out, and the host is told how many
+  there are. `kernel.play_values` (`PLAY_VALUES_POINT`) names the `values` that go. An element ID, a
+  type ID and a level always go, so don't put anything private in an ID.
+- 1.31.0 (Dec 24 2026), additive: `kernel.effect_source` (`EFFECT_SOURCE_POINT`), so an add-on says
+  what its links turn on and off in a walk. An interaction or a usable may say `needsSupply` and
+  `turns`, and `run` and `follow` are triggers; a reader that doesn't know them keeps them.
+  `effectLinksOf(elements)` gives every add-on's links joined, and what people can use with them;
+  `EffectRun` follows what changes and never edits the model. The value `use.follows` makes one
+  element follow another without an add-on. The first-party rows read circuits, switch legs and
+  thermostats. `effectReads(row, elements)` gives what a row states, for an add-on's own tests.
+  A rule in a walk game may name any use by its id, up to 200 characters, so a breaker counts. A
+  `UseEvent` says in `without` what stopped a use a person tried.
+- 1.29.0 (Dec 24 2026), additive: `kernel.walk_word` (`WALK_WORD_POINT`) adds words to the rules of
+  a walk game: something to wait for, something that must hold, or something to do. A model that
+  uses one opens anywhere; without the add-on the rule stays quiet.
 - 1.28.0 (Dec 24 2026), **breaking for `viewer.walk_mover` only**, now version 2, because a mover says what
   a hand holds and not only where it goes. Gone: `WalkMover.reach`, `WalkMoverMotion.handle` and
   `WalkReadout.button`. In their place, `WalkMoverMotion.hold(eye, seconds)` gives the grip and the object
@@ -1264,6 +1285,9 @@ own words. Every name is trade-neutral.
 - 1.13.0: round 15.
 - 1.14.0: IFC occurrence subtypes and synthetic-object placement.
 - 1.18.0: joints and IFC pieces of an assembled part.
+- 1.33.0: what a guest's copy of the building holds.
+- 1.31.0: what is on and off in a model, and what follows it.
+- 1.29.0: an add-on's own words for the rules of a walk game.
 - 1.28.0: what a hand holds while people walk.
 - 1.27.1: parts that go along when something else moves.
 - 1.27.0: things people use in a walk, from any add-on.

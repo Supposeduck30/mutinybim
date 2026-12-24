@@ -67,6 +67,7 @@ const pullLayout = (body: string, reads: string) => layout(body, reads).replace(
 const route = (body: string, reads = "{ levels: true }") => `${KIT}\nexport default defineScript({\n  kind: "route",\n  reads: ${reads},\n  parameters: {},\n  run(ctx) {\n${body}\n  },\n});\n`;
 const part = (body: string) => `${KIT}\nexport default defineScript({\n  kind: "part",\n  reads: {},\n  parameters: { width: { type: "quantity", kind: "length", unit: "in", label: "Width", default: units.in(24) } },\n  run(ctx, v) {\n${body}\n  },\n});\n`;
 
+const gameLayout = (body: string) => layout(`    const at = (x: number, y: number) => ({ x: units.m(x), y: units.m(y) });\n${body}`).replace(KIT, 'import { defineScript, games, units } from "@permitzip/bim-script";');
 const workcellLayout = (body: string) => layout(body, "{ all: true }").replace("run(ctx)", "async run(ctx)").replace("branches }", "branches, workcells }");
 
 const exactCurrencyExample = layout(`    const source = { id: "approved", revision: "a1", sha256: "sha256:" + "a".repeat(64) };
@@ -1377,14 +1378,14 @@ export default defineScript({
   },
   {
     name: "PartBuilder.interaction",
-    summary: "Says what a person can do with the part while walking through the model in 3D: open a door, throw a breaker, press a button, bounce on a trampoline. trigger is use (face it within 2.5 m and press E), stand (feet come down on it), signal (another part's interaction with the same link value) or climb (walk into it to climb it: a net, a climbing wall; ladders with rungs need nothing). states name 2 to 12 sets of instance parameter values that move the part's joints, so call mechanism first; each use goes to the next one. body limits it to one body, seconds is how long the move takes, returnAfterSeconds sends it back by itself, and bounce throws a person standing on it that high. signal names a text parameter: parts that share its value work together. level turns a value up and down in place of states, delaySeconds waits before it moves, clear keeps it from going back onto a person that close, and mover hands its drawing to an add-on. To change a door or a placed part, use use.set. The walker's hand takes hold of the body that moves in a way that suits its shape; grip says where and how when that guess is wrong (kind lever, bar, push, knob, press, flick, hook or carry, the point at, the direction out toward the person, and optionally along, free and thickness), and parts.grip shows which one it will use. Play never edits the model, and leaving the walk puts every part back. A part with two or more parked positions that set values can be used between them without this. See playable-parts.",
+    summary: "Says what a person can do with the part while walking through the model in 3D: open a door, throw a breaker, press a button, bounce on a trampoline. trigger is use (face it within 2.5 m and press E), stand (feet come down on it), signal (another part's interaction with the same link value), climb (walk into it to climb it: a net, a climbing wall, a pole; ladders with rungs need nothing) or carry (they carry the part in a game: its grip says how a hand holds it, one for one hand and two for both; without it the hands go by its shape). states name 2 to 12 sets of instance parameter values that move the part's joints, so call mechanism first; each use goes to the next one. body limits it to one body, seconds is how long the move takes, returnAfterSeconds sends it back by itself, and bounce throws a person standing on it that high. signal names a text parameter: parts that share its value work together. level turns a value up and down in place of states, delaySeconds waits before it moves, clear keeps it from going back while a person is that close, and mover hands its drawing to an add-on. Bodies stop short of anyone in their way by themselves and go on once they step aside: whoever has a hand on what moves is not in its way, and whoever stands on it goes up with it. To change a door or a placed part, use use.set. The walker's hand takes hold of the body that moves in a way that suits its shape; grip says where and how when that guess is wrong (kind lever, bar, push, knob, press, flick, hook or carry, the point at, the direction out toward the person, and optionally along, free and thickness), and parts.grip shows which one it will use. Climbing hands find what they can reach: they close round a rung or a strand, go over a block, or lie flat on a wall. A climb's own grip replaces that, and they hold it anywhere along its along: a pole, a rail. In a model with circuits, needsSupply keeps a motor still while its circuit is off, and turns makes a drawn breaker or switch work the circuit or switch leg the model gives it. Trigger run goes round the states while the part runs, such as a fan's blades from 0 to 360, and follow stands in the last state while it runs (see use.follow and wired-room). Play never edits the model, and leaving the walk puts every part back. A part with two or more parked positions that set values can be used between them without this. See playable-parts.",
     signature: 'interaction(spec: PartInteractionSpec): PartBuilder',
     example: part(`${FOLDING_DOOR}\n    b.interaction({ id: "leaves", name: "Folding door", trigger: "use", seconds: 1, states: [{ name: "Shut", action: "Shut", values: { fold: 0 } }, { name: "Folded", action: "Open", values: { fold: 90 } }] });\n    ctx.parts.define("example.folding-door", b.build());`),
-    topics: ["interactive parts", "interaction", "game", "play", "walk", "use key", "open a door", "switch", "breaker", "button", "trampoline", "bounce", "signal", "gate", "elevator", "climb", "ladder", "hand", "grip", "handle", "lever", "knob"],
+    topics: ["interactive parts", "interaction", "game", "play", "walk", "use key", "open a door", "switch", "breaker", "button", "trampoline", "bounce", "signal", "gate", "elevator", "climb", "ladder", "power door", "motor", "fan", "needsSupply", "turns", "follow", "hand", "grip", "handle", "lever", "knob"],
   },
   {
     name: "PartBuilder.drive",
-    summary: "Lets a person get on the part and drive it while walking through the model in 3D: a forklift, a scissor lift, a cart, a digger. E gets on and off, W A S D drives it, Space brakes, and it stops at walls, columns, racking and edges. seat is the top of the seat, and its body names the moving body it is on, so the driver goes up with a platform and round with a cab. standing: true for someone who drives on their feet, with seat where the feet are. topSpeed and acceleration are distances per second, turnDegPerSec is full lock, turnsInPlace is for tracks, and reverses: false goes only forward. controls move up to 8 instance parameters with keys (R and F, then T and G, or your own), each between that parameter's min and max: forks, a mast, a boom. rolled and steered name a length and an angle that the drive itself sets as it goes, for wheels that turn and steer: rolled goes round between its min and max, a whole number of turns apart, and steered runs from its min at full right to its max at full left. grips says what each of the driver's hands closes round until they get off, such as the two sides of a wheel ({ left, right }, each as an interaction's grip, in fixed sizes). Call mechanism first, and give each control's parameter a min and a max. Each body meets the building as a box around it, so forks need a body apart from the carriage behind them. One person at a time drives it, and everyone else in the walk sees it move with them in the seat. Driving never edits the model, and leaving the walk puts the part back. See drivable-forklift.",
+    summary: "Lets a person get on the part and drive it while walking through the model in 3D: a forklift, a scissor lift, a cart, a digger. E gets on and off, W A S D drives it, Space brakes, and it stops at walls, columns, racking and edges. seat is the top of the seat, and its body names the moving body it is on, so the driver goes up with a platform and round with a cab. standing: true for someone who drives on their feet, with seat where the feet are: up high they get off onto a floor beside them at that height, or stay on the platform. topSpeed and acceleration are distances per second, turnDegPerSec is full lock, turnsInPlace is for tracks, and reverses: false goes only forward. controls move up to 8 instance parameters with keys (R and F, then T and G, or your own), each between that parameter's min and max: forks, a mast, a boom. rolled and steered name a length and an angle that the drive itself sets as it goes, for wheels that turn and steer: rolled goes round between its min and max, a whole number of turns apart, and steered runs from its min at full right to its max at full left. grips says what each of the driver's hands closes round until they get off, such as the two sides of a wheel ({ left, right }, each as an interaction's grip, in fixed sizes; its body names what that hand is on, so hands turn with a wheel whose joint follows steered). Call mechanism first, and give each control's parameter a min and a max. Each body meets the building as a box around it, so forks need a body apart from the carriage behind them. One person at a time drives it, and everyone else in the walk sees it move with them in the seat. Driving never edits the model, and leaving the walk puts the part back. See drivable-forklift.",
     signature: "drive(spec: PartDriveSpec): PartBuilder",
     example: part(`const b = parts.part("Lift table", { type: "1500 raised", category: "generic" });
     b.instanceParam("raise", { label: "Height raised", kind: "length", min: 0, max: 1500, default: 0 });
@@ -1409,7 +1410,7 @@ export default defineScript({
   },
   {
     name: "use.list",
-    summary: "Everything a person walking through the model can use, or what is on one element: doors, thermostats, parts with interactions, and whatever other add-ons offer. Each has its use's id, the name the prompt gives it, its states or the level it turns, and the timing and signals set on it. Set reads: { all: true }.",
+    summary: "Everything a person walking through the model can use, or what is on one element: doors, thermostats, breakers, switches, parts with interactions, and whatever other add-ons offer. Each has its use's id, the name the prompt gives it, its states or the level it turns, the timing and signals set on it, whether it needs power, and what it turns on and off. Set reads: { all: true }.",
     signature: "list(ctx: ScriptContext, element?: UseTarget): readonly UseInfo[]",
     example: kitExampleSource("walk-uses"),
     searchPhrases: ["what can people use in this model", "which doors open in a walk", "what does pressing E do here"],
@@ -1417,7 +1418,7 @@ export default defineScript({
   },
   {
     name: "use.play",
-    summary: "Uses things in order, the way people walking would, and returns every event (what was used, moved by a signal or went back by itself, and the state it is now in) and what ended up changed. A step names the element, its use when it has several, the state or level to go to, and the seconds to wait after it. It tests a game, a button or a self-closing door without a viewer, and never edits the model. Set reads: { all: true }.",
+    summary: "Uses things in order, the way people walking would, and returns every event (what was used, moved by a signal or went back by itself, and the state it is now in) and what ended up changed. A step names the element, its use when it has several, the state or level to go to, and the seconds to wait after it. A breaker, a switch or a thermostat turns off or on what the model links to it, and a step that has no power does nothing and is listed in stopped. It tests a game, a button or a self-closing door without a viewer, and never edits the model. Set reads: { all: true }.",
     signature: "play(ctx: ScriptContext, steps: readonly UseStep[]): UseOutcome",
     example: kitExampleSource("walk-uses"),
     searchPhrases: ["test a button without walking", "try a door in a script", "simulate using parts"],
@@ -1438,6 +1439,14 @@ export default defineScript({
     example: kitExampleSource("door-hardware-rides"),
     searchPhrases: ["make a part move with a door", "attach a sign to a gate", "stop hardware moving with the door"],
     topics: ["ride", "attach", "hardware", "door", "gate", "walk", "use", "override"],
+  },
+  {
+    name: "use.follow",
+    summary: "Makes one thing run only while another does: a light that comes on with a door, a fan that goes with a wall switch, a sign that shows while a machine runs. The target is an element, or { element, use } for one thing people use on it, or { element, position } for a numbered position such as a circuit on a panel. A door or a button counts as on anywhere but its first state, and anything else follows whether the target itself is running. A light goes on and off; a part moves by its run and follow interactions. null stops it. It stands beside the links read from the model's circuits and controls, and never replaces them. It is saved as an ordinary value (use.follows), so a schedule can list it. It changes how a walk plays, and says nothing about how a building is wired.",
+    signature: "follow(ctx: ScriptContext, element: UseTarget, target: UseTarget | FollowTarget | null): void",
+    example: kitExampleSource("wired-room"),
+    searchPhrases: ["turn a light on when a door opens", "make a part follow a switch", "link a switch to a machine", "make something happen when this is on"],
+    topics: ["use", "follow", "link", "switch", "light", "door", "walk", "cause and effect", "interactive parts", "game"],
   },
   {
     name: "use.riders",
@@ -1474,6 +1483,22 @@ export default defineScript({
     signature: "planSymbol(primitives: readonly PlanSymbolPrimitive[]): PartBuilder",
     example: part(`    const b = parts.part("Wall Sensor", { type: "24V", category: "electrical_device", hosting: "wall_face" });\n    b.box({ length: units.in(3), width: units.in(1), height: units.in(4.5) });\n    b.planSymbol([{ kind: "line", from: [0, 0], to: [0, 1.4], pen: "medium", units: "paper" }, { kind: "circle", center: [0, 2.8], radius: 1.4, fill: "mask", pen: "medium", units: "paper" }, { kind: "text", at: [0, 2.8], text: "WS", heightMm: 1.5, mask: true, units: "paper" }]);\n    ctx.parts.define("acme.wall_sensor.24v", b.build());`),
     topics: ["plan symbol", "annotative", "wall symbol", "hidden receptacle", "overhead mask", "paper units", "minPaperMm", "conditional symbol", "when", "mask", "circle", "wall_face", "orientation", "with_part", "rotate text"],
+  },
+  {
+    name: "PartBuilder.material",
+    summary: "Gives the part a finish of its own, plain or painted: a logo, a face, a label, stitching, wear, a wood floor. Returns the name to put on bodies as material, so call it first. It is saved in the part type, so it looks the same in every model, in a library and on an avatar, and it moves with the part's joints. It takes what rendering.defineMaterial takes (color, roughness, metalness, clearcoat, …) and paint: { color, relief, roughness, glow }, each a painting. relief is height (#808080 is flat), roughness is black for polished and white for matt, glow is light on black. Paintings are data, `{ width, height, marks }` in pixels with x right and y down from the top left (8 to 2048 a side). Marks go on in order: rect, ellipse (x, y is its centre), path (points [x, y, x, y, …], closed, smooth), text (x, y is its middle), speckle (dots from a seed), picture (a file the project keeps, by fileId and its sha384 contentHash; it stays in that project when the part is saved to a library), repeat (its marks again, dx and dy apart, in columns and rows) and ring (its marks count times round x, y). fill is a colour or { from, to, angleDeg }, and stroke, strokeWidth, opacity, turnDeg and erase: true (shows the material's colour) work on shapes. fit: \"repeat\" lays it at its real size, one tile wide. fit: \"once\" fits it to each side of a body, upright, and faces keeps it to some sides: front is +x and left is +y. Draw smaller than you think you need: one part holds 40 materials and 16 million painted pixels at most, and one painting's marks cover its sheet at most 100 times over. See painted-trampoline.",
+    signature: "material(spec: PartMaterialSpec): string",
+    example: part(`    const b = parts.part("Crate", { type: "Painted", category: "generic" });\n    const wood = b.material({ id: "wood", color: "#c79a63", roughness: 0.8, fit: "once", faces: ["front"], paint: { color: { width: 256, height: 256, marks: [\n      { kind: "repeat", dx: 0, dy: 64, columns: 1, rows: 4, marks: [{ kind: "rect", x: 0, y: 0, width: 256, height: 3, fill: "#7d5a33" }] },\n      { kind: "ellipse", x: 128, y: 128, rx: 80, ry: 80, fill: "#d62828", stroke: "#ffffff", strokeWidth: 8 },\n      { kind: "text", text: "TOP", x: 128, y: 128, height: 60, bold: true, fill: "#ffffff" },\n    ] } } });\n    b.box({ length: units.mm(600), width: units.mm(600), height: units.mm(600) }, { material: wood });\n    ctx.parts.define("example.crate", b.build());`),
+    topics: ["material", "finish", "texture", "paint", "painting", "picture", "image", "logo", "label", "decal", "sticker", "stitching", "face", "draw on a part", "skin", "wood grain", "detailed part", "high detail", "photorealistic", "avatar clothes", "painted-trampoline"],
+    searchPhrases: ["draw a logo on a part", "give a part a texture", "paint a face on an avatar", "make a part look realistic"],
+  },
+  {
+    name: "parts.paint",
+    summary: "Changes how a part type already in the model looks, whoever made it and however its shape was drawn: repaint it, add a badge, put a picture on it, give an avatar other clothes. It writes a finish of the part's own, as PartBuilder.material does, onto its solids and saves the type, so every copy of it changes in one undo step. bodies takes the ids of moving bodies and replaces a material the part wears now, to change only those. With neither, the whole part takes it. A finish nothing wears any more goes. Name the type by id, by its names, or by a placed part's id or mark. To change one copy, save the type under another id first.",
+    signature: "paint(ctx: ScriptContext, partTypeRef: string, spec: PartMaterialSpec, where?: { bodies?: string[]; replaces?: string }): { typeId: string; material: string }",
+    example: layout(`    const range = equipment.place(ctx, { level: "L1", type: "builtin:plumbing-gas-range@1", at: { x: units.ft(10), y: units.ft(6) }, mark: "GR-1" });\n    parts.paint(ctx, range.id, { id: "enamel", name: "Red enamel", color: "#a4161a", roughness: 0.25, clearcoat: 0.6, fit: "once", faces: ["front"], paint: { color: { width: 256, height: 128, marks: [{ kind: "text", text: "HOT", x: 128, y: 64, height: 48, bold: true, fill: "#ffffff" }] } } });`),
+    topics: ["repaint", "paint", "texture", "picture", "logo", "recolor", "change finish", "change colour", "part finish", "avatar clothes", "customize", "skin", "photo on a part"],
+    searchPhrases: ["change the color of a part already in the model", "put a picture on a part", "customize an avatar"],
   },
   {
     name: "parts.setPlanSymbol",
@@ -3476,6 +3501,76 @@ export default defineScript({
     topics: ["switching", "switch leg", "0-10v", "dimmer", "occupancy sensor", "controls", "lighting control", "controlled receptacle", "emergency lighting", "ul 924"],
   },
   {
+    name: "games.save",
+    summary: "Saves a game people play while walking through the model in 3D. Rules make any game: when something happens (a part, door or thermostat is used or changes, someone enters a place, a timer, a counter), if something holds, do something (move a part, count, say, make a sound, move a person, end the game). Locks keep a part or a door shut until something holds. `hearing`, on the game or on one of its places, says how far meeting voices and the game's sounds carry. `use.list` gives everything people can use here and each interaction's id and states: a door's is `door`, Closed or Open; a dial's is turned with `to` and waited for with `reading`. A breaker, a wall switch and a thermostat are parts to use too, wherever the model's circuits, switch legs and control links lead from them: \"lights out\" is a rule that sets that circuit Off, and what it feeds goes off in the walk. Trying a part that has no power counts as `used`, with the state it stays in, and does no objective. Objectives and penalties are the common case written shorter. An NPC plays every role nobody takes, and `does` on a role says what it does with nothing to work on. For a crowd, `many` on a role lets that many people play it; `scoreEach`, and `each` on a counter, give each their own, and `team` on an item lets one person carry it for everybody. (`PartBuilder.behavior` is something else: what a part type is made for in any walk, such as being driven or worn.) Everyone in the walk is in the same round: whoever is there or comes in later gets a free role, and it goes on when someone leaves or when you save the game again or edit the building while they play. It is data: no script runs while someone plays, and playing never edits the model. Returns the 3D view's id; saving to the same id replaces the game. Open the view, start walking and pick a role.",
+    signature: "save(ctx: ScriptContext, spec: GameSpec): string",
+    example: gameLayout(`    games.save(ctx, {
+      name: "Night watch", level: "L1", timeLimitSeconds: 120, pointsPerSecondLeft: 1,
+      places: { desk: at(0, 0), till: at(3, 0), vault: { ...at(12, 0), size: { x: units.m(4), y: units.m(3) }, hearing: { fullWithin: units.m(1), faintFrom: units.m(6) } } },
+      hearing: { faintFrom: units.m(60) },
+      counters: [{ id: "alarms", label: "Alarms" }],
+      roles: [
+        { id: "thief", name: "Thief", start: at(0, 6) },
+        { id: "guard", name: "Guard", start: "desk", npc: true, does: [{ kind: "patrol", places: ["till", "desk"] }, { kind: "say", text: "All quiet" }, { kind: "wait", seconds: 5 }] },
+      ],
+      objectives: [
+        { id: "till", label: "Search the till", role: "thief", kind: "stay", at: "till", seconds: 5, points: 20 },
+        { id: "out", label: "Get out", role: "thief", kind: "reach", at: at(0, 6), after: ["till"], points: 60 },
+      ],
+      rules: [
+        { when: { kind: "enter", place: "vault", role: "thief" }, do: [{ kind: "sound", sound: "alarm", place: "vault" }, { kind: "count", counter: "alarms", by: 1 }] },
+        { when: { kind: "counter", counter: "alarms", atLeast: 3 }, do: [{ kind: "say", text: "Caught" }, { kind: "end" }] },
+        { when: { kind: "timer", seconds: 60 }, if: [{ kind: "done", objective: "till", not: true }], do: { kind: "say", text: "Hurry" } },
+      ],
+    });`),
+    topics: ["game", "play", "walk", "npc", "role", "objective", "score", "timer", "training", "simulation", "race", "3d view", "rule", "trigger", "when", "lock", "key", "alarm", "patrol", "sound", "counter", "event", "escape room", "multiplayer", "team", "co-op", "voice", "hearing"],
+    searchPhrases: ["how far voices carry in a room", "make a room quieter", "door that opens only while you carry the key", "unlock a door with a key", "lights out after 60 seconds", "alarm when someone enters a room", "gate that opens after three switches", "when a door opens", "when the thermostat is turned up", "make a game"],
+  },
+  {
+    name: "games.simulate",
+    summary: "Plays a saved game through without a viewer, on the model's real parts and what they are wired to, so a door that can't open or has no power, or a rule that never fires is found first. Read the whole model (`reads: { all: true }`) when circuits matter. Reads how long it took, how far each role walked and waited, what the rules did, a log of what happened, and why an objective is stuck. NPCs play every role; `people` says what a person in a role does instead, in order. Nobody is stopped by walls or shut doors, so read times as a best case.",
+    signature: "simulate(ctx: ScriptContext, view: string, options?: { readonly maxSeconds?: number; readonly people?: Readonly<Record<string, readonly GameActivity[]>> }): WalkGameSimulation",
+    example: gameLayout(`    const id = games.save(ctx, {
+      name: "Dish run", level: "L1",
+      places: { pass: at(8, 0), table: at(0, 9), wet: { ...at(4, 4), radius: units.m(1) } },
+      roles: [{ id: "server", name: "Server", start: at(0, 0) }],
+      objectives: [
+        { id: "pass", label: "Go to the pass", role: "server", kind: "reach", at: "pass" },
+        { id: "table", label: "Go to the table", role: "server", kind: "reach", at: "table", after: ["pass"] },
+      ],
+      penalties: [{ id: "slip", label: "Walked on the wet floor", points: 5, when: { kind: "enter", place: "wet" } }],
+    });
+    const run = games.simulate(ctx, id);
+    ctx.report("Seconds", run.elapsedSeconds);
+    ctx.report("Stuck", run.objectives.flatMap((o) => o.stuck ?? []));
+    const person = games.simulate(ctx, id, { maxSeconds: 60, people: { server: [{ kind: "patrol", places: ["pass", "wet", "table"] }] } });
+    ctx.report("Cutting the corner costs", person.score);`),
+    topics: ["game", "simulation", "test a game", "walking distance", "travel distance", "npc", "how long", "workflow", "layout", "steps", "stuck", "log"],
+  },
+  {
+    name: "games.data",
+    summary: "A saved game as data: its rules by name, and one table, `bindings`, that says which level, part or place each name stands for. Hand it to `games.reuse` in another project.",
+    signature: "data(ctx: ScriptContext, view: string): WalkGame",
+    example: gameLayout(`    games.save(ctx, { name: "Lap", level: "L1", places: { end: at(5, 0) }, roles: [{ id: "runner", name: "Runner", start: at(0, 0) }], objectives: [{ id: "end", label: "Reach the end", role: "runner", kind: "reach", at: "end" }] });
+    ctx.report("Names to fill in", Object.keys(games.data(ctx, "Lap").bindings.places ?? {}));`),
+    topics: ["game", "export", "copy a game", "template", "bindings", "json"],
+  },
+  {
+    name: "games.reuse",
+    summary: "Saves a game made somewhere else, with its names filled in for this model: a level, a part or a place for each. A name left out keeps what it stood for if this model has it, and is otherwise left empty. The game still plays without it, but nothing that needs it happens; `games.list` names what is missing.",
+    signature: "reuse(ctx: ScriptContext, spec: GameReuseSpec): string",
+    example: gameLayout(`    games.save(ctx, { name: "Lap", level: "L1", places: { end: at(5, 0) }, roles: [{ id: "runner", name: "Runner", start: at(0, 0) }], objectives: [{ id: "end", label: "Reach the end", role: "runner", kind: "reach", at: "end" }] });
+    games.reuse(ctx, { name: "Long lap", game: games.data(ctx, "Lap"), places: { end: { ...at(50, 0), level: "L1" } } });`),
+    topics: ["game", "template", "another project", "bindings", "import", "copy a game", "fill in"],
+  },
+  {
+    name: "games.list",
+    summary: "The games saved in the model, with their roles, objectives, rules and any name with nothing behind it.",
+    signature: "list(ctx: ScriptContext): readonly GameInfo[]",
+    example: gameLayout(`    ctx.report("Games", games.list(ctx));`).replace("{ levels: true }", '{ kinds: ["view", "part"], levels: true }').replace(/ {4}const at = .*\n/, ""),
+    topics: ["game", "saved games", "3d view", "objective", "role", "missing"],
+  },
+  {
     name: "workcells.inspectSavedSlide",
     summary: "Resolve a saved named slider by its child element ID. Distinguishes absent, unresolved, aligned, and needs-realignment. This is placement status, not evidence of a clear physical path.",
     signature: "inspectSavedSlide(ctx: ScriptContext, childId: string): SavedSliderStatus",
@@ -4293,7 +4388,7 @@ export default defineScript({
   },
   {
     name: "parts.grip",
-    summary: "How a walker's hand will take hold of a part when they use it: the body it moves with, and the grip's kind, point, directions and thickness in the part's own frame (mm). It is the interaction's own grip, or the one worked out from the shape of the body that moves and which way it goes, by the same rule a building's doors use. eye is where the person's eyes are and facing the point they look at, both in the part's frame. from says where the part is: a state by name (the first by default), or a level's value (where the part stands by default), and turn (\"up\" or \"down\") which way a level goes. At its limit a level is held as though it went on. Check it before a walk, and give the interaction a grip when the guess is wrong. Null when nothing it moves can be held.",
+    summary: "How a walker's hand will take hold of a part when they use it: the body it moves with, and the grip's kind, point, directions and thickness in the part's own frame (mm). It is the interaction's own grip, or the one worked out from the shape of the body that moves and which way it goes, by the same rule a building's doors use. eye is where the person's eyes are and facing the point they look at, both in the part's frame. from says where the part is: a state by name (the first by default), or a level's value (where the part stands by default), and turn (\"up\" or \"down\") which way a level goes. At its limit a level is held as though it went on. For something to climb it is the hold nearest facing. Check it before a walk, and give the interaction a grip when the guess is wrong. Null when nothing it moves can be held.",
     signature: "grip(definition: PartTypeDefinition, spec: PartGripQuery): InteractionGrip | null",
     example: part(`${FOLDING_DOOR}\n    b.interaction({ id: "leaves", name: "Folding door", trigger: "use", states: [{ name: "Shut", values: { fold: 0 } }, { name: "Folded", action: "Open", values: { fold: 90 } }] });\n    const door = b.build();\n    ctx.report("How a hand takes it", { ...parts.grip(door, { interaction: "leaves", eye: [units.mm(450), units.mm(900), units.mm(1650)] }) });\n    ctx.parts.define("example.folding-door", door);`),
     topics: ["interactive parts", "hand", "grip", "handle", "walk", "interaction", "lever", "knob"],
@@ -4454,10 +4549,10 @@ export default defineScript({
   },
   {
     name: "checks.doorClearance",
-    summary: "Door clearance coordination for beams, pipes, ducts, fittings, accessories, parts and floor-standing components. Checks the drawn native leaf swing up to its head and both landings up to the lower of the head or 80 in. For a hit on one landing of a native door, the finding can flag a solid wall across the landing between the door and the item. Verify clear depth to the wall. Linked IFC doors use an estimated footprint frame with no swing. A project can select a depth preset (IRC R311.3 / VRC 36 in. or 2021 IBC 1010.1.5 / VCC 44 in.; \"IBC 1010.1.5 Exception\" 36 in. for Groups R-3, U and within individual R-2 units) or set landingDepth. IBC 1010.1.6 remains a legacy 44 in. preset. Check ADA maneuvering clearances separately. Default width allowance is 3 in. per jamb. A shallow projection up to 4 in. with its bottom at least 27 in. high is screened out of the landing. This heuristic cannot verify attachment, an exception or code compliance. Native rolling doors are excluded. Confirm the edition, occupancy, exterior status, accessibility and required clear dimensions. A warning (rule architecture.door_clearance); an error under its own rule id (architecture.exterior_door_landing) when the door is exterior (architecture.is_external on the door or its wall; a linked door named exterior or with a room on one side only) and the element is in its landing, so an accepted warning never hides the error. Each finding names the door and element (a linked door by its GlobalId in linked) and cites the code basis. It runs those two rules alone: they run in checks.clashes too (types: [\"door_clearance\"], in the coordination rule set by default), and their parameters (code_basis, landing_depth_in, width_allowance_in, the same on both) are listed by checks.rules, stored with checks.configureRules, or set for one check with checks.clashes ruleParams by rule id.",
+    summary: "Door clearance coordination for beams, pipes, ducts, fittings, accessories, parts and floor-standing components. Checks the drawn native leaf swing up to its head and both landings up to the lower of the head or 80 in. For a hit on one landing of a native door, the finding can flag a solid wall across the landing between the door and the item. Verify clear depth to the wall. Linked IFC doors use an estimated footprint frame with no swing. A project can select a depth preset (IRC R311.3 / VRC 36 in. or 2021 IBC 1010.1.5 / VCC 44 in.; \"IBC 1010.1.5 Exception\" 36 in. for Groups R-3, U and within individual R-2 units) or set landingDepth. IBC 1010.1.6 remains a legacy 44 in. preset. Check ADA maneuvering clearances separately. Default width allowance is 3 in. per jamb. A shallow projection up to 4 in. with its bottom at least 27 in. high is screened out of the landing. This heuristic cannot verify attachment, an exception or code compliance. A native door's own frame, levers or panic bar drawn as a part is not reported once its type is declared opening_accessory and it is mounted at the door (equipment.place onWall). A solid of it over 4 in. proud of the wall, or in the clear width below 34 in., still is. Native rolling doors are excluded. Confirm the edition, occupancy, exterior status, accessibility and required clear dimensions. A warning (rule architecture.door_clearance); an error under its own rule id (architecture.exterior_door_landing) when the door is exterior (architecture.is_external on the door or its wall; a linked door named exterior or with a room on one side only) and the element is in its landing, so an accepted warning never hides the error. Each finding names the door and element (a linked door by its GlobalId in linked) and cites the code basis. It runs those two rules alone: they run in checks.clashes too (types: [\"door_clearance\"], in the coordination rule set by default), and their parameters (code_basis, landing_depth_in, width_allowance_in, the same on both) are listed by checks.rules, stored with checks.configureRules, or set for one check with checks.clashes ruleParams by rule id.",
     signature: "doorClearance(ctx: ScriptContext, spec?: DoorClearanceSpec): readonly Finding[]",
     example: kitExampleSource("door-clearance-mep"),
-    topics: ["door clearance", "beam across door", "girt blocking door", "low beam", "door landing beam", "door", "doorway", "door landing", "landing", "clear floor", "door swing", "leaf swing", "swing clearance", "blocked door", "in front of door", "in front of a door", "pipe in front of door", "egress", "exterior door", "entry door", "IRC R311.3", "IBC 1010.1.5", "VRC", "VCC", "linked door", "IFC door", "linked IFC", "drain stack", "washer box", "P-trap", "standpipe", "plumbing", "MEP", "door_clearance", "ruleParams", "clash check misses", "coordination"],
+    topics: ["door clearance", "beam across door", "girt blocking door", "low beam", "door landing beam", "door", "doorway", "door landing", "landing", "clear floor", "door swing", "leaf swing", "swing clearance", "blocked door", "in front of door", "in front of a door", "pipe in front of door", "egress", "exterior door", "entry door", "IRC R311.3", "IBC 1010.1.5", "VRC", "VCC", "linked door", "IFC door", "linked IFC", "drain stack", "washer box", "P-trap", "standpipe", "door hardware", "door frame", "lever", "panic bar", "opening_accessory", "plumbing", "MEP", "door_clearance", "ruleParams", "clash check misses", "coordination"],
   },
   {
     name: "checks.configureRules",
@@ -6147,6 +6242,29 @@ export default defineScript({
     topics: ["sightline table", "line of sight", "visibility summary", "screening table", "schedule", "sheet"],
   },
   {
+    name: "effects.simulate",
+    summary: "Turns breakers, switches and thermostats on and off in order and returns every part that ends up different: whether it is running, whether it still has its supply, and what is off above it by name. It is the same working-out a walk through the 3D model uses when someone presses E at a switch or a panel, so a script can test it without a viewer. It reads what the model states: circuits and feeders and their positions, a panel's main, disconnects, a switch leg shared by a switch and its lights on one level, and a thermostat's control link, or else the equipment that serves its space's zone. Lights with no switch leg don't answer a switch, and an unswitched emergency light doesn't either. A link the model leaves open is listed in unstated and changes nothing. A thermostat's equipment starts off, until the thermostat is turned on to call for it. This shows how the design is connected; it is no load calculation and no safety check. Set reads: { all: true }. For the rooms an outage reaches, read electrical.outage.",
+    signature: "simulate(ctx: ScriptContext, steps: readonly EffectStep[]): EffectOutcome",
+    example: kitExampleSource("wired-room"),
+    searchPhrases: ["what happens when this breaker opens", "what happens when this is switched off", "does this switch turn on these lights", "test the light switches", "make the building work like the drawings"],
+    topics: ["effects", "simulate", "power", "breaker", "circuit", "switch", "switch leg", "lights", "thermostat", "fan", "no power", "walk", "interactive parts", "cause and effect"],
+  },
+  {
+    name: "effects.feeds",
+    summary: "Every part that follows one breaker, main, disconnect, switch or thermostat, through whatever panels are between. Name a panel's circuit with position; leave it out for the main or for a switch. Set reads: { all: true }.",
+    signature: "feeds(ctx: ScriptContext, from: EffectHandleRef): readonly EffectPart[]",
+    example: kitExampleSource("wired-room"),
+    searchPhrases: ["what does this breaker feed", "what is on this circuit", "what does this switch control"],
+    topics: ["effects", "feeds", "breaker", "circuit", "downstream", "switch", "panel"],
+  },
+  {
+    name: "effects.handles",
+    summary: "Everything a person could turn on or off in the model, or what is on one part: each panel's circuits by position with their descriptions, mains, disconnects, switches with their switch leg, and thermostats that run something. Set reads: { all: true }.",
+    signature: "handles(ctx: ScriptContext, part?: string | PlacedPart): readonly EffectHandleInfo[]",
+    example: kitExampleSource("wired-room"),
+    topics: ["effects", "handles", "switches", "breakers", "thermostats", "what can be turned off"],
+  },
+  {
     name: "ifc.keptSets",
     summary: "Every property set and quantity set an element kept from the IFC file it was imported from, as the file wrote them: single values, lists, ranges (bounded values), choices with their enumeration, tables, groups of properties (complex properties) and quantities with the unit the file settles, its type's sets merged under its own. An element drawn in this model has none. `quantitiesCurrent` is false once the element was edited after import, or had a door or window added to it or taken out: an IFC export then leaves out its kept quantity sets and the lengths, areas and volumes in its kept property sets (they described the shape it had), and keeps writing the rest. The model's own fields still win in an export. Read-only.",
     signature: "keptSets(ctx: ScriptContext, elementId: string): IfcKeptSetsRead",
@@ -6225,10 +6343,10 @@ export default defineScript({
   },
   {
     name: "rendering.defineMaterial",
-    summary: "Saves (or changes) a material of the model's own, `project.<word>`: colour, roughness, metalness, a procedural pattern at a real tile size, and thermal data (conductivity or R per inch, density, specific heat, solar reflectance, emittance) plus credit and licence. A model record: it syncs, branches, merges and undoes, and every reader resolves it (renderer, plan poché, `building.assemblyThermal`, the EnergyPlus compile). `displayColorOnly: true` says the colour is only how it looks (as an IFC import marks the materials it makes from its file's colours): room light estimates then keep their standard values and glass goes by opacity; saving without it clears it. Returns its id.",
+    summary: "Saves (or changes) a material of the model's own, `project.<word>`: colour, roughness, metalness, a procedural pattern at a real tile size, a painting of your own (`paint`, `fit` and `faces`, as PartBuilder.material takes them), and thermal data (conductivity or R per inch, density, specific heat, solar reflectance, emittance) plus credit and licence. A model record: it syncs, branches, merges and undoes, and every reader resolves it (renderer, plan poché, `building.assemblyThermal`, the EnergyPlus compile). `displayColorOnly: true` says the colour is only how it looks (as an IFC import marks the materials it makes from its file's colours): room light estimates then keep their standard values and glass goes by opacity; saving without it clears it. Returns its id.",
     signature: "defineMaterial(ctx: ScriptContext, spec: RenderingProjectMaterialSpec): string",
     example: kitExampleSource("project-materials-assemblies"),
-    topics: ["project material", "custom material", "define material", "new material", "finish", "stucco", "stone", "tile", "wood", "pbr", "r per inch", "conductivity", "cool roof", "solar reflectance", "emittance", "license", "credit", "display colour", "display color only", "ifc colour"],
+    topics: ["project material", "custom material", "define material", "new material", "finish", "stucco", "stone", "tile", "wood", "pbr", "r per inch", "conductivity", "cool roof", "solar reflectance", "emittance", "license", "credit", "display colour", "display color only", "ifc colour", "paint", "texture", "painted finish"],
   },
   {
     name: "rendering.defineLayerSet",
@@ -6331,10 +6449,10 @@ export default defineScript({
   },
   {
     name: "rendering.setViewAtmosphere",
-    summary: "Persists or clears saved 3D lighting, solar date/time, HDRI environment, exposure offset, emitter dimmer/CCT, and site-context visibility (`ViewAtmosphere`) on an existing saved 3D view.",
+    summary: "Persists or clears saved 3D lighting, solar date/time, HDRI environment, exposure offset, emitter dimmer/CCT, and site-context visibility (`ViewAtmosphere`) on an existing saved 3D view. It also sets the mood of a walk: `darkness` (0 to 1, daylight taken away; lamps stay), `fog` ({ visibilityMm, color? }), `flicker` (0 to 1, how far lamps dip; never over three flashes a second, and steady for people who ask for less motion) and `flashlight` ({ on?, beamDeg?, reachMm?, brightness?, color? }, which the walker switches with 1). It replaces the view's whole atmosphere; to change one field, spread `ctx.model.get(viewId).props.atmosphere` first. null for `fog` or `flashlight` takes it away. `renderStill` does not draw darkness, fog, flicker or the flashlight.",
     signature: "setViewAtmosphere(ctx: ScriptContext, viewId: string, atmosphere: ViewAtmosphere | null): void",
     example: layout(`    const viewId = rendering.realisticView(ctx, {\n      name: "3D — Dusk Hero",\n      eye: [units.m(24), units.m(-14), units.m(7)],\n      target: [units.m(10), units.m(6), units.m(2.5)],\n    });\n    rendering.setViewAtmosphere(ctx, viewId, {\n      lightingPreset: "dusk",\n      useSolarTime: true,\n      localTimeHours: 19.5,\n      dayOfYear: 172,\n      exposureOffset: 0.25,\n      emitterDimmer: 1.4,\n      emitterColorTempK: 3000,\n    });`, "{}"),
-    topics: ["rendering", "atmosphere", "lighting", "lightingPreset", "exposure", "hdri", "solar", "time of day", "view", "still"],
+    topics: ["rendering", "atmosphere", "lighting", "lightingPreset", "exposure", "hdri", "solar", "time of day", "view", "still", "mood", "look", "darkness", "dark", "fog", "haze", "flicker", "flashlight", "torch", "walk", "night", "after hours", "lamp color"],
   },
   {
     name: "rendering.stillSpec",
@@ -6442,6 +6560,22 @@ function defineRecipes<const Name extends string>(rows: readonly (KitRecipe & { 
 }
 
 const authoredRecipes = defineRecipes([
+  {
+    name: "Make something people can play with",
+    task: "games and characters",
+    summary: "Turn what a person says while walking in the model (a character here, a trampoline there, a door that opens by itself) into one script. The building, what people can use, who walks around in it and the sheets that show it are edits of the same model, so they go in the same script and are kept or dropped together.",
+    steps: [
+      "Place it where they mean: a request from a meeting carries where they stand and the ids of what they look at. Read those ids and that level, and nothing else.",
+      "Something to use: PartBuilder.interaction on a part of your own, or use.set on a door or part already there. trigger \"use\" is a key press; a trampoline throws whoever steps on it. Joints (PartBuilder.mechanism) make it move.",
+      "A character: any part can be one. Give it a value that moves it and PartBuilder.avatar with a still and a walk motion. People wear it, and a role in a game can look like it. The built-in ones work without making any.",
+      "What everyone does: games.save with a role that has npc: true and does (patrol, follow, say, use, pick). Rules make parts react: when someone enters a place, set a part, make a sound, say something. No objectives are needed. It is data on a 3D view, so no script runs while people play.",
+      "Drawings: a plan and its sheet are views of the model and show the change by themselves. Add documents.planView, documents.sheet and documents.place only for something that isn't on a sheet yet.",
+      "Try it before they do: games.simulate plays it through and its log says what happened. Nobody is stopped by walls there, so give characters aisles that go through the doors.",
+    ],
+    uses: ["PartBuilder.interaction", "PartBuilder.mechanism", "PartBuilder.avatar", "use.set", "games.save", "games.simulate", "equipment.place", "documents.planView", "documents.sheet"],
+    topics: ["game", "play", "character", "npc", "avatar", "chase", "tag", "trampoline", "toy", "fun", "guard", "robot", "pet", "monster", "react", "gaming room", "meeting", "bring to life", "interactive"],
+    example: kitExampleSource("play-in-a-room"),
+  },
   {
     name: "Verify a saved edit",
     task: "verification",

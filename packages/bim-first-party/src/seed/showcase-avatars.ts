@@ -5,7 +5,9 @@ import { AVATAR_PART_TYPE_ID } from "@permitzip/bim-pack-architecture";
 const sheetId = "sheet-g442-avatars";
 const planId = "view-g442-avatars-plan";
 const lineUpId = "view-g442-avatars-3d";
-const groupId = "group-g442-avatars";
+/** Samples, so the building's own schedules leave them out. */
+export const EXCLUDE_AVATARS = { path: "group_id", op: "not_equals", value: "group-g442-avatars" } as const;
+const groupId = EXCLUDE_AVATARS.value;
 const origin = { x: 60_000, y: 360_000 };
 const at = (x: number, y: number) => ({ x: origin.x + x, y: origin.y + y });
 
