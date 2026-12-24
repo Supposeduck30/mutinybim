@@ -43,6 +43,51 @@ describe("annual facility meters with more than one reporting frequency", () => 
     expect(parseAnnualEnergyResults(meterCsv, 100).monthlyKwh[1]).toBe(25);
   });
 
+  it.each([28, 29])("skips sizing days in complete daily and hourly weather years with %i February days", (february) => {
+    const days = [31, february, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    const daily = ["Date/Time,Electricity:Facility [J](Daily)", "12/21,86400000", "07/21,86400000"];
+    const mixed = ["Date/Time,Electricity:Facility [J](Daily),Electricity:Facility [kWh](Monthly)",
+      "12/21,86400000,24", "07/21,86400000,24"];
+    const hourly = ["Date/Time,Electricity:Facility [J](Hourly)", "12/21 24:00:00,86400000", "07/21 24:00:00,86400000"];
+    days.forEach((n, i) => {
+      for (let day = 1; day <= n; day++) {
+        const date = String(i + 1).padStart(2, "0") + "/" + String(day).padStart(2, "0");
+        daily.push(date + ",86400000");
+        mixed.push(date + ",86400000" + (day === n ? "," + n * 24 : ""));
+        for (let hour = 1; hour <= 24; hour++) {
+          hourly.push(date + "  " + String(hour).padStart(2, "0") + ":00:00,3600000");
+        }
+      }
+    });
+    for (const rows of [daily, mixed, hourly]) {
+      const report = parseAnnualEnergyResults({ meterCsv: rows.join("\n") }, 100);
+      expect(report.monthlyKwh).toEqual(days.map(n => n * 24));
+      expect(report.totalSiteKwh).toBe(february === 29 ? 8784 : 8760);
+    }
+    const power = hourly.join("\n").replace("[J]", "[W]");
+    expect(parseAnnualEnergyResults({ meterCsv: power }, 100).totalSiteKwh).toBe(0);
+    const mixedFuels = hourly.map((row, i) => i === 0
+      ? row + ",NaturalGas:Facility [kWh](Hourly),DistrictCooling:Facility [kWh](Daily)"
+      : row + (row.includes("24:00:00") ? ",2,24" : ",2"));
+    const hours = february === 29 ? 8784 : 8760;
+    const both = parseAnnualEnergyResults({ meterCsv: mixedFuels.join("\n") }, 100);
+    expect(both.totalSiteKwh).toBe(hours * 4);
+    expect(both.endUses.fuelTotalKwh).toBe(hours * 2);
+    // A blank is not a measured zero. It must not disqualify the other meters.
+    const missingGas = mixedFuels.join("\n").replace("01/01  01:00:00,3600000,2", "01/01  01:00:00,3600000,");
+    const incomplete = parseAnnualEnergyResults({ meterCsv: missingGas }, 100);
+    expect(incomplete.endUses.fuelTotalKwh).toBe(0);
+    expect(incomplete.totalSiteKwh).toBe(hours * 2);
+    expect(incomplete.warnings.join(" ")).toContain("NaturalGas:Facility");
+    const zeroGas = missingGas.replace("01/01  01:00:00,3600000,", "01/01  01:00:00,3600000,0");
+    expect(parseAnnualEnergyResults({ meterCsv: zeroGas }, 100).endUses.fuelTotalKwh).toBe(hours * 2 - 2);
+
+    // Equal row counts are insufficient if one hour repeats or the weather run is incomplete.
+    const duplicate = hourly.join("\n").replace("07/12  17:00:00", "07/12  16:00:00");
+    expect(parseAnnualEnergyResults({ meterCsv: duplicate }, 100).totalSiteKwh).toBe(0);
+    expect(parseAnnualEnergyResults({ meterCsv: hourly.slice(0, -1).join("\n") }, 100).totalSiteKwh).toBe(0);
+  });
+
   it("uses the complete calendar year after sizing periods in both ReadVarsESO formats", () => {
     const days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
     const names = "January February March April May June July August September October November December".split(" ");
