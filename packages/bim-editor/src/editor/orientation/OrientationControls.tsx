@@ -29,6 +29,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip'
 import { PROJECTION_SHORTCUT } from '../building-model-ribbon'
 import { OrientationBall } from './OrientationBall'
+import { WalkAvatarPicker, type AvatarViewer } from './WalkAvatarPicker'
 
 const RAD_TO_DEG = 180 / Math.PI
 /** Keys that adjust a slider thumb; stop them from bubbling to the menu's roving focus or the window's geometry nudge, while leaving Escape and Tab alone. */
@@ -87,7 +88,8 @@ function WalkTogetherButton({ session }: { session: WalkSession }) {
 interface Props {
   readonly walkSession?: WalkSession | null
   readonly viewer: Pick<ModelViewer3D, 'orientation' | 'onCameraChange' | 'orientTo' | 'orbitBy' | 'frame' | 'camera3dState' | 'setFovDeg' | 'walking' | 'setWalk' | 'onWalkChange' | 'walkSpeed' | 'setWalkSpeed' | 'onWalkSpeedChange'> &
-    Partial<Pick<ModelViewer3D, 'gameWalking' | 'setGameWalk' | 'onGameWalkChange'>>
+    Partial<Pick<ModelViewer3D, 'gameWalking' | 'setGameWalk' | 'onGameWalkChange'>> &
+    AvatarViewer
   /** Space to leave on the right (the properties panel), px. */
   readonly rightInset: number
   readonly canCreateViews: boolean
@@ -378,6 +380,7 @@ export function OrientationControls({ viewer, rightInset, canCreateViews, blocke
               viewer.setWalkSpeed(Math.pow(10, next))
             }}
           />
+          {gameWalking && <WalkAvatarPicker viewer={viewer} />}
           {gameWalking && walkSession && <WalkTogetherButton session={walkSession} />}
         </div>
       )}

@@ -3,8 +3,10 @@
  */
 import * as THREE from "three";
 import { asElementId } from "@permitzip/bim-kernel";
+import { cropBoxScenePlanes } from "../src/crop-box";
 import { DEFAULT_ATMOSPHERE_STATE } from "../src/atmosphere-controller";
 import { GameWalkController } from "../src/game-walk";
+import { WalkAvatars } from "../src/walk-avatars";
 import { SiteContextRenderer } from "../src/site-context";
 import { ModelViewer3D } from "../src/viewer";
 import { WalkMotion } from "../src/walk";
@@ -39,7 +41,7 @@ function viewerRig(floorMesh: THREE.Mesh) {
     perspective,
     orthoView: ortho,
     container: canvas,
-    renderer: { domElement: canvas },
+    renderer: { domElement: canvas, clippingPlanes: [] },
     pointerClaims: new Set(),
     passThroughListeners: new Set(),
     cameraListeners: new Set(),
@@ -51,6 +53,8 @@ function viewerRig(floorMesh: THREE.Mesh) {
     gameWalk: new GameWalkController(),
     walkPlay,
     gameWalkOn: false,
+    avatars: new WalkAvatars({ definition: () => null, types: () => [], meshes: () => [], material: () => new THREE.MeshBasicMaterial() }),
+    walkEyesSet: false,
     pendingTeleport: null,
     gameWalkListeners: new Set(),
     releaseGameWalkMode: null,
@@ -429,6 +433,22 @@ describe("walk mode teleportCamera (#903)", () => {
     expect(perspective.position.x).toBeLessThan(9);
     expect(perspective.position.z).toBeCloseTo(-4, 0);
     expect(perspective.position.y).toBeLessThan(2);
+    viewer.setGameWalk(false);
+  });
+
+  it("walks in the part of the model a cropped view shows, not in the building it cuts away", () => {
+    const outline = [{ x: 60000, y: 0 }, { x: 80000, y: 0 }, { x: 80000, y: 15000 }, { x: 60000, y: 15000 }];
+    const elements = { ...hall, warehouse: { id: "warehouse", kind: "slab", outline, thickness: 100, partition: { level: "L1" } } };
+    const { viewer, perspective } = viewerRig(makeFloorMesh(20, 15, 70, 0, -7.5));
+    Object.assign(viewer, { solidsById: new Map([["warehouse", {}]]), hiddenElements: new Set(), lastAuthored: { accepted: { elements }, view: { elements } } });
+    viewer["renderer"].clippingPlanes = cropBoxScenePlanes({ center: { x: 70000, y: 7500, z: 2200 }, halfSize: { x: 10200, y: 7700, z: 2500 }, rotationDeg: 0 }, 3);
+    // As high as an eye over the floor's level, but beside the floor.
+    perspective.position.set(59, 1.7, 1);
+    expect(viewer.isCameraAerial()).toBe(true);
+    viewer.enterWalk(0);
+    expect(perspective.position.x).toBeCloseTo(70, 0);
+    expect(perspective.position.z).toBeCloseTo(-7.5, 0);
+    expect(viewer.isCameraAerial()).toBe(false);
     viewer.setGameWalk(false);
   });
 

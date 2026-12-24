@@ -10,7 +10,7 @@ Installed together by `@permitzip/bim-first-party`.
 
 ### Electrical
 
-Id `electrical`, version 1.0.0, written for kernel contract ^1.25.0.
+Id `electrical`, version 1.0.0, written for kernel contract ^1.26.0.
 
 Panels, circuits, feeders and their loads; dedicated equipment space; electrical calcs and checks.
 
@@ -56,7 +56,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 
 ### Plumbing and gas
 
-Id `plumbing_gas`, version 1.0.0, written for kernel contract ^1.25.0.
+Id `plumbing_gas`, version 1.0.0, written for kernel contract ^1.26.0.
 
 Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas sizing.
 
@@ -108,7 +108,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 
 ### Mechanical
 
-Id `mechanical`, version 1.0.0, written for kernel contract ^1.25.0.
+Id `mechanical`, version 1.0.0, written for kernel contract ^1.26.0.
 
 Air and hydronic networks served by equipment; ventilation and pressurization.
 
@@ -164,7 +164,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 
 ### Fire protection
 
-Id `fire_protection`, version 1.0.0, written for kernel contract ^1.25.0.
+Id `fire_protection`, version 1.0.0, written for kernel contract ^1.26.0.
 
 Fire protection and its two disciplines, fire alarm and fire suppression, each with its own engineer of record.
 
@@ -177,7 +177,7 @@ Fire protection and its two disciplines, fire alarm and fire suppression, each w
 
 ### Architecture
 
-Id `architecture`, version 1.0.0, written for kernel contract ^1.25.0.
+Id `architecture`, version 1.0.0, written for kernel contract ^1.26.0.
 
 Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and stairs with their types; clean corners, openings cut in their hosts, rooms bounded by walls, and the building in IFC.
 
@@ -186,6 +186,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Add-on library rows | 5 |
 | Assembly rating kinds | 2 |
 | Bodies by class | 6 |
+| Built-in part types | 3 |
 | Derived-zone rules | 1 |
 | Element classes | 15 |
 | Element kinds | 5 |
@@ -205,7 +206,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 
 ### Structural
 
-Id `struct`, version 0.1.0, written for kernel contract ^1.25.0.
+Id `struct`, version 0.1.0, written for kernel contract ^1.26.0.
 
 Steel and precast concrete beams, columns and pad footings, wide-flange and precast section catalogues, live load by use, tributary areas and the gravity load path to the footings. One service-level load case.
 
@@ -247,7 +248,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 
 ### Civil
 
-Id `civil`, version 0.1.0, written for kernel contract ^1.25.0.
+Id `civil`, version 0.1.0, written for kernel contract ^1.26.0.
 
 Storm catchments, inlets, manholes, outfalls and alignments; rational-method runoff on a gravity network; existing and proposed TIN surfaces from LandXML with prismoidal cut and fill.
 

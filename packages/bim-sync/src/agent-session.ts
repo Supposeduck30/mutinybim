@@ -64,8 +64,10 @@ export type AgentEditResult =
       readonly savedSnapshot?: { readonly modelId: string };
       /** The edit was decided against a newer head than the agent read (no conflict, so it still applied). */
       readonly rebased: boolean;
-      /** Elements the edit changed, as the kernel planned it on the head the agent read. */
+      /** Elements the edit changed: from the saved change, or as planned here when that couldn't be read. */
       readonly changedIds: readonly ElementId[];
+      /** Neither was available, so `changedIds` is empty because nobody knows, not because nothing changed. */
+      readonly changesUnread?: true;
       /** Observed from the matching authority changeset, never a local prediction. Only used for reviewed edits. */
       readonly confirmedWrites?: {
         readonly coverage: "whole-model" | "visible-slice";
@@ -318,7 +320,6 @@ export class AgentSession {
     }
     const model = this.model();
     const planned = this.predict(model, command);
-    const changedIds = planned.ok ? [...planned.changedIds, ...planned.removedIds] : [];
     const submitted = this.client.submit(command, { idempotencyKey: opts.idempotencyKey, baseRevision: opts.baseRevision });
     if (!submitted.ok) {
       return {
@@ -338,6 +339,7 @@ export class AgentSession {
     }
     if (outcome.status === "committed") {
       await this.waitForRevision(outcome.revision);
+      const changedIds = await this.changedBy(outcome.revision, opts.idempotencyKey) ?? (planned.ok ? [...planned.changedIds, ...planned.removedIds] : null);
       const observed = command.type === "batch_edits" && command.expectedHeadRevision !== undefined
         ? this.client.committed(outcome.revision) : null;
       return {
@@ -345,7 +347,8 @@ export class AgentSession {
         revision: outcome.revision,
         ...(peerHas(this.client.serverProtocolOf(), PROTOCOL_FEATURES.savedSnapshotReceipts) ? { savedSnapshot: { modelId: model.modelId } } : {}),
         rebased: outcome.rebased,
-        changedIds,
+        changedIds: changedIds ?? [],
+        ...(changedIds ? {} : { changesUnread: true as const }),
         ...(observed?.idempotencyKey === opts.idempotencyKey ? { confirmedWrites: {
           coverage: this.fullModel ? "whole-model" as const : "visible-slice" as const,
           updatedIds: observed.elements.map(({ id }) => id),
@@ -377,11 +380,19 @@ export class AgentSession {
     };
   }
 
+  /** What the save under `key` changed, from the change itself. Null when it can't be read. */
+  private async changedBy(revision: number, key: string): Promise<ElementId[] | null> {
+    // The edit is saved whether or not this read works.
+    await this.readUndoHistory(revision).catch((err: unknown) => console.warn("[bim-sync] reading what a save changed failed", { revision, err }));
+    const saved = this.client.committed(revision);
+    return saved?.idempotencyKey === key ? [...saved.elements.map(({ id }) => id), ...(saved.removedIds ?? [])] : null;
+  }
+
   /** Decide locally the way the server will: gated record shapes (new service rows, zone bounds, view category overrides) only when the server advertised them. */
   private predict(model: ModelState, command: Command) {
     const server = this.client.serverProtocolOf();
-    // An undo is decided on the history the client holds (read from the server first when it didn't see it live).
-    return decideWithUpgrades(command, (feature) => peerHas(server, feature), () => executeCommand(model, command, command.type === "undo" || command.type === "discard_branch_changes" ? this.client.predictionContext() : {}));
+    // An undo is decided on the history the client holds (read from the server first when it didn't see it live), and some records name who wrote them.
+    return decideWithUpgrades(command, (feature) => peerHas(server, feature), () => executeCommand(model, command, this.client.predictionContext()));
   }
 
   /** What the server advertised it stores, as an upgrade policy: a host's own preview decides gated shapes the way the server will (round 9 lane Q9). */

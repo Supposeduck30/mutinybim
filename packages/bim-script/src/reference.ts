@@ -2626,6 +2626,52 @@ export interface ComponentRatingReview {
     readonly coverage: readonly (ComponentResultEvidence & { readonly match: "inside" | "outside"; readonly sample: ComponentSample })[];
   }[];
 }
+export type SpecReferenceCoverage = "complete" | "partial" | "stale";
+export type SpecReferenceStatus = "found" | "missing" | "not_assessed";
+export type SpecCensusOverallStatus = "complete" | "missing_sections" | "not_assessed";
+export interface SpecSheetSection {
+  readonly code?: string; readonly heading: string; readonly paragraphs: readonly string[];
+}
+export interface SpecSheetTableSpec {
+  readonly kind: "spec_sheet"; readonly title: string; readonly columns: 2 | 3 | 4;
+  readonly columnGapMm?: number; readonly maxHeightMm?: number; readonly widthMm?: number;
+  readonly sections: readonly SpecSheetSection[]; readonly graphics?: SheetTableGraphics;
+}
+export interface SpecSourceMeta { readonly id: string; readonly revision: string; readonly digest?: string }
+export interface SpecTocEntry { readonly code: string; readonly title: string; readonly anchor?: string }
+export interface SpecTableOfContents {
+  readonly id: string; readonly revision: string; readonly digest?: string;
+  readonly coverage: SpecReferenceCoverage; readonly coverageNote?: string;
+  readonly expectedRevision?: string; readonly expectedDigest?: string;
+  readonly entries: readonly SpecTocEntry[];
+}
+export interface SpecCitationOccurrence {
+  readonly raw: string; readonly normalizedCode: string; readonly anchor: string;
+  readonly source: "section_code" | "heading" | "paragraph"; readonly sectionIndex: number; readonly paragraphIndex?: number;
+}
+export interface SpecTocOccurrence {
+  readonly raw: string; readonly normalizedCode: string; readonly title: string; readonly anchor: string;
+}
+export interface SpecCensusRow {
+  readonly normalizedCode: string; readonly status: SpecReferenceStatus; readonly rawCodes: readonly string[];
+  readonly citations: readonly SpecCitationOccurrence[]; readonly matchedTocEntries: readonly SpecTocOccurrence[];
+  readonly duplicateVariants: boolean; readonly duplicateTocEntries: boolean; readonly reason: string;
+}
+export interface SpecReferenceCensusReport {
+  readonly status: SpecCensusOverallStatus;
+  readonly spec: { readonly title: string; readonly source: SpecSourceMeta | null; readonly sectionCount: number };
+  readonly reference: {
+    readonly id: string; readonly revision: string; readonly digest: string | null;
+    readonly declaredCoverage: SpecReferenceCoverage; readonly effectiveCoverage: SpecReferenceCoverage;
+    readonly staleReason: string | null; readonly coverageNote: string | null; readonly entryCount: number;
+  };
+  readonly summary: {
+    readonly uniqueCitedCount: number; readonly totalCitationOccurrences: number;
+    readonly foundCount: number; readonly missingCount: number; readonly notAssessedCount: number;
+    readonly duplicateVariantCount: number; readonly duplicateTocCount: number;
+  };
+  readonly rows: readonly SpecCensusRow[]; readonly reasons: readonly string[];
+}
 export interface PlanPoint { readonly x: Measure; readonly y: Measure }
 export interface ZoneCeilingAssemblySpec { readonly zoneId: string; readonly expected?: { readonly modelId: string; readonly revision: number } }
 export interface ZoneAssemblySource { readonly id: string; readonly version: number; readonly kind: string }
@@ -3188,6 +3234,27 @@ export type PartParameterReview = { readonly mode: "preview_only"; readonly mode
 export type PartCategory = PartTypeDefinition["category"];
 export type Mechanism = Pick<Extract<NonNullable<PartTypeDefinition["model"]>, { schema: 3 }>, "bodies" | "joints" | "closures">;
 export type PartPosition = NonNullable<PartTypeDefinition["positions"]>[number];
+/** What an add-on's rule lets a part do (\`PartBuilder.behavior\`). \`kind\` is its \`<pack>.<name>\`. */
+export interface PartBehavior { readonly kind: string; readonly [field: string]: unknown }
+/** How a part moves when a person wears it while walking (\`PartBuilder.avatar\`). */
+export interface PartAvatarSpec {
+  /** The wearer's eyes above the part's base. Absent: 1650 mm. */
+  readonly eyeHeight?: Length;
+  /** An angle parameter that follows the wearer's look, up positive. */
+  readonly look?: string;
+  /** Colours of the hands the wearer sees in front of them, as materials: \`#ffd21f\` or one the model has. */
+  readonly hands?: { readonly hand: string; readonly sleeve?: string };
+  /** What it does, by when. Each is one pose held, or several gone through in order and round again. Absent: it glides. */
+  readonly motions?: readonly {
+    /** \`still\`: always, under the others. \`walk\`, \`crouch\`, \`air\` (a jump or a flight). \`use\`: over them all while the wearer reaches for something, so name only the arm. */
+    readonly when: "still" | "walk" | "crouch" | "air" | "use";
+    readonly poses: readonly { readonly name?: string; readonly values: Readonly<Record<string, number>> }[];
+    /** One time round, by the clock. */
+    readonly seconds?: number;
+    /** One time round, by the ground covered. */
+    readonly stride?: Length;
+  }[];
+}
 /** One value a calculation returns (by key: "size_in", "velocity_fpm"). */
 export interface CalcValue { readonly key: string; readonly label: string; readonly value: number | string | boolean | null; readonly unit: string | null }
 /** An issue reported by any calculation, with the basis for the finding. */
@@ -4621,6 +4688,29 @@ export interface ExitWidthReport {
 export interface OrphanRunsReport { readonly system: string | null; readonly seeds: readonly string[]; readonly orphans: readonly string[]; readonly segments: readonly string[]; readonly fittings: readonly string[]; }
 /** checks.blockingInputs: one missing input and the results it holds back (firstIds: at most 10, in run order). */
 export interface BlockingInput { readonly input: string; readonly blocks: number; readonly blocksAll: boolean; readonly firstIds: readonly string[]; }
+/** How a person drives a part while walking (\`PartBuilder.drive\`). */
+export interface PartDriveSpec {
+  /** What they get on, as the prompt names it: "Forklift". */
+  readonly name: string;
+  /** The top of the seat, in the part's own frame. */
+  readonly seat: { readonly x?: Length; readonly y?: Length; readonly z: Length };
+  /** Which way is forward, degrees counterclockwise from the part's x axis. Default 90, along its y axis. */
+  readonly forwardDeg?: number;
+  /** How far it goes in a second at full speed. */
+  readonly topSpeed: Length;
+  /** Speed gained each second, as a distance: 2.5 m is 2.5 m/s². */
+  readonly acceleration: Length;
+  /** Degrees it turns in a second at full lock. */
+  readonly turnDegPerSec: number;
+  /** It turns where it stands, as tracks do. Default: it steers only while it rolls. */
+  readonly turnsInPlace?: boolean;
+  /** False: it only goes forward. Default: it reverses, at half its top speed. */
+  readonly reverses?: boolean;
+  /** Joints that extra keys move, each between its parameter's own min and max. \`perSecond\` is a length, or a plain number of degrees for an angle. \`keys\` raise and lower it. Default: R and F, then T and G, Y and H. */
+  readonly controls?: readonly { readonly name: string; readonly param: string; readonly perSecond: Length; readonly keys?: readonly [DriveKey, DriveKey] }[];
+}
+/** Letters a walk leaves free, by the key's place on the keyboard. */
+export type DriveKey = "R" | "F" | "T" | "G" | "U" | "J" | "I" | "K" | "O" | "L" | "Z" | "X" | "V" | "B" | "N" | "M";
 /** Per missing input, how many results it blocks (most first); top is the one to ask for, null when nothing is missing. */
 export interface BlockingInputsReport { readonly results: number; readonly blocked: number; readonly ready: number; readonly inputs: readonly BlockingInput[]; readonly top: BlockingInput | null; readonly tiedWithTop: readonly string[]; readonly ask: string; }
 /** A part limit PartBuilder.headroom reports on. */
@@ -4682,7 +4772,7 @@ export interface ClashCheckSpec {
   readonly structureClearance?: Measure;
   readonly maxFindings?: number;
   readonly skipRules?: readonly string[];
-  /** Run these rules and no others (ids from checks.rules). With no ruleset given, every rule set is searched. Use ["parallel-supply-flow"] to check shared supply headers or ["no-host"] for ceiling air terminals. */
+  /** Run these rules and no others (ids from checks.rules). With no ruleset given, every rule set is searched. Use ["parallel-supply-flow"] to check shared supply headers or ["no-host"] for air terminals and devices made for a ceiling. */
   readonly onlyRules?: readonly string[];
   /** Parameters for this check only, by rule id (checks.rules lists them), e.g. { "architecture.door_clearance": { code_basis: "IBC 1010.1.5" } }. Unknown rules, parameters or bad values are refused. */
   readonly ruleParams?: Readonly<Record<string, Readonly<Record<string, number | string | boolean | readonly string[]>>>>;
@@ -4785,6 +4875,8 @@ export interface ClashReport {
   /** With ids: "near" (default) or "involving", how many were given, and ids the model doesn't have. */
   readonly ids?: { readonly match: "near" | "involving"; readonly given: number; readonly notFound?: readonly string[] };
   readonly turned_off?: readonly { readonly rule: string; readonly title: string; readonly setBy: "firm" | "project"; readonly note?: string }[];
+  /** Rules named in onlyRules that did not run, with why (nothing for them in this model, or types leaves them out), so a 0 there is not a pass. */
+  readonly not_run?: readonly { readonly rule: string; readonly title: string; readonly reason: string }[];
   /** Check types that could not run on part of the scope (walls with no named junction), so a 0 there is not a pass. */
   readonly not_checked?: readonly { readonly type: string; readonly count: number; readonly message: string; readonly elementIds: readonly string[] }[];
   readonly findings?: readonly (CompactClashFinding | Finding)[];
@@ -6754,6 +6846,7 @@ export interface VentilationMultiZoneResult {
   readonly occupantDiversity: { readonly value: number; readonly stored: number; readonly reason: string; readonly used: boolean } | null;
   readonly supplyCases: { readonly cooling: VentilationSupplyCase; readonly heating: VentilationSupplyCase; readonly governing: "cooling" | "heating" } | null;
   readonly unitComparison: string;
+  readonly zoningNotes: readonly string[];
   readonly conflicts: readonly string[];
   readonly recirculation: VentilationRecirculationCheck | null;
   readonly issues: readonly { readonly severity: string; readonly message: string }[];
@@ -8837,18 +8930,45 @@ export interface RenderingRealisticViewSpec {
   readonly atmosphere?: ViewAtmosphere;
   readonly level?: string; readonly discipline?: string;
 }
+/** The body people walk a view with. Speeds are distances per second. What is left out is a standing adult's. */
+export interface WalkerBodySpec {
+  /** Up to 16 probe heights above the floor. Obstacles between samples may be missed. Default: tested near the eyes. */
+  readonly bands?: readonly Measure[];
+  /** The highest riser or threshold it steps over. Default 450 mm. */
+  readonly maxStep?: Measure;
+  /** The highest ledge it pulls itself up onto. Default 2.2 m. */
+  readonly ledge?: Measure;
+  /** Half its width against walls. Default 320 mm. */
+  readonly radius?: Measure;
+  readonly crouchEyeHeight?: Measure;
+  /** Default 3.2 m. */
+  readonly walkSpeed?: Measure;
+  /** Default 9.6 m. */
+  readonly sprintSpeed?: Measure;
+  /** Default 1.7 m. */
+  readonly crouchSpeed?: Measure;
+  /** Default 1.4 m. */
+  readonly ladderSpeed?: Measure;
+  /** Leaving the floor. Default 3.6 m, a jump of 0.66 m. */
+  readonly jumpSpeed?: Measure;
+  /** Gained each second while falling. Default 9.81 m. The moon's is 1.62 m. */
+  readonly gravity?: Measure;
+  /** Set one to false to stop it. */
+  readonly abilities?: { readonly fly?: boolean; readonly sprint?: boolean; readonly jump?: boolean; readonly climb?: boolean; readonly changeSpeed?: boolean };
+}
 export interface RenderingWalkthroughPresetSpec {
   /** Reach checkpoints in order. Offsets are east and north from the same interior point as startOffset.
    * Check paths for obstructions. The optional guide moves in straight lines, independently of live participants. */
   readonly course?: {
     readonly checkpoints: readonly { readonly label: string; readonly offset: readonly [Measure, Measure] }[];
     readonly radius?: Measure;
-    readonly guide?: { readonly name: string; readonly speedMps?: number };
+    /** \`avatar\` is the id of a part type it wears (\`PartBuilder.avatar\`, or a built-in one). */
+    readonly guide?: { readonly name: string; readonly speedMps?: number; readonly avatar?: string };
   };
   /** Offset east and north from the interior point. Use opposite offsets for Walk together. */
   readonly startOffset?: readonly [Measure, Measure];
-  /** Up to 16 probe heights above the floor. Obstacles between samples may be missed. */
-  readonly walkProfile?: { readonly bands: readonly Measure[]; readonly maxStep: Measure };
+  /** How people walk it: probe heights, speeds, gravity and what they may do. */
+  readonly walkProfile?: WalkerBodySpec;
   readonly id?: string; readonly roomId?: string; readonly roomName?: string; readonly name?: string;
   readonly eyeHeight?: Measure; readonly lookDirectionDeg?: number; readonly lightingPreset?: ViewLightingPreset;
   readonly localTimeHours?: number; readonly dayOfYear?: number; readonly exposureOffset?: number;

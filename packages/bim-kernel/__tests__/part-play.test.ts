@@ -29,6 +29,12 @@ describe("what a part type lets people do in a walk", () => {
     expect(partInteractions({ ...leaves, interactions: [] })).toEqual([]);
   });
 
+  it("lets a part, or one body of it, be made for climbing", () => {
+    const net = door([{ id: "net", name: "Climbing net", trigger: "climb" }]);
+    expect(partTypeIssues(net)).toEqual([]);
+    expect(playInteractions(net)).toHaveLength(1);
+  });
+
   it.each([
     ["a value the part can't hold", [{ id: "a", name: "Door", trigger: "use", states: [states[0], { name: "Too far", values: { fold_q: 4 } }] }], /Too far/],
     ["a parameter that redraws a body", [{ id: "a", name: "Door", trigger: "use", states: [states[0], { name: "Wide", values: { leaf_width: 5 } }] }], /Wide/],

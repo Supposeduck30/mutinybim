@@ -2574,11 +2574,6 @@
       "count": 1
     }
   },
-  "packages/bim-pack-mechanical/src/calc/ventilation/multi-zone.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
   "packages/bim-pack-mechanical/src/connections/adapter.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1

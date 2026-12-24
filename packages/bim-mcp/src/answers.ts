@@ -127,7 +127,7 @@ function savedLine(result: Saved, changed = sampleIds(result.changedIds), info =
   const said = n !== undefined
     ? ` See summary (${n} original line${n === 1 ? "" : "s"}${info.summaryTruncated ? ", truncated" : ""}).`
     : info.summary.length ? ` ${info.summary.join(". ")}.` : "";
-  return `Saved as Rev ${result.revision}${result.rebased ? " (applied on top of newer changes that did not overlap)" : ""}. Changed: ${changedWords(changed.ids, changed.total)}.${said}${openIssuesLine(result.openIssues)}`;
+  return `Saved as Rev ${result.revision}${result.rebased ? " (applied on top of newer changes that did not overlap)" : ""}. ${result.changesUnread ? "What it changed couldn't be read back. Read the model before sending this again." : `Changed: ${changedWords(changed.ids, changed.total)}.`}${said}${openIssuesLine(result.openIssues)}`;
 }
 
 /** Plain-language line an agent (and the tool card) can repeat verbatim. */
