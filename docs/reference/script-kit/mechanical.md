@@ -84,6 +84,7 @@ export default defineScript({
   reads: { levels: true },
   parameters: {},
   run(ctx) {
+    // Omit segments for a CFM lookup or whole-system sizing. An empty list is refused.
     const sized = mechanical.sizeDucts(ctx, { cfm: 1600, shape: "rect", holdHeight: units.in(12), frictionInPer100Ft: 0.08 });
     const pick = sized.segments[0]?.suggested;
     if (pick) routes.along(ctx, { level: "L1", domain: "duct", size: pick, system: { id: "sa-1", kind: "supply_air", name: "Supply Air" }, height: units.ft(10), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }] });
@@ -1074,13 +1075,13 @@ export default defineScript({
 
 ## mechanical.ventilationMultiZone
 
-Computes ASHRAE 62.1-2019 §6.2.5 / Normative Appendix A (and IMC) multi-zone system ventilation efficiency `Ev`, critical zone, and required outdoor air intake `Vot = Vou / Ev` for a model unit or explicit zones, surfacing serving-unit capacity checks and schedule conflicts. With `unitId` it uses the occupant diversity D and the Ez values stored with their reasons, and `supplyCases` says whether cooling or heating supply governs. Its warnings name rooms whose entered people still need approval, and rooms where D below 1 may credit the same absent people twice. With `unitId`, `recirculation` also checks rooms whose space use requires exhaust (art rooms, science labs, locker rooms, shops): the air they can return to the unit, after the exhaust modeled in zones that hold only such rooms (each zone's credit capped at its own supply; required exhaust alone is not credited, and a zone shared with other rooms counts its whole supply), against the use's limit on a shared supply airstream (IMC Table 403.3.1.1 note g: 10%). `over` adds a warning to `issues`. Example `school-ventilation`.
+Computes ASHRAE 62.1-2019 §6.2.5 / Normative Appendix A (and IMC) multi-zone system ventilation efficiency `Ev`, critical zone, and required outdoor air intake `Vot = Vou / Ev` for a model unit or explicit zones, surfacing serving-unit capacity checks and schedule conflicts. With `unitId` it uses the occupant diversity D and the Ez values stored with their reasons, and `supplyCases` says whether cooling or heating supply governs. Rooms of one model zone count together only when their use, occupant density, Ez and airflow per floor area match. Otherwise each room is a ventilation zone of its own, and `zoningNotes` says so. A room other units bring outdoor air to counts by this unit's share of the supply air there, or whole when a share isn't known. `unitComparison` is the verdict the ventilation table prints (enough, SHORT, not compared): the unit's outdoor air against the need with cool supply air, and `unknown` with a reason in `issues` when the model can't settle it. Its warnings name rooms whose entered people still need approval, and rooms where D below 1 may credit the same absent people twice. With `unitId`, `recirculation` also checks rooms whose space use requires exhaust (art rooms, science labs, locker rooms, shops): the air they can return to the unit, after the exhaust modeled in zones that hold only such rooms (each zone's credit capped at its own supply; required exhaust alone is not credited, and a zone shared with other rooms counts its whole supply), against the use's limit on a shared supply airstream (IMC Table 403.3.1.1 note g: 10%). `over` adds a warning to `issues`. Example `school-ventilation`.
 
 ```ts
 ventilationMultiZone(ctx: ScriptContext, spec: VentilationMultiZoneSpec): VentilationMultiZoneResult
 ```
 
-Topics: mechanical, hvac, ventilation, ashrae 62.1, multi-zone, ev, vot, outdoor air, critical zone, recirculation, exhaust required, note g, art room, science lab, locker room
+Topics: mechanical, hvac, ventilation, ashrae 62.1, multi-zone, ev, vot, outdoor air, critical zone, ventilation zone, ventilation table SHORT, room served by two units, recirculation, exhaust required, note g, art room, science lab, locker room
 
 <details><summary>Example script</summary>
 
@@ -1101,7 +1102,7 @@ export default defineScript({
 
 ## mechanical.setOccupantDiversity
 
-Stores a serving unit's occupant diversity D with the reason: the most people the system serves at once over the sum of its zones' people, above 0 and at most 1. `mechanical.ventilationMultiZone` then uses it whenever a run gives no `occupantDiversityD`. It is refused without a reason; a stored value with a blank reason is not used. `null` clears it. The unit must be mechanical equipment.
+Stores a serving unit's occupant diversity D with the reason: the most people the system serves at once over the sum of its zones' people, above 0 and at most 1. `mechanical.ventilationMultiZone` then uses it whenever a run gives no `occupantDiversityD`. An EnergyPlus run with `ventilation` counts everyone it puts in the rooms and doesn't use D, and its result says so. It is refused without a reason; a stored value with a blank reason is not used. `null` clears it. The unit must be mechanical equipment.
 
 ```ts
 setOccupantDiversity(ctx: ScriptContext, unitId: string, diversity: JustifiedValue | null): void
@@ -1223,7 +1224,7 @@ export default defineScript({
 
 ## mechanical.setAirDistribution
 
-Stores a space's zone air distribution effectiveness Ez for cooling supply, heating supply or both, 0.5 to 1.2, each with its reason. The case that needs more outdoor air sets the room's outdoor air, and `mechanical.ventilationMultiZone` solves the system for both and reports the governing one. One left out keeps what is stored; nothing stored counts as 1.0. `null` clears one.
+Stores a space's zone air distribution effectiveness Ez for cooling supply, heating supply or both, 0.5 to 1.2, each with its reason. The case that needs more outdoor air sets the room's outdoor air, and `mechanical.ventilationMultiZone` solves the system for both and reports the governing one. An EnergyPlus run with `ventilation` uses the one for the air supplied at each step. One left out keeps what is stored; nothing stored counts as 1.0. `null` clears one.
 
 ```ts
 setAirDistribution(ctx: ScriptContext, spaceId: string, spec: AirDistributionSpec): void

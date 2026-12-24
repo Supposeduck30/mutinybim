@@ -102,6 +102,20 @@ describe("a duct under a sloped ceiling", () => {
     expect(said({ bottomMm: 2760, topMm: 3060 })).toEqual([]);
   });
 
+  it.each(["round", "oval"] as const)("finds a clearance breach between the %s section vertices", (section) => {
+    // 201 mm above the axis at the start of the descending arc, 150 mm radius.
+    // A 1:10 slope is tangent between the crown and the next chord vertex.
+    const gap = 201 - 150 * Math.hypot(1, .1);
+    expect(gap).toBeLessThan(CLEARANCE);
+    const oval = section === "oval";
+    const span = { widthMm: oval ? 500 : 300, section };
+    const at = (extra: number) => under({ heightMm: (oval ? 2861 : 2851) + extra, slope: [90, .1] });
+    const { check } = at(0);
+    expect(check(span)).toHaveLength(1);
+    expect(check({ ...span, start: DUCT.end, end: DUCT.start })).toHaveLength(1);
+    expect(at(1).check(span)).toEqual([]);
+  });
+
   it("reads a round duct as round", () => {
     // Falling north, 1 in 2, 3190 over the middle. The nearest a 300 mm circle gets, straight up, is 3190 - 2850 - 150 x hypot(1, 1/2) = 172.
     const steep = under({ heightMm: 4190, slope: [270, 1 / 2] });
@@ -109,7 +123,9 @@ describe("a duct under a sloped ceiling", () => {
     expect(steep.said(round)).toEqual([]);
     expect(steep.said({ widthMm: 300, bottomMm: 2800, topMm: 3100 })).toEqual([expect.stringContaining("under the ceiling")]);
     expect(steep.said({ ...round, bottomMm: 2800, topMm: 3100 })).toEqual([]);
-    expect(steep.said({ ...round, bottomMm: 2840, topMm: 3140 })).toEqual([expect.stringMatching(/^The run's top is 0'-1 \d+\/16" under/)]);
+    // 3190 - 2990 - 150 * hypot(1, 0.5) = 32.295 mm. Rounded to
+    // the nearest sixteenth that is 20/16 inches, printed as 1 1/4.
+    expect(steep.said({ ...round, bottomMm: 2840, topMm: 3140 })).toEqual([expect.stringContaining(`The run's top is 0'-1 1/4" under the ceiling`)]);
   });
 });
 

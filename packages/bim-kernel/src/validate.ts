@@ -15,6 +15,7 @@ import { elementKindTable } from "./registry/element-kind-point";
 import { connectorEndsTable, type ConnectorEndsTable } from "./kinds/ends";
 import { hostedAt, type HostedAt } from "./kinds/hosted";
 import { storedField } from "./kinds";
+import { finishSteps, type Steps } from "./steps";
 import { elementSlots, elementsOfKind } from "./store";
 import { instancesOfChangedPartTypes } from "./elements/types";
 import { asElementId, type BimElement, type Connection, type ElementId, type ModelState, type PartInstance, type Profile } from "./types";
@@ -258,15 +259,21 @@ function spacingIssues(model: ModelState, hostId: ElementId, taps: readonly { id
  * (prediction), on the sequencer (commit) and in workers.
  */
 export function validateModel(model: ModelState): ValidationIssue[] {
+  return finishSteps(validateModelSteps(model));
+}
+
+/** `validateModel`, one connection or element a step. */
+export function* validateModelSteps(model: ModelState): Steps<ValidationIssue[]> {
   const issues: ValidationIssue[] = [];
   // The index already resolved every connection end to a slot: read the ends by slot, not by id.
   const net = networkOf(model);
   const read = net.readerFor(model.elements);
-  model.connections.forEach((c, pos) => {
+  for (const [pos, c] of model.connections.entries()) {
     const a = net.endSlot(pos, "a");
     const b = net.endSlot(pos, "b");
     connectionIssues(model, c, issues, a < 0 ? undefined : read(a), b < 0 ? undefined : read(b));
-  });
+    yield;
+  }
 
   const tapsByHost = new Map<ElementId, { id: ElementId; s: number }[]>();
   const slots = elementSlots(model.elements);
@@ -276,6 +283,7 @@ export function validateModel(model: ModelState): ValidationIssue[] {
     const el = slots.at(slot);
     if (!el) continue;
     const hostId = elementIssues(model, el, issues, get, undefined, ends);
+    yield;
     const at = hostId === null ? null : placedOf(el, ends);
     if (hostId === null || at === null) continue;
     const list = tapsByHost.get(hostId) ?? [];

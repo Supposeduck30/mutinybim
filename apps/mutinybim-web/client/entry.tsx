@@ -29,6 +29,8 @@ import { AiError, providerName, readAiSettings } from './ai'
 import { askAboutModel } from './ask-model'
 import { ApprovalNotices } from './ApprovalNotices'
 import { hostedPullRequests, hostedResponsibilities } from './merges'
+import { GuestLink } from './GuestLink'
+import { branchIdFromHref } from '@permitzip/bim-editor/contracts/building-model/branch-href'
 import { Reviews, type ActiveCopy, type ReviewComparisonSession } from './Reviews'
 
 interface PageData {
@@ -289,10 +291,11 @@ function HostedEditor() {
 }
 
 function HostedBar({ activeCopy, onComparison }: { readonly activeCopy: ActiveCopy; readonly onComparison: (session: ReviewComparisonSession | null) => void }) {
+  const { search } = host.router.useLocation()
   const [askOpen, setAskOpen] = useState(false)
   const close = useCallback(() => setAskOpen(false), [])
   return (
-    <div className="flex h-[37px] max-w-[46%] shrink-0 items-center gap-1 overflow-x-auto border-b border-l border-(--mutiny-border) px-2 [scrollbar-width:none]" data-testid="hosted-bar">
+    <div className="flex h-[37px] max-w-full min-w-0 items-center gap-1 overflow-x-auto border-b border-l border-(--mutiny-border) px-2 [scrollbar-width:none]" data-testid="hosted-bar">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon-sm" aria-label="Model menu" title="Model menu"><Ellipsis /></Button>
@@ -307,6 +310,7 @@ function HostedBar({ activeCopy, onComparison }: { readonly activeCopy: ActiveCo
           {data.quoteLabel && <DropdownMenuItem asChild><a href={`/quote?model=${encodeURIComponent(data.modelId)}`}>{data.quoteLabel}</a></DropdownMenuItem>}
         </DropdownMenuContent>
       </DropdownMenu>
+      {data.access === 'owner' && !activeCopy && !branchIdFromHref(`?${search}`) && <GuestLink modelId={data.modelId} />}
       {data.access === 'view' && <Badge variant="secondary" title="The owner shared this model to view. Edits are refused.">View only</Badge>}
       {data.reviewsEnabled ? <Reviews onComparison={onComparison} activeCopy={activeCopy} router={host.router} modelId={data.modelId} modelName={data.modelName} userId={data.userId} onOpen={close} /> : null}
       <Button type="button" variant={askOpen ? 'outline' : 'default'} size="sm" onClick={() => setAskOpen((v) => !v)} aria-expanded={askOpen}>

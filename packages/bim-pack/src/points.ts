@@ -57,7 +57,7 @@ import { LOAD_SECTION_POINT, loadSectionRowProblems } from "@permitzip/bim-kerne
 import { CATALOG_ENTRY_POINT, DIAGRAM_LAYOUT_POINT, FITTING_FAMILY_POINT, VIEW_GRAPHICS_POINT, catalogEntryRowProblems, diagramLayoutRowProblems, fittingFamilyRowProblems, viewGraphicsRowProblems } from "@permitzip/bim-kernel";
 import { RATING_KIND_POINT, ROUTE_CONSTRAINT_POINT, ratingKindRowProblems, routeConstraintRowProblems } from "@permitzip/bim-kernel/rated-routes";
 import { CALC_SHEET_POINT, calcSheetRowProblems } from "@permitzip/bim-kernel/calc-sheets";
-import { CLASS_PLAN_GRAPHICS_POINT, classPlanGraphicsRowProblems } from "@permitzip/bim-kernel";
+import { CLASS_PLAN_GRAPHICS_POINT, PART_BEHAVIOR_POINT, classPlanGraphicsRowProblems, partBehaviorRowProblems } from "@permitzip/bim-kernel";
 import { SECTION_PARAMETER_POINT, sectionParameterRowProblems } from "@permitzip/bim-kernel";
 import { LIBRARY_ROWS_POINT, libraryRowProblems } from "@permitzip/bim-kernel";
 import { CLASS_SOLIDS_POINT, classSolidsRowProblems } from "@permitzip/bim-kernel";
@@ -409,6 +409,7 @@ export const KNOWN_POINTS: readonly KnownPoint[] = [
   known(VIEW_GRAPHICS_POINT, (items) => viewGraphicsRowProblems(items), null),
   known(RATING_KIND_POINT, (items) => ratingKindRowProblems(items), null),
   known(ROUTE_CONSTRAINT_POINT, (items) => routeConstraintRowProblems(items), null),
+  known(PART_BEHAVIOR_POINT, (items) => partBehaviorRowProblems(items), null),
   known(FITTING_FAMILY_POINT, (items) => fittingFamilyRowProblems(items), null),
   known(CALC_SHEET_POINT, (items) => calcSheetRowProblems(items), null),
   known(DESIGN_LIMIT_DEFAULT_POINT, (items) => designLimitProblems(items), null),

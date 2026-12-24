@@ -52,7 +52,7 @@ export interface RunCeilingClearance {
 }
 
 /** The upper half of a section from side to side: across the run, and up from its axis. */
-function sectionTop(span: RouteSpan, halfWidth: number, halfHeight: number): readonly PlanPoint[] {
+function sectionTop(span: RouteSpan, halfWidth: number, halfHeight: number, sideways: number, upright: number): readonly PlanPoint[] {
   if (span.section !== "round" && span.section !== "oval") return [{ x: -halfWidth, y: halfHeight }, { x: halfWidth, y: halfHeight }];
   const { wide, radius, halfStraight } = flatOvalSection(halfWidth, halfHeight);
   const out: PlanPoint[] = [];
@@ -63,6 +63,18 @@ function sectionTop(span: RouteSpan, halfWidth: number, halfHeight: number): rea
     // The crown is level between the two arcs of a wide oval.
     else if (i * 2 === ARC_STRIPS) out.push({ x: -halfStraight, y: radius }, { x: halfStraight, y: radius });
     else out.push({ x: x + (i * 2 < ARC_STRIPS ? -halfStraight : halfStraight), y });
+  }
+  // Inscribed chords can miss a clearance breach between vertices. Include the
+  // plane's exact transverse tangencies at the crown and underside. The run's
+  // middle and its level ends use different vertical scales when it rises.
+  if (sideways && radius > 0) {
+    for (const scale of upright === 1 ? [1] : [1, upright]) {
+      const length = Math.hypot(sideways, scale);
+      const x = (wide ? halfStraight : 0) + radius * Math.abs(sideways) / length;
+      const y = (wide ? 0 : halfStraight) + radius * scale / length;
+      out.push({ x: -x, y }, { x, y });
+    }
+    out.sort((a, b) => a.x - b.x);
   }
   return out;
 }
@@ -108,7 +120,7 @@ export function ceilingsTooClose(model: ModelState, span: RouteSpan, levelId: El
   // A level run keeps the exact heights it was given.
   const crownAt = (p: PlanPoint) => (rise ? Math.min(axisAt(p) + halfHeight * upright, span.topMm) : span.topMm);
   const footAt = (p: PlanPoint) => (rise ? Math.max(axisAt(p) - halfHeight * upright, span.bottomMm) : span.bottomMm);
-  const top = sectionTop(span, halfWidth, halfHeight);
+  const levelTop = sectionTop(span, halfWidth, halfHeight, 0, upright);
   const inEnds = Math.min(EDGE_MM, plan / 4), inSides = Math.min(EDGE_MM, halfWidth / 2);
 
   const minX = Math.min(span.start.x, span.end.x) - halfWidth, maxX = Math.max(span.start.x, span.end.x) + halfWidth;
@@ -125,6 +137,7 @@ export function ceilingsTooClose(model: ModelState, span: RouteSpan, levelId: El
     const along = gx * ux + gy * uy, sideways = gy * ux - gx * uy;
     const heightAt = (p: PlanPoint) => (slope ? startHeight + along * p.x + sideways * p.y : ceiling.heightMm);
 
+    const top = slope && levelTop.length > 2 ? sectionTop(span, halfWidth, halfHeight, sideways, upright) : levelTop;
     const even = !slope && !rise;
     let bears = false, over = false;
     let least: { place: RunPlace; value: number } | null = null, into: { place: RunPlace; value: number } | null = null;

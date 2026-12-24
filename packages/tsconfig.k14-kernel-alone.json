@@ -65,6 +65,9 @@
       "@permitzip/bim-kernel/lifecycle": [
         "./bim-kernel/src/lifecycle/index.ts"
       ],
+      "@permitzip/bim-kernel/walk-keys": [
+        "./bim-kernel/src/walk/keys.ts"
+      ],
       "@permitzip/bim-kernel/basis": [
         "./bim-kernel/src/basis/index.ts"
       ],

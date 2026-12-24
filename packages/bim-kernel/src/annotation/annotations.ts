@@ -32,7 +32,7 @@ import { keepFallbackLine, tagFieldAliases } from "./tag-types";
 import { memberCategoryOf } from "./members";
 import { outlineAreaMm2, spaceAreaM2, spaceOutlines } from "../spaces/space-geometry";
 import { designOccupants } from "../spaces/space-use";
-import { ceilingHeightAtPoint, ceilingRole, isOpenToStructure } from "../ceilings/read";
+import { ceilingHeightAtPoint, ceilingHeightText } from "../ceilings/read";
 import { columnVerticalSpan } from "../placement/top-tie";
 import { partPlanOutline, type PlanOutline } from "../drawing/part-outline";
 import { verticalRunDirection } from "../routing/run-direction";
@@ -871,14 +871,16 @@ export function dimensionValues(model: Pick<ModelState, "elements">, view: ViewE
       const ref = spec.refs?.[0];
       const z = ref ? modelAnchor(model, ref)?.z : undefined;
       if (z !== undefined && z !== UNELEVATED_Z_MM) return [z];
+      // Only a plan's points are places on the ground. A section's or an elevation's second number is already the height, and a detail has none.
+      if (view?.viewType === "section" || view?.viewType === "elevation") return [p0.y];
+      if (view?.viewType === "detail") return z !== undefined ? [z] : [];
       const surfaceId = ref?.elementId;
       const sample =
         (surfaceId ? querySurfaceElevation(model.elements, p0.x, p0.y, { elementId: surfaceId as ElementId, includeSlope: false }) : null)
         ?? querySurfaceElevation(model.elements, p0.x, p0.y, { filter: (el) => (el as { role?: unknown }).role === "proposed", includeSlope: false })
         ?? querySurfaceElevation(model.elements, p0.x, p0.y, { includeSlope: false });
       if (sample) return [sample.elevationMm];
-      if (z !== undefined) return [z];
-      return view?.viewType === "section" || view?.viewType === "elevation" ? [p0.y] : [];
+      return z !== undefined ? [z] : [];
     }
     case "spot_coordinate":
       return [p0.x, p0.y];
@@ -1495,13 +1497,7 @@ export function tagLines(model: Pick<ModelState, "elements"> & { readonly settin
       case "fixture":
         return [mark || typeName || "?"];
       case "mark":
-        if (el.kind === "ceiling") {
-          if (isOpenToStructure(el)) return ["OPEN TO STRUCTURE"];
-          const role = ceilingRole(el);
-          const mid = outlineCentroid(el.outline);
-          const mm = mid ? ceilingHeightAtPoint(el, mid) : el.heightMm;
-          return [`${role.id === "ceiling" ? "" : `${role.label.toUpperCase()} `}${elevationText(mm, unitSystemOf(model))}`];
-        }
+        if (el.kind === "ceiling") return [ceilingHeightText(el, unitSystemOf(model))];
         return [mark || "?"];
       case "fields":
         return (spec.fields ?? ["mark"]).map((f) => param(f) || "-");

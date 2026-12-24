@@ -2,7 +2,7 @@
 // Recorded from a real EnergyPlus run of the Showcase by the energyplus-ventilation test. Don't edit it by hand.
 export const RECORDED_CO2_CONTROL = {
   engineVersion: "26.1.0",
-  ranAt: "2026-12-23T20:23:35.807Z",
+  ranAt: "2026-12-23T23:36:34.335Z",
   ...{"outdoorCo2Ppm":420,"co2LimitPpm":1100,"peopleCo2M3PerSPerW":3.82e-8,"timestepsPerHour":12},
   units: [
     {
@@ -298,5 +298,5 @@ export const RECORDED_CO2_CONTROL = {
       ],
     },
   ],
-  notes: ["RTU-81: EnergyPlus 26.1 loses CO2 across this unit's coil object (Coil:Cooling:DX). The export measures what is lost and returns it to the rooms the unit supplies, one timestep later.","The outdoor air a unit's rooms need is the sum of their own rates. A unit that serves several rooms can need more (system ventilation efficiency), which this sum leaves out."],
+  notes: ["RTU-81: EnergyPlus 26.1 loses CO2 across this unit's coil object (Coil:Cooling:DX). The export measures what is lost and returns it to the rooms the unit supplies, one timestep later.","The outdoor air a unit's rooms need is the sum of their own rates for the people the run has in them at each step. It has no occupant diversity (D), which can make it more than the code's system calculation asks for, and no system ventilation efficiency (Ev), which can make it less. Hours short are against this sum and are not a finding under the code. mechanical.ventilationMultiZone works out the code's outdoor air intake."],
 } as const;

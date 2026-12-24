@@ -1,12 +1,12 @@
 import { slideContactInterval } from "./slide-contact";
 import type { MoveLink } from "./linked-bounds";
 import {
-  copyPoint, copyVector, typicalOf, virtualCopyId, PART_MOUNTS, resolvedColumnSpan, resolvedModelBoxes, type TypicalCopy, type TypicalSpec,
+  copyPoint, copyVector, typicalOf, virtualCopyId, PART_MOUNTS, resolvedColumnSpan, resolvedModelPrisms, type TypicalCopy, type TypicalSpec,
   memberSectionOutline, statedBeamDimensions, activeClassRegistry, canonicalJson, classSolidsFace, classSolidsOf, elementTypeValue, elementValues, hostedIds, importedBodyGeometryKey, joinsChangeNothing, kindRowOf, lineJoinsOf, mountedGeometry, mountPoint,
   partBaseMm, partToWorld, runOuterSize, sha256HexOf, wallBodyProfile, type BimElement, type ModelState, type PartInstance, type ResolvedSlider, type Vec3,
 } from "@permitzip/bim-kernel";
-import { aabbOfPoints, aabbOverlap, boxConvex, p3, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
-import { moveCeilingEnvelope, moveClassEnvelope, moveStairOuter, moveWallBinding, moveWallEnvelope } from "./move-building-envelope";
+import { aabbOfPoints, aabbOverlap, boxConvex, loftConvex, p3, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
+import { moveCeilingEnvelope, moveClassEnvelope, movePassageLining, moveStairOuter, moveWallAroundOpenings, moveWallBinding, moveWallEnvelope } from "./move-building-envelope";
 import { moveParkedModeledPart } from "./move-parked-part";
 import { moveFittingEnvelope, moveRouteGeometry, moveRunEnvelope, moveSlopedDuctOuter } from "./move-run-envelope";
 import { classSolidConvexes, elementShape, partPieces, partPrimitives, placedFloor } from "@permitzip/bim-lint";
@@ -87,6 +87,11 @@ function outerCylinder(p: Convex): Convex {
   }
   return {...p,points};
 }
+/** A prism with every side's direction kept: two nearly parallel sides of a taper can each be the one that clears. */
+function everySide(p: Convex): Convex {
+  const n = p.points.length/2;
+  return loftConvex(p.points.slice(0,n),p.points.slice(n),{preserveDirections:true});
+}
 /** A beam or column the kernel draws itself. A plain rectangle of a stated size is exactly the drawn solid, so it may
  * witness contact. An outlined section, a hosted cut or a top the viewer trims under a slab only rules contact out. */
 function kernelDrawnMember(els: ModelState["elements"], e: Extract<BimElement, {kind:"beam"|"column"}>, byName: (name:string)=>number|null, trimmed=false): Body {
@@ -117,8 +122,8 @@ function body(m: ModelState, e: BimElement, byName: (name:string)=>number|null, 
     if (e.curbMm !== undefined && e.curbMm !== 0) return unknown("part-curb-not-bounded");
     if (e.mount !== undefined && !PART_MOUNTS.includes(e.mount)) return unknown("unknown-part-mount");
     const intake = e.intakes || def.connectors?.some(c=>c.intake);
-    const boxes = def.model && !intake ? resolvedModelBoxes(def, e.values) : null;
-    if ((def.model && !boxes) || intake) {
+    const prisms = def.model && !intake ? resolvedModelPrisms(def, e.values) : null;
+    if ((def.model && !prisms) || intake) {
       const imports = def.model?.features.filter(f=>f.kind==="imported").map(f=>{
         return [f.body.contentHash, importedBodyGeometryKey(f.body,"fine")];
       });
@@ -128,7 +133,7 @@ function body(m: ModelState, e: BimElement, byName: (name:string)=>number|null, 
       }
       return unknown(imports?.some(x=>!x[1]) ? "unloaded-imported-body" : "unsupported-modeled-or-intake-body", imports);
     }
-    const r=boxes ? { prims: mountedGeometry(boxes,e.mount) } : partPrimitives(t,e);
+    const r=prisms ? { prims: mountedGeometry(prisms,e.mount) } : partPrimitives(t,e);
     if ("error" in r || !r.prims.length) return unknown("unresolved-primitives");
     let exact=true;
     const pieces:Convex[]=[];
@@ -137,10 +142,11 @@ function body(m: ModelState, e: BimElement, byName: (name:string)=>number|null, 
       // The clash resolver splits notched extrusions. Every piece can limit the slide.
       const resolved=partPieces(e,[prim],base);
       if(!resolved.length) return unknown("invalid-native-primitive");
-      if(prim.kind!=="box") exact=false;
-      for(const piece of resolved) pieces.push(prim.kind==="cylinder" ? outerCylinder(piece) : piece);
+      const upright=prisms!==null && prim.kind==="extrusion";
+      if(prim.kind!=="box" && !upright) exact=false;
+      for(const piece of resolved) pieces.push(prim.kind==="cylinder" ? outerCylinder(piece) : upright ? everySide(piece) : piece);
     }
-    return parts(pieces,exact?"exact":"outer",exact?"placed-boxes":"circumscribed-or-hulled-primitive");
+    return parts(pieces,exact?"exact":"outer",!exact?"circumscribed-or-hulled-primitive":r.prims.every(p=>p.kind==="box")?"placed-boxes":"placed-convex-prisms");
   }
   if (e.kind==="beam") {
     const z=placedFloor(els,e,byName); if(z.layer!==null) return unknown("beam-level-missing");
@@ -203,8 +209,11 @@ function body(m: ModelState, e: BimElement, byName: (name:string)=>number|null, 
     const profiled=wallBodyProfile(e) || e.endAttachments;
     const curtain=elementTypeValue(els,e,"architecture.wall_function")==="CURTAIN";
     const hosted=hostedIds(els, e.id).length > 0;
-    if(binding==="resolved" || e.height<300 || profiled || curtain || hosted || joins && !joinsChangeNothing(joins))
-      return outerBox(moveWallEnvelope(m,e),binding==="resolved"?"verified-bound-wall-envelope":"joined-or-profiled-wall-envelope","wall-body-not-bounded");
+    if(binding==="resolved" || e.height<300 || profiled || curtain || hosted || joins && !joinsChangeNothing(joins)) {
+      const uncut=moveWallEnvelope(m,e), open=uncut && hosted ? moveWallAroundOpenings(m,e) : null;
+      if(open) return parts(open,"outer","wall-in-pieces-around-its-openings");
+      return outerBox(uncut,binding==="resolved"?"verified-bound-wall-envelope":"joined-or-profiled-wall-envelope","wall-body-not-bounded");
+    }
     if(e.placement && (e.placement.kind!=="line" || e.placement.lateral!=="center") ||
       !(e.height>0 && e.thickness>0)) return unknown("unsupported-wall-placement");
   }
@@ -218,6 +227,11 @@ function body(m: ModelState, e: BimElement, byName: (name:string)=>number|null, 
       ? classSolidsOf(e,{elements:els,floorMm:floor.floorMm},activeClassRegistry(),"check")===null
       : e.material==="concrete";
     if (drawn) return kernelDrawnMember(els,e,byName,Boolean(span.topLevelId));
+  }
+  if (e.kind === "opening") {
+    const lining = movePassageLining(m, e);
+    if (lining) return lining.length ? parts(lining, "outer", "passage-lining") :
+      {pieces: [], grade: "reference", reason: "opening-with-nothing-in-it", residency: e};
   }
   if (e.kind!=="wall" && e.kind!=="slab")
     return outerBox(moveClassEnvelope(m,e),"registered-whole-solid-envelope","unsupported-physical-record:"+e.kind);

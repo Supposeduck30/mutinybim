@@ -114,6 +114,17 @@ export class PartPlay {
     return next >= 0 || Boolean(signal);
   }
 
+  /** Put values on a part at once, over whatever it was moving to: a driver working its controls. */
+  put(id: string, values: Readonly<Record<string, ParamValue>>): void {
+    const part = this.find(id);
+    if (!part) return;
+    const played = this.playedPart(id, part);
+    for (const [name, value] of Object.entries(values)) {
+      played.tweens.delete(name);
+      played.changed[name] = value;
+    }
+  }
+
   /** Advance by `seconds`: the parts that moved, and whether one of them has now come to rest. */
   step(seconds: number): { readonly moved: readonly string[]; readonly settled: boolean } {
     const moved: string[] = [];
@@ -165,11 +176,16 @@ export class PartPlay {
     }
   }
 
+  private playedPart(id: string, part: PlayablePart): Played {
+    let played = this.played.get(id);
+    if (!played) this.played.set(id, (played = { part, changed: {}, tweens: new Map(), returning: new Map() }));
+    return played;
+  }
+
   private move(id: string, part: PlayablePart, interaction: PartInteraction, index: number): void {
     const state = interaction.states?.[index];
     if (!state) return;
-    let played = this.played.get(id);
-    if (!played) this.played.set(id, (played = { part, changed: {}, tweens: new Map(), returning: new Map() }));
+    const played = this.playedPart(id, part);
     for (const [name, to] of Object.entries(state.values)) {
       const from = played.changed[name] ?? paramValue(part.definition, part.values, name);
       if (from === to) played.tweens.delete(name);

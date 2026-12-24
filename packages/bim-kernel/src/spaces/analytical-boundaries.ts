@@ -18,7 +18,7 @@ import { elementsOfKind, recordsOfKinds } from "../store";
 import { elementLevel, surfaceFaceKinds, surfaceFaceRow } from "../surfaces/faces";
 import { surfacesAt, type LinkedSurfaceSource, type SurfaceOrigin } from "../surfaces/surfaces-at";
 import type { BimElement, ElementId, Level, MaterialLayerSet, ModelState, Opening, Vec2, Wall, WallBodyPoint } from "../types";
-import { boundaryFactsIn, type BoundaryFact } from "./boundary-facts";
+import { boundaryFactsIn, sideBeyondEdge, type BoundaryFact } from "./boundary-facts";
 import {
   isAirVoidSpace,
   pairVerticalVoidBoundary,
@@ -32,7 +32,7 @@ import {
   type VerticalVoidLink,
   type WallEdgeAdjacency,
 } from "./boundary-semantics";
-import { ancestorsOf, childrenOf, leafSpaces } from "./nesting";
+import { childrenOf, leafSpaces } from "./nesting";
 import { boxOf, cleanOutline, containsPoint, MM2_PER_M2, outlineAreaMm2, spaceOutlines } from "./space-geometry";
 import { spaceAt, spaceMeasure, spacesOnLevel } from "./space-index";
 import type { BoundaryRef, Space } from "./types";
@@ -1147,19 +1147,9 @@ export function resolveSpaceVerticalBounds(
 // ---------------------------------------------------------------- adjacency probing
 
 function probeSpaceOtherSide(elements: Elements, space: Space, levelId: ElementId | undefined, a: Vec2, b: Vec2): WallEdgeAdjacency {
-  if (!levelId) return { kind: "outside" };
-  const len = Math.hypot(b.x - a.x, b.y - a.y);
-  if (len < LEN_EPS_MM) return { kind: "outside" };
-  // CCW outline: outward normal is to the right of a -> b.
-  const nx = (b.y - a.y) / len;
-  const ny = -(b.x - a.x) / len;
-  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-  const own = new Set<string>([space.id, ...ancestorsOf(elements, space).map((p) => p.id)]);
-  for (const d of PROBES_MM) {
-    const hit = spaceAt(elements, levelId, { x: mid.x + nx * d, y: mid.y + ny * d });
-    if (hit && !own.has(hit.id)) return { kind: "surface", adjacentSpaceId: hit.id };
-  }
-  return { kind: "outside" };
+  if (!levelId || Math.hypot(b.x - a.x, b.y - a.y) < LEN_EPS_MM) return { kind: "outside" };
+  const side = sideBeyondEdge(elements, space, levelId, a, b);
+  return side.kind === "space" ? { kind: "surface", adjacentSpaceId: side.spaceId } : { kind: "outside" };
 }
 
 function findAdjacentSpaceOnLevel(elements: Elements, levels: readonly Level[], probe: Vec2, excludeId: ElementId): Space | null {

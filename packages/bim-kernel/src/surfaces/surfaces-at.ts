@@ -4,6 +4,8 @@ import { ceilingHeightAt } from "../ceilings/ceiling-index";
 import { asCeiling, ceilingLabel } from "../ceilings/read";
 import { modelLevels } from "../levels";
 import { inSlabOpening } from "../placement/slab-top";
+import { inspectPlanRings } from "../placement/plan-rings";
+import { pointInOutline } from "../propose/perimeter";
 import { containsPoint } from "../spaces/space-geometry";
 import { spaceAt } from "../spaces/space-index";
 import { hostSupport, partBaseMm } from "../spatial";
@@ -260,10 +262,18 @@ function faceOrigin(f: NativeFace): SurfaceOrigin {
   return { kind: "element", id: f.el.id, name: `${f.row.label.toLowerCase()} ${f.el.id}`, elementKind: f.el.kind };
 }
 
-/** Our faced elements over a plan point with their faces there, leaving out a slab where the point is in one of its openings. */
+/** A point in one of an add-on area record's drawn holes (a courtyard through a roof). */
+function inDrawnHole(el: BimElement, point: Vec2): boolean {
+  const placement = "placement" in el && typeof el.placement === "object" && el.placement !== null ? el.placement : null;
+  const raw = "holes" in el ? el.holes : placement && "holes" in placement ? placement.holes : undefined;
+  if (!Array.isArray(raw) || raw.length === 0) return false;
+  return !!inspectPlanRings(el)?.holes.some((hole) => pointInOutline(point, hole));
+}
+
+/** Our faced elements over a plan point with their faces there, leaving out a slab or a roof where the point is in one of its drawn holes. */
 function* nativeFacesAt(model: Pick<ModelState, "elements">, point: Vec2): Generator<{ readonly f: NativeFace; readonly face: FacePair }> {
   for (const f of nativeFaceGrid(model).at(point)) {
-    if (f.el.kind === "slab" && inSlabOpening(f.el, point)) continue;
+    if (f.el.kind === "slab" ? inSlabOpening(f.el, point) : inDrawnHole(f.el, point)) continue;
     const face = f.row.faceAt(f.el, model.elements, point);
     if (face) yield { f, face };
   }
