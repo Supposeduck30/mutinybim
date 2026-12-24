@@ -1,6 +1,6 @@
 import { pointInPolygon } from "../drawing/polygon-clip";
 import { tiltedZ, type Tilt } from "../geometry";
-import { signedPolygonArea, type PlanPoint } from "./area-pieces";
+import { isConvexRing, signedPolygonArea, type PlanPoint } from "./area-pieces";
 import type { PlanRings } from "./plan-rings";
 
 /** Corners closer than this, mm, are one corner. */
@@ -101,6 +101,26 @@ export function joinPlanPieces(pieces: readonly (readonly PlanPoint[])[]): PlanR
     host.holes.push(hole);
   }
   return bySize;
+}
+
+/** Convex areas joined with their neighbours wherever the two make one convex area, so a fill shows no seam between them. */
+export function joinConvexPieces(pieces: readonly (readonly PlanPoint[])[]): (readonly PlanPoint[])[] {
+  const out: (readonly PlanPoint[])[] = [];
+  for (const piece of pieces) {
+    let whole = piece;
+    for (let i = 0; i < out.length; i++) {
+      const neighbour = out[i];
+      const joined = neighbour && joinPlanPieces([neighbour, whole]);
+      const area = joined?.length === 1 ? joined[0] : undefined;
+      if (!area || area.holes.length > 0 || !isConvexRing(area.outline)) continue;
+      whole = area.outline;
+      out.splice(i, 1);
+      // The larger area can meet a neighbour the piece alone didn't.
+      i = -1;
+    }
+    out.push(whole);
+  }
+  return out;
 }
 
 function withoutStraightCorners(ring: readonly PlanPoint[]): PlanPoint[] {

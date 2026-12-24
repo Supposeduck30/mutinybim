@@ -5,6 +5,7 @@
  * and reads it as whole plates with their holes.
  */
 import { areaConvexPieces, joinPlanPieces, roundBore, signedPolygonArea, wholePlates, type Vec2 } from "../src";
+import { joinConvexPieces } from "../src/placement/join-pieces";
 
 const rect = (x0: number, y0: number, x1: number, y1: number): Vec2[] => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
 const area = (ring: readonly Vec2[]) => Math.abs(signedPolygonArea(ring));
@@ -55,5 +56,12 @@ describe("plan pieces joined back into areas", () => {
     expect(joined(block(0, 0), block(100, 5))).toBe(2);
     expect(joined(block(0, 0), block(100, 0, slope(0.3)))).toBe(2);
     expect(joined(block(0, 0, slope(0), slope(0.1)), block(100, 0, slope(0), slope(0.1)))).toBe(2);
+  });
+
+  it("joins neighbours only where they make one convex area", () => {
+    const row = [rect(0, 0, 10, 5), rect(20, 0, 30, 5), rect(10, 0, 20, 5)];
+    expect(joinConvexPieces(row).map((ring) => [ring.length, area(ring)])).toEqual([[4, 150]]);
+    // An L, two areas apart and two that meet at a corner stay as they are.
+    for (const pair of [[rect(0, 0, 10, 5), rect(0, 5, 5, 10)], [rect(0, 0, 10, 5), rect(11, 0, 20, 5)], [rect(0, 0, 10, 5), rect(10, 5, 20, 10)]]) expect(joinConvexPieces(pair)).toEqual(pair);
   });
 });

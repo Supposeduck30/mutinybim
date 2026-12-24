@@ -57,6 +57,7 @@ import { clipSegment } from "../reference";
 import { applyReferenceDisplayForView, resolveReferenceDisplay } from "../reference-display";
 import { elementsOfKind } from "../store";
 import { DEFAULT_PARTITION, type BimElement, type Level, type ModelState, type Sheet, type Vec2, type ViewElement } from "../types";
+import { joinConvexPieces } from "../placement/join-pieces";
 import { FaceIndex, isoProjector, planProjector, projectSolid, projectSolidFaces, sectionProjector, splitHidden, type Face, type ProjEdge, type ProjectedSolid, type Projector } from "./projection";
 import { dashOf, fillHexToGrey, graphicSegments, penOf, planGraphicsContext, planGraphicsOf } from "./plan-graphics";
 import { resolveElementFaceMaterials, resolveElementMaterial } from "../materials";
@@ -2595,8 +2596,8 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
     const solid = elementSolid(model, el, ownFloor(model, el, floor), "display", standing, detailFor(model, view, el, display));
     if (!solid) continue;
     const cutBody = projectSolid(solid, projector);
-    // A body divided round its openings is cut as its pieces, whose cuts fill as one, and seen beyond the cut as whole plates.
-    const proj = solid.divided ? { ...projectSolid(drawnSolid(solid), projector), cuts: cutBody.cuts, cutFills: cutBody.cutFills } : cutBody;
+    // A body divided round its openings is cut as its pieces, joined where they meet, and seen beyond the cut as whole plates.
+    const proj = solid.divided ? { ...projectSolid(drawnSolid(solid), projector), cuts: wholeCuts(cutBody.cuts), cutFills: cutBody.cutFills } : cutBody;
     if (proj.faces.length === 0 && proj.cuts.length === 0 && proj.cutFills.length === 0 && proj.edges.length === 0 && proj.centerline.length === 0) continue;
     display.note(el);
     projected.push(proj);
@@ -2622,6 +2623,12 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
   drawVectorUnderlays(model, p, "foreground", matchesSectionUnderlay, sectionPt);
   // Keep the datum lines behind solids and their masked labels legible above them.
   for (const head of levelHeads) p.prims.push(head);
+}
+
+/** The cuts of a body's pieces, joined where they meet. All of them lie in the cut plane, so they share its nearness. */
+function wholeCuts(cuts: ProjectedSolid["cuts"]): ProjectedSolid["cuts"] {
+  const near = cuts[0]?.[0]?.near ?? 0;
+  return joinConvexPieces(cuts.map((cut) => cut.map(({ u, v }) => ({ x: u, y: v })))).map((ring) => ring.map(({ x, y }) => ({ u: x, v: y, near })));
 }
 
 /** Distances along a section's cut where it crosses the joints between a wall's material layers. None when the cut runs along the wall. */

@@ -76,6 +76,14 @@ describe("Showcase A-1109: openings through a pitched roof", () => {
     expect((values?.["qto.area_surface"] ?? 0) / (values?.["qto.area"] ?? 1)).toBeCloseTo(Math.hypot(1, 1 / 3), 3);
   });
 
+  it("fills each slope as one piece in the sections, with no seam where another opening divides the body", () => {
+    // Both slopes are cut along their pitch, so a level rectangle (the mask behind the level's name) is not one of them.
+    const pitched = (points: readonly { readonly x: number; readonly y: number }[]) => new Set(points.map((q) => q.y.toFixed(2))).size > 2;
+    const fills = (viewId: string) => buildViewScene(m, viewId).scene.primitives.filter((p) => p.kind === "fill" && p.points.length === 4 && pitched(p.points)).length;
+    // Each slope is one piece either side of its duct, and one piece up to the skylight at the ridge.
+    expect([fills(ROOF_OPENINGS_VIEWS.ducts), fills(ROOF_OPENINGS_VIEWS.ridge)]).toEqual([4, 2]);
+  });
+
   it("draws on its own sheet and nowhere near anything else", () => {
     expect(m.elements[ROOF_OPENINGS_SHEET]).toMatchObject({ number: "A-1109" });
     const lines = buildViewScene(m, ROOF_OPENINGS_VIEWS.plan).scene.primitives.flatMap((p) => (p.kind === "line" && p.pen === "medium" && Math.abs(p.a.y - p.b.y) < 1e-6 ? [p] : []));
