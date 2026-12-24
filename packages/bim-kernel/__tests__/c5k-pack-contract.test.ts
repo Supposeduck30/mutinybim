@@ -205,6 +205,17 @@ describe("model settings round trip", () => {
     expect(settings).toEqual(first);
   });
 
+  it("preserves a nested non-string digest without coercing it while opening the model", () => {
+    const digest = { toString: "opaque", algorithm: "future" };
+    const pin = { id: "acme", version: "1.2.0" };
+    const nested = { ...pin, extensions: { extensions: { digest } } };
+    const first = readModelSettings({ ...DEFAULT_SETTINGS, packs: [nested] });
+    expect(first.packs).toEqual([{ ...pin, extensions: { digest } }]);
+    const saved = writeModelSettings(first);
+    expect(saved.packs).toEqual([{ ...pin, digest }]);
+    expect(writeModelSettings(readModelSettings(saved))).toEqual(saved);
+  });
+
   it("reads pins that older saves nested", () => {
     const { catalogue, ...pin } = acme;
     const nested = { ...pin, extensions: { extensions: { catalogue } } };

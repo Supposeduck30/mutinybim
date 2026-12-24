@@ -108,7 +108,8 @@ export function readStoredPackPin(value: unknown): PinRead {
   let digest: PackDigest | undefined;
   if (raw.digest !== undefined) {
     if (isPackDigest(raw.digest)) digest = raw.digest;
-    else notes.push(`The pin for ${raw.id} ${raw.version} names its build as "${String(raw.digest)}", which this release can't check; it is kept and the add-on isn't loaded.`);
+    else if (typeof raw.digest !== "string") notes.push(`The pin for ${raw.id} ${raw.version} has an unreadable build identifier. It is kept and the add-on isn't loaded.`);
+    else notes.push(`The pin for ${raw.id} ${raw.version} names its build as "${raw.digest}", which this release can't check; it is kept and the add-on isn't loaded.`);
   }
   let tier: PackTier | undefined;
   if (raw.tier !== undefined) {
