@@ -11,7 +11,7 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import type { HighlightLook } from "./adaptive-ink";
 import CameraControls from "camera-controls";
 import { FragmentsModels, type FragmentsModel } from "@thatopen/fragments";
-import { asElementId, cameraPoseHeightMm, type BimElement, DEFAULT_SITE, elementEntries, elementsOfKind, isIdentityMaterialUvTransform, MATERIAL_ID_KEY, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type Flythrough, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, findLevelByName, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
+import { asElementId, cameraPoseHeightMm, type BimElement, DEFAULT_SITE, elementEntries, elementsOfKind, isIdentityMaterialUvTransform, MATERIAL_ID_KEY, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type Flythrough, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, findLevelByName, walkStart, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
 import { atmosphereStateFromView, viewAtmosphereFromState } from "./view-atmosphere-sync";
 import { announceCalls, IdlePace } from "./idle-pace";
 import { captureViewerStill, type StillCaptureProgress, type StillCaptureResult } from "./still-capture";
@@ -561,7 +561,6 @@ export class ModelViewer3D {
   private readonly xrayRoot = new THREE.Group();
   private xrayId: string | null = null;
   private groundShadowPlane: THREE.Mesh | null = null;
-  private walkDropMarker: THREE.Group | null = null;
   /** While routing: the face the route would join (an open end, a tap location). Over the model; never picked. */
   private readonly joinRoot = new THREE.Group();
   private readonly groupRoot = new THREE.Group();
@@ -4009,108 +4008,57 @@ export class ModelViewer3D {
   }
 
   /**
-   * True when the active 3D camera is high above the ground floor (aerial / bird's-eye)
-   * or in orthographic mode, so clicking Walk should invite the user to drop in on a
-   * floor/room rather than leaving them floating in the sky.
+   * True when the 3D camera isn't standing in the building: orthographic, outside it, or with no
+   * floor within standing height below. `enterWalk` then picks the place to start.
    */
   isCameraAerial(): boolean {
     if (this.mode !== "3d") return true;
     if (this.projection === "orthographic") return true;
     const box = this.authoredBox();
-    const minY = box && !box.isEmpty() ? box.min.y : 0;
     const cam = this.perspective.position;
-    if (cam.y - minY > 4.2) return true;
-    if (box && !box.isEmpty()) {
-      const margin = 6;
-      if (
-        cam.x < box.min.x - margin ||
-        cam.x > box.max.x + margin ||
-        cam.z < box.min.z - margin ||
-        cam.z > box.max.z + margin
-      ) {
-        return true;
-      }
+    if (box.isEmpty()) return cam.y > 4.2;
+    const margin = 6;
+    if (
+      cam.x < box.min.x - margin ||
+      cam.x > box.max.x + margin ||
+      cam.z < box.min.z - margin ||
+      cam.z > box.max.z + margin
+    ) {
+      return true;
     }
-    return false;
+    if (cam.y - box.min.y <= 4.2) return false;
+    // Higher up: an upper floor is still a floor to stand on.
+    const down = new THREE.Raycaster(cam, new THREE.Vector3(0, -1, 0), 0, 2.6);
+    return down.intersectObjects([this.nativeRoot, this.referenceRoot], true).every(({ object }) => !shownInScene(object) || object.userData.nonPickable);
   }
 
   /**
-   * Raycast a client pointer position onto walkable geometry (floors, slabs, stairs,
-   * ground) to pick a Street-View style drop-in point in scene metres.
+   * Start walking. From a view already standing on a floor, right there; from anywhere else, in the
+   * room being looked at, or the ground floor's largest room when the whole building is in view.
+   * `place` spreads people who enter together; left out, each picks one at random so they rarely share a spot.
    */
-  pickWalkDropPoint(clientX: number, clientY: number): { readonly x: number; readonly y: number; readonly z: number } | null {
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return null;
-    const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
-    const ndcY = -((clientY - rect.top) / rect.height) * 2 + 1;
-    const rc = new THREE.Raycaster();
-    rc.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera());
-    const hits = rc.intersectObjects([this.nativeRoot, this.referenceRoot], true);
-    for (let i = 0; i < hits.length; i++) {
-      const h = hits[i]!;
-      if (!h.object.visible || h.object.userData?.nonPickable) continue;
-      // Prefer upward-facing walkable surfaces; fall back to first solid hit if clicking a side wall.
-      if (h.face) {
-        const normal = h.face.normal.clone().transformDirection(h.object.matrixWorld);
-        if (normal.y < 0.35 && i + 1 < hits.length) continue;
-      }
-      return { x: h.point.x, y: h.point.y, z: h.point.z };
+  enterWalk(place = Math.floor(Math.random() * 16)): void {
+    if (this.mode !== "3d" || this.gameWalkOn) return;
+    if (!this.isCameraAerial()) return this.setGameWalk(true);
+    const target = this.controls.getTarget(new THREE.Vector3());
+    const box = this.authoredBox();
+    const whole = box.isEmpty() ? 0 : box.getSize(new THREE.Vector3()).length();
+    const zoomedIn = this.camera().position.distanceTo(target) < whole / 2;
+    const elements = this.lastAuthored?.view.elements;
+    const start = elements && walkStart(elements, {
+      place,
+      shown: (id) => this.solidsById.has(id) && !this.hiddenElements.has(id),
+      ...(zoomedIn ? { near: { x: target.x / MM, y: -target.z / MM } } : {}),
+    });
+    if (start) {
+      const y = start.floorMm * MM;
+      this.dropIntoGameWalk(
+        { x: start.at.x * MM, y, z: -start.at.y * MM },
+        { x: start.toward.x * MM, y, z: -start.toward.y * MM },
+      );
+    } else {
+      this.dropIntoGameWalk({ x: target.x, y: box.isEmpty() ? 0 : box.min.y, z: target.z });
     }
-    if (hits.length > 0 && hits[0]) {
-      const p = hits[0].point;
-      return { x: p.x, y: p.y, z: p.z };
-    }
-    return null;
-  }
-
-  /** Show or hide a 3D Street-View target ring + standing-height beacon on the floor under the cursor. */
-  setWalkDropPreview(point: { readonly x: number; readonly y: number; readonly z: number } | null): void {
-    if (!point) {
-      if (this.walkDropMarker) {
-        this.walkDropMarker.visible = false;
-        this.renderDirty = true;
-      }
-      return;
-    }
-    if (!this.walkDropMarker) {
-      const group = new THREE.Group();
-      group.name = "walk-drop-marker";
-      group.userData.nonPickable = true;
-      const ringGeo = new THREE.RingGeometry(0.28, 0.44, 32);
-      ringGeo.rotateX(-Math.PI / 2);
-      const ringMat = new THREE.MeshBasicMaterial({
-        color: 0xf59e0b,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.92,
-        depthTest: false,
-      });
-      const ring = new THREE.Mesh(ringGeo, ringMat);
-      ring.renderOrder = 25;
-      ring.userData.nonPickable = true;
-      const stemGeo = new THREE.CylinderGeometry(0.035, 0.035, 1.65, 12);
-      stemGeo.translate(0, 0.825, 0);
-      const stemMat = new THREE.MeshBasicMaterial({
-        color: 0xf59e0b,
-        transparent: true,
-        opacity: 0.72,
-        depthTest: false,
-      });
-      const stem = new THREE.Mesh(stemGeo, stemMat);
-      stem.renderOrder = 25;
-      stem.userData.nonPickable = true;
-      const headGeo = new THREE.SphereGeometry(0.14, 16, 12);
-      headGeo.translate(0, 1.68, 0);
-      const head = new THREE.Mesh(headGeo, ringMat);
-      head.renderOrder = 25;
-      head.userData.nonPickable = true;
-      group.add(ring, stem, head);
-      this.scene.add(group);
-      this.walkDropMarker = group;
-    }
-    this.walkDropMarker.position.set(point.x, point.y + 0.03, point.z);
-    this.walkDropMarker.visible = true;
-    this.renderDirty = true;
   }
 
   /**
@@ -4121,7 +4069,6 @@ export class ModelViewer3D {
     point: { readonly x: number; readonly y: number; readonly z: number },
     lookTarget?: { readonly x: number; readonly y: number; readonly z: number },
   ): void {
-    this.setWalkDropPreview(null);
     if (this.mode !== "3d") return;
     if (this.projection !== "perspective") this.setProjection("perspective");
     const eyeY = point.y + 1.68;
@@ -5353,7 +5300,7 @@ export const READS: ReadonlySet<string> = new Set([
   "hitElementId", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
   "getRenderQuality", "getLightingPreset", "getAtmosphere", "getCameraEnclosure", "levelElevationMm", "canvasPointOf", "workRectMm",
   "onAtmosphereChange", "onCameraChange", "onCameraSettled", "onCameraModeChange", "onWalkChange", "onWalkSpeedChange", "onGameWalkChange",
-  "onGameFlightChange", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "isCameraAerial", "pickWalkDropPoint",
+  "onGameFlightChange", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "isCameraAerial",
   "cropGrips", "sceneExtentMm", "camera3dState", "planCameraState", "sceneBox", "referencesBox", "orbitsAboutModel", "hasOrbitPoint",
   "orbitPointScreen", "orbiting", "nativeAlong", "linkedAlong", "castLinked", "authoredBox", "workBox", "planFitHolds", "orientation",
   "sceneRectMm", "usesDepthAwareOriginAxes", "originGizmoScreen", "originHandleAt", "screenPointOf", "clientPointOf", "orbitPoint",

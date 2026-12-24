@@ -116,7 +116,4 @@ export function unitPointsOf(elements: Elements, unitId: string): UnitPoints {
   return { points, byPurpose, exhaust, exhaustProof };
 }
 
-/** The room humidity its EnergyPlus run holds with reheat, when the unit has one. */
-export const energyHumidityOf = (elements: Elements, part: PartInstance): number | null => numberOf(elements, part, ["dehumidification_setpoint_rh_pct"]);
-
 export const exhaustCfmOf = (elements: Elements, part: PartInstance): number | null => numberOf(elements, part, EXHAUST_CFM_PARAMS);

@@ -1356,7 +1356,6 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     viewer?.setVisualStyle(liveStyle)
   }, [viewer, liveStyle])
 
-  const [walkDropMode, setWalkDropMode] = useState(false)
   const [flying, setFlying] = useState(false)
   useEffect(() => {
     setFlying(false)
@@ -1404,78 +1403,6 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     return viewer.startWalkCourse(course, setReached)
   }, [viewer, gameWalking, course, openView?.id])
 
-  useEffect(() => {
-    if (!walkDropMode) {
-      viewer?.setWalkDropPreview?.(null)
-      return
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) {
-        e.preventDefault()
-        setWalkDropMode(false)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      viewer?.setWalkDropPreview?.(null)
-    }
-  }, [walkDropMode, viewer])
-
-  useEffect(() => {
-    if (showDrawing || planOpen) setWalkDropMode(false)
-  }, [showDrawing, planOpen])
-
-  const dropAtGroundFloor = useCallback(() => {
-    if (!viewer) return
-    let xM = 0
-    let yM = 0
-    let zM = 0
-    if (model) {
-      const levels = elementsOfKind(model.elements, 'level')
-      const sortedLevels = [...levels].sort((a, b) => a.elevationMm - b.elevationMm)
-      const groundLevel = sortedLevels.find((l) => l.elevationMm >= -100) ?? sortedLevels[0]
-      const groundElevMm = groundLevel?.elevationMm ?? 0
-      const groundLevelId = groundLevel?.id
-      const groundLevelName = groundLevel?.name
-      const onGround = (lvl?: string) => !groundLevel || !lvl || lvl === groundLevelId || lvl === groundLevelName
-      const rooms = elementsOfKind(model.elements, 'room').filter(
-        (e) => e.outline.length >= 3 && onGround(e.partition?.level),
-      )
-      const pickRoom = rooms.find((r) => /lobby|reception|entry|living|studio/i.test(r.name)) ?? rooms[0]
-      if (pickRoom) {
-        let sx = 0
-        let sy = 0
-        for (const p of pickRoom.outline) {
-          sx += p.x
-          sy += p.y
-        }
-        xM = sx / pickRoom.outline.length / 1000
-        yM = groundElevMm / 1000
-        zM = -(sy / pickRoom.outline.length) / 1000
-      } else {
-        const slabs = elementsOfKind(model.elements, 'slab').filter(
-          (e) => e.outline.length >= 3 && e.partition?.discipline !== 'civil' && onGround(e.partition?.level),
-        )
-        const slab = slabs[0]
-        if (slab) {
-          let sx = 0
-          let sy = 0
-          for (const p of slab.outline) {
-            sx += p.x
-            sy += p.y
-          }
-          xM = sx / slab.outline.length / 1000
-          yM = groundElevMm / 1000
-          zM = -(sy / slab.outline.length) / 1000
-        }
-      }
-    }
-    setWalkDropMode(false)
-    if (projection !== 'perspective') viewer.setProjection('perspective')
-    viewer.dropIntoGameWalk?.({ x: xM, y: yM, z: zM })
-  }, [viewer, model, projection])
-
   const handleWalkToggle = useCallback(() => {
     if (!viewer) return
     if (viewer.gameWalking?.()) {
@@ -1486,19 +1413,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       viewer.setWalk(false)
       return
     }
-    if (walkDropMode) {
-      setWalkDropMode(false)
-      return
-    }
-    if (projection !== 'perspective') {
-      viewer.setProjection('perspective')
-    }
-    if (viewer.isCameraAerial?.()) {
-      setWalkDropMode(true)
-    } else {
-      viewer.setGameWalk(true)
-    }
-  }, [viewer, walkDropMode, projection])
+    viewer.enterWalk()
+  }, [viewer])
 
   const saved3dViews = useMemo(() => {
     if (!model) return []
@@ -5080,59 +4996,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               onProjectionChange={changeProjection}
               saved3dViews={saved3dViews}
               onOpen3dView={(id) => openItem({ kind: 'view', id })}
-              walkDropActive={walkDropMode}
               onWalkToggle={handleWalkToggle}
               walkSession={socketLive && (onBranch?.branchId ?? null) === pageBranch && !problem ? live : null}
             />
-          )}
-          {walkDropMode && viewer && live3dOpen && (
-            <>
-              <div
-                className="absolute inset-0 z-20 cursor-crosshair"
-                data-testid="walk-drop-capture"
-                onPointerMove={(e) => {
-                  const pt = viewer.pickWalkDropPoint?.(e.clientX, e.clientY) ?? null
-                  viewer.setWalkDropPreview?.(pt)
-                }}
-                onPointerLeave={() => viewer.setWalkDropPreview?.(null)}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  const pt = viewer.pickWalkDropPoint?.(e.clientX, e.clientY) ?? null
-                  if (pt) {
-                    setWalkDropMode(false)
-                    viewer.dropIntoGameWalk?.(pt)
-                  }
-                }}
-              />
-              <div
-                className="pointer-events-none absolute inset-x-3 top-3 z-30 flex justify-center"
-                data-testid="walk-drop-hud"
-              >
-                <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-full border bg-background/95 px-3 py-1.5 text-xs shadow-md backdrop-blur">
-                  <span className="font-medium">Click any floor or room to walk from there</span>
-                  <Button
-                    size="sm"
-                    variant="default"
-                    className="h-6 px-2.5 text-xs"
-                    onClick={(e) => {
-                      if (e.detail > 0) e.currentTarget.blur()
-                      dropAtGroundFloor()
-                    }}
-                    data-testid="walk-drop-ground-floor"
-                  >
-                    Drop at Ground Floor
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-6 px-2 text-xs"
-                    onClick={() => setWalkDropMode(false)}
-                  >
-                    Cancel (Esc)
-                  </Button>
-                </div>
-              </div>
-            </>
           )}
           {redlineReview && live3dOpen && (
             <ModelFromStore store={modelStore}>

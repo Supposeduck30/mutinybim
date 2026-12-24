@@ -216,6 +216,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    thermal.runEnergyPlus(ctx, { label: "Zero infiltration trial", infiltrationAch: 0, hvacMode: "auto", annual: true, writeback: false });\n  },\n});\n`,
   },
   {
+    name: "thermal.unitOperatingModel",
+    summary: "Read how a packaged unit runs, worked out once from the unit's data, its sequence of operation and the run. `modes` has fan only, each cooling stage, subcooling and hot gas reheat, and each heating stage, with supply airflow, least outdoor airflow and capacity (the published table's curves, one rating, or missing). `controls` has the thermostat differentials, stage delays, compressor minimum run and off times, humidity on and off, economizer limits and night setpoints that apply to the unit. Each value says its `source`: unit, sequence, run or assumed. A value nobody states is null and is in `gaps` with how to set it; nothing is guessed. `conflicts` lists settings the unit and its sequence disagree on; the unit's data is used. The EnergyPlus export reads the same model, and adds the heating a unit gets only through its connections, such as an outdoor unit or hot water piping. A view with the diagram kind `mechanical.unit_operation` and the unit as its root prints it on a sheet. Use `reads: { all: true }`.",
+    topics: ["thermal", "energyplus", "operating model", "operating modes", "control settings", "rooftop unit", "packaged unit", "two-stage", "stages", "stage-up delay", "minimum run time", "minimum off time", "thermostat differential", "dead band", "humidity setpoint", "dehumidification", "hot gas reheat", "subcooling", "economizer high limit", "night setback", "fan only", "sequence of operation", "missing settings", "BA-206"],
+    searchPhrases: ["what modes does the rooftop unit have", "what is missing from the unit's controls", "compressor minimum on and off time", "does the unit agree with its sequence", "stage 2 delay", "which settings does the energy model use"],
+    signature: "unitOperatingModel(ctx: ScriptContext, unit: string | { id: string }, run?: { indoorRelativeHumidity?: number }): UnitOperatingModel",
+    example: kitExampleSource("unit-operating-model"),
+  },
+  {
     name: "thermal.unitAirStates",
     summary: "Read the saved EnergyPlus result of one packaged unit. Use `reads: { all: true }` to check the saved inputs against the whole model. `values` has the air leaving each section (dry bulb, wet bulb, humidity ratio, relative humidity, airflow), coil total and sensible, and fan power, by section id and mode: cooling, subcooling, hot_gas_reheat, economizer, heating. Units are SI. A value or mode the run did not give is `null` with its `reason`, never zero. `parts` names the EnergyPlus object behind each section, read from the exported document. `status` is `current`, `out_of_date` (an input changed after the run) or `not_simulated`. Save one with `thermal.runEnergyPlus(ctx, { hvacMode: \"auto\", writeback: true })`. The part type needs its sections (`parts.unitAirPath`). The same record fills the state point sheet.",
     topics: ["thermal", "energyplus", "state points", "air states", "rooftop unit", "packaged unit", "coil", "reheat", "economizer", "fan power", "out of date", "saved result", "simulation result"],
@@ -3747,6 +3755,7 @@ export interface AlignElementsOptions {
 export type TopSurface = "structure above" | "ceiling" | "roof";
 export type WallTop = { level: string; offset?: Measure } | TopSurface | { to: TopSurface; elementId?: string; offset?: Measure };
 export type WallBase = { offset: Measure } | "slab below" | { to: "slab below"; offset?: Measure };
+export interface RoofTypeSpec { readonly id?: string; readonly name: string; readonly thickness?: Measure; readonly values?: Readonly<Record<string, string | number | boolean>> }
 export interface ChainSpec { classId?: string; level: string; points: readonly PlanPoint[]; closed?: boolean; typeId?: string; thickness?: Measure; height?: Measure; top?: WallTop; base?: WallBase; topLevel?: string; topOffset?: Measure; material?: string; values?: Record<string, string | number | boolean>; label?: string; id?: string }
 export interface WallSpec { classId?: string; level: string; from: PlanPoint; to: PlanPoint; typeId?: string; thickness?: Measure; height?: Measure; top?: WallTop; base?: WallBase; topLevel?: string; topOffset?: Measure; material?: string; values?: Record<string, string | number | boolean>; label?: string; id?: string }
 export type LockableCategory = string;
@@ -3849,7 +3858,7 @@ export interface MullionSpec { readonly spacing?: Measure | null; readonly width
 export interface GlazingDividers { readonly horizontal?: readonly number[]; readonly vertical?: readonly number[] }
 export interface WideFlangeSpec { readonly name: string; readonly depth: Measure; readonly flangeWidth: Measure; readonly webThickness: Measure; readonly flangeThickness: Measure; readonly weight: Measure; readonly area?: Measure; readonly ix?: Measure; readonly sx?: Measure; readonly source: string }
 export interface BeamBlockout { readonly along: Measure; readonly side: "left" | "right"; readonly length: Measure; readonly depth: Measure }
-export interface DoorSpec extends OpeningSpec { operation?: DoorOperation; hinge?: "left" | "right"; swing?: DoorSwing; handing?: DoorHanding; fireRating?: string; pocket?: boolean; glazedLeaf?: boolean; glazingDividers?: GlazingDividers }
+export interface DoorSpec extends OpeningSpec { operation?: DoorOperation; hinge?: "left" | "right"; swing?: DoorSwing; handing?: DoorHanding; fireRating?: string; pocket?: boolean; glazedLeaf?: boolean; glazingDividers?: GlazingDividers; bottomRail?: Measure }
 export interface SectionalDoorSpec extends OpeningSpec { newTypeId?: string; trackRadiusIn: 12 | 15; liftType: "standard" | "high_lift"; highLift?: Measure; sections?: number; operator?: "trolley" | "jackshaft"; operatorSide?: "left" | "right" }
 export interface WindowSpec extends OpeningSpec { partitioning?: WindowPartitioning }
 export type PassageSection = { readonly kind: "space_section"; readonly space: string; readonly from: PlanPoint; readonly to: PlanPoint } | { readonly kind: "door_opening"; readonly opening: string };
@@ -4258,7 +4267,10 @@ export interface CircuitGraphicsSettingsSpec {
   /** Plan radius in paper mm where space allows. Pass null for automatic rounding. Use setWireChamferRadius to override one span. */
   readonly chamferRadiusMm?: number | null;
   readonly style?: "arcs" | "chamfered" | "orthogonal" | "numbers" | "off";
+  /** Use showCircuits: false, homeRuns: true to keep arrows without branch lines or numbers. */
   readonly showCircuits?: boolean; readonly homeRuns?: boolean; readonly switchLegs?: boolean;
+  /** Set true to draw solid branch lines to switched lights as well as switch legs. Defaults to false. */
+  readonly showSwitchedFixturePower?: boolean;
   readonly switchLegLabels?: boolean; readonly allCopies?: boolean;
   readonly hashMarks?: "off" | "hots_neutral" | "hots_neutral_ground";
   readonly hashMarksOn?: "home_runs" | "home_runs_and_switch_legs" | "all_runs";
@@ -8146,6 +8158,39 @@ export interface CompiledVentilation {
   readonly units: readonly CompiledUnitVentilation[];
   /** False for a weather-file run: the control runs, but CO2 isn't reported. */
   readonly reported: boolean;
+}
+export type UnitValueSource = "unit" | "sequence" | "run" | "assumed";
+/** A value with where it came from. \`from\` is the parameter, control point or reason. Null: nobody states it. */
+export type UnitValue =
+  | { readonly value: Measure; readonly source: UnitValueSource; readonly from: string }
+  | { readonly value: null; readonly source: null; readonly from: string };
+export type UnitModeKind = "fan_only" | "cooling" | "subcooling" | "hot_gas_reheat" | "heating" | "supplemental_heating";
+export type UnitModeCapacity =
+  | { readonly kind: "table"; readonly source: string; readonly basis: "gross" | "net"; readonly curves: { readonly total: string; readonly sensible: string; readonly power: string | null; readonly fan: string | null }; readonly atRating: Measure | null }
+  | { readonly kind: "rating"; readonly total: Measure; readonly from: string }
+  | { readonly kind: "missing"; readonly reason: string };
+export interface UnitOperatingMode {
+  readonly id: string; readonly kind: UnitModeKind; readonly stage: number | null; readonly label: string;
+  readonly supplyAirflow: UnitValue;
+  /** The least outdoor air in the mode. */
+  readonly outdoorAirflow: UnitValue;
+  /** Null: the mode only moves air. */
+  readonly capacity: UnitModeCapacity | null;
+}
+/** The purpose code of the control point that holds the setting. */
+export type UnitControlId =
+  | "cooling.differential" | "heating.differential" | "cooling.minimum_on" | "cooling.minimum_off" | "space.humidity_setpoint" | "space.humidity_release"
+  | "economizer.high_limit" | "economizer.high_limit_enthalpy" | "economizer.compressor_delay" | "unit.unoccupied_heating_setpoint" | "unit.unoccupied_cooling_setpoint"
+  | \`\${"cooling" | "heating"}.stage_\${number}_\${"delay" | "differential"}\`;
+/** \`text\` is the value as it prints: "72 °F", "60% RH", "120 s". */
+export type UnitControlValue = UnitValue & { readonly id: UnitControlId; readonly label: string; readonly text: string | null; readonly recordIds: readonly string[] };
+export interface UnitOperatingGap { readonly id: string; readonly status: "missing" | "unusable"; readonly source: UnitValueSource | null; readonly message: string; readonly recordIds: readonly string[] }
+export interface UnitOperatingConflict { readonly id: UnitControlId; readonly unitValue: Measure | null; readonly sequenceValue: Measure; readonly message: string; readonly recordIds: readonly string[] }
+export interface UnitOperatingModel {
+  readonly unitId: string; readonly unitMark: string;
+  readonly economizer: { readonly present: boolean | null; readonly from: string };
+  readonly modes: readonly UnitOperatingMode[]; readonly controls: readonly UnitControlValue[];
+  readonly gaps: readonly UnitOperatingGap[]; readonly conflicts: readonly UnitOperatingConflict[];
 }
 export interface SavedVentilationDay {
   readonly designDay: string;

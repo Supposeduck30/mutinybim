@@ -126,8 +126,8 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Connector faces | 1 |
 | Design limit defaults | 1 |
 | Detail assemblies | 6 |
-| Diagram graphs | 8 |
-| Diagram layouts | 8 |
+| Diagram graphs | 9 |
+| Diagram layouts | 9 |
 | Disciplines | 2 |
 | Element classes | 3 |
 | Element kinds | 9 |
@@ -151,7 +151,6 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Pressure targets | 1 |
 | Route constraints | 3 |
 | Schematic role glyphs | 33 |
-| Sequence CO2 settings | 1 |
 | Service inline codes | 8 |
 | Services | 16 |
 | Sheet chart kinds | 1 |
@@ -160,6 +159,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Symbols | 12 |
 | Tag field aliases | 1 |
 | Tag style presets | 5 |
+| Unit settings from a sequence of operation | 1 |
 | View graphics | 1 |
 
 ### Fire protection

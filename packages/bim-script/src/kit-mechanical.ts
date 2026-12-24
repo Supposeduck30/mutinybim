@@ -242,7 +242,7 @@ export interface MechanicalSystemDesignSpec {
 export interface SizeDuctsSpec {
   /** Duct system id or name (sizes all segments carrying airflow in that system). */
   readonly system?: string;
-  /** Explicit duct segment ids to size. */
+  /** Explicit duct segment ids to size. Omit for system sizing or a standalone lookup. An empty list is refused. */
   readonly segments?: readonly string[];
   /** Explicit airflow in CFM (for standalone sizing without routed segments, or overriding segment flow). */
   readonly cfm?: number;
@@ -1551,7 +1551,11 @@ export const mechanical = {
 
     const target = onWorking(ctx, "mechanical.sizeDucts", (m) => {
       const sys = spec.system ? resolveDuctSystem(m, spec.system) : null;
-      if (spec.segments && spec.segments.length > 0) {
+      if (spec.segments !== undefined) {
+        const ids = spec.segments;
+        if (!Array.isArray(ids) || ids.length === 0) {
+          throw new ScriptRunError("mechanical.sizeDucts needs segments to be a non-empty list. Omit segments to size the whole system or look up a size by CFM.");
+        }
         return { systemId: sys?.id ?? null, segmentIds: [...spec.segments] };
       }
       if (sys) {

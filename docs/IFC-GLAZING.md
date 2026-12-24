@@ -36,6 +36,10 @@ The native door uses standard frame and pane dimensions. Export writes one
 `IfcDoor` with opaque frame members and a separately styled pane. Source RGB,
 exact transparency and individual rail dimensions are not preserved. No
 thermal or daylight rating is calculated from this geometry.
+The one rail height a door can set, **Bottom rail height**
+(`architecture.door_bottom_rail_mm`), goes out in the geometry and as
+`MutinyBIM_Architecture.BottomRailHeight`. Import reads the property back. It
+does not measure rails in another program's geometry.
 
 The same goes for any door the model draws with glass: a sliding, revolving or
 sectional door, a door with a fixed glazed side, or a door in a glazed storefront.

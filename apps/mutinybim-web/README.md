@@ -175,6 +175,7 @@ All optional; read once at start.
 | `MUTINYBIM_WEB_SIGNUP` | `open` | `closed` stops new email sign-ups. |
 | `MUTINYBIM_WEB_PROVIDERS` | none | JSON array of sign-in providers, below. |
 | `MUTINYBIM_WEB_QUOTE` | none (off) | Optional quote link, below. Leave unset. |
+| `MUTINYBIM_WEB_STARTER_TEMPLATE` | none (`/app/starter-template` in the image) | A sample starter built ahead of time, so a start does not build it ("Deploying"). |
 | `MUTINYBIM_WEB_SCRIPTS` | `sealed` | Where outside assistants' scripts run: `sealed` (the box above; Linux with bubblewrap, as in the image), `off`, or `local` (plain processes on this computer; allowed only when the public address is a loopback address). |
 | `MUTINYBIM_WEB_SCRIPT_RUNNER` | `/usr/local/lib/mutinybim/script-runner` | The runner's two built files (the image builds them there, root-owned). |
 | `MUTINYBIM_WEB_SCRIPT_RUNS` | `2` | Scripts running at once on this machine; each may use about 1.2 GB. |
@@ -942,10 +943,13 @@ files unchanged shows nothing.
 The image starts as root only to give the mounted `/data` to its own user
 (`docker-entrypoint.sh`), then runs the app as that user.
 
-Before it listens, the server builds the sample starter (the Showcase) once
-and keeps a copy, so the first model made from it does not hold up other
-requests; the start-up log gives the time as `starterTemplatesMs` (several
-seconds; Fly's health check allows 30). The **Start from** cards on My models
+Before it listens, the server gets the sample starter (the Showcase) ready, so
+the first model made from it does not hold up other requests. The image keeps
+one already built, in the file `MUTINYBIM_WEB_STARTER_TEMPLATE` names
+(`src/build-starter-template.ts` writes it). A file built by other code, or a
+damaged one, is not used: the server logs why and builds the starter itself, as
+it does when the setting is unset. That takes most of a start. The start-up log
+gives the time as `starterTemplatesMs`. The **Start from** cards on My models
 never build it: they show the levels and sheets the Showcase seed declares
 (`SHOWCASE_OUTLINE` in `@permitzip/bim-first-party/seed`, checked against the
 real build by `packages/bim-first-party/__tests__/showcase-outline.test.ts`).

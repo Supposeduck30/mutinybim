@@ -11,6 +11,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`thermal.roomGainSchedule`](#thermalroomgainschedule): Sets when rooms' people, lights and equipment run on a cooling design day and in a weather-file run, for the load calculation and the EnergyPlus export alike.
 - [`thermal.exportEpJson`](#thermalexportepjson): Queue a downloadable EnergyPlus 26.1 `.epjson` file export via `EXPORT_TARGET_POINT` (`target: "epjson"`) for the whole model or a single level.
 - [`thermal.runEnergyPlus`](#thermalrunenergyplus): Pass infiltrationAch (0–50) to replace space rates for this run, with zero for interior zones.
+- [`thermal.unitOperatingModel`](#thermalunitoperatingmodel): Read how a packaged unit runs, worked out once from the unit's data, its sequence of operation and the run. `modes` has fan only, each cooling stage, subcooling and hot gas reheat, and each heating stage, with supply airflow, least outdoor airflow and capacity (the published table's curves, one rating, or missing). `controls` has the thermostat differentials, stage delays, compressor minimum run and off times, humidity on and off, economizer limits and night setpoints that apply to the unit.
 - [`thermal.unitAirStates`](#thermalunitairstates): Read the saved EnergyPlus result of one packaged unit.
 - [`thermal.ventilationResult`](#thermalventilationresult): Read the saved CO2 and outdoor airflow of a unit, or the CO2 of a room, from an EnergyPlus run with `ventilation` and `writeback: true`.
 - [`thermal.placeVentilationChart`](#thermalplaceventilationchart): Place a live chart of a unit's saved EnergyPlus run on a sheet, over one design day. `show: "co2"` draws its CO2 sensor against its most crowded room. `show: "outdoor_air"` draws the outdoor airflow against what the rooms need for the people in them, and the minimum the control asks for. `designDay` defaults to the one with the most CO2.
@@ -273,6 +274,134 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     thermal.runEnergyPlus(ctx, { label: "Zero infiltration trial", infiltrationAch: 0, hvacMode: "auto", annual: true, writeback: false });
+  },
+});
+```
+
+</details>
+
+## thermal.unitOperatingModel
+
+Read how a packaged unit runs, worked out once from the unit's data, its sequence of operation and the run. `modes` has fan only, each cooling stage, subcooling and hot gas reheat, and each heating stage, with supply airflow, least outdoor airflow and capacity (the published table's curves, one rating, or missing). `controls` has the thermostat differentials, stage delays, compressor minimum run and off times, humidity on and off, economizer limits and night setpoints that apply to the unit. Each value says its `source`: unit, sequence, run or assumed. A value nobody states is null and is in `gaps` with how to set it; nothing is guessed. `conflicts` lists settings the unit and its sequence disagree on; the unit's data is used. The EnergyPlus export reads the same model, and adds the heating a unit gets only through its connections, such as an outdoor unit or hot water piping. A view with the diagram kind `mechanical.unit_operation` and the unit as its root prints it on a sheet. Use `reads: { all: true }`.
+
+```ts
+unitOperatingModel(ctx: ScriptContext, unit: string | { id: string }, run?: { indoorRelativeHumidity?: number }): UnitOperatingModel
+```
+
+Topics: thermal, energyplus, operating model, operating modes, control settings, rooftop unit, packaged unit, two-stage, stages, stage-up delay, minimum run time, minimum off time, thermostat differential, dead band, humidity setpoint, dehumidification, hot gas reheat, subcooling, economizer high limit, night setback, fan only, sequence of operation, missing settings, BA-206
+
+Search phrases: what modes does the rooftop unit have, what is missing from the unit's controls, compressor minimum on and off time, does the unit agree with its sequence, stage 2 delay, which settings does the energy model use
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * How a two-stage rooftop unit runs, read from its data and its sequence.
+ *
+ * A packaged unit has a handful of modes (fan only, each cooling stage,
+ * subcooling, hot gas reheat, each heating stage) and a few settings that move
+ * it between them. This script builds one, then asks for both with
+ * `thermal.unitOperatingModel`. The EnergyPlus export reads the same answer.
+ *
+ * Demonstrates:
+ * - each mode with its supply airflow, outdoor airflow and capacity;
+ * - each setting with its source: the unit, its sequence, the run, or a stated
+ *   assumption;
+ * - `gaps`: the compressor's minimum off time is left out on purpose, so it is
+ *   named with the way to set it, and never guessed;
+ * - `conflicts`: the unit dries at 55% RH and its sequence at 60%, on purpose;
+ * - both put right with `controls.addPoints` and `controls.setPoint`;
+ * - sheet BA-107, which prints the modes and settings live.
+ *
+ * Every number is made up for the example. Needs licensed review.
+ *
+ * Run it: `npm run example -- unit-operating-model`.
+ */
+import { building, controls, defineScript, documents, equipment, parts, sequence, thermal, units, type ScriptContext, type UnitOperatingModel } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+
+/** Made-up gross capacity that falls as it gets hotter outdoors and rises with the entering wet bulb. */
+function capacityRows(cfm: number, btuh: number, reheatShare = 0) {
+  const row = (airflowCfm: number, ewbF: number, edbF: number, odbF: number) => {
+    const total = Math.round(btuh * (1 + 0.012 * (ewbF - 67)) * (1 - 0.006 * (odbF - 95)) * (1 + (0.1 * (airflowCfm - cfm)) / cfm));
+    const cooling = Math.min(total, Math.round(total * (0.72 + 0.03 * (edbF - 80) - 0.035 * (ewbF - 67))));
+    // Reheat puts part of the capacity back into the air as heat.
+    return { airflowCfm, ewbF, edbF, odbF, totalBtuh: total, sensibleBtuh: Math.round(cooling - reheatShare * total) };
+  };
+  return [0.85, 1, 1.15].flatMap((f) => [62, 67, 72].flatMap((ewb) => [75, 80, 85].flatMap((edb) => [85, 95, 105].map((odb) => row(Math.round(cfm * f), ewb, edb, odb)))));
+}
+
+function rooftopUnit(ctx: ScriptContext): string {
+  const path = parts.unitAirPath({ fan: "draw_through", economizer: true, economizerHighLimitF: 68, reheat: "hot_gas", heat: "electric", coolingStages: 2 });
+  const unit = parts.part("Rooftop unit", {
+    type: "Two-stage with reheat (synthetic)",
+    category: "mechanical_equipment",
+    // The product data says this heater has one stage. Without it, the model lists the heating stages as missing.
+    assembly: { ...path, sections: path.sections.map((s) => (s.role === "heating_coil" ? { ...s, params: { ...s.params, stages: 1 } } : s)) },
+  });
+  unit.box({ length: inch(90), width: inch(54), height: inch(42) });
+  unit.connector("bottom", { id: "sa", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: inch(20), height: inch(14), offset: [inch(-24), inch(0)], flowDirection: "out" });
+  unit.connector("bottom", { id: "ra", label: "Return", domain: "duct", systemKind: "return_air", shape: "rect", width: inch(20), height: inch(16), offset: [inch(24), inch(0)], flowDirection: "in" });
+  unit.hvacRatings({ heating: "electric_resistance", coolingBtuh: 57_000, heatingBtuh: 51_200, airflowCfm: 1900, outdoorAirCfm: 300, seer2: 14 });
+  unit.coolingCapacityTables({
+    basis: "gross",
+    source: "Synthetic table SYN-EXAMPLE, not a manufacturer's data",
+    stages: [[1300, 38_000], [1900, 60_000]].map(([cfm = 0, btuh = 0]) => ({
+      airflowCfm: cfm, rows: capacityRows(cfm, btuh), subcooling: { rows: capacityRows(cfm, btuh, 0.25) }, hotGasReheat: { rows: capacityRows(cfm, btuh, 0.65) },
+    })),
+  });
+  ctx.edit({ type: "save_part_types", label: "Two-stage rooftop unit", types: [{ typeId: "example.operating.rtu", definition: unit.build() }] });
+  return "example.operating.rtu";
+}
+
+/** The two tables on the sheet, as rows. */
+const modeRows = (m: UnitOperatingModel) =>
+  m.modes.map((mode) => ({
+    mode: mode.label,
+    supplyCfm: mode.supplyAirflow.value ? Math.round(units.in_(mode.supplyAirflow.value, "cfm")) : null,
+    from: mode.supplyAirflow.source ?? "missing",
+    outdoorCfm: mode.outdoorAirflow.value ? Math.round(units.in_(mode.outdoorAirflow.value, "cfm")) : null,
+    capacity: mode.capacity?.kind ?? "none",
+  }));
+const settingRows = (m: UnitOperatingModel) => m.controls.map((c) => ({ setting: c.label, value: c.text, source: c.source ?? "missing" }));
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Read a two-stage rooftop unit's operating modes and control settings, with what is missing and what disagrees." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Equipment platform", elevation: ft(0) });
+    const unit = equipment.place(ctx, { level, type: rooftopUnit(ctx), at: { x: ft(10), y: ft(10) }, mark: "RTU-E1", values: { dehumidification_setpoint_rh_pct: 55 } });
+
+    // Its sequence of operation. The compressor's minimum off time (coff) is left out on purpose.
+    controls.addPoints(ctx, { device: unit, points: controls.starterPoints(ctx, unit) });
+    const { settings } = sequence.addStarter(ctx, unit, {
+      setpoints: { uhsp: "62", ucsp: "84", hdif: "1", cdif: "1", cs2t: "300", cs2d: "2", con: "180", edly: "120", rhsp: "60", rhrel: "50" },
+    });
+
+    const before = thermal.unitOperatingModel(ctx, unit);
+    ctx.report("Modes", modeRows(before));
+    ctx.report("Settings", settingRows(before));
+    ctx.report("Missing", before.gaps.map((g) => g.message));
+    ctx.report("The unit and its sequence disagree", before.conflicts.map((c) => c.message));
+
+    // Set both right: the off time from the made-up submittal, and one humidity for the unit and its sequence.
+    if (!settings.coff || !settings.rhsp) throw new Error("The starter sequence has no compressor off time or humidity setpoint.");
+    controls.setPoint(ctx, settings.coff, { setpoint: "300" });
+    controls.setPoint(ctx, settings.rhsp, { setpoint: "55" });
+    const after = thermal.unitOperatingModel(ctx, unit);
+    ctx.report("After the two edits", { missing: after.gaps.map((g) => g.id), disagree: after.conflicts.length, minimumOff: after.controls.find((c) => c.id === "cooling.minimum_off")?.text });
+
+    // The live sheet. It prints this model, so nothing on it is typed.
+    const viewId = ctx.id("view");
+    ctx.edit({ type: "create_view", viewId, name: "RTU-E1 operating modes and settings", viewType: "detail", props: { discipline: "mechanical.automation", diagram: { kind: "mechanical.unit_operation", hints: { roots: [unit.id] } } } });
+    const sheet = documents.sheet(ctx, { number: "BA-107", name: "RTU-E1 OPERATING MODES AND SETTINGS", discipline: "mechanical.automation" });
+    documents.place(ctx, sheet, viewId, { x: units.mm(407), y: units.mm(305) });
+    ctx.label(`RTU-E1: ${after.modes.length} modes and ${after.controls.length} settings on BA-107`);
   },
 });
 ```

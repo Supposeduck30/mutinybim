@@ -62,6 +62,40 @@ it('shows a storefront door as glazed until it is switched off, single or double
   expect(m.head.elements.d).toMatchObject({ values: { 'architecture.glazed_leaf': false } })
 })
 
+it('sets, refuses and resets a bottom rail height, and hides it on a solid leaf', () => {
+  const rail = 'architecture.door_bottom_rail_mm'
+  const { m, ui, panel } = glazedDoor()
+  m.ok({ type: 'set_model_unit_system', unitSystem: 'metric', expected: 'imperial' })
+  m.ok({ type: 'set_element_values', elementIds: ['type'], values: { [rail]: 200 } })
+  ui.rerender(panel())
+  const box = () => screen.getByLabelText('Bottom rail')
+  const type = (text: string) => {
+    fireEvent.change(box(), { target: { value: text } })
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    ui.rerender(panel())
+  }
+  const own = () => (m.head.elements.d as { values?: Record<string, unknown> }).values?.[rail]
+  expect(box()).toHaveValue('200 mm')
+  expect(box()).toHaveAccessibleDescription(/From the door type/)
+  type('255')
+  expect(own()).toBe(255)
+  expect(box()).toHaveValue('255 mm')
+  type('2050')
+  expect(screen.getByRole('alert')).toHaveTextContent(/leaves no room for glass/)
+  expect(own()).toBe(255)
+  type('')
+  expect(own()).toBeUndefined()
+  expect(box()).toHaveValue('200 mm')
+  m.ok({ type: 'set_element_values', elementIds: ['type'], values: { [rail]: 2050 } })
+  ui.rerender(panel('Read only'))
+  expect(box()).toHaveValue('120 mm')
+  expect(box()).toBeDisabled()
+  expect(box()).toHaveAccessibleDescription(/doesn't fit this door/)
+  m.ok({ type: 'set_element_values', elementIds: ['d'], values: { 'architecture.glazed_leaf': false } })
+  ui.rerender(panel())
+  expect(screen.queryByLabelText('Bottom rail')).toBeNull()
+})
+
 it.each(['door', 'window'] as const)('names the finish a storefront %s is drawn in, until it has its own', (openingType) => {
   installFirstPartyAddOns()
   const m = twoLevels('storefront-finish')
