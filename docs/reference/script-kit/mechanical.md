@@ -995,8 +995,7 @@ Search phrases: add a state energy code amendment, different energy code edition
  * rule `energy-code-option-missing` follows the same record.
  *
  * The city, its amendments and the unit are made up. Transcribe real ones from
- * the adopted text, say where you read them in `source`, and have a licensed
- * professional review the result.
+ * the adopted text, and say where you read them in `source`.
  *
  * Run it: `npm run example -- energy-code-local-amendment`.
  */

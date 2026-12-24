@@ -745,7 +745,7 @@ describe("examples: every showcase script runs through the core tools", () => {
         largestDemandOverCapacity: 0.842,
         footingsWithoutReactions: expect.arrayContaining(["FB-P1", "FB-S1", "FB-T1"]),
         values: { bearing_pressure: "661 psf", pu: "22.8 kip" },
-        notices: expect.arrayContaining([expect.stringContaining("licensed engineer"), expect.stringContaining("Not checked")]),
+        notices: expect.arrayContaining([expect.stringContaining("A design aid, not a finding"), expect.stringContaining("Not checked")]),
       } }],
     });
   }, 120_000);
@@ -773,7 +773,7 @@ describe("examples: every showcase script runs through the core tools", () => {
           expect.objectContaining({ depth_in: 9.25, within: true, governing: "Bending", demandOverLimit: 0.738, over: [] }),
           expect.objectContaining({ depth_in: 11.25, within: true, demandOverLimit: 0.558 }),
         ],
-        notices: expect.arrayContaining([expect.stringContaining("design aid for a licensed engineer"), expect.stringContaining("Not checked")]),
+        notices: expect.arrayContaining([expect.stringContaining("design aid, not a finding"), expect.stringContaining("Not checked")]),
       },
     }]);
     expect(ofKind(result.model, "beam")).toHaveLength(1);

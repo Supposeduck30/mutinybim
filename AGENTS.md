@@ -99,11 +99,12 @@ read [the rules](CONTRIBUTING.md#one-look-the-shared-theme-and-components) first
 
 ## Engineering review is a courtesy
 
-A `needs licensed review` label invites feedback. It never blocks a merge, and a
-review, even by the engineer of record, must
-[never look like a stamp](CONTRIBUTING.md#engineering-calculations-get-a-courtesy-licensed-review):
-no seal, license number, signature block or "approved by a PE". Don't write that
-an engineer reviewed something unless they said so.
+Never write that anything needs, awaits or had a licensed review, and never
+name a professional as a reviewer. Git history is permanent, so that is a
+liability for a real person. Say what was checked, what wasn't and what to
+compare it with. The `requested licensed review` label asks for a courtesy look
+and never blocks a merge. See
+[the rule](CONTRIBUTING.md#engineering-review-is-a-courtesy).
 
 ## Cryptography
 

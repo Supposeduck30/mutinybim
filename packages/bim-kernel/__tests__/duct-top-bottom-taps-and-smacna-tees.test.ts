@@ -542,7 +542,7 @@ describe("#1062 SMACNA duct tee, vaned tee, bullhead tee, and pants wye families
     expect(lines(tee, "medium")).toBe(lines(single, "medium"));
 
     // Pressure-loss formulas: all new families use the existing Idelchik (1986) branchCoefficient baseline
-    // (entryFactor = 1; tuned per-family defaults are deferred to a dedicated licensed-review change).
+    // (entryFactor = 1; tuned per-family defaults are deferred to a separate change).
     // Worked check at velocity ratio r = Vb/Vc = 0.8 (e.g. Vb = 800 fpm, Vc = 1000 fpm):
     //   90° entry: C_b = (1 + 0.8^2 - 2*0.8*cos(90°)) / 0.8^2 = 1.64 / 0.64 = 2.5625
     //   45° entry: C_b = (1 + 0.8^2 - 2*0.8*cos(45°)) / 0.8^2 = (1.64 - 1.131371) / 0.64 = 0.7947
