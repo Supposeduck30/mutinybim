@@ -15,11 +15,11 @@ import {
   evaluateFigure,
   lookupTable1D,
   lookupTable2D,
-  planCommit,
   type ChartKind,
   type Command,
   type ModelState,
 } from "../src";
+import { planCommit } from "../src/changeset";
 import { estimateTextWidthMm } from "../src/drawing/table-blocks";
 import { PackSet, contribute, definePack, withPackSet } from "../src/packs";
 
