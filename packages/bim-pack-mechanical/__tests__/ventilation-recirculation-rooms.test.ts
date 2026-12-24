@@ -133,6 +133,35 @@ describe("an art room in one zone with a classroom", () => {
     expect(words(unknown)).toMatch(/The 420 cfm exhausted from 105 Art room isn't credited, because another unit supplies the room too/);
   });
 
+  it("counts a fan's air once when it stands in one room and draws from two", () => {
+    // RTU-1 supplies 500 cfm to each art room and 3,500 cfm to the classroom. EF-1 states 420 cfm, stands in the first
+    // art room and takes 210 cfm from each: (2 × 500 − 420) / 4,500 = 12.9%, over the limit. Counting it twice gave 8.2%.
+    const zones = (second: BimElement[]) => check({
+      artCfm: 500,
+      more: [
+        part("rtu-1", "t-unit3", -50, { outdoor_cfm: 700 }, { sa1: ["sd-1", "neck"], sa2: ["sd-2", "neck"], sa3: ["sd-5", "neck"] }), partType("t-unit3", "mechanical_equipment", ["sa1", "sa2", "sa3"].map((id) => port(id, "supply_air", "out"))),
+        part("sd-1", "t-diffuser", 5, { airflow: 3500 }, { neck: ["rtu-1", "sa1"] }),
+        room("art-2", "107", "Art room", useOf("art_classroom"), 120, 40), part("sd-5", "t-diffuser", 125, { airflow: 500 }, { neck: ["rtu-1", "sa3"] }),
+        part("ef-1", "t-fan", 50, { exhaust_cfm: 420 }, { in1: ["eg-1", "neck"], in2: ["eg-2", "neck"] }), part("eg-2", "t-grille", 140, { airflow: 210 }, { neck: ["ef-1", "in2"] }),
+        ...second,
+      ],
+    });
+    const apart = zones([zone("z", "Class", ["class"], "rtu-1"), zone("z2", "Art 1", ["art"], "rtu-1"), zone("z3", "Art 2", ["art-2"], "rtu-1")]);
+    expect(apart?.groups).toEqual([{ maxSupplyFraction: 0.1, spaceIds: ["art", "art-2"], suppliedCfm: 1000, requiredExhaustCfm: 1400, exhaustCfm: 420, returnedCfm: 580, share: 580 / 4500, within: false }]);
+    // The two art rooms in one zone, counted together: the same 420 cfm.
+    const together = zones([zone("z", "Class", ["class"], "rtu-1"), zone("z2", "Art", ["art", "art-2"], "rtu-1")]);
+    expect(together?.groups[0]).toMatchObject({ suppliedCfm: 1000, exhaustCfm: 420, within: false });
+  });
+
+  it("a fan's place in a room credits nothing when its grilles can't be counted", () => {
+    // EF-1 stands in the art room, but its second grille states no airflow.
+    const own = [zone("z", "Class", ["class"], "rtu-1"), zone("z2", "Art", ["art"], "rtu-1")];
+    const inRoom = part("ef-1", "t-fan", 50, { exhaust_cfm: 420 }, { in1: ["eg-1", "neck"], in2: ["eg-2", "neck"] });
+    expect(check({ second: null, more: [...own, inRoom] })?.groups[0]).toMatchObject({ exhaustCfm: 0, within: false });
+    // With no grilles drawn, a fan in the room still counts at its own airflow.
+    expect(check({ more: [...own, part("ef-1", "t-fan", 50, { exhaust_cfm: 420 }), part("eg-1", "t-grille", 300, {}), part("eg-2", "t-grille", 300, {})] })?.groups[0]).toMatchObject({ exhaustCfm: 420, within: true });
+  });
+
   it("counts the whole zone, and says why, when the rooms can't be told apart", () => {
     const r = check({ artCfm: 0, more: [{ ...(zone("z", "East rooms", ["class", "art"], "rtu-1") as Extract<BimElement, { kind: "zone" }>), values: { supply_cfm: 2450 } }] });
     expect(r?.groups[0]).toMatchObject({ suppliedCfm: 2450, exhaustCfm: 0, share: 1, within: false });

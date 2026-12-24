@@ -81,16 +81,19 @@ export function unitRecirculation(input: UnitRecirculationInput): RecirculationC
   };
   const supplyOf = (zone: SystemZone): number => input.supplyCfm.get(zone.id) ?? 0;
   const leaves = leafSpaceIndex(elements);
-  const rooms = exhaustByRoom(elements);
-  // Exhaust drawn for one model zone alone: a fan shared by several zones isn't split between them, so it counts for none.
-  const zoneExhaust = new Map<string, number>();
-  const zoneFans = new Map<string, PressurizationContributor[]>();
+  const { rooms, fans } = exhaustByRoom(elements);
+  // Fans drawn for one model zone alone: one shared by several zones isn't split between them, so it counts for none.
+  // A fan's air is counted once. One with grilles goes by the rooms they stand in, not by where the fan stands.
+  const zoneFans = new Map<string, { readonly fan: PressurizationContributor; readonly cfm: number }[]>();
   for (const c of pressurizationOf(elements).contributors) {
     const zoneId = c.zoneIds.length === 1 ? c.zoneIds[0] : undefined;
-    if (c.role !== "exhaust" || c.value === null || zoneId === undefined) continue;
-    zoneExhaust.set(zoneId, (zoneExhaust.get(zoneId) ?? 0) + to(c.value, "cfm"));
-    zoneFans.set(zoneId, [...(zoneFans.get(zoneId) ?? []), c]);
+    const grilles = fans.get(c.partId);
+    if (c.role !== "exhaust" || c.value === null || zoneId === undefined || grilles === "counted" || (grilles === "uncounted" && c.zoneBasis !== "serves")) continue;
+    zoneFans.set(zoneId, [...(zoneFans.get(zoneId) ?? []), { fan: c, cfm: to(c.value, "cfm") }]);
   }
+  const fansOf = (zoneId: string): number => (zoneFans.get(zoneId) ?? []).reduce((a, f) => a + f.cfm, 0);
+  const foundIn = (space: Space) => [...new Set([space.id, ...leaves(space.id)])].flatMap((id) => rooms.get(id) ?? []);
+  const tracedIn = (space: Space): number => foundIn(space).reduce((a, r) => a + r.cfm, 0);
   const creditedFans = new Map<ElementId, string>();
 
   /** One room worked out by itself: its own supply air, and this unit's part of the exhaust drawn for it. */
@@ -98,21 +101,19 @@ export function unitRecirculation(input: UnitRecirculationInput): RecirculationC
     const read = readSpace(space);
     const base = { zoneId: zone.id, name: zone.name, supplyCfm: supplyOf(zone), spaces: [read] };
     if (!read.limit) return base;
-    const found = [...new Set([space.id, ...leaves(space.id)])].flatMap((id) => rooms.get(id) ?? []);
-    const traced = found.reduce((a, r) => a + r.cfm, 0);
-    const byZone = spacesOfZone(elements, zone.modelZone.id).length === 1 ? (zoneExhaust.get(zone.modelZone.id) ?? 0) : 0;
-    // The same fan can be found both ways, so the two are never added.
-    const drawn = Math.max(traced, byZone);
+    const found = foundIn(space);
+    const traced = tracedIn(space);
+    const alone = spacesOfZone(elements, zone.modelZone.id).length === 1;
+    const drawn = traced + (alone ? fansOf(zone.modelZone.id) : 0);
     const notes: string[] = [];
     if (drawn > 0 && supplyShare === null) {
       notes.push(`The ${cfm(drawn)} exhausted from ${read.label} isn't credited, because another unit supplies the room too and the model doesn't say how the air divides between them.`);
-    } else if (traced > 0 && traced >= byZone) {
+    } else {
       const by = found.flatMap((r) => r.by);
       for (const f of by) creditedFans.set(f.fanId, f.fan);
+      if (alone) for (const { fan } of zoneFans.get(zone.modelZone.id) ?? []) creditedFans.set(fan.partId, fan.label);
       const part = supplyShare !== null && supplyShare < 1 ? ` ${input.unitMark} brings ${Math.round(supplyShare * 1000) / 10}% of the room's supply air, so that part is credited to it.` : "";
-      notes.push(`${list(by.map((f) => `${f.fan} takes ${cfm(f.cfm)} from ${read.label} through ${list(f.grilles)}`))}.${part}`);
-    } else if (drawn > 0) {
-      for (const f of zoneFans.get(zone.modelZone.id) ?? []) creditedFans.set(f.partId, f.label);
+      if (by.length > 0) notes.push(`${list(by.map((f) => `${f.fan} takes ${cfm(f.cfm)} from ${read.label} through ${list(f.grilles)}`))}.${part}`);
     }
     const uncounted = found.flatMap((r) => r.uncounted);
     if (uncounted.length > 0) notes.push(`Not credited in ${read.label}: ${uncounted.join("; ")}.`);
@@ -137,11 +138,14 @@ export function unitRecirculation(input: UnitRecirculationInput): RecirculationC
     const spaces = all.map(readSpace);
     const mixed = new Set(spaces.map((s) => s.limit?.maxSupplyFraction)).size > 1;
     const why = unknown.length > 0 ? `the model states no supply air for ${list(unknown.map((s) => s.label))}` : "its rooms are counted as one ventilation zone";
+    // Of a room another unit supplies too, only this unit's part of the exhaust counts, and none when that isn't known.
+    const shares = new Map(own.flatMap((z) => z.rooms.map((r) => [r.space.id as string, r.supplyShare ?? 0] as const)));
+    const traced = all.reduce((a, s) => a + tracedIn(s) * (shares.get(s.id) ?? 0), 0);
     zones.push({
       zoneId: modelZone.id,
       name: modelZone.name,
       supplyCfm: own.reduce((a, z) => a + supplyOf(z), 0),
-      drawnExhaustCfm: zoneExhaust.get(modelZone.id) ?? null,
+      drawnExhaustCfm: traced + fansOf(modelZone.id) * Math.min(1, ...shares.values()),
       spaces,
       ...(mixed ? { notes: [`All the air supplied to ${modelZone.name} is counted and no exhaust is credited, because ${why}.`] } : {}),
     });

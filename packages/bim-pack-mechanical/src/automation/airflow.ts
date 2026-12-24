@@ -306,14 +306,20 @@ export interface RoomExhaust {
   readonly uncounted: readonly string[];
 }
 
-const roomExhausts = new WeakMap<ModelState["elements"], ReadonlyMap<ElementId, RoomExhaust>>();
+export interface DrawnExhaust {
+  readonly rooms: ReadonlyMap<ElementId, RoomExhaust>;
+  /** Every fan with a grille on its ducts. `counted`: some of its air is in `rooms`, so its own airflow must not be counted again. */
+  readonly fans: ReadonlyMap<ElementId, "counted" | "uncounted">;
+}
+
+const roomExhausts = new WeakMap<ModelState["elements"], DrawnExhaust>();
 
 /**
  * The exhaust drawn for each room by itself: the grilles standing in it whose ducts reach a fan and the fan's
  * discharge, at their own airflow. A grille with no airflow, no fan or a path with a gap counts for nothing, and so
  * do the grilles of a fan that states less than they add up to.
  */
-export function exhaustByRoom(elements: ModelState["elements"]): ReadonlyMap<ElementId, RoomExhaust> {
+export function exhaustByRoom(elements: ModelState["elements"]): DrawnExhaust {
   const kept = roomExhausts.get(elements);
   if (kept) return kept;
   const rooms = new Map<ElementId, { cfm: number; by: RoomExhaust["by"][number][]; uncounted: string[] }>();
@@ -324,6 +330,7 @@ export function exhaustByRoom(elements: ModelState["elements"]): ReadonlyMap<Ele
   };
   const exhausts = (def: PartTypeDefinition, more: (c: PartConnector) => boolean) => def.connectors.some(c => c.domain === "duct" && c.systemKind === "exhaust_air" && more(c));
   const reached = new Set<ElementId>();
+  const fans = new Map<ElementId, "counted" | "uncounted">();
   const parts = elementsOfKind(elements, "part").flatMap(part => {
     const type = isLiveElement(part) ? elements[part.typeId] : undefined;
     return type?.kind === "part_type" ? [{ part, def: type.definition }] : [];
@@ -335,6 +342,7 @@ export function exhaustByRoom(elements: ModelState["elements"]): ReadonlyMap<Ele
     const air = partAirOf(elements, part);
     const rated = air?.role === "exhaust" ? air.cfm : null;
     const byRoom = new Map<ElementId, typeof outlets>();
+    if (outlets.length > 0) fans.set(part.id, "uncounted");
     for (const o of outlets) {
       reached.add(o.id);
       if (o.spaceId !== null) byRoom.set(o.spaceId, [...(byRoom.get(o.spaceId) ?? []), o]);
@@ -348,6 +356,7 @@ export function exhaustByRoom(elements: ModelState["elements"]): ReadonlyMap<Ele
       else {
         const taken = found.reduce((a, o) => a + (o.cfm ?? 0), 0);
         room.cfm += taken;
+        fans.set(part.id, "counted");
         room.by.push({ fanId: part.id, fan, cfm: taken, grilles: found.map(o => o.mark) });
       }
     }
@@ -357,8 +366,9 @@ export function exhaustByRoom(elements: ModelState["elements"]): ReadonlyMap<Ele
     const room = spaceAt(elements, part.levelId, part.position);
     if (room && isLiveElement(room)) roomOf(room.id).uncounted.push(`${part.mark || part.id} isn't connected to an exhaust fan`);
   }
-  roomExhausts.set(elements, rooms);
-  return rooms;
+  const drawn: DrawnExhaust = { rooms, fans };
+  roomExhausts.set(elements, drawn);
+  return drawn;
 }
 
 export function exhaustIssue(path: ReturnType<typeof exhaustPathOf>, rated: number | null, spaces: ReadonlySet<string>) {
