@@ -191,7 +191,7 @@ export function showcaseUnitSelectionSheet(): readonly Command[] {
       `thermal.compileEpJson runs the unit's coil from these tables (Coil:Cooling:DX, one speed per stage). Largest difference from the published total: ${worst("totalMaxPct")}% over ${count((f) => f.residual.points)} points; from the published sensible in normal cooling: ${worst("sensibleMaxPct", "cooling")}%.`,
       `The reheat coil in EnergyPlus 26.1 runs at the top stage only and needs a cooling call. It never heats the air: ${count((f) => f.pointsBelowZeroSensible)} published points with sensible below zero are held at zero. Each export lists what its simulation leaves out.`,
       `Run the rtu-real-performance example for the full path, or check this type live: mechanical.selectUnit(ctx, { unit: "${UNIT_SELECTION_TYPE}", … }).`,
-      "Needs licensed review. Use the submitted unit's own tables.",
+      "A screening check. Use the submitted unit's own tables.",
     ]),
   ];
 }

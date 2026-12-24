@@ -17,7 +17,7 @@
  * - both put right with `controls.addPoints` and `controls.setPoint`;
  * - sheet BA-107, which prints the modes and settings live.
  *
- * Every number is made up for the example. Needs licensed review.
+ * Every number is made up for the example.
  *
  * Run it: `npm run example -- unit-operating-model`.
  */

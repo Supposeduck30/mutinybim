@@ -166,7 +166,7 @@ export function showcaseHvacZonesSheet(model: ModelState): readonly Command[] {
         { runs: [{ bold: true, text: "LOADS FROM A NATIVE ENERGYPLUS RUN" }] },
         { runs: [{ text: `Outdoor air: ${outdoorAir.fromVentilationCalc} of ${roomOfZone.size} room zones take the governing ventilation result (Voz) from the ventilation calculation, ${outdoorAir.totalCfm.toLocaleString("en-US")} cfm in all, written per zone as DesignSpecification:OutdoorAir. The design-day load calculation uses the same figure. thermal.compileEpJson's summary.designOutdoorAir lists each zone's flow and its source.` }] },
         { runs: [{ text: "A design-day run on ideal-loads systems (thermal.runEnergyPlus, hvacMode ideal_loads) returns coil loads with outdoor air: sensible, latent and outdoor-air flow read from EnergyPlus at the cooling peak, at 50 % indoor relative humidity (loadBasis coil_with_ventilation). A run that cannot report them returns the room's sensible load only (loadBasis zone): the latent load and total are unknown, never estimated, and the space's load record is not replaced. Run the energyplus-coil-loads example." }] },
-        { runs: [{ text: "Verify systems, sizing and controls with a licensed professional before relying on the model." }] },
+        { runs: [{ text: "Check systems, sizing and controls before relying on the model." }] },
       ],
     },
   ];

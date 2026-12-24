@@ -1407,7 +1407,7 @@ Topics: capacity table, expanded performance data, expanded ratings, submittal, 
  * The humidity targets are parameters: change them and run again.
  *
  * Every number for the unit is synthetic. Use the submitted unit's own tables,
- * at its own altitude and airflow. Needs licensed review.
+ * at its own altitude and airflow.
  *
  * Run it: `npm run example -- rtu-real-performance`.
  */
@@ -1602,8 +1602,8 @@ Topics: energy code, product data, submittal, economizer, high limit, relief, de
  * `energy-code-option-missing` warns about it too, once the project records its
  * energy code and the site states its climate zone.
  *
- * Every number is synthetic. For review by a licensed professional against the
- * locally adopted, amended code.
+ * Every number is synthetic. Check a real result against the locally adopted,
+ * amended code.
  *
  * Run it: `npm run example -- hvac-energy-code-check`.
  */
@@ -1719,7 +1719,6 @@ Topics: CO2, demand control ventilation, DCV, outdoor air, reset, setpoint, retu
  * EnergyPlus carries CO2 and one other contaminant in a run. Give the other one
  * its source rate, outdoor level and limit from a test report or a named
  * standard. There is no built-in rate. Every number for the unit is synthetic.
- * Needs licensed review.
  *
  * Run it: `npm run example -- co2-outdoor-air-control`.
  */

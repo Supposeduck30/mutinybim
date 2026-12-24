@@ -2357,7 +2357,7 @@ export const mechanical = {
    * Checks a unit's published capacity tables (`PartBuilder.coolingCapacityTables`)
    * against a design load at the conditions its coil will see, and passes or
    * fails it with the shortfall. A condition outside the published table is
-   * `not_verified`, never a pass. Needs licensed review.
+   * `not_verified`, never a pass. A screening check, not the manufacturer's selection.
    */
   selectUnit(ctx: ScriptContext, spec: UnitSelectionSpec): UnitSelectionReport {
     const degF = (v: Measure, what: string): number => {
@@ -2445,7 +2445,7 @@ export const mechanical = {
    * unknown, the section, the input used and whether the product provides it.
    * There is no default edition: with no code recorded or named it doesn't
    * run. A missing input is unknown, never a pass. Needs
-   * `mech.energy_code_check` in reads.calc and licensed review against the
+   * `mech.energy_code_check` in reads.calc. Check the result against the
    * locally adopted, amended code.
    */
   energyCodeCheck(ctx: ScriptContext, spec: EnergyCodeCheckSpec = {}): EnergyCodeReport {

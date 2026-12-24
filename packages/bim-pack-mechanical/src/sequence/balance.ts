@@ -13,7 +13,7 @@ import { exhaustCfmOf, unitFactsOf, unitPointsOf, type Airflow, type UnitFacts }
  * value missing has no numbers for what depends on it.
  *
  * Neutral design balance: relief = outdoor air - exhaust. Transfer and
- * infiltration are not included. Needs licensed review.
+ * infiltration are not included.
  */
 
 type Elements = Readonly<Record<string, BimElement>>;

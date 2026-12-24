@@ -19381,7 +19381,7 @@ Run it: `npm run example -- rtu-real-performance`, or paste it to an assistant c
  * The humidity targets are parameters: change them and run again.
  *
  * Every number for the unit is synthetic. Use the submitted unit's own tables,
- * at its own altitude and airflow. Needs licensed review.
+ * at its own altitude and airflow.
  *
  * Run it: `npm run example -- rtu-real-performance`.
  */
@@ -19703,8 +19703,8 @@ Run it: `npm run example -- hvac-energy-code-check`, or paste it to an assistant
  * `energy-code-option-missing` warns about it too, once the project records its
  * energy code and the site states its climate zone.
  *
- * Every number is synthetic. For review by a licensed professional against the
- * locally adopted, amended code.
+ * Every number is synthetic. Check a real result against the locally adopted,
+ * amended code.
  *
  * Run it: `npm run example -- hvac-energy-code-check`.
  */
@@ -19918,7 +19918,6 @@ Run it: `npm run example -- co2-outdoor-air-control`, or paste it to an assistan
  * EnergyPlus carries CO2 and one other contaminant in a run. Give the other one
  * its source rate, outdoor level and limit from a test report or a named
  * standard. There is no built-in rate. Every number for the unit is synthetic.
- * Needs licensed review.
  *
  * Run it: `npm run example -- co2-outdoor-air-control`.
  */
@@ -20044,8 +20043,7 @@ Run it: `npm run example -- return-plenum`, or paste it to an assistant connecte
  *    means Btu/h. Do not count lighting twice or add it to a coil result.
  *
  * The share of the lights' heat that goes to the return air is an input: take
- * it from the light's data. Every number for the unit is synthetic. Needs
- * licensed review.
+ * it from the light's data. Every number for the unit is synthetic.
  *
  * Run it: `npm run example -- return-plenum`.
  */
@@ -26783,7 +26781,7 @@ Run it: `npm run example -- sequence-of-operation`, or paste it to an assistant 
  * - the live sheets BA-102 and BA-103.
  *
  * Every value here is made up for the example. The words are a start for the
- * engineer to edit, and the result needs licensed review.
+ * engineer to edit.
  *
  * Run it: `npm run example -- sequence-of-operation`.
  */
@@ -26919,7 +26917,7 @@ Run it: `npm run example -- unit-operating-model`, or paste it to an assistant c
  * - both put right with `controls.addPoints` and `controls.setPoint`;
  * - sheet BA-107, which prints the modes and settings live.
  *
- * Every number is made up for the example. Needs licensed review.
+ * Every number is made up for the example.
  *
  * Run it: `npm run example -- unit-operating-model`.
  */

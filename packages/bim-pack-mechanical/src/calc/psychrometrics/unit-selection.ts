@@ -28,8 +28,7 @@ import { mixAir, psychrometricState, type PsychrometricState } from "./engine";
  * Airflows are standard-density: dry air at 20 °C and the site pressure, the
  * same basis EnergyPlus uses, so the two can be compared.
  *
- * Needs licensed review: a licensed mechanical engineer has not reviewed this
- * method for a project.
+ * A screening check, to compare with the manufacturer's selection.
  */
 
 const CP_DA = 1006;
