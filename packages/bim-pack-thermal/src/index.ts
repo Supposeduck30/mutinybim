@@ -42,6 +42,8 @@ export * from "./climate";
 export * from "./code-limits";
 export * from "./energy-code-data";
 export * from "./ventilation-control";
+export * from "./unit-controls";
+export * from "./unit-operating-model";
 export * from "./ventilation-record";
 export * from "./epjson/glazed-wall";
 export * from "./design-air";

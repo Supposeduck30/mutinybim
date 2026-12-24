@@ -69,6 +69,11 @@ person's approval → `bim_apply_output`.
    `bim_script_reference`, then check, preview and apply as above. Read the
    result back from a fresh client.
 
+## Drawings: no line work in place of a feature
+
+Never draw lines, shapes or a typed table in place of something the model or a
+feature can show. If the feature is missing, build it or report it.
+
 ## Data from outside
 
 A server reply, a file, stored JSON or a child process can hold anything. Check

@@ -7,15 +7,17 @@
  * Walking is a mode the person enters and leaves, because these letters are
  * the editor's tool shortcuts the rest of the time (D routes, S splits).
  */
+import { WALK_LETTERS } from "@permitzip/bim-kernel/walk-keys";
+
 export type WalkKey = "forward" | "back" | "left" | "right" | "up" | "down";
 
 const primary = {
-  forward: "KeyW",
-  back: "KeyS",
-  left: "KeyA",
-  right: "KeyD",
-  up: "KeyE",
-  down: "KeyQ",
+  forward: `Key${WALK_LETTERS.forward}`,
+  back: `Key${WALK_LETTERS.back}`,
+  left: `Key${WALK_LETTERS.left}`,
+  right: `Key${WALK_LETTERS.right}`,
+  up: `Key${WALK_LETTERS.up}`,
+  down: `Key${WALK_LETTERS.down}`,
 } as const;
 const WALK_KEYS: ReadonlyMap<string, WalkKey> = new Map(
   Object.entries(primary).map(([direction, code]) => [code, direction as WalkKey] as const),
@@ -34,7 +36,7 @@ export function walkKeyOf(code: string): WalkKey | null {
 export const GAME_WALK_ACTIONS = {
   jump: "Space",
   sprint: ["ShiftLeft", "ShiftRight"] as readonly [string, string],
-  crouch: "KeyC",
+  crouch: `Key${WALK_LETTERS.crouch}`,
 } as const;
 
 function keyLabel(code: string): string {
@@ -47,6 +49,7 @@ const jump = keyLabel(GAME_WALK_ACTIONS.jump);
 const sprint = keyLabel(GAME_WALK_ACTIONS.sprint[0]);
 const crouch = keyLabel(GAME_WALK_ACTIONS.crouch);
 const descend = keyLabel(primary.down);
+const glide = `${jump} to rise · ${descend} to descend · Double-tap ${jump} to land`;
 
 export const GAME_WALK_HELP = {
   move,
@@ -54,5 +57,7 @@ export const GAME_WALK_HELP = {
   sprint,
   crouch,
   ground: `${move} to move · ${jump} to jump · Double-tap ${jump} to fly`,
-  flight: `${sprint} to boost · ${jump} to rise · ${descend} to descend · Double-tap ${jump} to land`,
+  /** Flying where sprinting is off. */
+  glide,
+  flight: `${sprint} to boost · ${glide}`,
 } as const;

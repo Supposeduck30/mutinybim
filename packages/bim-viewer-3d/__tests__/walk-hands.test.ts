@@ -75,6 +75,29 @@ test("walking bobs the hands and turning away cancels an unreachable target", ()
   pose(0.2).forEach((p, i) => expect(p.distanceTo(rest[i]!)).toBeLessThan(0.002));
 });
 
+test("resting hands follow the view without being posed again, and wake for a step or a reach", () => {
+  const { hands, camera, pose, mesh } = rig();
+  const rest = pose();
+  const posed = jest.spyOn(mesh, "setMatrixAt");
+  for (let i = 0; i < 20; i++) {
+    camera.position.x += 0.1;
+    camera.rotateY(0.05);
+    expect(hands.step(camera, 1 / 60, false)).toBe(false);
+  }
+  pose().forEach((p, i) => expect(p.distanceTo(rest[i] ?? p)).toBeLessThan(1e-6));
+  expect(posed).not.toHaveBeenCalled();
+  expect(hands.step(camera, 1 / 60, true)).toBe(true);
+  let settling = 0;
+  while (hands.step(camera, 1 / 60, false) && settling < 200) settling++;
+  expect(settling).toBeLessThan(60);
+  hands.reach("press", new THREE.Vector3(0, 0, 0.9).unproject(camera));
+  expect(hands.step(camera, 0.7, false)).toBe(true);
+  expect(hands.step(camera, 1 / 60, false)).toBe(false);
+  camera.aspect = 1;
+  camera.updateProjectionMatrix();
+  expect(hands.step(camera, 1 / 60, false)).toBe(true);
+});
+
 test("gloves cannot receive model picks and dispose releases the overlay", () => {
   const { scene, camera, pose, hands, mesh } = rig();
   const point = pose().find(p => p.y > -1)!;

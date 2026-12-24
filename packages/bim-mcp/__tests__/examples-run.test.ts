@@ -120,6 +120,33 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   });
 
+  it.each(["spec reference census", "missing spec section", "stale table of contents", "do all cited spec numbers exist", "audit specification references for handoff"])("spec-reference-census: find the census helper for '%s'", (query) => {
+    expect(searchReference(query, 3).map((hit) => hit.name)).toContain("documents.censusSpecReferences");
+  });
+
+  it("spec-reference-census: compares complete, partial and stale TOCs without editing the model", async () => {
+    const { report, steps, model } = await run("spec-reference-census");
+    expect(steps).toBe(0);
+    expect(model.revision).toBe(0);
+    expect(report?.map((row) => row.value)).toMatchObject([
+      {
+        status: "missing_sections",
+        reference: { effectiveCoverage: "complete", revision: "R2" },
+        summary: { foundCount: 1, missingCount: 1, notAssessedCount: 0, duplicateVariantCount: 1 },
+      },
+      {
+        status: "not_assessed",
+        reference: { effectiveCoverage: "partial", revision: "R2" },
+        summary: { foundCount: 1, missingCount: 0, notAssessedCount: 1 },
+      },
+      {
+        status: "not_assessed",
+        reference: { effectiveCoverage: "stale", revision: "R1" },
+        summary: { foundCount: 1, missingCount: 0, notAssessedCount: 1 },
+      },
+    ]);
+  });
+
   it("passage-widths identifies the 900 mm door as the limiting modeled section", async () => {
     const { report } = await run("passage-widths");
     expect(report?.[0]?.value).toMatchObject({
@@ -1811,6 +1838,23 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(messages).toContain(`T-1 runs through exterior wall BRICK, ${lengthText(20 * 25.4, "imperial")} past its outside face`);
   }, 120_000);
 
+  it("indoor-deck-envelope leaves the deck and doors in a tall hall alone, and asks for an attic floor's layers until it has them", async () => {
+    const { report } = await run("indoor-deck-envelope");
+    expect(report).toEqual([
+      { label: "Deck open to the hall", value: [] },
+      { label: "Under an attic", value: [{ ids: [expect.any(String)], message: expect.stringContaining("under a roof with no room drawn between them, is missing material.layer_set") }] },
+      { label: "Attic floor with its layers", value: [] },
+    ]);
+    // On the Showcase: the preview reads A-205's three bays, and the model keeps no rooms there.
+    const { createShowcaseDemoModel } = await import("@permitzip/bim-first-party/seed");
+    const { INDOOR_DECKS_FINDINGS } = await import("../../bim-first-party/src/seed/showcase-indoor-decks");
+    const showcase = await runScriptThroughCoreTools(createShowcaseDemoModel("indoor-decks"), KIT_EXAMPLE_SOURCES["indoor-deck-envelope"] ?? "", { repoRoot: REPO_ROOT, apply: false, values: { showcase: true } });
+    const rows = (showcase.preview?.report as { value: { ids: string[]; message: string }[] }[])[0]?.value ?? [];
+    expect(rows.map((row) => row.ids[0]).sort()).toEqual(INDOOR_DECKS_FINDINGS.map(([id]) => id).sort());
+    expect(showcase.model.elements["a205-room-1"]).toBeUndefined();
+    expect(searchReference("attic floor thermal data", 5).map((hit) => hit.name)).toContain("checks.clashes");
+  }, 120_000);
+
   it("structural-frame-parts: a frame of generic parts reports 22 hard clashes, and one once equipment.setClass classes it as structure", async () => {
     const { report, model } = await run("structural-frame-parts");
     expect(report?.[0]).toEqual({ label: "Frame as generic parts", value: { hardClashes: 22, againstWalls: 12 } });
@@ -2044,6 +2088,12 @@ describe("examples: every showcase script runs through the core tools", () => {
     const entry = report?.find((r) => r.label === "Library entry")?.value as Record<string, unknown>;
     expect(entry).toMatchObject({ scope: "personal", license: "Apache-2.0", author: "Example designer" });
     expect(JSON.stringify(entry)).not.toContain("project-materials-assemblies");
+  }, 120_000);
+
+  it("roof-opening keeps the courtyard open and takes the R2 thickness", async () => {
+    const { model, report } = await run("roof-opening");
+    expect(model.elements["courtyard-roof"]).toMatchObject({ typeId: "courtyard-r2", thicknessMm: 240 });
+    expect(report).toEqual([{ label: "Roof coverage", value: { courtyardOpen: true, deckPresent: true } }]);
   }, 120_000);
 
   it("roof-drains saves a roof whose four slope zones fall to the drain", async () => {

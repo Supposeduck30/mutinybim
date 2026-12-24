@@ -16,7 +16,7 @@ import type { Command, PartTypeDefinition } from "@permitzip/bim-kernel";
 const FT = 304.8;
 const IN = 25.4;
 const X0 = 700_000;
-const Y0 = 540_000;
+const Y0 = 528_000;
 const PITCH_FT = 10;
 /** The housing's underside, and its depth. */
 const PANEL_FT = 9;

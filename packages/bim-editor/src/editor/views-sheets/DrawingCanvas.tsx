@@ -3991,6 +3991,7 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
         ) : selectedItem && alsoPicked.length === 0 && selectedItem.shape === 'figure' ? (
           <FigureProperties
             item={selectedItem}
+            model={model}
             canEdit={canEdit}
             blockedReason={blockedReason}
             images={sheetImages}

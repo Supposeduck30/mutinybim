@@ -2,6 +2,7 @@
 import type { BimElement } from "@permitzip/bim-kernel";
 import { controlName, controlsIndexOf, type ResolvedControlPoint } from "../controls/resolve";
 import { unitNames } from "./aliases";
+import { setpointIn } from "./setpoint-number";
 import { exhaustCfmOf, unitFactsOf, unitPointsOf, type Airflow, type UnitFacts } from "./unit";
 
 /**
@@ -42,8 +43,10 @@ const sum = (values: readonly (number | null)[]): number | null => (values.some(
 /** The outdoor airflow CO2 control raises to: the setting's own setpoint, read as CFM. */
 function cfmSetpoint(point: ResolvedControlPoint | undefined): Airflow | null {
   if (!point) return null;
-  const n = Number(point.point.setpoint.replace(/,/g, "").replace(/\s*cfm$/i, "").trim() || Number.NaN);
-  return Number.isFinite(n) && n >= 0 ? { cfm: n } : { cfm: null, reason: `${point.point.name} has no airflow` };
+  const { name, setpoint } = point.point;
+  if (setpoint.trim() === "") return { cfm: null, reason: `${name} has no airflow` };
+  const cfm = setpointIn(setpoint, "CFM");
+  return typeof cfm === "number" ? { cfm } : { cfm: null, reason: `${name} ${cfm}` };
 }
 
 export function airBalanceOf(elements: Elements, unitId: string): AirBalance | null {

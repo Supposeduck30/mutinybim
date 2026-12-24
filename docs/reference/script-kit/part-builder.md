@@ -9,8 +9,11 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`PartBuilder.mechanism`](#partbuildermechanism): Groups named solid features into rigid bodies and gives them fixed, revolute or prismatic joints.
 - [`PartBuilder.datumFrame`](#partbuilderdatumframe): Adds a unique part-owned point and upright yaw in local axes.
 - [`PartBuilder.position`](#partbuilderposition): Names a parked pose with instance parameter values, or a travel with an instance parameter and its sweep range.
-- [`PartBuilder.interaction`](#partbuilderinteraction): Says what a person can do with the part while walking through the model in 3D: open a door, throw a breaker, press a button, bounce on a trampoline. trigger is use (face it within 2.5 m and press E), stand (feet come down on it) or signal (another part's interaction with the same link value). states name 2 to 12 sets of instance parameter values that move the part's joints, so call mechanism first; each use goes to the next one. body limits it to one body, seconds is how long the move takes, returnAfterSeconds sends it back by itself, and bounce throws a person standing on it that high. signal names a text parameter: parts that share its value work together.
+- [`PartBuilder.interaction`](#partbuilderinteraction): Says what a person can do with the part while walking through the model in 3D: open a door, throw a breaker, press a button, bounce on a trampoline. trigger is use (face it within 2.5 m and press E), stand (feet come down on it) signal (another part's interaction with the same link value) or climb (walk into it to climb it: a net, a climbing wall; ladders with rungs need nothing). states name 2 to 12 sets of instance parameter values that move the part's joints, so call mechanism first; each use goes to the next one. body limits it to one body, seconds is how long the move takes, returnAfterSeconds sends it back by itself, and bounce throws a person standing on it that high. signal names a text parameter: parts that share its value work together.
+- [`PartBuilder.drive`](#partbuilderdrive): Lets a person get on the part and drive it while walking through the model in 3D: a forklift, a scissor lift, a cart, a digger.
 - [`PartBuilder.still`](#partbuilderstill): Nobody can use the part while walking, even though it has parked positions.
+- [`PartBuilder.avatar`](#partbuilderavatar): Makes the part an avatar: anything a person can wear while walking through the model with others, such as a worker, a robot, an animal, a dragon or a mascot.
+- [`PartBuilder.behavior`](#partbuilderbehavior): Says what an add-on's own rule lets the part do while people walk, as plain data. kind names the rule (<pack>.<name>); the add-on contributes it at the kernel.part_behavior extension point and reads it back.
 - [`PartBuilder.planSymbol`](#partbuilderplansymbol): In hidden-line floor plans, paper and minimum-paper symbols on native and linked wall faces print above overhead runs in symbol-only mode.
 - [`PartBuilder.param`](#partbuilderparam): Declare a type parameter.
 - [`PartBuilder.box`](#partbuilderbox): A box standing on the base.
@@ -187,13 +190,13 @@ export default defineScript({
 
 ## PartBuilder.interaction
 
-Says what a person can do with the part while walking through the model in 3D: open a door, throw a breaker, press a button, bounce on a trampoline. trigger is use (face it within 2.5 m and press E), stand (feet come down on it) or signal (another part's interaction with the same link value). states name 2 to 12 sets of instance parameter values that move the part's joints, so call mechanism first; each use goes to the next one. body limits it to one body, seconds is how long the move takes, returnAfterSeconds sends it back by itself, and bounce throws a person standing on it that high. signal names a text parameter: parts that share its value work together. Play never edits the model, and leaving the walk puts every part back. A part with two or more parked positions that set values can be used between them without this. See playable-parts.
+Says what a person can do with the part while walking through the model in 3D: open a door, throw a breaker, press a button, bounce on a trampoline. trigger is use (face it within 2.5 m and press E), stand (feet come down on it) signal (another part's interaction with the same link value) or climb (walk into it to climb it: a net, a climbing wall; ladders with rungs need nothing). states name 2 to 12 sets of instance parameter values that move the part's joints, so call mechanism first; each use goes to the next one. body limits it to one body, seconds is how long the move takes, returnAfterSeconds sends it back by itself, and bounce throws a person standing on it that high. signal names a text parameter: parts that share its value work together. Play never edits the model, and leaving the walk puts every part back. A part with two or more parked positions that set values can be used between them without this. See playable-parts.
 
 ```ts
 interaction(spec: PartInteractionSpec): PartBuilder
 ```
 
-Topics: interactive parts, interaction, game, play, walk, use key, open a door, switch, breaker, button, trampoline, bounce, signal, gate, elevator
+Topics: interactive parts, interaction, game, play, walk, use key, open a door, switch, breaker, button, trampoline, bounce, signal, gate, elevator, climb, ladder
 
 <details><summary>Example script</summary>
 
@@ -219,6 +222,42 @@ export default defineScript({
     });
     b.interaction({ id: "leaves", name: "Folding door", trigger: "use", seconds: 1, states: [{ name: "Shut", action: "Shut", values: { fold: 0 } }, { name: "Folded", action: "Open", values: { fold: 90 } }] });
     ctx.parts.define("example.folding-door", b.build());
+  },
+});
+```
+
+</details>
+
+## PartBuilder.drive
+
+Lets a person get on the part and drive it while walking through the model in 3D: a forklift, a scissor lift, a cart, a digger. E gets on and off, W A S D drives it, Space brakes, and it stops at walls, columns, racking and edges. seat is the top of the seat, topSpeed and acceleration are distances per second, turnDegPerSec is full lock, turnsInPlace is for tracks, and reverses: false goes only forward. controls move up to 8 instance parameters with keys (R and F, then T and G, or your own), each between that parameter's min and max: forks, a mast, a boom. Call mechanism first, and give each control's parameter a min and a max. Each body meets the building as a box around it, so forks need a body apart from the carriage behind them. Driving never edits the model, and leaving the walk puts the part back. See drivable-forklift.
+
+```ts
+drive(spec: PartDriveSpec): PartBuilder
+```
+
+Topics: drive, drivable, vehicle, forklift, truck, scissor lift, excavator, crane, cart, forks, boom, game, racing, play, walk, interactive parts, controls, keys, WASD
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "part",
+  reads: {},
+  parameters: { width: { type: "quantity", kind: "length", unit: "in", label: "Width", default: units.in(24) } },
+  run(ctx, v) {
+const b = parts.part("Lift table", { type: "1500 raised", category: "generic" });
+    b.instanceParam("raise", { label: "Height raised", kind: "length", min: 0, max: 1500, default: 0 });
+    b.box({ length: units.mm(800), width: units.mm(1600), height: units.mm(500) }, { base: units.mm(130), id: "base" });
+    b.box({ length: units.mm(800), width: units.mm(1600), height: units.mm(80) }, { base: units.mm(650), id: "deck" });
+    b.mechanism({
+      bodies: [{ id: "deck", name: "Deck", features: ["deck"] }],
+      joints: [{ kind: "prismatic", id: "lift", name: "Lift", parent: "ground", child: "deck", axis: { at: { x: 0, y: 0, z: 0 }, along: "z" }, value: { param: "raise" } }],
+      closures: [],
+    });
+    b.drive({ name: "Lift table", seat: { y: units.mm(-500), z: units.mm(900) }, topSpeed: units.mm(1500), acceleration: units.mm(1200), turnDegPerSec: 60, turnsInPlace: true, controls: [{ name: "Deck", param: "raise", perSecond: units.mm(300) }] });
+    ctx.parts.define("example.lift-table", b.build());
   },
 });
 ```
@@ -262,6 +301,86 @@ export default defineScript({
     b.position({ id: "travel", name: "Folding travel", role: "travel", sweep: { param: "fold", from: 0, to: 90 } });
     b.still();
     ctx.parts.define("example.folding-door", b.build());
+  },
+});
+```
+
+</details>
+
+## PartBuilder.avatar
+
+Makes the part an avatar: anything a person can wear while walking through the model with others, such as a worker, a robot, an animal, a dragon or a mascot. Save the type in the model (save_part_types; nothing needs placing) and it is listed under Avatar during a walk, beside the built-in site worker, robot and dragon. The part faces +x and stands on its base at its origin, 12 m across at most. motions says how it moves: when is still (always, under the others), walk, crouch, air (a jump or a flight) or use (over them all while the wearer reaches for a door, a switch or another part, so name only the arm), and poses name values of the instance parameters that turn its joints, so call mechanism first. Several poses are gone through smoothly and round again, once every seconds by the clock or every stride of ground covered. look names an angle that follows the wearer's gaze, up positive. hands colours the hands the wearer sees in front of them. A turn about y by a positive angle swings a hanging limb back, so a forward hip is the formula -hip. Without motions it glides. eyeHeight is where the wearer sees from (1650 mm; 2 m at most is used). Plain colours such as material: "#ffd21f" need no material in the model. Other people's screens draw it from the model's own part type, and the default person where they lack it. See avatars.
+
+```ts
+avatar(spec?: PartAvatarSpec): PartBuilder
+```
+
+Topics: avatar, character, person, costume, wear, walk together, multiplayer, game, robot, dragon, animal, mascot, gait, animation, pose, plain colour
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "part",
+  reads: {},
+  parameters: { width: { type: "quantity", kind: "length", unit: "in", label: "Width", default: units.in(24) } },
+  run(ctx, v) {
+    const b = parts.part("Folding door", { type: "900 x 2100", category: "generic" });
+    b.instanceParam("fold", { label: "Fold angle", kind: "angle", min: 0, max: 90, default: 0 });
+    for (const [id, x] of [["near", 450], ["far", 1350]] as const) {
+      b.extrude(parts.rect(units.mm(900), units.mm(40), { center: [units.mm(x), units.mm(20)] }), { to: units.mm(2100), id });
+    }
+    b.mechanism({
+      bodies: [{ id: "first", name: "First leaf", features: ["near"] }, { id: "second", name: "Second leaf", features: ["far"] }],
+      joints: [
+        { kind: "revolute", id: "pivot", name: "Jamb pivot", parent: "ground", child: "first", axis: { at: { x: 0, y: 0, z: 0 }, along: "z" }, value: { param: "fold" } },
+        { kind: "revolute", id: "hinge", name: "Fold hinge", parent: "first", child: "second", axis: { at: { x: 900, y: 0, z: 0 }, along: "z" } },
+      ],
+      closures: [{ kind: "on_line", id: "track", name: "Head track", point: { body: "second", at: { x: 1800, y: 0, z: 2100 } }, line: { body: "ground", at: { x: 0, y: 0, z: 2100 }, along: "x" }, solve: { joints: ["hinge"], branch: 1 } }],
+    });
+    b.avatar({ eyeHeight: units.mm(1700), motions: [{ when: "still", poses: [{ values: { fold: 10 } }] }, { when: "walk", stride: units.mm(1400), poses: [{ name: "Shut", values: { fold: 5 } }, { name: "Open", values: { fold: 60 } }] }, { when: "air", seconds: 0.8, poses: [{ values: { fold: 20 } }, { values: { fold: 85 } }] }] });
+    ctx.parts.define("example.walking-door", b.build());
+  },
+});
+```
+
+</details>
+
+## PartBuilder.behavior
+
+Says what an add-on's own rule lets the part do while people walk, as plain data. kind names the rule (<pack>.<name>); the add-on contributes it at the kernel.part_behavior extension point and reads it back. One of each kind: saying it again replaces it. PartBuilder.drive and PartBuilder.avatar write the two built-in kinds.
+
+```ts
+behavior(spec: PartBehavior): PartBuilder
+```
+
+Topics: behavior, add-on, extension, walk, interactive parts, game, play
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "part",
+  reads: {},
+  parameters: { width: { type: "quantity", kind: "length", unit: "in", label: "Width", default: units.in(24) } },
+  run(ctx, v) {
+    const b = parts.part("Folding door", { type: "900 x 2100", category: "generic" });
+    b.instanceParam("fold", { label: "Fold angle", kind: "angle", min: 0, max: 90, default: 0 });
+    for (const [id, x] of [["near", 450], ["far", 1350]] as const) {
+      b.extrude(parts.rect(units.mm(900), units.mm(40), { center: [units.mm(x), units.mm(20)] }), { to: units.mm(2100), id });
+    }
+    b.mechanism({
+      bodies: [{ id: "first", name: "First leaf", features: ["near"] }, { id: "second", name: "Second leaf", features: ["far"] }],
+      joints: [
+        { kind: "revolute", id: "pivot", name: "Jamb pivot", parent: "ground", child: "first", axis: { at: { x: 0, y: 0, z: 0 }, along: "z" }, value: { param: "fold" } },
+        { kind: "revolute", id: "hinge", name: "Fold hinge", parent: "first", child: "second", axis: { at: { x: 900, y: 0, z: 0 }, along: "z" } },
+      ],
+      closures: [{ kind: "on_line", id: "track", name: "Head track", point: { body: "second", at: { x: 1800, y: 0, z: 2100 } }, line: { body: "ground", at: { x: 0, y: 0, z: 2100 }, along: "x" }, solve: { joints: ["hinge"], branch: 1 } }],
+    });
+    b.behavior({ kind: "acme.radio", station: "Lobby" });
+    ctx.parts.define("example.radio-door", b.build());
   },
 });
 ```

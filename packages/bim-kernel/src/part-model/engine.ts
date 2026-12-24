@@ -9,6 +9,7 @@ import { areaRingsProblem } from "../placement/area-holes";
 import { areaConvexPieces, isConvexRing, signedPolygonArea } from "../placement/area-pieces";
 import { featureMaterials, inFrame, resolvePartModel, type ResolvedBody } from "./resolve";
 import { apply } from "./resolve-2";
+import { posePreparedPartModel3, preparePartModel3 } from "./resolve-3";
 import type { DetailLevel } from "./schema";
 import { GROUND_BODY, isPartModel3, type AnyPartModel, type PartModel3 } from "./schema-3";
 
@@ -324,6 +325,24 @@ export function partBodyPoses(def: PartTypeDefinition, values: Readonly<Record<s
   const model = def.model;
   if (!model || !isPartModel3(model)) return [];
   return posedBodies(def, model, values, detail);
+}
+
+/**
+ * `partBodyPoses` for a part posed again and again: its solids and joints are
+ * read once, so each pose costs its bodies and no sketch or solid. The values
+ * may differ only in what moves joints (`modelShapeParams` names the rest).
+ * Null for a part with no bodies and joints; a pose is null where the part
+ * can't stand.
+ */
+export function partPoser(def: PartTypeDefinition, detail: DetailLevel = "fine"): ((values: Readonly<Record<string, ParamValue>>) => readonly ResolvedBody[] | null) | null {
+  const model = def.model;
+  if (!model || !isPartModel3(model)) return null;
+  const options = { detail };
+  const prepared = preparePartModel3(model, (d) => resolveDim(def, {}, d), options);
+  return (values) => {
+    const posed = posePreparedPartModel3(prepared, (d) => resolveDim(def, values, d), options, false);
+    return posed.issues.length > 0 ? null : (posed.bodies ?? null);
+  };
 }
 
 /** The model's bodies where its joints now put them. Throws like `programOf` when the model has an issue (a joint past its limit, an open closure). */

@@ -157,25 +157,36 @@ export class WalkMarkers {
       : [...items].sort((a, b) => distance(a) - distance(b)).slice(0, MAX_MARKERS);
   }
 
-  /** Follow the walker. `ready` is the one thing the key would use now. */
-  step(eye: THREE.Vector3, ready: string | undefined, readyAt?: THREE.Vector3): void {
+  /** Follow the walker. `ready` is the one thing the key would use now, `readyAt` where on it. True when a marker moved, faded, came or went. */
+  step(eye: THREE.Vector3, ready: string | undefined, readyAt?: THREE.Vector3): boolean {
     let count = 0;
-    this.key.visible = false;
+    let key = false;
+    let changed = false;
     for (const item of this.items) {
       const point = item.id === ready && readyAt ? readyAt : nearestWalkPoint(item, eye, this.nearest);
       const distance = this.at.subVectors(eye, point).length();
       this.at.multiplyScalar(Math.min(item.standoff / Math.max(distance, 0.01), 0.5)).add(point);
       if (item.id === ready) {
+        if (!this.key.position.equals(this.at)) changed = true;
         this.key.position.copy(this.at);
-        this.key.visible = true;
+        key = true;
         continue;
       }
-      this.position.setXYZ(count, this.at.x, this.at.y, this.at.z);
-      this.color.setW(count++, 0.9 * (1 - THREE.MathUtils.smoothstep(distance, FULL_M, NOTICE_M)));
+      const { x, y, z } = this.at;
+      const alpha = Math.fround(0.9 * (1 - THREE.MathUtils.smoothstep(distance, FULL_M, NOTICE_M)));
+      if (this.position.getX(count) !== Math.fround(x) || this.position.getY(count) !== Math.fround(y)
+        || this.position.getZ(count) !== Math.fround(z) || this.color.getW(count) !== alpha) {
+        this.position.setXYZ(count, x, y, z);
+        this.color.setW(count, alpha);
+        this.position.needsUpdate = this.color.needsUpdate = changed = true;
+      }
+      count++;
     }
+    if (key !== this.key.visible || count !== this.dots.geometry.drawRange.count) changed = true;
+    this.key.visible = key;
     this.dots.geometry.setDrawRange(0, count);
     this.dots.visible = count > 0;
-    this.position.needsUpdate = this.color.needsUpdate = count > 0;
+    return changed;
   }
 
   dispose(): void {

@@ -32,7 +32,7 @@ import { keepFallbackLine, tagFieldAliases } from "./tag-types";
 import { memberCategoryOf } from "./members";
 import { outlineAreaMm2, spaceAreaM2, spaceOutlines } from "../spaces/space-geometry";
 import { designOccupants } from "../spaces/space-use";
-import { ceilingHeightAtPoint, ceilingRole, isOpenToStructure } from "../ceilings/read";
+import { ceilingHeightAtPoint, ceilingHeightText } from "../ceilings/read";
 import { columnVerticalSpan } from "../placement/top-tie";
 import { partPlanOutline, type PlanOutline } from "../drawing/part-outline";
 import { verticalRunDirection } from "../routing/run-direction";
@@ -1497,13 +1497,7 @@ export function tagLines(model: Pick<ModelState, "elements"> & { readonly settin
       case "fixture":
         return [mark || typeName || "?"];
       case "mark":
-        if (el.kind === "ceiling") {
-          if (isOpenToStructure(el)) return ["OPEN TO STRUCTURE"];
-          const role = ceilingRole(el);
-          const mid = outlineCentroid(el.outline);
-          const mm = mid ? ceilingHeightAtPoint(el, mid) : el.heightMm;
-          return [`${role.id === "ceiling" ? "" : `${role.label.toUpperCase()} `}${elevationText(mm, unitSystemOf(model))}`];
-        }
+        if (el.kind === "ceiling") return [ceilingHeightText(el, unitSystemOf(model))];
         return [mark || "?"];
       case "fields":
         return (spec.fields ?? ["mark"]).map((f) => param(f) || "-");

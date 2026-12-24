@@ -38,9 +38,9 @@ describe("Showcase M-306 school ventilation by space use", () => {
   it("prints each room's people, outdoor air and exhaust as its use sets them", () => {
     // The pipe-separated lines of the engine's table print as a table: one cell per column.
     expect(sheet).toContain("SPACE USE AREA FT² PEOPLE RP CFM/PERSON RA CFM/FT² VBZ CFM EZ VOZ CFM EXHAUST CFM VOZ BY STANDARD");
-    expect(sheet).toContain("S101 CLASSROOM (AGES 5-8) Classrooms (ages 5 to 8) 900 23 Rp 10 Ra 0.12 Vbz 338 Ez 1 Voz 338 Exh — IMC 338 / 62.1 338");
-    expect(sheet).toContain("S102 ART ROOM Art classrooms 1,000 20 Rp 10 Ra 0.18 Vbz 380 Ez 1 Voz 380 Exh 700 IMC 380 / 62.1 380");
-    expect(sheet).toContain("S103 GYM Gym, stadium and arena play areas 5,000 35 Rp 20 Ra 0.18 Vbz 1,600 Ez 1 Voz 1,600 Exh — IMC 1,600 / 62.1 1,600");
+    expect(sheet).toContain("S101 CLASSROOM (AGES 5-8) Classrooms (ages 5 to 8) 900 23 10 0.12 338 1 338 — IMC 338 / 62.1 338");
+    expect(sheet).toContain("S102 ART ROOM Art classrooms 1,000 20 10 0.18 380 1 380 700 IMC 380 / 62.1 380");
+    expect(sheet).toContain("S103 GYM Gym, stadium and arena play areas 5,000 35 20 0.18 1,600 1 1,600 — IMC 1,600 / 62.1 1,600");
   });
 
   it("cites the table row each rate comes from and says the rates are not verified", () => {
@@ -67,8 +67,8 @@ describe("Showcase M-306 school ventilation by space use", () => {
 
   it("prints both counts of an entered occupancy, and a footnote with its reason and approval", () => {
     // Gym: 5,000 ft² × 7 per 1,000 = 35 by the table, 12 entered: 20 × 12 + 0.18 × 5,000 = 1,140 cfm, over Ez 0.8 = 1,425 cfm.
-    expect(sheet).toContain("S103 GYM Gym, stadium and arena play areas 5,000 12 (table 35) [2] Rp 20 Ra 0.18 Vbz 1,140 Ez 0.8 [3] Voz 1,425");
-    expect(sheet).toContain("S101 CLASSROOM (AGES 5-8) Classrooms (ages 5 to 8) 900 30 (table 23) [1] Rp 10 Ra 0.12 Vbz 408");
+    expect(sheet).toContain("S103 GYM Gym, stadium and arena play areas 5,000 12 (table 35) [2] 20 0.18 1,140 0.8 [3] 1,425");
+    expect(sheet).toContain("S101 CLASSROOM (AGES 5-8) Classrooms (ages 5 to 8) 900 30 (table 23) [1] 10 0.12 408");
     expect(sheet).toContain("[1] S101 CLASSROOM (AGES 5-8): 30 people entered, 7 more than the table's 23. Owner's count: Two sections share the room for testing. Reference: Owner's program.");
     expect(sheet).toContain("[2] S103 GYM: 12 people entered, 23 fewer than the table's 35. Owner's count: Classes are limited to 12 people. Reference: Owner's class schedule. Approval requested from the code official, not granted yet (IMC 2021 403.3.1.1, Exception (not verified)).");
     expect(sheet).toContain("[3] S103 GYM: Ez cooling 1 (Ceiling supply of cool air), heating 0.8 (Ceiling supply of warm air, ceiling return). Heating supply governs.");
@@ -78,6 +78,16 @@ describe("Showcase M-306 school ventilation by space use", () => {
     // Cooling: art Zp 380 / 1,500 = 0.2533, Ev 0.9611, 1,852 cfm. Heating: gym Zp 1,425 / 5,000 = 0.285, Ev 0.9295, 1,915 cfm.
     expect(sheet).toContain("heating supply needs 1,915.1 cfm (Ev 0.9295, critical zone School · Gym). Heating supply governs.");
     expect(sheet).toContain("RTU-S1 outdoor air: 3,000 cfm against a required intake of 1,915 cfm (meets).");
+  });
+
+  it("compares the unit with what its system needs when its rooms are one zone", () => {
+    // D = 0.8: Vou = 0.8 × (230 + 200 + 700) + (108 + 180 + 900) = 2,092 cfm. Xs = 2,092 / 7,400 = 0.2827; classroom Zp 338 / 900 = 0.3756, Ev 0.9071.
+    // Vot = 2,092 / 0.9071 = 2,306 cfm. The rooms' Voz add up to 338 + 380 + 1,600 = 2,318, which 2,310 was held to.
+    expect(sheet).toContain("CASE TOTAL VOZ CFM VOZ BY STANDARD UNIT UNIT OUTDOOR AIR CFM UNIT NEEDS CFM RESULT");
+    expect(sheet).toContain("2,310 cfm of outdoor air 2,318 IMC 2,318 / 62.1 2,318 RTU-S1 2,310 2,306 enough");
+    expect(sheet).toContain("2,200 cfm of outdoor air 2,318 IMC 2,318 / 62.1 2,318 RTU-S1 2,200 2,306 SHORT");
+    expect(sheet).toContain("2,310 cfm, no airflow stated in the gym 2,318 IMC 2,318 / 62.1 2,318 RTU-S1 2,310 — not compared");
+    expect(sheet).toContain("the supply airflow of S103 GYM isn't stated");
   });
 
   it("fits the sheet", () => {
