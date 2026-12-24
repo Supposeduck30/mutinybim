@@ -288,7 +288,9 @@ export class GeometryWriter {
   openingParts(parts: readonly ClassSolidPart[], origin: Vec3, angleDeg: number): StepRef | null {
     if (!parts.length) return null;
     const a = angleDeg * Math.PI / 180;
-    const c = Math.cos(a), s = Math.sin(a);
+    // Along an axis exactly, a half turn's 1e-16 would put noise in every size.
+    const square = (v: number) => (Math.abs(v - Math.round(v)) < 1e-12 ? Math.round(v) : v);
+    const c = square(Math.cos(a)), s = square(Math.sin(a));
     const boxes = [];
     for (const { shape, look } of parts) {
       if (shape.form !== "prism" || shape.outline.length !== 4) return null;

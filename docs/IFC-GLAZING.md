@@ -41,3 +41,17 @@ The same goes for any door the model draws with glass: a sliding, revolving or
 sectional door, a door with a fixed glazed side, or a door in a glazed storefront.
 A door drawn without glass goes out as one solid box, except a pocket door, which
 goes out as its frame and closed leaf.
+
+## Which way a door opens
+
+IFC has a swinging door open toward its own +y axis, with its left and right hinges
+as seen looking that way. A door that opens to the left of its wall, looking from the
+wall's start to its end, is written along the wall. One that opens to the right is
+written turned round, with left and right changed places in `OperationType`. It is the
+same door in the same place, and other programs draw its swing where the model does.
+A door type's `OperationType` comes before the door's, so doors of one type that need
+different ones each go under a copy of the type that says theirs.
+
+On conversion, a door the file turns round in its wall comes back opening to that side,
+hinged on the same jamb. A door written along its wall comes in as it always has,
+including from files exported before doors were turned.
