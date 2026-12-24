@@ -41,6 +41,7 @@ describe("a11 missing add-on kept", () => {
     if (!odd.ok) throw new Error(odd.reason);
     expect(odd.pin).toEqual({ id: "acme", version: "2.0.0", tier: "isolate", extensions: { digest: "blake3:abcdef0123456789" } });
     expect(odd.notes.length).toBe(2);
+    expect(writePackPin(odd.pin)).toEqual({ id: "acme", version: "2.0.0", digest: "blake3:abcdef0123456789", tier: "isolate" });
     expect(readStoredPackPins([{ id: "" }, { id: "ok", version: "1.0.0" }])).toEqual([{ id: "ok", version: "1.0.0" }]);
   });
 });

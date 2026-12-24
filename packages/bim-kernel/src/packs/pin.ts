@@ -71,13 +71,30 @@ export function samePin(a: PackPin, b: PackPin): boolean {
 export type PinRead = { readonly ok: true; readonly pin: PackPin; readonly notes: readonly string[] } | { readonly ok: false; readonly reason: string };
 
 /**
+ * A stored pin with fields saved under `extensions` back on the pin itself, at
+ * any depth: older saves nested them one level deeper each time. The outer
+ * field wins.
+ */
+function flatPinFields(value: object): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  let level: unknown = value;
+  while (typeof level === "object" && level !== null && !Array.isArray(level)) {
+    const { extensions, ...fields } = level as Record<string, unknown>;
+    for (const [k, v] of Object.entries(fields)) if (!Object.hasOwn(out, k)) out[k] = v;
+    level = extensions;
+  }
+  if (level !== undefined) out.extensions = level;
+  return out;
+}
+
+/**
  * Tolerant reader for one stored pin. Keeps a digest of another algorithm or
  * an unknown tier (said in a note, and such a pin opens nothing it can't
  * check), and any extra field. Refuses only what can't be a pin.
  */
 export function readStoredPackPin(value: unknown): PinRead {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return { ok: false, reason: "An add-on pin must be an object." };
-  const raw = value as Record<string, unknown>;
+  const raw = flatPinFields(value);
   if (typeof raw.id !== "string" || raw.id === "") return { ok: false, reason: "An add-on pin has no add-on id." };
   if (typeof raw.version !== "string" || raw.version === "") return { ok: false, reason: `The pin for ${raw.id} has no version.` };
   const notes: string[] = [];
@@ -133,19 +150,28 @@ export class PackPinWriteError extends Error {
   }
 }
 
-/** Strict writer: a digest is `sha256:` hex and comes with a tier; kept extensions go back unchanged. */
+/**
+ * A read pin as it is stored: its kept fields back on the pin under their own
+ * names, a digest or tier this release can't read included. Checks nothing, so
+ * a save keeps whatever pin the model had.
+ */
+export function storedPackPin(pin: PackPin): Record<string, unknown> {
+  const { id, version, digest, tier, extensions } = pin;
+  const known = { id, version, ...(digest !== undefined ? { digest } : {}), ...(tier !== undefined ? { tier } : {}) };
+  return { ...known, ...extensions, ...known };
+}
+
+/** Strict writer: a digest is `sha256:` hex and comes with a tier; kept extensions go back unchanged, a digest or tier the reader couldn't check included. */
 export function writePackPin(pin: PackPin): Record<string, unknown> {
   if (pin.id === "" || pin.version === "") throw new PackPinWriteError("An add-on pin needs an id and a version.");
   if (pin.digest !== undefined && !isPackDigest(pin.digest)) throw new PackPinWriteError(`The pin for ${pin.id} ${pin.version} must name its build as sha256:<64 lowercase hex>.`);
-  if ((pin.digest === undefined) !== (pin.tier === undefined)) throw new PackPinWriteError(`The pin for ${pin.id} ${pin.version} must carry its digest and its trust tier together.`);
-  const out: Record<string, unknown> = { id: pin.id, version: pin.version };
-  if (pin.digest !== undefined) out.digest = pin.digest;
-  if (pin.tier !== undefined) out.tier = pin.tier;
-  for (const [k, v] of Object.entries(pin.extensions ?? {})) {
-    if (KNOWN_FIELDS.has(k)) throw new PackPinWriteError(`A kept pin field can't be named "${k}".`);
-    out[k] = v;
+  const kept = pin.extensions ?? {};
+  if (((pin.digest ?? kept.digest) === undefined) !== ((pin.tier ?? kept.tier) === undefined)) throw new PackPinWriteError(`The pin for ${pin.id} ${pin.version} must carry its digest and its trust tier together.`);
+  for (const k of Object.keys(kept)) {
+    const unreadable = (k === "digest" && pin.digest === undefined) || (k === "tier" && pin.tier === undefined);
+    if (KNOWN_FIELDS.has(k) && !unreadable) throw new PackPinWriteError(`A kept pin field can't be named "${k}".`);
   }
-  return out;
+  return storedPackPin(pin);
 }
 
 /** "This model needs add-on Door library 1.2.0" (by display name when the host knows it). */
