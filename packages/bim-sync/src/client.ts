@@ -587,7 +587,7 @@ export class SyncClient implements SyncAdapter {
     // A fragment envelope may only carry a welcome. Never dispatch another envelope recursively.
     let whole: unknown;
     try {
-      whole = timedWork("parse a whole model", undefined, () => JSON.parse(transfer.chunks.join("")));
+      whole = timedWork("parse a whole model", undefined, () => JSON.parse(transfer.chunks.join("")) as unknown);
     } catch (err) {
       console.error("[bim-sync] the model transfer could not be read", err);
       return null;
